@@ -23,9 +23,6 @@ const hostCatalogErrors = defineErrorCodes("catalog", {
   project_terminal_live: "conflict",
   project_task_live: "conflict",
   deletion_idempotency_conflict: "invalid",
-  demo_confirmation_required: "invalid",
-  demo_not_found: "invalid",
-  not_demo: "invalid",
   personal_deletion_unavailable: "unavailable",
 });
 export const catalogErrors = {
@@ -37,26 +34,9 @@ export const catalogErrors = {
   personal_space: projectCatalogErrors.personal_space,
 };
 
-import type { ProjectRecord as MolisWorkProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 export interface CreateMolisWorkProjectInput {
   /** Stable Host-owned identity for recoverable creation. */
   project_id?: string;
   display_name: string;
   actor_id: string;
-}
-
-export interface ManageMolisWorkDemoProjectInput {
-  actor_id: string;
-  user_confirmed: boolean;
-  display_name?: string;
-}
-
-export interface MolisWorkDemoProjectResult {
-  status: "created" | "existing" | "reset";
-  project: MolisWorkProjectRecord;
-  /**
-   * A rebuild only: the owners of project data whose service is another process's for good, so this process left the old
-   * demo's data with them (a CLI has no Agent runtime or search index; the running Molis Work clears them when it rebuilds).
-   */
-  owners_left?: string[];
 }

@@ -189,7 +189,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       install_id: installId,
       installation_generation: randomUUID(),
       plugin_id: manifest.plugin_uuid,
-      publisher_id: manifest.publisher.publisher_id,
+      publisher_id: manifest.publisher?.publisher_id ?? "",
       ...(input.definition.package_digest ? { package_digest: input.definition.package_digest } : {}),
       manifest_digest: digest,
       deployment: input.deployment,
@@ -581,7 +581,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         if (!actions || !activation) throw pluginErrors.contribution_unredeemed("当前插件激活或宿主动作注册服务不可用");
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
-            checkGrant: permission => { this.capturePermission(record.install_id, permission); } });
+            checkGrant: permission => { this.capturePermission(record.install_id, permission); }, official: this.owns(definition) });
         this.actionDisposers.set(record.install_id, actions.registry.registerProvider(registration));
       }
       const machines = undeliveredStateMachines(definition.manifest, contribution);

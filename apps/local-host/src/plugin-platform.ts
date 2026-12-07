@@ -1,5 +1,4 @@
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { initializeDemoPlugins, type DemoAcceptanceRequest } from "./plugin-demo-seed.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
@@ -32,7 +31,6 @@ import {
   SqlitePluginEventsRepository,
   SqlitePluginWiringRepository,
   outsidePluginAction,
-  resolveActionProviderId,
   type InProcessAdmission,
   type PluginConsentLedger,
   type PluginEventsDatabase,
@@ -130,8 +128,6 @@ export interface PluginPlatformOptions {
    * Host can tell two inputs belong to the same scope. Defaults to the board.
    */
   scopeKey?: string | null;
-  /** Protected Host review seam for a plugin's `demo_seed` when its sample needs accepted requirements. */
-  acceptDemoRequirements?: (items: readonly DemoAcceptanceRequest[]) => Promise<void>;
   /**
    * Where the installation records, install directory and installed release packages are. A per-partition instance's platform reads the Home's one install table (`plugin-runtime.db`,
    * specs/unified-partition-plugins §4.2 第 1 条); absent: the records in `db`, as the old assemblies keep them until batch 109 deletes them.
@@ -221,14 +217,6 @@ async function startPlatformEntries(ctx: {
   control?.assertCurrent?.();
   ctx.wiring.evaluateAll();
   await ctx.events.resume(ctx.options.project_id);
-  await initializeDemoPlugins({ home: ctx.options.home?.directory, projectId: ctx.options.project_id, actorId: ctx.options.actor_id, client: ctx.options.actions.client,
-    assertCurrent: control?.assertCurrent, acceptDemoRequirements: ctx.options.acceptDemoRequirements, entries: entries.flatMap(entry => {
-      const state = ctx.supervisor.state(entry.definition.manifest.plugin_uuid);
-      if (!state?.install_id || state.status !== "running") return [];
-      const installId = state.install_id;
-      return [{ manifest: entry.definition.manifest, providerId: resolveActionProviderId(ctx.runtime.get(installId)),
-        current: () => !ctx.closed() && ctx.supervisor.state(entry.definition.manifest.plugin_uuid)?.status === "running" && ctx.supervisor.state(entry.definition.manifest.plugin_uuid)?.install_id === installId }];
-    }) });
   return report;
 }
 

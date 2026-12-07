@@ -1,5 +1,5 @@
 import { renderCollapsible, renderToggleGroup } from "@molis-ai/molis-work-design-system";
-import { resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-system/board";
+import { resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**

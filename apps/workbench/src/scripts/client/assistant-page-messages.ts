@@ -74,7 +74,7 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
     if (brought.length) sel = null;
     paintMats();
     if (detail.open !== false) setPanel(true);
-    input.focus();
+    if (!detailsPane || detailsPane.hidden || !detailsPane.contains(document.activeElement)) input.focus();
   });
   window.addEventListener("molis:assistant-message", (event) => {
     const message = tidyMessage(event.detail);

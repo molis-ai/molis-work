@@ -1550,32 +1550,48 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
     (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`));
 });
 
-test("S12 D-09: find-capabilities pages through same-name providers and can invoke a match on the last page", async () => {
+test("S12 D-09: find-capabilities returns all same-name candidates by default with identity metadata and supports explicit cursor paging", async () => {
   const providers = Array.from({ length: 11 }, (_, index) => `51356ef3-5972-4da7-acd6-${String(index).padStart(12, "0")}`);
-  const views = providers.map(provider_id => ({ ...write, provider: { kind: "plugin", provider_id, title: "Notes" }, availability: { available: true } }) as ActionView);
+  const views = providers.map((provider_id, index) => ({
+    ...write,
+    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: "Notes", official: index === 0, summary: `Notes plugin #${index}` },
+    availability: { available: true },
+  }) as ActionView);
   let calls = 0;
   const { executors } = prologueActionGateway({ operate: true, client: {
     discover: async () => ++calls % 2 ? [...views].reverse() : views,
     invoke: async ref => ref.provider_id,
   } });
   const find = async (args: Record<string, unknown>) => JSON.parse(await executors["find-capabilities"]!({ args } as never) as string) as {
-    found: number; shown: number; next_cursor: string | null; capabilities: { provider_id: string; capability_id: string; version: number }[];
+    found: number; shown: number; next_cursor: string | null;
+    candidates: { plugin_uuid?: string; provider_id: string; name: string; official: boolean; summary?: string; capabilities: { capability_id: string }[] }[];
+    capabilities: { provider_id: string; plugin_uuid?: string; official: boolean; summary?: string; capability_id: string; version: number }[];
   };
-  const first = await find({ query: "Notes" });
+  // SLIM-08 / Decision 70: default discovery returns every matching candidate without arbitrary 8-item truncation.
+  const allDefault = await find({ query: "Notes" });
+  assert.equal(allDefault.found, providers.length);
+  assert.equal(allDefault.shown, providers.length);
+  assert.equal(allDefault.next_cursor, null);
+  assert.deepEqual(allDefault.capabilities.map(row => row.provider_id), providers);
+  assert.equal(allDefault.candidates.length, providers.length);
+  assert.deepEqual(
+    { plugin_uuid: allDefault.candidates[0]!.plugin_uuid, name: allDefault.candidates[0]!.name, official: allDefault.candidates[0]!.official, summary: allDefault.candidates[0]!.summary },
+    { plugin_uuid: providers[0], name: "Notes", official: true, summary: "Notes plugin #0" },
+  );
+  assert.equal(allDefault.candidates[1]!.official, false);
+  // Explicit cursor paging still works when page_size is requested.
+  const first = await find({ query: "Notes", page_size: 8 });
   assert.ok(first.next_cursor);
-  const second = await find({ query: "Notes", cursor: first.next_cursor });
+  const second = await find({ query: "Notes", page_size: 8, cursor: first.next_cursor });
   assert.equal(first.found, providers.length);
   assert.equal(second.next_cursor, null);
   assert.deepEqual([...first.capabilities, ...second.capabilities].map(row => row.provider_id), providers);
   const { provider_id, capability_id, version } = second.capabilities.at(-1)!;
   const answer = await executors["change-capability"]!({ args: { capability_id, version, provider_id, input: { text: "x" } } } as never);
   assert.equal(JSON.parse(answer as string), providers.at(-1));
-  const all = await find({ query: "Notes", page_size: providers.length });
-  assert.deepEqual(all.capabilities.map(row => row.provider_id), providers);
-  assert.equal(all.next_cursor, null);
   const removed = first.capabilities.at(-1)!.provider_id;
   views.splice(views.findIndex(view => view.provider.provider_id === removed), 1);
-  assert.deepEqual((await find({ query: "Notes", cursor: first.next_cursor })).capabilities, second.capabilities);
+  assert.deepEqual((await find({ query: "Notes", page_size: 8, cursor: first.next_cursor })).capabilities, second.capabilities);
   await assert.rejects(find({ query: "write", cursor: first.next_cursor }), /cursor/);
   assert.deepEqual((await find({ query: "no-such-provider" })).capabilities, []);
 });
@@ -1619,7 +1635,7 @@ test("a capability that cannot run now is found with its owner's reason, after t
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
   const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
-  assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", title: "Draft a note",
+  assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", official: false, title: "Draft a note",
     available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
   await assert.rejects(executors["change-capability"]!({ args: { capability_id: "fixture.notes.draft", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } } as never),
     (error: unknown) => error instanceof Error && /^actions\.connection_required: 请先在设置里配置文字模型$/.test(error.message));

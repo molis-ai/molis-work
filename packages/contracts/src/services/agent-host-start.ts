@@ -486,7 +486,6 @@ export interface AgentActionReviewControl { beforeEffect(): void | Promise<void>
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
   resolveDelegation?(): Promise<{
-    readonly provider_installation_generation: string | null;
     /** An MCP action gets its exact tool and connection identity from the original protocol owner. */
     readonly mcp_scope?: Omit<Extract<AgentExactDelegationScope, { kind: "mcp-exact" }>, "input_json">;
     confirmationRequired(): boolean;

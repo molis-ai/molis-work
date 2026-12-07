@@ -1,4 +1,5 @@
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -66,7 +67,12 @@ function searchSource(value: unknown) {
 /** Existing view/action/overview requirements have already been checked by parsePluginManifest. */
 export function readManifestRefreshFields(manifest: Record<string, unknown>): unknown {
   return fields(manifest, {
-    ui: ui => fields(ui, { views: views => list(views, view) }),
+    ui: ui => fields(ui, {
+      views: views => list(views, view),
+      search_row: sanitizeUiRecordRow,
+      record_row: sanitizeUiRecordRow,
+      style_features: sanitizePluginFrameStyleFeatures,
+    }),
     home: home => fields(home, { refresh }),
     overview_projection: overview => fields(overview, { refresh }),
     mainline: mainline => fields(mainline, { refresh }),

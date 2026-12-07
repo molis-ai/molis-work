@@ -124,6 +124,7 @@ test("MLN-01 MLN-02 MLN-03 MLN-04 MLN-05 MLN-06 MLN-07 MLN-08 MLN-09 MLN-10 MLN-
     btn.click();
   })()`);
   await waitFor("Boolean(document.querySelector('[data-top-corner-toggle][data-has-work-item]'))", 8_000);
+  await waitFor("document.querySelector('[data-top-corner-toggle] .top-corner-page-name')?.textContent?.trim() === '第一件事项'", 8_000);
   await waitFor("Boolean(document.querySelector('[data-work-item-page]'))", 8_000);
   await waitFor("Boolean(document.querySelector('[data-work-item-pill]') && !document.querySelector('[data-work-item-pill]').hidden)", 8_000);
 

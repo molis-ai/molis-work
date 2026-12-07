@@ -4,7 +4,7 @@ import { connectorAuthorizationInitiator, connectorAuthorizationStatus, pendingC
 import { connectorManagementActions } from "../connector-management-actions.js";
 import type { StoredWork } from "./assistant-store.js";
 
-/** Current owner facts for this work; historical tool replies cannot describe a later intent hold. */
+/** Current owner facts for unfinished connector setups owned by this work. */
 export function assistantSetupMaterial(home: string, work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined {
   const action = connectorManagementActions.authorization;
   if (!work.session_id || !offered.some(view => view.capability_id === action.capability_id && view.version === action.version
@@ -14,8 +14,7 @@ export function assistantSetupMaterial(home: string, work: StoredWork, offered: 
     if (initiator?.project_id !== (work.project_ref?.project_id ?? null)) return [];
     const status = connectorAuthorizationStatus(home, id);
     if (!status || !["prepared", "pending"].includes(status.status)) return [];
-    return [{ authorization_id: id, display_name: status.setup?.display_name, status: status.status,
-      intent_revision: status.intent_revision, commit_held: status.commit_held === true, completion_ready: status.completion_ready === true }];
+    return [{ authorization_id: id, display_name: status.setup?.display_name, status: status.status }];
   });
   if (!requests.length) return undefined;
   return { material_id: "connector-setups",

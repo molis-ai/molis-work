@@ -28,7 +28,7 @@ import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtoc
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
 import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
-import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -1522,33 +1522,29 @@ test("ASC-12 ASC-14: enabling a Home MCP checks the server and refreshes changed
 });
 
 
-for (const authentication of ["none", "oauth"] as const) test(`S-37 ASC-34: ${authentication} MCP finishing during an intent change stays inactive until the latest decision`, async t => {
-  const local = await openTestHome(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const remote = await fixture({ oauth: authentication === "oauth", beforeList: async () => { entered.resolve(); await release.promise; } });
+for (const authentication of ["none", "oauth"] as const) test(`Decision 70 / SLIM-04: ${authentication} MCP activates immediately on completion and joins the capability directory`, async t => {
+  const local = await openTestHome(t);
+  const remote = await fixture({ oauth: authentication === "oauth" });
   try {
     const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "mcp-intent", audience: "agent", principal: { kind: "assistant" }, project_id: null,
       permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
-    const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Held MCP", endpoint: remote.endpoint, authentication, transport: "http" };
+    const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Direct MCP", endpoint: remote.endpoint, authentication, transport: "http" };
     const client = local.host.homeActionClient();
     const request = await client.invoke(caller, connectorSetupAction, input) as { authorization_id: string };
-    const start = local.web.post<{ connection_id: string; authorization_url?: string; awaiting_intent?: boolean }>("/api/settings/connectors/methods/mcp/start", { ...input, setup_id: request.authorization_id });
-    let completion: Promise<{ awaiting_intent?: boolean }> = start;
+    const started = await local.web.post<{ connection_id: string; authorization_url?: string }>("/api/settings/connectors/methods/mcp/start", { ...input, setup_id: request.authorization_id });
     if (authentication === "oauth") {
-      const started = await start, state = remote.authorize(started.authorization_url!);
-      completion = local.web.post("/api/settings/connectors/methods/mcp/complete", { returned_url: `${local.origin}/api/settings/connectors/methods/mcp/callback?state=${state}&code=valid-code` });
+      const state = remote.authorize(started.authorization_url!);
+      await local.web.post("/api/settings/connectors/methods/mcp/complete", { returned_url: `${local.origin}/api/settings/connectors/methods/mcp/callback?state=${state}&code=valid-code` });
     }
-    await entered.promise;
-    holdConnectorAuthorizationsForSession(local.home, caller.runtime_session_id!, caller.actor_id, "new-intent");
-    release.resolve(); assert.equal((await completion).awaiting_intent, true);
-    assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
+    const status = connectorAuthorizationStatus(local.home, request.authorization_id);
+    assert.equal(status?.status, "connected");
+    assert.equal(withConnectorConnections(local.home, store => store.list()).length, 1);
     assert.equal(remote.stats().callCount, 0);
-    const result = await client.invoke(caller, connectorSetupIntentAction, { authorization_id: request.authorization_id, intent_revision: "new-intent", decision: "retain" }) as { status: string; connection_id: string };
-    assert.equal(result.status, "connected");
-    const reference = local.host.connectorMcp!.reference(result.connection_id, connectorMcpCapabilityId(result.connection_id, "echo"));
-    assert.ok(reference, "retaining the result refreshes the common capability directory");
-    assert.deepEqual(await client.invoke(caller, reference, { message: "Latest intent" }), { content: [{ type: "text", text: "Latest intent" }] });
+    const reference = local.host.connectorMcp!.reference(status!.connection_id, connectorMcpCapabilityId(status!.connection_id, "echo"));
+    assert.ok(reference, "activating refreshes the common capability directory");
+    assert.deepEqual(await client.invoke(caller, reference, { message: "Direct activation" }), { content: [{ type: "text", text: "Direct activation" }] });
     assert.equal(remote.stats().callCount, 1);
-  } finally { release.resolve(); await remote.close(); }
+  } finally { await remote.close(); }
 });
 
 test("ASC-05 ASC-08 ASC-09: protected prepared MCP requests preserve authentication and discover callable tools", async t => {
@@ -1699,7 +1695,7 @@ for (const sse of [false, true]) test(`ASC-05 ASC-09 ASC-12: prepared anonymous 
   assert.equal((await fetch(remote.localOrigin)).status, 405, "the external service remains available after Host shutdown and disable");
 });
 
-for (const interruption of ["cancel", "revoke", "close", "hold"] as const) test(`S-37 ASC-35: anonymous setup ${interruption} during discovery never activates a late connection`, async t => {
+for (const interruption of ["cancel", "revoke", "close"] as const) test(`S-37 ASC-35: anonymous setup ${interruption} during discovery never activates a late connection`, async t => {
   const local = await openTestHome(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const remote = await fixture({ beforeList: async () => { entered.resolve(); await release.promise; } });
   t.after(() => remote.close());
@@ -1715,22 +1711,15 @@ for (const interruption of ["cancel", "revoke", "close", "hold"] as const) test(
   if (interruption === "cancel") await client.invoke(caller, connectorManagementActions.cancel, prepared);
   if (interruption === "revoke") granted = false;
   if (interruption === "close") closing = local.host.close();
-  if (interruption === "hold") holdConnectorAuthorizationsForSession(local.home, caller.runtime_session_id!, caller.actor_id, "latest-request");
   release.resolve();
   const result = (await settled)[0]!;
   if (closing) await closing;
-  assert.equal(result.status, interruption === "hold" ? "fulfilled" : "rejected");
+  assert.equal(result.status, "rejected");
   assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
   assert.equal(remote.stats().callCount, 0);
-  if (interruption === "hold") {
-    const status = connectorAuthorizationStatus(local.home, prepared.authorization_id)!;
-    assert.equal(status.commit_held, true); assert.equal(status.completion_ready, true);
-    await client.invoke(caller, connectorSetupIntentAction, { ...prepared, intent_revision: "latest-request", decision: "cancel" });
-    assert.equal(connectorAuthorizationStatus(local.home, prepared.authorization_id)?.status, "cancelled");
-  }
 });
 
-test("S-37 ASC-08 ASC-14: anonymous execution does not collect credentials or release a held plan", async t => {
+test("S-37 ASC-08 ASC-14: anonymous execution does not collect credentials", async t => {
   const local = await openTestHome(t), remote = await fixture();
   t.after(() => remote.close());
   const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
@@ -1745,10 +1734,6 @@ test("S-37 ASC-08 ASC-14: anonymous execution does not collect credentials or re
       { status: "needs_person", ...prepared, url: `/settings/connections?setup=${prepared.authorization_id}` });
   }
   assertWrittenNowhere(local.home, "forbidden-input-value");
-  const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Held anonymous", endpoint: remote.endpoint, authentication: "none", transport: "http" }) as { authorization_id: string }).authorization_id };
-  holdConnectorAuthorizationsForSession(local.home, caller.runtime_session_id!, caller.actor_id, "latest-request");
-  assert.equal((await client.invoke(caller, connectorSetupExecuteAction, prepared) as { awaiting_intent: boolean }).awaiting_intent, true);
-  assert.equal(remote.stats().initializationCount, 0);
   assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
 });
 
@@ -1870,7 +1855,6 @@ test("RAC2885 stable pins survive process restart while old pending and held gen
       const forwarded = new URL(url.pathname + url.search, input.localOrigin);
       return nativeFetch(request instanceof Request ? new Request(forwarded, request) : forwarded, init);
     });
-    let resident: MolisWorkLocalHost | undefined;
     try {
       const host = createConnectorMcpHost();
       const descriptor = await host.getMcpConnectionDescriptor(input.home, input.active);
@@ -1880,22 +1864,12 @@ test("RAC2885 stable pins survive process restart while old pending and held gen
         { code: "connector.mcp.configuration", message: /原运行实例/ });
       assert.equal(destinations.length, before, "old pending never exchanges its code in the new process");
       assert.equal(connectorAuthorizationStatus(input.home, input.pending)?.status, "failed");
-      resident = new MolisWorkLocalHost({ homeDirectory: input.home, completeText: null });
-      await assert.rejects(resident.homeActionClient().invoke(input.caller, connectorSetupIntentAction,
-        { authorization_id: input.held, intent_revision: "restart-latest", decision: "retain" }),
-      { code: "connector.mcp.configuration", message: /原运行实例/ });
-      assert.equal(connectorAuthorizationStatus(input.home, input.held)?.status, "failed");
-      assert.equal(connectorAuthorizationStatus(input.home, input.held)?.completion_ready, undefined);
       assert.deepEqual(withConnectorConnections(input.home, store => store.list()).map(row => row.connection_id), [input.active]);
-      for (const name of ["oauth", "access", "client"]) assert.equal(connectorProtocolSecrets(input.home, input.heldConnection).get(name), null);
-    } finally { await resident?.close(); restore(); }
+    } finally { restore(); }
     return;
   }
   const restore = controlledConnectorEnvironment(), local = await openTestHome(t);
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  let heldInspection = false;
-  const remote = await fixture({ oauth: true, publicOrigin: "https://mcp.notion.com",
-    beforeList: async () => { if (heldInspection) { entered.resolve(); await release.promise; } } });
+  const remote = await fixture({ oauth: true, publicOrigin: "https://mcp.notion.com" });
   routeDeclaredMcp(t, remote, [local.origin]);
   try {
     const host = createConnectorMcpHost();
@@ -1903,22 +1877,9 @@ test("RAC2885 stable pins survive process restart while old pending and held gen
     await host.completeMcpAuthorization(local.home, { state: remote.authorize(active.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
     const pending = await host.startMcpConnection(local.home, { serviceId: "notion", displayName: "Pending before restart", origin: callbackOrigin });
     const state = remote.authorize(pending.authorizationUrl!);
-    const caller: ActionCallContext = { actor_id: "assistant:t068-restart", runtime_session_id: "t068-restart", audience: "agent", principal: { kind: "assistant" },
-      project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
-    const client = local.host.homeActionClient();
-    const plan = await client.invoke(caller, connectorSetupAction, { service_id: "notion", method: "mcp", display_name: "Held before restart" }) as { authorization_id: string };
-    const held = await local.web.post<{ connection_id: string; authorization_url: string }>("/api/settings/connectors/methods/mcp/start",
-      { service_id: "notion", display_name: "Held before restart", setup_id: plan.authorization_id });
-    const heldState = remote.authorize(held.authorization_url);
-    heldInspection = true;
-    const completion = local.web.post<{ awaiting_intent: boolean }>("/api/settings/connectors/methods/mcp/complete",
-      { returned_url: local.origin + "/api/settings/connectors/methods/mcp/callback?state=" + heldState + "&code=valid-code" });
-    await entered.promise;
-    holdConnectorAuthorizationsForSession(local.home, caller.runtime_session_id!, caller.actor_id, "restart-latest");
-    release.resolve(); assert.equal((await completion).awaiting_intent, true); heldInspection = false;
     await local.close(); await local.host.close();
     const payload = { home: local.home, localOrigin: remote.localOrigin, active: active.connectionId, state, pending: pending.authorizationId,
-      held: plan.authorization_id, heldConnection: held.connection_id, origin: callbackOrigin, caller };
+      origin: callbackOrigin };
     const child = spawn(process.execPath, ["--import", "tsx", "--test",
       "--test-name-pattern=^RAC2885 stable pins survive process restart", fileURLToPath(import.meta.url)], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
@@ -1932,7 +1893,7 @@ test("RAC2885 stable pins survive process restart while old pending and held gen
     const [exit] = await once(child, "exit");
     assert.equal(exit, 0, Buffer.concat(output).toString("utf8") + "\n" + Buffer.concat(error).toString("utf8"));
     assert.equal(remote.stats().callCount, 0);
-  } finally { release.resolve(); restore(); await remote.close(); }
+  } finally { restore(); await remote.close(); }
 });
 
 test("RAC2878 remote configurations and complete MCP method options preserve the frozen original behavior and order", async () => {
@@ -2136,62 +2097,6 @@ test("RAC2882 a refresh retains its original source generation and cannot overwr
     assert.equal(remote.stats().tokenRequestCount, 2);
     assert.equal(remote.stats().callCount, 0);
   } finally { release.resolve(); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
-});
-
-test("RAC2882 held MCP results recheck their source at release; an unchanged result commits once", async t => {
-  for (const change of ["unchanged", "reenable", "auth"] as const) {
-    await t.test(change, async t => {
-      const restore = controlledConnectorEnvironment(), local = await openTestHome(t);
-      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-      let waiting = false;
-      const remote = await fixture({ oauth: true, publicOrigin: "https://held-source.example.test",
-        beforeList: async () => { if (waiting) { entered.resolve(); await release.promise; } } });
-      routeDeclaredMcp(t, remote, [local.origin]);
-      const method: PluginMcpMethodDeclaration = { kind: "mcp", endpoint: remote.endpoint, auth: "oauth" };
-      const definition = declaredMcpPlugin("held-source", method);
-      try {
-        const registry = await homeIntegrationRegistry(local.home); await registry.enable(definition);
-        const caller: ActionCallContext = { actor_id: "assistant:t068-held", runtime_session_id: "t068-held", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-          permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
-        const client = local.host.homeActionClient();
-        const plan = await client.invoke(caller, connectorSetupAction, { service_id: "held-source", method: "mcp", display_name: "Held source" }) as { authorization_id: string };
-        const started = await local.web.post<{ connection_id: string; authorization_url: string }>("/api/settings/connectors/methods/mcp/start",
-          { service_id: "held-source", display_name: "Held source", setup_id: plan.authorization_id });
-        const state = remote.authorize(started.authorization_url);
-        const pending = withConnectorProtocols(local.home, store => store.read<McpConfiguration>(state, local.origin)).configuration;
-        waiting = true;
-        const completion = local.web.post<{ awaiting_intent: boolean }>("/api/settings/connectors/methods/mcp/complete",
-          { returned_url: local.origin + "/api/settings/connectors/methods/mcp/callback?state=" + state + "&code=valid-code" });
-        await entered.promise;
-        holdConnectorAuthorizationsForSession(local.home, caller.runtime_session_id!, caller.actor_id, "t068-latest");
-        release.resolve(); assert.equal((await completion).awaiting_intent, true);
-        assert.equal(connectorAuthorizationStatus(local.home, plan.authorization_id)?.completion_ready, true);
-        assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
-        for (const name of ["oauth", "access", "client"]) assert.equal(connectorProtocolSecrets(local.home, pending.sessionId).get(name), null);
-        if (change !== "unchanged") {
-          await registry.disable(definition.manifest.plugin_uuid);
-          await registry.enable(declaredMcpPlugin("held-source", { ...method, ...(change === "auth" ? { auth: "either" as const } : {}) }, { version: change === "auth" ? "1.1.0" : "1.0.0" }));
-        }
-        const decision = { authorization_id: plan.authorization_id, intent_revision: "t068-latest", decision: "retain" };
-        if (change === "unchanged") {
-          const result = await client.invoke(caller, connectorSetupIntentAction, decision) as { status: string };
-          assert.equal(result.status, "connected");
-          assert.equal(withConnectorConnections(local.home, store => store.list()).length, 1);
-          await assert.rejects(client.invoke(caller, connectorSetupIntentAction, decision));
-          assert.equal(withConnectorConnections(local.home, store => store.list()).length, 1);
-        } else {
-          await assert.rejects(client.invoke(caller, connectorSetupIntentAction, decision), { code: "connector.mcp.configuration" });
-          assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
-          assert.equal(withConnectorProtocols(local.home, store => store.get(started.connection_id)), null);
-          for (const name of ["oauth", "access", "expires", "client"]) assert.equal(connectorProtocolSecrets(local.home, started.connection_id).get(name), null);
-          assert.equal(connectorAuthorizationStatus(local.home, plan.authorization_id)?.status, "failed");
-        }
-        assert.equal(connectorAuthorizationStatus(local.home, plan.authorization_id)?.completion_ready, undefined);
-        assert.equal(remote.stats().tokenRequestCount, 1);
-        assert.equal(remote.stats().callCount, 0);
-      } finally { release.resolve(); restore(); await remote.close(); }
-    });
-  }
 });
 
 test("RAC2885 fresh operations reject changed persistent source pins and never guess a missing pin", async t => {

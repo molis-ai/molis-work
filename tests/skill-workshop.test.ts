@@ -105,7 +105,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
   try {
     // A new Skill is saved as written and is in use at once (user decision 12-05, 「保存就打开」); no draft stands between.
     const first = await h.save({ scope: "project", fields: fields("周报整理") });
-    assert.deepEqual([first.plugin_id, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
+    assert.equal(first.plugin_id, SKILL_AUTHORED_PLUGIN_UUIDS.project);
     const [skill] = await h.mine();
     // The catalog names it by installation and id alone: a Skill keeps only its latest form, so no version is part of it (decision 70).
     assert.deepEqual([skill?.name, skill?.state, skill?.ref], ["周报整理", "auto",
@@ -119,7 +119,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
 
     // Saving a change is the Skill's content at once: the next read is the new body, and its known answers stay.
     const changed = await h.save({ scope: "project", skill_id: first.skill_id, fields: fields("周报整理", { body: "# 周报整理\n\n按负责人分组。" }) });
-    assert.equal(changed.skill_version, 2);
+    assert.equal(changed.skill_id, first.skill_id);
     assert.equal((await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: (await h.mine())[0]!.ref })).body, "# 周报整理\n\n按负责人分组。");
     assert.deepEqual((await h.cases(first.skill_id)).map(item => item.title), [KNOWN.title]);
 
@@ -293,7 +293,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
     await h.install(contentBundle(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }));
     const general = (await h.catalog()).find(skill => skill.pack.plugin_id === pluginId)!;
     const copy = await h.call<SkillSourceFields>(h.person, skillWorkshopActions.readSource, { scope: "project", ref: general.ref });
-    assert.deepEqual(copy.source, { install_id: general.ref.install_id, plugin_id: pluginId, skill_id: "weekly", version: 1, name: "周报" });
+    assert.deepEqual(copy.source, { install_id: general.ref.install_id, plugin_id: pluginId, skill_id: "weekly", name: "周报" });
     assert.deepEqual([skillPlaceholders(copy.fields.body), copy.replacements], [["~~project tracker"], {}]);
     assert.deepEqual(await h.mine(), [], "reading a source writes nothing");
     const replacements = { "~~project tracker": "Linear" };
@@ -301,28 +301,25 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
     const own = () => h.mine().then(rows => rows.find(row => row.ref.skill_id === saved.skill_id)!);
     assert.deepEqual((await own()).based_on, { source: copy.source });
 
-    // The source's next version: the copy stays as it is and says so; reading it brings the new version in with the copy's replacements.
+    // When the source package updates, the copy stays as it is; reading its source still replays the copy's replacements (versionless: no newer_version / default_updated nag).
     await h.install(contentBundle(publisher, { pluginId, version: "2.0.0", compatibleFrom: ["1.0.0"],
       skills: [{ id: "weekly", version: 2, name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker，再按负责人分组。\n" }] }));
-    assert.equal((await own()).based_on?.newer_version, 2);
+    assert.deepEqual((await own()).based_on, { source: copy.source });
     assert.doesNotMatch((await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: (await own()).ref })).body, /再按负责人分组/u, "the copy in use is not changed");
-    // The capability pack's version line says it as it does of an edited prompt whose default moved on (design §2.5).
-    const kit = await h.call<{ entries: Array<{ entry_id: string; version: { change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report", version: 1 }, {});
-    assert.deepEqual(kit.entries.find(item => item.entry_id.endsWith(`/${saved.skill_id}`))?.version.change, { kind: "default_updated", base_version: 1, default_version: 2 });
+    const kit = await h.call<{ entries: Array<{ entry_id: string; version: { label: string; change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report", version: 1 }, {});
+    const reported = kit.entries.find(item => item.entry_id.endsWith(`/${saved.skill_id}`));
+    assert.equal(reported?.version.label, "");
+    assert.equal(reported?.version.change, undefined);
     const incoming = await h.call<SkillSourceFields>(h.person, skillWorkshopActions.readSource, { scope: "project", skill_id: saved.skill_id });
     assert.match(incoming.fields.body, /记进 Linear，再按负责人分组/u);
-    assert.deepEqual([incoming.source.version, incoming.replacements], [2, replacements]);
-    assert.equal((await own()).based_on?.newer_version, 2, "reading the newer version records nothing");
+    assert.deepEqual(incoming.replacements, replacements);
     await assert.rejects(h.call(h.person, skillWorkshopActions.readSource, { scope: "project", skill_id: saved.skill_id, ref: general.ref }), refused("skills.authored_invalid"));
     await assert.rejects(h.call(h.person, skillWorkshopActions.readSource, { scope: "project" }), refused("skills.authored_invalid"));
 
-    // Left: not told again until a newer version comes. Brought in: saving with the new source records it as seen.
-    assert.deepEqual(await h.call(h.person, skillWorkshopActions.dismissSource, { scope: "project", skill_id: saved.skill_id, source_version: 2 }), { skill_id: saved.skill_id, seen_version: 2 });
-    assert.equal((await own()).based_on?.newer_version, undefined, "left, it is not told again until a newer version comes");
-    await assert.rejects(h.call(h.person, skillWorkshopActions.dismissSource, { scope: "project", skill_id: "nope", source_version: 2 }), refused("skills.authored_unknown"));
     const brought = await h.save({ scope: "project", skill_id: saved.skill_id, fields: incoming.fields, lineage: { source: incoming.source, replacements: incoming.replacements } });
-    assert.equal(brought.skill_version, 2);
+    assert.equal(brought.skill_id, saved.skill_id);
     assert.deepEqual((await own()).based_on, { source: incoming.source });
+    assert.match((await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: (await own()).ref })).body, /记进 Linear，再按负责人分组/u);
 
     // Removing the copy forgets its source and its known answers.
     await h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: saved.skill_id, ...KNOWN });

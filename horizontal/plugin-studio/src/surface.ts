@@ -12,7 +12,6 @@ export const studioSurface: HostSurfaceRegistration = {
     order: 1,
     contributions: [builderUiContribution],
     stylesheet: AGENT_STUDIO_STYLES,
-    stylesheetPrefixes: ["as-", "pb-"],
     clientFactory: AGENT_STUDIO_CLIENT_FACTORY_SCRIPT,
   },
 };

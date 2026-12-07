@@ -29,7 +29,6 @@ import { sendUnhandledWebError, authorizeLocalWebRequest, finalizeLocalMutation,
 import { readErrorWord } from "./ui-error-words.js";
 import { platformPartUrl } from "./platform-part-routes.js";
 import type { MolisWorkWebViewCache } from "./web-view.js";
-import { startDemoSeed } from "./demo-seed.js";
 import { activePtyCount, attachMolisWorkPtySocket } from "./pty-socket.js";
 import { bindPluginTerminalHost } from "./plugin-terminal-service.js";
 import { htmlLang, isWebLocale, localeSetCookie, resolveWebLocale, runWithLocale, safeNextPath } from "./web-locale.js";
@@ -169,7 +168,6 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const sessions = serverOptions.webSessions ?? new WebSessions(storageHome);
     const mutationKeys = new Map<string, LocalMutationState>();
     const webViewCache: MolisWorkWebViewCache = new Map();
-    const demoSeeding = startDemoSeed(fixture);
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const { im, browserHost, sites, computer, projectExists, activeScheduleCount } = createWebStorageResources({
@@ -193,7 +191,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       // A platform part's address (`/api/platform/shelf/…`) is routed as its id inside; the inner spelling from outside is no address (null).
       const routed = platformPartUrl(requested);
       const url = routed ?? requested;
-      try { await demoSeeding;
+      try {
         // Every route (locale switch included) answers only a request addressed to this machine by a loopback name, and none can be framed by another origin (S-02, S-21).
         if (refuseForeignRequest(request, response)) return;
         if (routed === null) {

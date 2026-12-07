@@ -25,7 +25,6 @@ const WORKSPACE_MANIFESTS = [
 const ROOT_BUILD_INPUTS = [
   "src",
   "apps/desktop/launchers",
-  "packages/system-skills",
   "plugins/content",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",

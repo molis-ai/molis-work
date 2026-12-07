@@ -61,7 +61,6 @@ export const scheduleManifest: PluginManifest = {
     { route_id: "schedule.task.enabled", method: "POST", path: "/tasks/:task_id/enabled", permission: "schedule:write" },
     { route_id: "schedule.task.open", method: "POST", path: "/tasks/:task_id/open", permission: "schedule:write" },
     { route_id: "schedule.job.enabled", method: "POST", path: "/jobs/:job_id/enabled", permission: "schedule:write" },
-    { route_id: "schedule.reminder.recover", method: "POST", path: "/jobs/:job_id/recover-reminder", permission: "schedule:write" },
     { route_id: "schedule.reminder.reschedule", method: "POST", path: "/jobs/:job_id/reschedule-reminder", permission: "schedule:write" },
     { route_id: "schedule.reminder.delete", method: "POST", path: "/jobs/:job_id/delete-reminder", permission: "schedule:write" },
     { route_id: "schedule.operation.recover", method: "POST", path: "/operations/:operation_id/recover", permission: "schedule:write" },
@@ -88,6 +87,8 @@ export const scheduleManifest: PluginManifest = {
     },
     // The stage's own read of one page (`host.view.readDocument({ input })`), with the parameters its `stage_data` names.
     page_routes: [{ route_id: "schedule-stage", path: "/api/stage/schedule", query: SCHEDULE_PAGE_INPUTS }],
+    style_features: ["detail-reading"],
+    search_row: { selector: "[data-schedule-row][data-schedule-task-id]", id_dataset: "scheduleTaskId" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", hue: "yellow", order: 35, group: "advance",

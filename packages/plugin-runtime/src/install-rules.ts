@@ -194,7 +194,7 @@ export function replacementRecord(stopped: PluginInstanceRecord, target: PluginM
   deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
 }): PluginInstanceRecord {
   return {
-    ...stopped, publisher_id: target.publisher.publisher_id, manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...stopped, publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }
@@ -236,7 +236,7 @@ export function recordToFollow(current: PluginInstanceRecord | null, manifest: P
  */
 export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string): PluginInstanceRecord {
   if (current.deployment !== deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-  return { ...current, publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, selected_entrypoint: entrypoint,
+  return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: digest, selected_entrypoint: entrypoint,
     grants: hostBuildGrants(manifest), updated_at: at };
 }
 

@@ -1,5 +1,5 @@
 import { required } from "./dom.js";
-import type { OperationReview, ReminderReview, ScheduleHost, Translate } from "./types.js";
+import type { OperationReview, ScheduleHost, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -13,17 +13,12 @@ export interface SchedulePage {
   readonly pane: HTMLElement;
   readonly form: HTMLFormElement;
   readonly errorEl: HTMLElement;
-  readonly recoveryDialog: HTMLDialogElement;
-  readonly recoveryForm: HTMLFormElement;
-  readonly recoveryError: HTMLElement;
   readonly operationDialog: HTMLDialogElement;
   readonly operationForm: HTMLFormElement;
   /** The task the dialog edits ("" while it makes a new one). */
   editingTaskId: string;
   /** A write of the dialog is on its way: nothing in it can be used or closed. */
   creating: boolean;
-  recovery: ReminderReview | null;
-  recovering: boolean;
   operationReview: OperationReview | null;
   operationBusy: boolean;
   /** Number of in-flight row/detail writes or manual detail refreshes. */
@@ -47,11 +42,8 @@ export function createPage(host: ScheduleHost): SchedulePage | null {
     pane: required(workbench, "[data-schedule-create-pane]"),
     form: required<HTMLFormElement>(workbench, "[data-schedule-create-form]"),
     errorEl: required(workbench, "[data-schedule-create-error]"),
-    recoveryDialog: required<HTMLDialogElement>(workbench, "[data-schedule-recovery-dialog]"),
-    recoveryForm: required<HTMLFormElement>(workbench, "[data-schedule-recovery-form]"),
-    recoveryError: required(workbench, "[data-schedule-recovery-error]"),
     operationDialog: required<HTMLDialogElement>(workbench, "[data-schedule-operation-dialog]"),
     operationForm: required<HTMLFormElement>(workbench, "[data-schedule-operation-form]"),
-    editingTaskId: "", creating: false, recovery: null, recovering: false, operationReview: null, operationBusy: false, changing: 0, hinting: 0, refreshing: 0, extended: false, latestRefresh: null,
+    editingTaskId: "", creating: false, operationReview: null, operationBusy: false, changing: 0, hinting: 0, refreshing: 0, extended: false, latestRefresh: null,
   };
 }

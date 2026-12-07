@@ -39,8 +39,6 @@ export interface AgentDelegationOperationScope {
 export interface AgentActionDelegationScope {
   readonly kind: "action-objects";
   readonly action: ExactActionReference;
-  readonly declaration_digest: string;
-  readonly provider_installation_generation: string;
   readonly operations: readonly AgentDelegationOperationScope[];
 }
 
@@ -48,7 +46,7 @@ export interface AgentActionDelegationScope {
 export type AgentExactDelegationScope = {
   readonly input_json: string;
 } & (
-  | { readonly kind: "action-exact"; readonly action: ExactActionReference; readonly declaration_digest: string; readonly provider_installation_generation: string }
+  | { readonly kind: "action-exact"; readonly action: ExactActionReference }
   | { readonly kind: "mcp-exact"; readonly source_id: string; readonly connection_identity: string; readonly tool: string; readonly tool_digest: string }
   | { readonly kind: "command-exact"; readonly workspace_id: string; readonly workspace_path: string }
 );

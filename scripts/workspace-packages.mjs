@@ -142,6 +142,7 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-artifacts",
+      "@molis-ai/molis-work-module-projects",
       "@molis-ai/molis-work-ui-host",
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",
@@ -579,6 +580,19 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
+  entry("tooling/design-board", "@molis-ai/molis-work-contracts/platform/ui", {
+    maturity: "production",
+    capabilities: [
+      "design-board.catalog.v1"
+    ],
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-design-system",
+      "@molis-ai/molis-work-module-shelf",
+      "@molis-ai/molis-work-plugin-coding",
+      "@molis-ai/molis-work-plugin-diff",
+      "@molis-ai/molis-work-plugin-sdk"
+    ]
+  }),
   ...NATIVE_PLUGIN_ENTRIES.map(({ registration: _registration, ...entry }) => entry),
 ];
 
@@ -590,6 +604,7 @@ export const WORKSPACE_GLOBS = [
   "plugins/native/*",
   "plugins/official-integrations/*",
   "tooling/plugin-cli",
+  "tooling/design-board",
 ];
 
 const CONTRACT_SUBPATHS = [

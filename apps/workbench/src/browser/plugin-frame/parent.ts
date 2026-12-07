@@ -36,6 +36,7 @@ import { pageWorkspaces } from "./workspaces.js";
 import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
 import { pageProjectReview } from "./project-review.js";
 import { pageOpenRecords } from "./open-record.js";
+import { createFrameInteractionGate, type FrameGestureCheck } from "./interaction-credential.js";
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
 import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
@@ -167,13 +168,13 @@ function readShellPluginTitles(): Readonly<Record<string, string>> {
  * explicitly declared in this plugin's own `ui.page_routes`. Otherwise an object link opens in the workbench and a settings
  * address opens its settings (returns.ts); any other address changes nothing.
  */
-function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, pageRoutes?: readonly string[]): void {
+function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
   const objectLink = url.pathname === prefix + "/" && /^[a-z][a-z0-9-]{0,100}$/u.test(url.searchParams.get("openPlugin") ?? "")
     && [...url.searchParams.keys()].every(key => ["openPlugin", "openItem", "openTitle", "openVersion"].includes(key));
   if (url.origin !== location.origin) {
-    if (!navigator.userActivation?.isActive) return;
+    if (!consumeGesture(message.credential)) return;
     if (url.protocol === "https:" || url.protocol === "http:") {
       const external = globalThis.molisWorkOpenExternalUrl;
       if (typeof external === "function") void Promise.resolve(external(url.href)).catch(() => undefined);
@@ -213,13 +214,13 @@ function claimShellRefresh(storageScope: string, alreadyRefreshed: boolean): boo
 }
 
 /** An installed surface may have appeared since this shell loaded. The server rebuilds the current project's catalog. */
-function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimReload: () => boolean, view?: unknown, panel?: unknown): void {
+function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimReload: () => boolean, consumeGesture: FrameGestureCheck, credential?: unknown, view?: unknown, panel?: unknown): void {
   if (typeof surface !== "string" || !/^[a-z][a-z0-9-]{0,100}$/u.test(surface)) return;
   if (host.openPlugin && document.querySelector('[data-work-surface="' + CSS.escape(surface) + '"]')) {
     host.openPlugin(surface, typeof view === "string" && view.length <= 1000 ? view : undefined, typeof panel === "string" && panel.length <= 100 ? panel : undefined);
     return;
   }
-  if (!navigator.userActivation?.isActive) return;
+  if (!consumeGesture(credential)) return;
   let shell: Window = window;
   if (host.side) {
     try {
@@ -272,7 +273,7 @@ export function sanitizeFrameToastOptions(opt: unknown): boolean | { tone?: "def
 }
 
 /** D0124/D0335: one typed UI boundary, after the live/visible frame check. */
-function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope): void {
+function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope, consumeGesture: FrameGestureCheck): void {
   const args = message.args;
   if (!Array.isArray(args) || args.length > 4) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
@@ -295,7 +296,7 @@ function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { t
   } else if (message.name === "openPlugin") {
     if ((args[1] === undefined || text(args[1])) && (args[2] === undefined || text(args[2], 100))) {
       if (paneId) host.focusPane?.(paneId);
-      openPlugin(host, args[0], prefix, claimReload, args[1], args[2]);
+      openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
     if (!text(args[0], 101) || !/^[a-z][a-z0-9-]{0,100}$/u.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
@@ -315,8 +316,10 @@ function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { t
       document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: pack.id, itemId: args[0] } }));
     }
   } else if (message.name === "recordSelected") {
-    if (args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
-      document.dispatchEvent(new CustomEvent("molis-work:record-selected", { detail: { plugin: pack.id, itemId: args[0], title: args[1] } }));
+    if (scope.visible && args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
+      document.dispatchEvent(new CustomEvent("molis-work:record-selected", {
+        detail: { plugin: pack.id, itemId: args[0], title: args[1], paneId, paneTab: root.dataset.paneTab },
+      }));
     }
   } else if (message.name === "setTitle") {
     if (args.length === 1 && text(args[0], 300) && args[0] && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
@@ -527,12 +530,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   let childReady = false;
   const drafts = pageDrafts(port, scope, storagePrefix), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
-  const makeIntake = pageIntake(scope, frame, root);
-  const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route);
-  const presentation = pagePresentation(scope, frame, root, pack, grant.page_id);
+  const interactionGate = createFrameInteractionGate({ frame, port, scope });
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
+  const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
+  const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const modal = pageModal(scope, frame);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route);
-  const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "");
+  const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
@@ -597,13 +601,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     readyReject(error);
   };
   const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
-  const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text);
-  const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true));
-  const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id);
+  const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
+  const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
+  const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
   const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
   const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
-  const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible);
+  const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
     grant.page_id, route, task);
   port.onmessage = (event: MessageEvent<FrameUp>) => {
@@ -620,6 +624,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
     if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
+    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret); return; }
     if (message.type === "shelf-settings-invoke") {
       if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
         const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;
@@ -686,7 +691,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "workspace") { void workspaces(message); return; }
-    if (message.type === "open-record-result") { openRecord(message); return; }
+    if (message.type === "open-record-result" || message.type === "locate-text-result") { openRecord(message); return; }
     if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { void embed(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { connectionNeed(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") {
@@ -742,7 +747,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       })();
       return;
     }
-    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message); return; }
+    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, interactionGate.consume); return; }
     if (message.type === "native-file-pick") { void pickFile(message); return; } else if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { pickMaterials(message); return; }
     if (message.type === "skill-pick") { pickSkill(message); return; }
@@ -837,7 +842,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
       return;
     }
-    if (message.type === "copy") { void copyFromPage(port, message); return; }
+    if (message.type === "copy") { void copyFromPage(port, message, interactionGate.consume); return; }
     // A plugin's words are said by this page's one announcer, and only while its view is in sight (S-47); an empty line says
     // nothing, and how often is held by the announcer's own queue.
     if (message.type === "announce") {
@@ -848,11 +853,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     try {
       if (message.type === "page-message") receiveMessage(message.message);
       else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
-        if (!scope.visible || frame.hidden || !navigator.userActivation?.isActive) return;
+        if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
         downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
       }
       else if (message.type === "print" && typeof message.html === "string") {
-        if (!scope.visible || frame.hidden || !navigator.userActivation?.isActive) return;
+        if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
         printPageDocument(message.html, scope);
       }
       else if (message.type === "ready") {
@@ -868,10 +873,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       }
       else if (message.type === "failed") fail(new Error(message.message));
       else if (message.type === "ui") {
-        frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope);
+        frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
       } else if (message.type === "link") {
         if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
-        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), pack.pageRoutes);
+        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pack.pageRoutes);
       }
       else if (message.type === "context") {
         if (typeof message.value === "string" && message.value.length < 32000) {
@@ -926,6 +931,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
     ...(staticFrame ? { static: true } : {}),
+    interactionClaimSecret: interactionGate.claimSecret,
     mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(), search: root.dataset.paneSearch || location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),

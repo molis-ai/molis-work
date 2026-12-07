@@ -5,7 +5,6 @@ import { withConnectorConnections, type ConnectorConnectionStore } from "./conne
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { connectionChanged } from "./connection-change-events.js";
 import { connectionTenantOrigin, serviceTenant } from "./connector-request-credentials.js";
-import type { OAuthServiceOwner } from "./integration-registry.js";
 import type { McpSourceCheck, McpSourceSnapshot } from "./connector-mcp-configuration.js";
 import type { McpConfiguration } from "./connector-mcp.js";
 import { requiresMcpDeclaration } from "./connector-mcp-endpoint.js";
@@ -16,9 +15,7 @@ type Target = { connectionId: string; expectedRevision?: string };
 export type ConnectorActivation =
   /** `declarer`: the package that declared the service when this was prepared, which a new connection is pinned to (T-134). */
   | { kind: "token"; input: Input<"createToken">; target?: Target; declarer?: ConnectorConnectionDeclarer }
-  | { kind: "oauth"; input: Input<"upsertOAuth">; target: Target; credentials: Record<string, string | null>; protocol?: ConnectorProtocolConfiguration;
-    /** The generic flow's pins (W5-11 §3.2), judged again before a held result takes effect; never saved with the connection. */
-    declaration?: { plugin: Omit<OAuthServiceOwner, "method" | "word">; fingerprint: string } }
+  | { kind: "oauth"; input: Input<"upsertOAuth">; target: Target; credentials: Record<string, string | null>; protocol?: ConnectorProtocolConfiguration }
   | { kind: "mcp"; input: Input<"saveProtocol">; target: Target; credentials: Record<string, string | null>; protocol: ConnectorProtocolConfiguration;
     declaration?: McpSourceSnapshot }
   | { kind: "cli"; input: Omit<Input<"saveCli">, "expectedRevisions">; revisions: Array<[string, string]>; binary: string; fingerprint: string };

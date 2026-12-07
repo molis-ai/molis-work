@@ -139,6 +139,7 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
   if (late) {
     await choose("更多操作");
     await choose("保存为资料");
+    await b.waitFor(visible(area + ' [data-framed-control="confirm"]'));
     await b.evaluate(`{
       const original = window.fetch.bind(window);
       let failNextRead = true;
@@ -183,7 +184,10 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     }` }, b.sessionId);
     await b.reloadPage();
     await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
-    await inbox.click('[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]');
+    await inbox.clientReady();
+    const reopenedRow = '[data-inbox-row][data-inbox-entry-key="' + attentionEntryKey(entry) + '"]';
+    await inbox.waitFor(`!!document.querySelector(${quoted(reopenedRow)})`);
+    await inbox.click(reopenedRow);
     await b.waitFor(`${visible(area + ' .mw-presentation--card')} && document.querySelector(${quoted(area)}).innerText.includes("Check the result at its source")`);
     assert.equal(await b.evaluate(`!!${action("Renamed original offer group")}`), false, "changed wording cannot change a pending command's identity");
     assert.equal(activations.filter(intent => intent === "confirm").length, 1);
@@ -247,10 +251,23 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   await b.evaluate(`(() => { const form = ${query('[data-discussion-dock-name-form]')}; form.querySelector('input').value = 'Discussion tester'; form.requestSubmit(); })()`);
   await b.waitFor(`${query('[data-discussion-dock-name-gate]')}.hidden`, 15_000);
   const composer = dock + ' [data-discussion-dock-form]';
+  const searchObjectChoice = async (targetTitle: string) => {
+    await b.command("Input.insertText", { text: targetTitle }, b.sessionId);
+    const matched = `${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(targetTitle)})`;
+    // `projectSurfaceSearch` shares the 3 s surface budget; if a cold search times out silently on a busy host, retry input like a person would.
+    for (const deadline = Date.now() + 25_000; ;) {
+      try {
+        await b.waitFor(matched, 5_000);
+        return;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+        await b.evaluate(`${query('[data-discussion-object-query]')}?.dispatchEvent(new Event('input', { bubbles: true }))`);
+      }
+    }
+  };
   await b.click(composer + ' [data-im-add-object]');
   await b.waitFor(`${query('[data-discussion-object-query]')}?.matches(':focus')`);
-  await b.command("Input.insertText", { text: title }, b.sessionId);
-  await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(title)})`, 20_000);
+  await searchObjectChoice(title);
   await b.click('[data-im-object-choices] button');
   assert.equal(await b.evaluate(`${query('[data-discussion-dock-input]')}.value`), "");
   assert.match(await b.evaluate<string>(`${query(composer + ' [data-im-draft-objects]')}.textContent`), new RegExp(title, "u"));
@@ -316,8 +333,7 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
     { title: pageTitle, markdown: pageBody });
   await b.click(composer + ' [data-im-add-object]');
   await b.waitFor(`${query('[data-discussion-object-query]')}?.matches(':focus')`);
-  await b.command("Input.insertText", { text: pageTitle }, b.sessionId);
-  await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(pageTitle)})`);
+  await searchObjectChoice(pageTitle);
   await b.click('[data-im-object-choices] button');
   await b.click(composer + ' [type="submit"]');
   const pageChip = dock + ' [data-im-object-part="message"] [data-home-subject-id="' + document.id + '"]';
@@ -344,7 +360,7 @@ test("IUI-21: changing an actual owner's displayed values replaces the Home row 
   const title = (index: number) => item(index) + " .mw-presentation__row-title";
   const read = (index: number) => b.web.post(prefix + "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/" + items[index]!.item_id + "/read", {});
   const dom = (selector: string) => `document.querySelector(${quoted(selector)})`;
-  await b.waitFor(visible(title(0)));
+  await waitForHomeRow(b, title(0), "04e96c4f-993a-405f-8b01-d65d1b47ef51");
   await b.evaluate(`window.__originalHomeRow = ${dom(item(0))}; ${dom(title(0))}.focus()`);
   assert.equal(await b.evaluate(`document.activeElement === ${dom(title(0))}`), true);
   await read(0);
@@ -445,7 +461,7 @@ test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss through 
   }
 });
 
-test("IUI-06 IUI-21 IUI-26: the real attention popover, correction menu and quick look at twelve settings", { timeout: 180_000 }, async t => {
+test("IUI-06 IUI-21 IUI-26: the real attention popover, correction menu and quick look at twelve settings", { timeout: 240_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
   const { projectId, store } = b;

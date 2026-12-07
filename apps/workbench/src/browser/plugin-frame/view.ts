@@ -39,7 +39,10 @@ export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePa
         if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { answer(true); stop(); return; }
       } catch { /* Only a valid object identity marks the requested record open. */ }
       if (claimed) return;
-      const element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(element => element.dataset[row!.idDataset] === itemId);
+      let element: HTMLElement | undefined;
+      try {
+        element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(candidate => candidate.dataset[row!.idDataset] === itemId);
+      } catch { return; }
       if (element) { answer(true); stop(); element.click(); }
     }
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-assistant-context"] });
@@ -128,7 +131,7 @@ async function readStageDocument(path: string, language: string, current: () => 
   throw new Error("View unavailable");
 }
 
-/** A parameterized page remains bound to the same owner and language before and after the read. */
+/** A parameterized page checks its grant before reading the stage fragment and re-verifies owner & language once after. */
 export async function readInputPageDocument(root: HTMLElement, route: (path: string) => string, pageId: string,
   input: Readonly<Record<string, string>>, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
   if (!root.dataset.pluginProducer || !root.dataset.pluginClient || !validStageInput(input)) throw new Error("View unavailable");
@@ -137,7 +140,7 @@ export async function readInputPageDocument(root: HTMLElement, route: (path: str
     scope?.assertCurrent(signal);
     if (!root.isConnected || signal?.aborted) throw new Error("View unavailable");
   };
-  await readOwnPageDocument(root, route, pageId, scope, signal);
+  await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
   current();
   const path = route("/api/stage/" + encodeURIComponent(root.dataset.pluginClient)) + "?" + new URLSearchParams(input);
   const html = await readStageDocument(path, language, current, scope, signal);

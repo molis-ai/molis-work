@@ -34,7 +34,8 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
   let server: Server | undefined;
   try {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: envHome });
-    const { project } = await catalog.ensureDemoProject({ actor_id: "env-home-test", user_confirmed: true });
+    const project = await catalog.createProject({ display_name: "Env Home Test", actor_id: "env-home-test" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "env-home-test" });
     catalog.close();
     const start = async () => {
       server = createMolisWorkWebServer();

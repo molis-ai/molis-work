@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { renderArtifacts } from "./artifacts.js";
-import { refreshState } from "./configuration.js";
+import { noteCreatedSession, refreshState } from "./configuration.js";
 import { controls } from "./controls.js";
 import { renderDirectory } from "./directory.js";
 import { renderGoalFace } from "./goals.js";
@@ -136,8 +136,11 @@ export async function create(page: Page) {
   // No title: the session keeps the server's own untitled marker (`DEFAULT_SESSION_TITLE`, the same original value the first round
   // replaces), so nothing translated is ever stored and the title can be read in whichever language comes next.
   const session = reuse || (await api<{ session: SessionRecord }>(page, "/sessions", "POST")).session;
-  if (!reuse && s.stateLoaded && !s.state.sessions.some(item => item.session_id === session.session_id)) {
-    s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
+  if (!reuse) {
+    noteCreatedSession(page, session);
+    if (s.stateLoaded && !s.state.sessions.some(item => item.session_id === session.session_id)) {
+      s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
+    }
   }
   host.openItem("coding", session.session_id, sessionTitle(session.title));
   await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);

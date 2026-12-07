@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { hasConnectorsStore, readConnectorsStore, withConnectorsStore } from "./connectors-store.js";
 import { defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, readConnectorAuthorizationCompletion } from "./connector-authorization-presentation.js";
+import { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
 import { invalidateConnectorRequests } from "./connector-lifecycle.js";
 import type { LocalMcpSetup } from "./connector-local-mcp-plan.js";
 import type { LocalMcpLaunch } from "./connector-local-mcp.js";
@@ -114,14 +114,11 @@ export function pendingConnectorAuthorizationsForSession(home: string, sessionId
 }
 export function connectorAuthorizationStatus(home: string, id: string, now = Date.now()) {
   return readConnectorsStore(home, null, db => {
-    const row = db.prepare("SELECT id, connection_id, service_id, status, expires_at, setup_json, initiator_json FROM connector_authorization_results WHERE id=?").get(id) as
-      { id: string; connection_id: string; service_id: string; status: ConnectorAuthorizationState; expires_at: number; setup_json: string | null; initiator_json: string | null } | undefined;
+    const row = db.prepare("SELECT id, connection_id, service_id, status, expires_at, setup_json FROM connector_authorization_results WHERE id=?").get(id) as
+      { id: string; connection_id: string; service_id: string; status: ConnectorAuthorizationState; expires_at: number; setup_json: string | null } | undefined;
     if (!row) return null;
-    const { setup_json, initiator_json, ...view } = row;
-    const intent = initiator_json ? JSON.parse(initiator_json) as { intent_revision?: string; commit_held?: boolean } : {};
+    const { setup_json, ...view } = row;
     return { ...view, status: now > row.expires_at && (["prepared", "pending"].includes(row.status) || row.status === "failed" && failedCli(setup_json)) ? "expired" as const : row.status,
-      ...(readConnectorAuthorizationCompletion(home, id) ? { completion_ready: true } : {}),
-      ...(intent.intent_revision ? { intent_revision: intent.intent_revision, commit_held: intent.commit_held === true } : {}),
       ...(setup_json ? { setup: JSON.parse(setup_json) as ConnectorSetupPlan } : {}) };
   });
 }
@@ -183,26 +180,6 @@ export function assertConnectorSetup(home: string, id: string, actual: Pick<Conn
     }
   }
   return request.setup;
-}
-
-/** The callback knows only its one-use state. It cannot select a work or bypass that request's current intent. */
-export function connectorAuthorizationForState(home: string, state: string) {
-  const row = readConnectorsStore(home, undefined, db => db.prepare("SELECT id FROM connector_authorization_results WHERE state_hash=?").get(hash(state))) as { id: string } | undefined;
-  return row ? connectorAuthorizationStatus(home, row.id) : null;
-}
-
-/** A new human message parks commits, without deciding whether the connection is still wanted. */
-export function holdConnectorAuthorizationsForSession(home: string, sessionId: string, actorId: string, revision: string): void {
-  const { changes } = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET initiator_json=json_set(initiator_json,'$.intent_revision',?,'$.commit_held',json('true')) WHERE json_extract(initiator_json,'$.runtime_session_id')=? AND json_extract(initiator_json,'$.actor_id')=? AND status IN ('prepared','pending')")
-    .run(revision, sessionId, actorId));
-  told(home, changes);
-}
-
-export function releaseConnectorAuthorizationIntent(home: string, id: string, revision: string): void {
-  const changed = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET initiator_json=json_set(initiator_json,'$.commit_held',json('false')) WHERE id=? AND json_extract(initiator_json,'$.intent_revision')=? AND status IN ('prepared','pending') AND expires_at>=?")
-    .run(id, revision, Date.now()));
-  if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入要求已变化或请求已结束，请读取最新状态");
-  told(home, changed.changes);
 }
 
 /** The client stays on the person's machine, so a failed CLI check (usually a missing sign-in) reopens the same request for a retry,

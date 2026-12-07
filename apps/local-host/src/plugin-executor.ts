@@ -17,7 +17,6 @@ import { removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 import { readHolders, type InstallHolders } from "./plugin-holders.js";
-import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
 
@@ -114,8 +113,7 @@ export class PluginHostExecutor implements PluginExecutor {
     // One read of who still has it installed, for every decision this uninstall makes: what it kept, it said, and nothing later takes it (B27-UN-02).
     const holders = this.holders(record.install_id);
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
-    // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
-    if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
+    // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
     // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
     if (!record.retain_private_data) {
       if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);

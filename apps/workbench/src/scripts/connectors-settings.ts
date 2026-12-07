@@ -151,7 +151,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         page.replaced?.(box, next);
         box.replaceWith(next); bind(next, page);
       };
-      const completed = (result, service, message, replaces) => reload(service, result.awaiting_intent ? undefined : { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
+      const completed = (result, service, message, replaces) => reload(service, { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
       const resultFor = area => area.querySelector('[data-protocol-result]');
       const perform = async (button, result, run, undo) => { busy(button, true); try { await run(); } catch(error) { undo?.(); fail(result, error); } finally { busy(button, false); } };
       const action = (selector, scope, result, run) => click(selector, button => { const area = button.closest(scope); return perform(button, area.querySelector(result), () => run(area, button)); });
@@ -217,7 +217,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         };
         const monitor = createAuthorizationMonitor({
           read: async () => {
-            try { const state = await api('authorizations/' + encodeURIComponent(authorizationId), undefined, 'GET'); if (state.commit_held) output(box.querySelector('[data-connector-feedback]'), globalThis.t.text("workbench.connectors-settings.latest-request-being-checked-before-connection-saved-continue")); return state.status; } catch (error) { if (error.status === 404) return 'expired'; throw error; }
+            try { const state = await api('authorizations/' + encodeURIComponent(authorizationId), undefined, 'GET'); return state.status; } catch (error) { if (error.status === 404) return 'expired'; throw error; }
           },
           connected: async () => { busy(start, false); step(area, 'login', 1, 'running'); await reload(service, notice); settled(); },
           ended: status => {
@@ -372,7 +372,6 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
             restoreState(item); step(form, 'key', 1, error.code === 'connector.check.rate_limited' ? 'hold' : 'failed'); return;
           }
           form.querySelectorAll('input').forEach(input => { input.value = ''; });
-          if (saved.awaiting_intent) { await reload(service); return; }
           form.dataset.savedConnection = saved.connection.connection_id;
           step(form, 'key', 2, 'done');
           await reload(service, { id: saved.connection.connection_id, message: globalThis.t.text(saved.verification ? "workbench.connectors-settings.key-checked-saved"

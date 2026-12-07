@@ -11,9 +11,12 @@ import { wireCatalogLanguage } from "./catalog-language.js";
 import { wireCatalogDisplay } from "./catalog-display.js";
 import { wireCatalogStage } from "./catalog-stage.js";
 import { wireCatalogBudget } from "./catalog-budget.js";
+import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
+type OnDemandHelpApi = { register(topic: string, resolver: () => unknown): void; unregister(topic: string): void };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Craft }).molisCraft;
+const onDemandHelp = () => (globalThis as typeof globalThis & { molisOnDemandHelp?: OnDemandHelpApi }).molisOnDemandHelp;
 const all = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<T>(selector)];
 const one = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document) => scope.querySelector<T>(selector);
 const restart = (element: Element | null | undefined, className: string) => {
@@ -375,11 +378,11 @@ function wireCatalogOnDemandHelp(): void {
     failMode = !failMode;
     failToggle.setAttribute("aria-pressed", String(failMode));
     if (failMode) {
-      globalThis.molisOnDemandHelp?.register("specimen-page", () => {
+      onDemandHelp()?.register("specimen-page", () => {
         throw new Error("simulated");
       });
     } else {
-      globalThis.molisOnDemandHelp?.unregister("specimen-page");
+      onDemandHelp()?.unregister("specimen-page");
     }
   });
   document.addEventListener("molis:help-retry", (event) => {
@@ -387,7 +390,7 @@ function wireCatalogOnDemandHelp(): void {
     if (detail?.topic !== "specimen-page") return;
     failMode = false;
     failToggle?.setAttribute("aria-pressed", "false");
-    globalThis.molisOnDemandHelp?.unregister("specimen-page");
+    onDemandHelp()?.unregister("specimen-page");
   });
   resetTip?.addEventListener("click", () => {
     try {

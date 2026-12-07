@@ -123,7 +123,6 @@ const PAGE_STYLES = `
 .sk-diff { max-height: 520px; overflow: auto; border-radius: var(--r-card, 12px); }
 /* The settings content keeps 48px under its last line (styles/project-settings-page.ts); the bar sits over it, flush with the edge. */
 .sk-work__bar { position: sticky; bottom: -48px; z-index: 2; display: grid; gap: 10px; padding-bottom: 12px; background: var(--paper); }
-.sk-upstream { display: grid; gap: 10px; min-width: 0; }
 .kit-prompt-form { display: grid; gap: 10px; }
 @container sk-work (max-width: 860px) {
   .sk-narrow-tabs { display: block; }

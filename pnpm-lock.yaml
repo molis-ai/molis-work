@@ -224,6 +224,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.31.0
         version: 1.31.0(zod@4.4.3)
+      '@molis-ai/molis-work-design-board':
+        specifier: workspace:*
+        version: link:tooling/design-board
       '@molis-ai/molis-work-module-local-collab':
         specifier: workspace:*
         version: link:modules/local-collab
@@ -499,6 +502,9 @@ importers:
         specifier: ^8.21.3
         version: 8.21.3
     devDependencies:
+      '@molis-ai/molis-work-design-board':
+        specifier: workspace:*
+        version: link:../../tooling/design-board
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.1
@@ -536,6 +542,9 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:../../modules/artifacts
+      '@molis-ai/molis-work-module-projects':
+        specifier: workspace:*
+        version: link:../../modules/projects
       '@molis-ai/molis-work-module-shelf':
         specifier: workspace:*
         version: link:../../modules/shelf
@@ -614,6 +623,10 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
+    devDependencies:
+      '@molis-ai/molis-work-design-board':
+        specifier: workspace:*
+        version: link:../../tooling/design-board
 
   horizontal/account:
     dependencies:
@@ -1341,6 +1354,27 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../../packages/plugin-sdk
+
+  tooling/design-board:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-design-system':
+        specifier: workspace:*
+        version: link:../../packages/design-system
+      '@molis-ai/molis-work-module-shelf':
+        specifier: workspace:*
+        version: link:../../modules/shelf
+      '@molis-ai/molis-work-plugin-coding':
+        specifier: workspace:*
+        version: link:../../plugins/native/coding
+      '@molis-ai/molis-work-plugin-diff':
+        specifier: workspace:*
+        version: link:../../plugins/native/diff
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
 
   tooling/plugin-cli:
     dependencies:

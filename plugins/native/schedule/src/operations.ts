@@ -16,14 +16,14 @@ export interface ScheduledOperationInput {
   operation: string; at: string; repeat?: "none" | "daily" | "weekly"; input?: JsonValue; inbox?: boolean;
 }
 export interface ScheduledOperationInstallation {
-  installationId: string; generation: string; title: string;
+  installationId: string; title: string;
   operations: readonly { id: string; description?: string }[];
 }
 export interface ScheduledOperation {
-  id: string; projectId: string; pluginId: string; installationId: string | null; installationGeneration: string | null;
+  id: string; projectId: string; pluginId: string; installationId: string | null;
   pluginTitle: string; operationId: string; operationTitle: string; input: JsonValue; inbox: boolean; link: string;
   jobId: string; jobOwner: string; repeat: "none" | "daily" | "weekly"; at: string;
-  state: "enabled" | "paused" | "needs_confirmation" | "needs_review" | "completed"; detail: string | null;
+  state: "enabled" | "paused" | "needs_review" | "completed"; detail: string | null;
 }
 export interface ScheduledOperationOccurrence {
   projectId: string; operationId: string; dueAt: string;
@@ -92,6 +92,13 @@ export function cancelInstallationOperations(db: ScheduleTaskDatabase, schedule:
   }).immediate();
 }
 
+export function cancelPluginOperations(db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, pluginId: string): number {
+  return db.transaction(() => {
+    const runs = listScheduledOperations(db).filter(run => run.pluginId === pluginId);
+    runs.forEach(run => removeScheduledOperation(db, schedule, run)); return runs.length;
+  }).immediate();
+}
+
 /** Creation/cancellation belongs to Schedule; only installation metadata comes from the Host. */
 export function createScheduledOperations(options: {
   db: ScheduleTaskDatabase; projectId: string; schedule: ScheduledOperationScheduler;
@@ -102,7 +109,7 @@ export function createScheduledOperations(options: {
   const describe = (identity: ScheduledOperationIdentity) => {
     if (identity.projectId !== options.projectId || !identity.installationId || !identity.pluginId) throw new ActionError("actions.forbidden", "定时操作缺少当前项目的插件安装身份");
     const current = options.describe(identity);
-    if (!current || current.installationId !== identity.installationId || !current.generation) throw scheduleErrors.job_invalid("只有安装好的插件才能设定时执行", undefined, { key: "schedule.error.operation-installed-only" });
+    if (!current || current.installationId !== identity.installationId) throw scheduleErrors.job_invalid("只有安装好的插件才能设定时执行", undefined, { key: "schedule.error.operation-installed-only" });
     return current;
   };
   return {
@@ -115,14 +122,13 @@ export function createScheduledOperations(options: {
       return db.transaction(() => {
         const current = describe(identity), operation = current.operations.find(item => item.id === input.operation);
         if (!operation) throw scheduleErrors.job_invalid("只能定时运行这个插件自己的功能：没有 " + input.operation, undefined, { key: "schedule.error.operation-not-own", args: { operation: input.operation } });
-        const count = listScheduledOperations(db).filter(run => run.pluginId === identity.pluginId && run.installationId === identity.installationId
-          && run.installationGeneration === current.generation && run.state !== "completed").length;
+        const count = listScheduledOperations(db).filter(run => run.pluginId === identity.pluginId && run.state !== "completed").length;
         if (count >= OPERATIONS_PER_INSTALLATION) throw scheduleErrors.job_invalid("这个插件的定时执行已经太多了，先取消一些", undefined, { key: "schedule.error.operation-too-many" });
         const id = randomUUID(), title = operation.description || operation.id, due = new Date(at).toISOString();
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_OPERATION_WAKEUP, object_ref: projectId + "|" + id,
           title: jobTitle(current.title + uiText.text("common.punctuation.label-separator") + title), due_at: due,
           recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });
-        saveScheduledOperation(db, { id, projectId, pluginId: identity.pluginId, installationId: identity.installationId, installationGeneration: current.generation,
+        saveScheduledOperation(db, { id, projectId, pluginId: identity.pluginId, installationId: identity.installationId,
           pluginTitle: current.title, operationId: operation.id, operationTitle: title, input: input.input === undefined ? {} : input.input, inbox: input.inbox === true,
           link: options.link(identity.pluginId), jobId: job.job_id, jobOwner: job.plugin_id, repeat, at: due, state: "enabled", detail: null });
         return { scheduleId: id };
@@ -130,8 +136,9 @@ export function createScheduledOperations(options: {
     },
     cancel(identity: ScheduledOperationIdentity, input: { scheduleId: string }): { cancelled: boolean } {
       return db.transaction(() => {
-        const current = describe(identity), run = getScheduledOperation(db, input.scheduleId);
-        if (!run || run.state === "completed" || run.pluginId !== identity.pluginId || run.installationId !== identity.installationId || run.installationGeneration !== current.generation) return { cancelled: false };
+        describe(identity);
+        const run = getScheduledOperation(db, input.scheduleId);
+        if (!run || run.state === "completed" || run.pluginId !== identity.pluginId) return { cancelled: false };
         removeScheduledOperation(db, schedule, run); return { cancelled: true };
       }).immediate();
     },
@@ -144,10 +151,6 @@ export function reconcileScheduledOperations(db: ScheduleTaskDatabase, schedule:
   for (const item of listScheduledOperations(db)) db.transaction(() => {
     const run = getScheduledOperation(db, item.id), job = run && schedule.get(run.jobId);
     if (!run || !job || schedule.isExecuting(job.job_id)) return;
-    if ("authorization" in job && job.authorization === "needs_confirmation") {
-      if (run.state !== "completed" && run.state !== "needs_review") saveScheduledOperation(db, { ...run, state: "needs_confirmation", detail: "调度安装已变化，请确认后恢复" });
-      return;
-    }
     const occurrences = listScheduledOperationOccurrences(db, run.id), interrupted = occurrences.filter(entry => entry.state === "running");
     if (interrupted.length) {
       const detail = "上次调用已派出但结果未知，请先检查结果，再决定重试或跳过本次";
@@ -170,14 +173,14 @@ export function setScheduledOperationEnabled(db: ScheduleTaskDatabase, schedule:
   return db.transaction(() => {
     const run = scheduledOperationForJob(db, jobId);
     if (!run) return null;
-    if (enabled && (run.state === "needs_confirmation" || run.state === "needs_review" || run.state === "completed")) {
+    if (enabled && (run.state === "needs_review" || run.state === "completed")) {
       if (run.state === "completed") throw scheduleErrors.job_invalid("这条一次性定时操作已经完成，请新建定时", undefined, { key: "schedule.error.operation-completed" });
       throw scheduleErrors.job_invalid(run.detail ?? "请先在定时操作详情确认恢复方式", undefined, { key: "schedule.error.operation-confirm-first" });
     }
     if (enabled && run.state === "paused" && listScheduledOperationOccurrences(db, run.id).some(item => item.state === "running" || item.state === "unknown")) {
       throw scheduleErrors.job_invalid("上次定时操作的结果尚未确认，不能直接重跑", undefined, { key: "schedule.error.operation-unconfirmed" });
     }
-    saveScheduledOperation(db, { ...run, state: enabled ? "enabled" : run.state === "needs_confirmation" || run.state === "needs_review" || run.state === "completed" ? run.state : "paused" });
+    saveScheduledOperation(db, { ...run, state: enabled ? "enabled" : run.state === "needs_review" || run.state === "completed" ? run.state : "paused" });
     return schedule.setEnabled(jobId, enabled, run.jobOwner);
   }).immediate();
 }
@@ -204,17 +207,15 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
     wakeup.beforeEffect();
     if (JSON.stringify(getScheduledOperation(db, run.id)) !== original) throw new Error("定时操作已暂停、取消或改变");
   };
-  if (!run.installationId || !run.installationGeneration || !ports.currentInstallation(run)) {
-    const detail = "定时操作的原安装身份不可用，需要重新确认归属";
-    await write(() => { assertCurrent(); saveScheduledOperation(db, { ...run, state: "needs_confirmation", detail }); });
-    return { status: "plugin_unavailable", detail };
+  if (!ports.currentInstallation(run)) {
+    return { status: "plugin_unavailable", detail: "定时操作的所属插件当前未运行，本次仍在等待" };
   }
   const executor = ports.executor(run);
   if (!executor) return { status: "plugin_unavailable", detail: "安装执行入口尚未就绪，本次仍在等待" };
   const signal = AbortSignal.any([wakeup.signal, executor.signal]);
   const control: ScheduleWakeupControl = { signal, beforeEffect() {
     signal.throwIfAborted(); assertCurrent(); executor.beforeEffect();
-    if (!ports.currentInstallation(run)) throw new Error("定时操作的安装身份已改变");
+    if (!ports.currentInstallation(run)) throw new ActionError("actions.plugin_unavailable", "定时操作的所属插件当前未运行");
   } };
   await write(() => {
     control.beforeEffect();

@@ -7,7 +7,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_COMPOSER, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_COMPOSER, CODING_READONLY_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { asideReply } from "./fixtures/ending-review.js";
@@ -94,6 +94,7 @@ async function openCoding(t: TestContext, ask: object) {
   await frame.waitFor(CODING_MODELS_LISTED);
   await frame.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-plain"])));
   await barFill(`${CODING_COMPOSER} [data-composer-control=intent]`, "discuss");
+  await b.waitFor(CODING_READONLY_READY);
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "登录和导出都坏了，先修哪个？");
   await b.waitFor(`!document.querySelector('${CODING_COMPOSER} [data-composer-send]').disabled`);
   return { ...b, ...frame, owner: b, coding, fill, bodies };

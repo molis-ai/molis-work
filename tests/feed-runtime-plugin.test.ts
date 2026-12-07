@@ -2244,14 +2244,16 @@ test("F-pm3-03 Runtime Feed validates Gmail source scopes without throwing not-i
 
 test("F-pm3-09 notification delivery judges only its own ingested item and entry without draining other queued work", async t => {
   const f = await delivering(t);
+  await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, {
+    request_id: "existing-queued-item",
+    title: "PR #418",
+    body: "Existing queued item before notification",
+  });
+  f.seen.judged.length = 0;
+  f.seen.inbox.length = 0;
+  f.seen.home.length = 0;
   await f.rule({ contains: "PR #418" }, "demo-rule");
   await f.rule({ contains: "judged" }, "notif-rule");
-  await f.client.invoke({
-    actor_id: "demo-seed",
-    audience: "workflow", principal: { kind: "workflow", workflow_id: "demo-seed" },
-    project_id: DEMO_PROJECT_ID,
-    permissions: ["feed:write", "storage:private", "sources:pull_public_feed", "attention:write", "context-ledger:write", "artifact:write"],
-  }, { capability_id: "feed.demo.seed", version: 1 }, {});
   assert.deepEqual([f.seen.judged.length, f.seen.inbox.length, f.seen.home.length], [0, 0, 0]);
 
   const row = await f.send("judged-isolated");

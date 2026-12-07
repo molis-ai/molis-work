@@ -226,7 +226,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
         const originalCatalog = discovered;
         const installations = localHost.projectActionInstallations?.bind(localHost);
         return { assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
-          ...(mcp ? { resolveDelegation: async () => ({ provider_installation_generation: null, mcp_scope: mcp.scope, confirmationRequired,
+          ...(mcp ? { resolveDelegation: async () => ({ mcp_scope: mcp.scope, confirmationRequired,
             assertProviderCurrent: mcp.assertCurrent, target_owners: {} }) }
           : installations ? { resolveDelegation: async () => {
             const catalog = originalCatalog.length ? originalCatalog

@@ -169,17 +169,18 @@ export interface OverviewReadResult extends Page<OverviewIndexRow> {
 }
 
 /**
- * `overview.read@1` (specs/unified-partition-plugins §6.1, `overview-readers`, batch 108): the partitions' overview index, read as its caller
- * may read it now. The person on this machine reads every partition; the personal assistant only the projects and summary fields the person
- * granted it in 设置 › 个人助理 (`assistant.overview_grants`), checked before the read and again before the answer is handed over. A project
- * Agent, an MCP client, a workflow, a plugin or a delegated call is refused. Reading it opens no dormant partition and runs no plugin.
+ * `overview.read@1` (specs/unified-partition-plugins §6.1, `overview-readers`, batch 108/113): the partitions' overview index, read as its caller
+ * may read it now. The person on this machine reads every partition; the personal assistant only the spaces enabled under Personal Space's
+ * "Space Settings" cross-space switch (`space:cross` + `space:use:<id|all>` in `UnifiedPermissionService`, permanent by default, immediate `C-09`
+ * revocation), checked before the read and again before the answer is handed over. A project Agent, an MCP client, a workflow, a plugin or a
+ * delegated call is refused. Reading it opens no dormant partition and runs no plugin.
  */
 export const overviewReadAction = {
   capability_id: "overview.read", version: 1, operation: "query",
   action: {
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     title: "读取跨项目总览",
-    description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人授予的项目与字段。只给摘要，不给原文与附件。",
+    description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人在个人空间「空间配置」中开启并勾选的空间。只给摘要，不给原文与附件。",
     input_schema: {
       type: "object",
       properties: {

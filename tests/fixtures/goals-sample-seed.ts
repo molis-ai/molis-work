@@ -1,11 +1,7 @@
 import { acceptanceActions, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 
 export const DEMO_ACTOR = "demo-user";
 const DEMO_CORE_ARTIFACT_ID = "demo/core-lifecycle-record";
-const DEMO_SEEDED_KEY = "demo:seeded";
 
 const DELIVERY_TYPE = {
   type_id: "lifecycle",
@@ -31,57 +27,6 @@ export interface GoalsDemoSeedResult {
 }
 
 export type GoalsDemoAct = <Result = unknown>(capability: string, version: number, input: object) => Promise<Result>;
-
-const demoInput = { type: "object", properties: {} } as const;
-
-/** Platform invokes this only for a trusted regenerable demo; already-seeded projects are left untouched. */
-export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeof demoInput>, GoalsDemoSeedResult>("goals.demo.seed", "local_write", {
-  title: "初始化演示目标",
-  description: "为可重建演示项目写入 Goals 自己的示例目标、关系、工作记录与交付状态，已经初始化的项目保持原样",
-  scheduling: "concurrent",
-  invalidates: [],
-  subject_kinds: ["project"],
-  audiences: ["workflow"],
-  permissions: ["goals:read", "goals:write", "artifacts:read", "storage:private", "context-ledger:write", "acceptance:read", "acceptance:report"],
-  input_schema: demoInput,
-  output_schema: {
-    type: "object",
-    properties: {
-      seeded: { type: "boolean" },
-      accept_demo_requirements: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            subject: {
-              type: "object",
-              properties: {
-                provider_id: { type: "string" },
-                subject: {
-                  type: "object",
-                  properties: { kind: { type: "string" }, id: { type: "string" } },
-                  required: ["kind", "id"],
-                },
-              },
-              required: ["provider_id", "subject"],
-            },
-            version: { type: "string" },
-            accepts: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: { id: { type: "string" }, version: { type: "integer", minimum: 1 } },
-                required: ["id", "version"],
-              },
-            },
-          },
-          required: ["subject", "version", "accepts"],
-        },
-      },
-    },
-    required: ["seeded"],
-  },
-}, 1);
 
 async function versions(act: GoalsDemoAct, goalId: string) {
   const state = await act<{ config: { version: number }; agreement: { version: number } }>("goals.state.read", 1, { goal_id: goalId });
@@ -676,21 +621,11 @@ async function seedPhaseTwo(act: GoalsDemoAct): Promise<void> {
 export async function seedGoalsDemo(ports: {
   act: GoalsDemoAct;
   providerId: string;
-  storage?: PluginPrivateStorage;
   hasExistingDemoGoal(): boolean;
 }): Promise<GoalsDemoSeedResult> {
-  const state = ports.storage?.get(DEMO_SEEDED_KEY);
-  if (state === "done") return { seeded: false };
-  if (state === "pending_accept") {
-    await seedPhaseTwo(ports.act);
-    ports.storage?.set(DEMO_SEEDED_KEY, "done");
-    return { seeded: true };
-  }
-  if (ports.hasExistingDemoGoal()) {
-    ports.storage?.set(DEMO_SEEDED_KEY, "done");
-    return { seeded: false };
-  }
+  if (ports.hasExistingDemoGoal()) return { seeded: false };
   const accept_demo_requirements = await seedPhaseOne(ports.act, ports.providerId);
-  ports.storage?.set(DEMO_SEEDED_KEY, "pending_accept");
   return { seeded: true, accept_demo_requirements };
 }
+
+export { seedPhaseTwo as finishGoalsDemoSeed };

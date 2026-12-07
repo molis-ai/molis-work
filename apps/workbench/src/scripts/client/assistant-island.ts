@@ -562,6 +562,10 @@ ${ASSISTANT_HEAD_PART}
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !curId && curEvent && !String(input.value || "").trim() ? aboutEvent(eventOf().subject) : null;
       if (about) { curId = about.work_id; remember(); queueMicrotask(() => { if (curId === about.work_id && !view) reload().then(poll); }); }
+      const currentWork = curId ? works.find((work) => work.work_id === curId) : null;
+      if (currentWork && view && view.work.work_id === curId && (currentWork.revision !== view.work.revision || currentWork.state !== view.work.state || currentWork.updated_at !== view.work.updated_at)) {
+        queueMicrotask(() => { if (curId === currentWork.work_id) void reload().then(poll); });
+      }
       paintList(); paintAim(); paintSum(); drawHead();
     } catch { /* the list stays as it was; the next refresh retries */ }
   };

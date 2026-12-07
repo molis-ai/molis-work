@@ -6,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, ComputerSettings, HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
@@ -164,4 +164,39 @@ test("H1: only the person reads the unified settings, and the MCP client owner l
   assert.deepEqual(left.map(row => row.scope), [{ kind: "partition", partitionId: other.project_id }], "only the other space's allow is left");
   const untouched = (await get<AuthorizationList>({ owner: "mcp-client" })).entries.find(row => row.project_id === other.project_id && row.scope[0] !== "client:use");
   assert.deepEqual([untouched?.id, untouched?.status, openedProjects.includes(other.project_id)], [left[0]!.grantId, "active", false]);
+});
+
+test("Decision 70 C-07/C-09: browser sites, desktop apps, and lasting commands live in UPS and fire onRevoked when taken back", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t);
+  const service = f.host.permissions!.service;
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => revoked.push(event)));
+
+  const sites = new BrowserSiteDecisions(f.home);
+  sites.set("https://docs.example", "allow");
+  const computer = new ComputerSettings(f.home);
+  computer.setEnabled(true);
+  await service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: null }, {
+    scope: { kind: "home" }, subjectKey: "desktop_app:com.apple.TextEdit", capability: "operate:surface",
+    origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: "TextEdit" }, coverage: { label: "TextEdit" },
+  });
+  assert.deepEqual(computer.allowedAppIds(), ["com.apple.TextEdit"]);
+
+  // Settings lists browser and desktop-app grants directly from UPS permission_grants.
+  const listed = await settingsRead<AuthorizationList>(f);
+  const siteEntry = listed.entries.find(row => row.owner === "browser" && row.title === "https://docs.example");
+  const appEntry = listed.entries.find(row => row.owner === "desktop-app" && row.scope[0] === "com.apple.TextEdit");
+  assert.ok(siteEntry && siteEntry.status === "active");
+  assert.ok(appEntry && appEntry.status === "active");
+
+  // Revoking browser site in Settings removes it from BrowserSiteDecisions and fires C-09 onRevoked.
+  await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "browser", id: siteEntry.id, expected: siteEntry.expected, kind: "revoke" });
+  assert.equal(sites.list().some(row => row.scope === "https://docs.example"), false);
+  assert.ok(revoked.some(event => event.subjectKey === "browser:https://docs.example"));
+
+  // C-07/C-09: forbidding a permanently allowed desktop app atomically removes the allow and fires onRevoked.
+  computer.forbid({ bundle_id: "com.apple.TextEdit", name: "TextEdit" });
+  assert.deepEqual(computer.allowedAppIds(), []);
+  assert.deepEqual(computer.forbiddenIds(), ["com.apple.TextEdit"]);
+  assert.ok(revoked.some(event => event.subjectKey === "desktop_app:com.apple.TextEdit"));
 });

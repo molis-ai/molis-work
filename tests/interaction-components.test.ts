@@ -20,7 +20,7 @@ import {
   renderInteractionQuestion,
   type InteractionField,
 } from "@molis-ai/molis-work-design-system";
-import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";

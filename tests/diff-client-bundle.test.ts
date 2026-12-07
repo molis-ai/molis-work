@@ -117,7 +117,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
       }),
     });
     await new Promise(resolve => setImmediate(resolve));
-    const fileBtn = new StubElement('[data-action="diff.show-file"]');
+    const fileBtn = new StubElement('[data-action="code.show-file"]');
     fileBtn.dataset.changeIndex = "1";
     listeners.get("click")?.({ target: fileBtn });
     await new Promise(resolve => setImmediate(resolve));

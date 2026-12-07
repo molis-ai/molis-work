@@ -13,7 +13,6 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
-import { feedDemoSeedAction } from "./demo-seed.js";
 import { FEED_UI_CONTRIBUTION_ID } from "./ui.js";
 export { FEED_PLUGIN_ID } from "./identity.js";
 /** What the project database stores for this Plugin. */
@@ -36,7 +35,6 @@ export const feedManifest: PluginManifest = {
   capabilities: { provides: [] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
-  demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },
   artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
     preview: { capability_id: "feed.artifacts.preview", version: 1 } }], consumes: [] },
   requires: [],
@@ -99,6 +97,9 @@ export const feedManifest: PluginManifest = {
       }],
     },
     page_routes: [{ route_id: "feed-stage", path: "/api/stage/feed", query: FEED_PAGE_INPUTS }],
+    style_features: ["keep-edits", "source-ladder", "detail-reading"],
+    search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
+    record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, rail: "core", pinned_default: true, accepts_objects: true,

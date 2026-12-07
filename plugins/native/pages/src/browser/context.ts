@@ -109,7 +109,13 @@ export function clearPicked(page: PagesPage) {
   reportFocus(page);
 }
 
-const placeOf = (detail: SurfaceDetail | null) => (detail ? detail.context_id + (detail.screen ? Object.values(detail.screen.rect).map(Math.round).join() : "") : "");
+const placeOf = (detail: SurfaceDetail | null) => {
+  if (!detail) return "";
+  const owner = detail.belongs_to as { kind?: string; id?: string; title?: string } | undefined;
+  return detail.context_id
+    + (owner ? `\0${owner.kind ?? ""}:${owner.id ?? ""}:${owner.title ?? ""}` : "")
+    + (detail.screen ? Object.values(detail.screen.rect).map(Math.round).join() : "");
+};
 
 export function reportFocus(page: PagesPage) {
   page.landing.report();

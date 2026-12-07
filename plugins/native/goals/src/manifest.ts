@@ -2,7 +2,6 @@ import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } f
 import { ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_TREE_UI_CONTRIBUTION_ID } from "./tree-ui.js";
 import { GOALS_ACTIONS } from "./actions.js";
-import { goalsDemoSeedAction } from "./demo-seed.js";
 import { GOALS_DATABASE } from "./project-database.js";
 import { goalsPresentation, goalsPresentationActions } from "./presentation.js";
 import { GOALS_PAGE_ROUTES } from "./page-routes.js";
@@ -79,8 +78,7 @@ export const goalsManifest: PluginManifest = {
   ],
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
   capabilities: { provides: [] },
-  demo_seed: { capability_id: goalsDemoSeedAction.capability_id, version: goalsDemoSeedAction.version },
-  actions: localizeManifestActions([...GOALS_ACTIONS, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
+  actions: localizeManifestActions([...GOALS_ACTIONS, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
@@ -104,6 +102,8 @@ export const goalsManifest: PluginManifest = {
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],
+    style_features: ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"],
+    record_row: { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" },
     page_routes: GOALS_PAGE_ROUTES,
     views: [
       { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,

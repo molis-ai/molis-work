@@ -309,17 +309,31 @@ export class AssistantRoundMaterials {
     } catch (error) { directory.control?.dispose(); throw error; }
   }
 
+  private async readSubjectFromViews(actions: PersonActions, views: readonly ActionView[], kind: string, id: string, owner?: { plugin_id?: string; provider_id?: string }): Promise<ActionSubjectContext | "missing" | null> {
+    const lookup = findSubjectReader(views, kind, owner);
+    if (lookup.found !== "one" && lookup.found !== "ambiguous") return null;
+    const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+    const found: ActionSubjectContext[] = [];
+    let allMissing = true;
+    for (const reader of candidates) {
+      try {
+        const context = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
+        if (context.subject.kind === kind && context.subject.id === id) found.push(context);
+      } catch (error) {
+        if (!/not_found|missing|deleted/.test((error as { code?: string }).code ?? "")) allMissing = false;
+      }
+    }
+    if (found.length === 1) return found[0]!;
+    return found.length === 0 && allMissing ? "missing" : null;
+  }
+
   /** One object as its owner has it now: its context, "missing" when the owner says it is gone, null when unreadable. */
   async readSubject(work: StoredWork, subject: { kind: string; id: string }): Promise<ActionSubjectContext | "missing" | null> {
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { return null; }
     if (!actions) return null;
     const views = await actions.discover().catch(() => [] as ActionView[]);
-    const lookup = findSubjectReader(views, subject.kind);
-    if (lookup.found !== "one") return null;
-    const reader = lookup.view;
-    try { return await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: subject.id }) as ActionSubjectContext; }
-    catch (error) { return /not_found|missing|deleted/.test((error as { code?: string }).code ?? "") ? "missing" : null; }
+    return this.readSubjectFromViews(actions, views, subject.kind, subject.id);
   }
 
   /** One object as its owner has it now, with the Goals and other works it belongs to; null when it cannot be read. */
@@ -329,11 +343,8 @@ export class AssistantRoundMaterials {
     if (!actions) return null;
     const offered = await actions.discover().catch(() => [] as ActionView[]);
     const read = async (kind: string, id: string): Promise<ActionSubjectContext | null> => {
-      const lookup = findSubjectReader(offered, kind);
-      if (lookup.found !== "one") return null;
-      const reader = lookup.view;
-      try { return await actions!.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext; }
-      catch { return null; }
+      const outcome = await this.readSubjectFromViews(actions!, offered, kind, id);
+      return outcome === "missing" ? null : outcome;
     };
     const found = await read(object.kind, object.id);
     if (isExternalSessionObject(object)) return formatExternalSessionObjectBackground(found);
@@ -376,13 +387,9 @@ export class AssistantRoundMaterials {
         throw assistantErrors.invalid(`引用的「${material.title}」${opened.state === "missing" ? "已不存在" : "现在读不到"}（${opened.reason}）；去掉它或重新选择后再发`);
       }
       const subject = opened.subject;
-      const lookup = findSubjectReader(views, subject.kind);
-      let context: ActionSubjectContext | null = null;
-      if (lookup.found === "one") {
-        const reader = lookup.view;
-        try { context = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: subject.id }) as ActionSubjectContext; }
-        catch { context = null; }
-      }
+      const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
+      const readOutcome = await this.readSubjectFromViews(actions, views, subject.kind, subject.id, owner);
+      const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
       const where = material.source?.title ?? material.source?.plugin_id ?? "搜索";
       const text = isExternalSessionObject(subject) ? formatExternalSessionReferenceText(context, material.text)
         : context ? `用户用“@”引用的对象，已向${where}重新读取（版本 ${context.revision}${context.truncated ? "，正文为节选" : ""}）。\n${cutHead(context.content, 12_000)}`

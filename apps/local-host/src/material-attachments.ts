@@ -14,6 +14,7 @@ import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-stor
 import { extractHomeMaterial } from "./material-home.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
+import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -96,7 +97,33 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (!supportsMaterialExtension(extension)) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word 或文字；音视频不转写");
+  if (extension === ".xlsx" || extension === ".pptx") {
+    let body: string;
+    try {
+      body = extractOoxmlText(bytes, extension === ".xlsx" ? "xlsx" : "pptx", { ...(signal ? { signal } : {}) });
+    } catch (error) {
+      if (error instanceof OoxmlExtractionError) {
+        if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
+          throw attachmentErrors.too_large(error.message);
+        }
+        throw attachmentErrors.invalid_data(error.message);
+      }
+      throw error;
+    }
+    const text = cutHead(body, max);
+    const truncated = text.length < body.length;
+    return {
+      text,
+      meta: {
+        chars: text.length,
+        truncated,
+        pages: null,
+        coverage: text.trim() ? (truncated ? "partial" : "sufficient") : "insufficient",
+        issues: [],
+      },
+    };
+  }
+  if (!supportsMaterialExtension(extension)) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
   const read = await extractHomeMaterial({ file_name: name, bytes }, { ...(signal ? { signal } : {}), textFormat: "markdown", limits: { maxCharacters: max } });
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
@@ -304,7 +331,13 @@ async function forget(home: string, where: string, values: string[]): Promise<vo
 
 /** What a document is, by its name, for the person and for the record; its text is what the model reads. */
 function mediaTypeOf(name: string): string {
-  const types: Record<string, string> = { ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".md": "text/markdown", ".markdown": "text/markdown",
-    ".txt": "text/plain", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html", ".log": "text/plain" };
+  const types: Record<string, string> = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".md": "text/markdown", ".markdown": "text/markdown",
+    ".txt": "text/plain", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html", ".log": "text/plain",
+  };
   return types[path.extname(name).toLowerCase()] ?? "application/octet-stream";
 }

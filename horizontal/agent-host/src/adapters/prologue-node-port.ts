@@ -5,7 +5,7 @@ import { childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
+import { bindExistingWorkDelegation } from "./prologue-delegations.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
 import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-question-port.js";
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";

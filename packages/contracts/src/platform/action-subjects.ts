@@ -143,23 +143,41 @@ export function actionInputRevision(
 export function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean {
   return action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_CONTEXT_TYPE;
 }
+/** Optional owner hint when the caller already knows which plugin or provider owns the object kind. */
+export interface SubjectReaderOwnerFilter {
+  readonly plugin_id?: string;
+  readonly provider_id?: string;
+}
 /** What looking for the reader of one kind of object among the actions a caller discovered found. */
 export type SubjectReaderLookup =
   /** Exactly one reader is available now. */
   | { found: "one"; view: ActionView }
   /** Readers are declared but none is available now: the first one, for its availability and its provider. */
   | { found: "unavailable"; view: ActionView }
-  /** More than one is available: the platform never picks one. */
-  | { found: "ambiguous" }
+  /** More than one is available: all available candidate readers are returned so callers/AI can disambiguate. */
+  | { found: "ambiguous"; views: readonly ActionView[] }
   | { found: "none" };
 /**
- * The reader of `kind`'s objects (`isSubjectReader`, with `kind` in its `subject_kinds`). The one lookup `resolveActionSubject` and the
- * origins of references (`materials.origins@1`) both use, so who owns an object never comes out two ways.
+ * Every reader of `kind`'s objects (`isSubjectReader`, with `kind` in its `subject_kinds`), optionally narrowed to a known
+ * owner (`plugin_id` or `provider_id`).
  */
-export function findSubjectReader(views: readonly ActionView[], kind: string): SubjectReaderLookup {
-  const matches = views.filter(view => isSubjectReader(view.action) && view.action.subject_kinds.includes(kind));
+export function findSubjectReaders(views: readonly ActionView[], kind: string, owner?: SubjectReaderOwnerFilter): ActionView[] {
+  return views.filter(view => {
+    if (!isSubjectReader(view.action) || !view.action.subject_kinds.includes(kind)) return false;
+    if (owner?.provider_id !== undefined && view.provider.provider_id !== owner.provider_id) return false;
+    if (owner?.plugin_id !== undefined && (view.provider.plugin_id ?? view.provider.provider_id) !== owner.plugin_id) return false;
+    return true;
+  });
+}
+/**
+ * The reader of `kind`'s objects (`isSubjectReader`, with `kind` in its `subject_kinds`). When an optional `owner` is supplied,
+ * other plugins declaring the same `kind` do not cause false ambiguity; when multiple readers remain available, all candidate
+ * views are returned under `found: "ambiguous"`.
+ */
+export function findSubjectReader(views: readonly ActionView[], kind: string, owner?: SubjectReaderOwnerFilter): SubjectReaderLookup {
+  const matches = findSubjectReaders(views, kind, owner);
   const available = matches.filter(view => view.availability.available);
-  if (available.length > 1) return { found: "ambiguous" };
+  if (available.length > 1) return { found: "ambiguous", views: available };
   if (available[0]) return { found: "one", view: available[0] };
   return matches[0] ? { found: "unavailable", view: matches[0] } : { found: "none" };
 }

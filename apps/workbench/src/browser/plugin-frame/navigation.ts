@@ -170,7 +170,9 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     if (!behind && !ordinary) return;
     const target = event.target instanceof Element ? event.target : null, rowSpec = config.recordRow ?? config.searchRow;
     if (!target || !rowSpec || target.closest("a[href]")) return;
-    const row = target.closest<HTMLElement>(rowSpec.selector), id = row?.dataset[rowSpec.idDataset];
+    let row: HTMLElement | null = null;
+    try { row = target.closest<HTMLElement>(rowSpec.selector); } catch { return; }
+    const id = row?.dataset[rowSpec.idDataset];
     if (!row || !id) return;
     if (ordinary) {
       const current = itemTab();

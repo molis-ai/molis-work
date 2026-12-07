@@ -5,7 +5,6 @@ import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
 import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
-import { feedDemoSeedAction, seedFeedDemo } from "./demo-seed.js";
 import { syncBindings } from "./sync-binding.js";
 import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -13,6 +12,7 @@ import { createFeedPresentationHandlers } from "./presentation.js";
 import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
 import { assembleFeedApplication } from "./application-assembly.js";
+import { feedItemRecord } from "./application-projection.js";
 import { createFeedContentHandlers } from "./content-actions.js";
 import { actionClientOf, createRuntimeItemStaging, createRuntimeJudgmentTriggers, createRuntimeSceneRuntime } from "./runtime-judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
@@ -69,7 +69,6 @@ const WAKE_SENSITIVE = new Set([
   feedSourceActions.enabled.capability_id,
   feedSourceActions.disconnect.capability_id,
   feedRunsActions.decide.capability_id,
-  feedDemoSeedAction.capability_id,
 ]);
 
 /**
@@ -207,9 +206,9 @@ export function createFeedPlugin(): PluginDefinition {
       } while (cursor !== null);
       return entries;
     };
+    const presentationRecords = feedPresentationRecords(ports.sql);
     const bindings: ActionHandlerBinding[] = [
-      ...createFeedPresentationHandlers(projectId, feedPresentationRecords(ports.sql), new SourcesModule(ports.sql).query),
-      { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version, handle: caller => seedFeedDemo(feed, sourcesFor(caller), projectId) },
+      ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined),
       ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("连接状态"), linkedContext,
         stage: { sourceCatalog: vocabulary ? () => feedSourceCatalog(vocabulary) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
@@ -217,6 +216,7 @@ export function createFeedPlugin(): PluginDefinition {
             const id = feedSourcePresentationId(source);
             return id ? [(async () => [source.source_id, await (vocabulary ?? noVocabulary()).presentation(id, { cursor: source.cursor })] as const)()] : [];
           }))),
+          sourceMessages: sourceIds => presentationRecords.sourceRecentTitles(sourceIds, 3),
           inboxEntries: stageInboxEntries,
           promoteAvailable: async () => delegation ? promoteOffered(await delegation.discover()) : false,
         } }),
@@ -225,7 +225,19 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedRuleHandlers(feed, projectId, hydrate, sceneRuntime.selection, (caller, body) => writer.commit(caller, body)),
       // The platform's notifications are written in one commit, as the platform's notification service; a judgment that fails afterwards keeps the item and comes back as the receipt's code.
       ...createFeedNotificationHandlers(projectId, { feed: () => feed }),
-      ...createFeedInboxHandlers(feed, projectId, { hydrate, authorize: authorizeRuntimeSource(connections) }),
+      ...createFeedInboxHandlers(feed, projectId, {
+        hydrate,
+        authorize: authorizeRuntimeSource(connections),
+        briefs: ({ item_ids, source_ids }) => {
+          const itemMap = item_ids.length ? presentationRecords.briefItems(item_ids) : new Map();
+          const sourceMap = source_ids.length ? presentationRecords.briefSources(source_ids) : new Map();
+          return {
+            items: item_ids.flatMap(id => { const row = itemMap.get(id); return row ? [row] : []; }),
+            sources: source_ids.flatMap(id => { const row = sourceMap.get(id); return row ? [row] : []; }),
+          };
+        },
+        readContentItem: itemId => feedItemRecord(presentationRecords.contentItem(projectId, itemId)),
+      }),
       // Disconnecting or deleting an account source also takes the person's binding off it (after the commit, as the platform's own binding
       // is not Feed's): a deleted source keeps no account bound to it.
       ...sourceHandlers.map(binding => !RELEASES_ACCOUNT.has(binding.capability_id) || !connections ? binding : { ...binding, handle: (caller: ActionExecutionContext, input: unknown) => {

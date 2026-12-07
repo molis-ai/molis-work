@@ -44,7 +44,7 @@ export interface ProjectRecord {
   display_name: string;
   database_path: string;
   source: "created";
-  data_class: "user" | "regenerable_demo";
+  data_class: "user";
   created_at: string;
   updated_at: string;
 }

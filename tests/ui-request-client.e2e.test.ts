@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { grantHomeProbe, homeProbe, person } from "./fixtures/home-runtime.js";
@@ -119,7 +119,7 @@ test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and pri
   chosen = broken; const old = await select(); reading = old.grant_id;
   assert.equal(JSON.parse(await localHost.actionClient(space.reference).invoke<string>(person(probe.permissions, projectId), probe.ask, {})).outcome, "directory");
   chosen = healthy; const current = await select();
-  await rename(broken, broken + "-old"); await mkdir(broken);
+  await rename(broken, broken + "-old"); await symlink(broken + "-old", broken);
   await navigate(() => command("Page.navigate", { url: page }, sessionId));
   const oldRow = '[data-grant-id="' + old.grant_id + '"]', currentRow = '[data-grant-id="' + current.grant_id + '"]';
   await waitFor("document.querySelector(" + JSON.stringify(oldRow + " .settings-form-error") + ")?.textContent.includes('已失效')");

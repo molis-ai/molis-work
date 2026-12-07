@@ -42,7 +42,6 @@ for (const owned of [true, false]) {
       const plan = await service.prepare();
       assert.equal(plan.status, owned ? "no_change" : "conflict");
       assert.equal(plan.user_project_count, owned ? 2 : 0);
-      assert.equal(plan.demo_project_count, 0);
       if (!owned) assert.match(plan.conflicts.join("\n"), /catalog 不属于 Molis Work/);
       assert.deepEqual(await readFile(databasePath), before);
       const after = openTestSqlite(databasePath, { readonly: true });
@@ -90,7 +89,6 @@ test("uninstall preview refuses a catalog.db that has no catalog_meta table: it 
   });
   assert.equal(plan.status, "conflict");
   assert.equal(plan.user_project_count, 0);
-  assert.equal(plan.demo_project_count, 0);
   assert.match(plan.conflicts.join("\n"), /项目 catalog 不属于 Molis Work/);
   assert.doesNotMatch(plan.conflicts.join("\n"), /无法安全读取项目 catalog/);
   assert.equal(untouched, true);

@@ -18,7 +18,7 @@ const lock = (page: SchedulePage, busy: boolean) => {
 
 /** What the decision would do, in words the person reads before confirming. */
 function warning(_page: SchedulePage, decision: string): string {
-  return decision === "retry" ? uiText.text("schedule.operation.warning-retry") : decision === "skip" ? uiText.text("schedule.operation.warning-skip") : uiText.text("schedule.operation.warning-resume");
+  return decision === "retry" ? uiText.text("schedule.operation.warning-retry") : uiText.text("schedule.operation.warning-skip");
 }
 
 /** Fills the dialog from the operation's detail: what it is, what it was given, and what the decision does. */

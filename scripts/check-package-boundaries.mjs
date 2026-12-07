@@ -49,6 +49,13 @@ function exportedSubpaths(manifest) {
   return Object.keys(manifest.exports ?? {});
 }
 
+const DEV_ONLY_BOARD_PACKAGE = "@molis-ai/molis-work-design-board";
+
+function isDevOnlyBoardSource(relativeSource) {
+  const normalized = relativeSource.split(path.sep).join("/");
+  return normalized === "apps/local-host/src/web-catalog-board.ts" || normalized.startsWith("apps/workbench/src/board/");
+}
+
 function packageInfos(repositoryRoot) {
   return WORKSPACE_PACKAGES.map((item) => {
     const manifest = readJson(path.join(repositoryRoot, item.path, "package.json"));
@@ -58,6 +65,7 @@ function packageInfos(repositoryRoot) {
       kind: item.kind,
       exportedSubpaths: exportedSubpaths(manifest),
       declaredDependencies: Object.keys(manifest.dependencies ?? {}),
+      declaredDevDependencies: Object.keys(manifest.devDependencies ?? {}),
       root: path.join(repositoryRoot, item.path),
       manifest,
     };
@@ -113,8 +121,13 @@ function checkSourceImports(repositoryRoot, packages) {
         }
         if (target && target.path !== importer.path) edges.add(`${importer.path} -> ${target.path}`);
 
+        const effectiveImporter = target?.name === DEV_ONLY_BOARD_PACKAGE
+          && isDevOnlyBoardSource(relativeSource)
+          && importer.declaredDevDependencies?.includes(DEV_ONLY_BOARD_PACKAGE)
+          ? { ...importer, declaredDependencies: [...importer.declaredDependencies, DEV_ONLY_BOARD_PACKAGE] }
+          : importer;
         for (const violation of evaluateImportBoundary({
-          importer,
+          importer: effectiveImporter,
           target,
           specifier,
           sourceFile: relativeSource,

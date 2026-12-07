@@ -1,4 +1,4 @@
-import type { UiPageRouteDeclaration, UiViewDeclaration } from "./ui.js";
+import type { PluginFrameStyleFeature, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
 import type { UiHelpDeclaration } from "./ui-help.js";
 import { PLUGIN_CONTRIBUTION_POINTS, type InvalidateTopic, type PluginContributionPoint, type PluginRefreshPolicy } from "./refresh.js";
 import type { PluginEventsDeclaration } from "./plugin-events.js";
@@ -165,8 +165,6 @@ export interface SubjectContextAnswer {
 }
 
 export interface PluginManifest {
-  /** Optional project demo initializer: own workflow command with an empty object input. Invoked after Runtime startup only for trusted regenerable_demo projects. */
-  demo_seed?: { capability_id: string; version: number };
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
@@ -180,7 +178,8 @@ export interface PluginManifest {
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;
   kind: PluginKind;
-  publisher: {
+  /** Optional display-only author label (SLIM-08 / Decision 70: identity is `plugin_uuid` alone). */
+  publisher?: {
     publisher_id: string;
   };
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */
@@ -233,6 +232,12 @@ export interface PluginManifest {
     locales?: PluginLocalesDeclaration;
     /** On-demand help topics for this Plugin's pages, resolved from its language files (VUX-55). */
     help?: UiHelpDeclaration;
+    /** Optional row selector & dataset key a search hit or placement jump opens on this Plugin's page (113-B1). */
+    search_row?: UiRecordRowDeclaration;
+    /** Optional row selector & dataset key a record tab opens from; falls back to `search_row` when absent (113-B1). */
+    record_row?: UiRecordRowDeclaration;
+    /** Optional specialized platform feature stylesheets prepended into this framed Plugin's `srcdoc` frame (113-B1). */
+    style_features?: readonly PluginFrameStyleFeature[];
   };
   /** named, typed connection points wired by the user inside a project. */
   ports?: PluginPortsDeclaration;

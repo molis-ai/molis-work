@@ -47,7 +47,7 @@ export { actionPermission, createHostPermissions, declaredPluginCapabilities, ha
 export { pluginPredecessorFor, type PluginPredecessorHandle, type PluginPredecessorOptions } from "./plugin-predecessor.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
-export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
+export { BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
 export { projectDatabases } from "./project-database-paths.js";
@@ -121,19 +121,15 @@ export {
   availableProjectPluginIds, catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-export { DemoProjectLifecycle, type DemoProjectSeedPort } from "./demo-project-lifecycle.js";
 export { exists } from "./file-reads.js";
-export type { CreateMolisWorkProjectInput, ManageMolisWorkDemoProjectInput, MolisWorkDemoProjectResult } from "./project-catalog-contract.js";
+export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 
 export { CATALOG_BASELINE, initializeCatalog, assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
 
 export * from "./project-catalog.js";
-export { seedDemoBoard, seedDemoGoals, DEMO_PROJECT_ID } from "./demo-seed.js";
-export {
-  seedDemoHomeSamples,
-  enableDemoProjectPlugins,
-  DEMO_CORE_ARTIFACT_ID,
-} from "./demo-plugin-seed.js";
+export { seedDemoBoard, DEMO_PROJECT_ID } from "./demo-seed.js";
+export { readProjectReview, decideProjectReview } from "./project-review-commands.js";
+export { projectReviewPerson } from "./project-review-entry.js";
 
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
 export { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, linkKindProblems, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
@@ -152,7 +148,6 @@ export { withConnectorConnections } from "./connector-connection-store.js";
 export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
 export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";
 export { connectorUsagesAction } from "./connector-usage-actions.js";
@@ -189,8 +184,7 @@ export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-reco
 export { webSearchActions } from "./web-search-actions.js";
 export { connectorSetupAction } from "./connector-setup.js";
 export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
-export { connectorSetupIntentAction } from "./connector-setup-intent.js";
-export { connectorAuthorizationStatus, holdConnectorAuthorizationsForSession } from "./connector-authorization-status.js";
+export { connectorAuthorizationStatus } from "./connector-authorization-status.js";
 export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connector-api-oauth.js";
 export { resolveApiConnection } from "./connector-access.js";
 export { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
@@ -479,8 +473,6 @@ export { registeredBuiltinText } from "./ui-text-provider.js";
 export { currentNamedSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
 export { SkillCatalog, type CatalogSkill, type SkillCatalogPorts } from "./agent-definitions/skill-catalog.js";
 
-export { gatewayFactory, hostContinuityActions } from "./continuity-gateway.js";
-export { configureMemberActions } from "./continuity-admin.js";
 export { restoreWorkAssets, readRestoredAssets } from "./work-assets.js";
 export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts } from "./plugin-data-export.js";
 export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";

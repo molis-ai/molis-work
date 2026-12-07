@@ -2,7 +2,7 @@ import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
 import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome, renderPersonalMenuItems, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, shippedDefaultPlugins, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderProjectMonogram, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
-import { renderPrimitiveCatalog, type CatalogChapterId, type CatalogHostSections, type CatalogOptions, type CatalogPage, type CatalogPluginIcon, type CatalogSay } from "@molis-ai/molis-work-design-system/board";
+import { renderPrimitiveCatalog, type CatalogChapterId, type CatalogHostSections, type CatalogOptions, type CatalogPage, type CatalogPluginIcon, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { FOUNDATION_SPECIMEN_STYLES, renderFoundationSection } from "./foundation-specimens.js";
 import { CONDITIONS_SECTION_STYLES, renderConditionsSection } from "./condition-specimens.js";
 import { ASSISTANT_SECTION_STYLES, renderAssistantBoardSection } from "./assistant-board-specimens.js";
@@ -23,8 +23,8 @@ import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
 
 /**
  * The specimen project's plugins (a development tool, W5-02 B1): what a new project starts with — the backbone its Manifests declare
- * (`rail: "core"`) and the plugins whose registration enables them in every new project (`default_enabled`, the Host's one list of
- * new-project defaults). Where a plugin keeps its library says nothing about whether a project has it added. The board names no plugin
+ * (`rail: "core"`) and the projects module's initial plugin preset (`shippedDefaultPlugins()`, D-01). Where a plugin keeps its
+ * library says nothing about whether a project has it added. The board names no plugin
  * (44C, D8=A): both come from the declarations of the build-time directory, and the bar specimen draws the rest of it
  * (`pluginMarketCards()`, which already leaves developer plugins out) grey "not added". The board runs no Runtime and no Host, so it is
  * drawn from the built-in catalog's directory; a project page is drawn from the one the Host supplies.

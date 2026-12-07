@@ -50,6 +50,7 @@ async function openPagesSelection(t: TestContext, blocks: object[], goalId?: str
     }; })()`},sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages&openItem=${source.id}` }, sessionId));
   await child.waitFor(`document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes(${JSON.stringify(lines({ content: blocks }).at(-1))})`);
+  if (goalId) await child.waitFor(`document.querySelector('[data-pages-goal]')?.value === ${JSON.stringify(goalId)}`, 10_000);
   /** The nth paragraph of the open document, selected the way a person drags over it. */
   const select = (index: number) => child.evaluate(`(() => {
     const editor = document.querySelector('[data-pages-editor] .ProseMirror'); editor.focus();

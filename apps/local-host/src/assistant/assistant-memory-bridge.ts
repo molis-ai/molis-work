@@ -105,7 +105,7 @@ export class AssistantMemoryBridge {
     // Where the person is (plugin, object kind, associated object) decides which limited memories apply; the page's claim only narrows.
     // The object's plugin is the one that reads its kind in the work's directory (batch 44 C3), else the page's own plugin.
     const external = !context || hasExternalSessionContext(context);
-    const owner = !external && context.object ? await this.objectOwner(work, context.object.kind) ?? context.source.plugin_id : undefined;
+    const owner = !external && context.object ? await this.objectOwner(work, context.object.kind, context.source.plugin_id) ?? context.source.plugin_id : undefined;
     const situation = context && !external ? { ...(context.source.plugin_id ? { plugin_id: context.source.plugin_id } : {}), ...(context.object ? { object_kind: context.object.kind } : {}),
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
     const chosen = await memory.forRun(this.memoryCaller(work, null), { query: cutHead(`${task} ${work.title}`, 2000), limit: 16, budget_chars: 3000,
@@ -115,12 +115,18 @@ export class AssistantMemoryBridge {
     return chosen && structuredClone(chosen);
   }
 
-  /** The plugin whose reader reads `kind` in the work's scope, when exactly one does; null when it cannot be told. */
-  private async objectOwner(work: StoredWork, kind: string): Promise<string | null> {
+  /** The plugin whose reader reads `kind` in the work's scope, preferring the page's own plugin when multiple plugins declare `kind`. */
+  private async objectOwner(work: StoredWork, kind: string, preferredPluginId?: string): Promise<string | null> {
     try {
       const actions = await this.ports.scopeActions?.(work);
-      const reader = actions ? findSubjectReader(await actions.discover(), kind) : null;
-      return reader?.found === "one" ? reader.view.provider.plugin_id ?? null : null;
+      if (!actions) return null;
+      const views = await actions.discover();
+      if (preferredPluginId) {
+        const own = findSubjectReader(views, kind, { plugin_id: preferredPluginId });
+        if (own.found === "one") return own.view.provider.plugin_id ?? null;
+      }
+      const reader = findSubjectReader(views, kind);
+      return reader.found === "one" ? reader.view.provider.plugin_id ?? null : null;
     } catch { return null; }
   }
 

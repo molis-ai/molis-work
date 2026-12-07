@@ -5,6 +5,8 @@ import { createGoalDocumentIndex } from "./document-index.js";
 import { projectGoalDocument } from "./document-projection.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
 import type { CaptureGoalPresentationStatus } from "./presentation.js";
+import { collectAncestorGoalIds } from "./module/repository.js";
+import { resolveGoalPolicy } from "./module/query.js";
 
 /**
  * Which list each of the project's Goals is in, read from the snapshot and the trash before any Goal is projected: the collection
@@ -40,9 +42,28 @@ export function buildGoalsDocumentCollection(ports: GoalsDocumentReadPorts, proj
     .map(({ project_id: _projectId, ...binding }): GoalsInputBinding => binding);
   const events = ports.events(projectId);
   const index = createGoalDocumentIndex(snapshot, inputBindings, events, ports.goals.listWorkEventGoalLinks());
-  const allGoals = snapshot.goals.map(goal => projectGoalDocument(goal, {
-    projectId, snapshot, ports, index, capturePresentation,
-  }));
+  const batchStates = ports.batchReader?.readCollectionStates(projectId, snapshot.goals.map(goal => goal.goal_id));
+  const policyBindings = ports.listActivePolicyBindings?.(projectId);
+  const activePartOf = policyBindings
+    ? snapshot.relations.filter((relation) => relation.state === "active" && relation.type === "part_of")
+    : null;
+  const allGoals = snapshot.goals.map(goal => {
+    const resolvedPolicy = policyBindings && activePartOf
+      ? (() => {
+          const ancestors = collectAncestorGoalIds(activePartOf, goal.goal_id);
+          return resolveGoalPolicy(policyBindings.filter((binding) =>
+            binding.goal_id == null
+            || binding.goal_id === goal.goal_id
+            || (binding.scope === "ancestor_minimum" && ancestors.has(binding.goal_id))
+          ));
+        })()
+      : undefined;
+    return projectGoalDocument(goal, {
+      projectId, snapshot, ports, index, capturePresentation,
+      batchState: batchStates?.get(goal.goal_id),
+      resolvedPolicy,
+    });
+  });
   const { active_goal_id, goals, archived_goals, trashed_goals } = placeGoals(allGoals, snapshot, membership.trashedGoalIds);
   const counts = Object.fromEntries(GOALS_PRESENTATION_STATES.map((status) => [status, 0])) as Record<GoalPresentationState, number>;
   for (const goal of goals) counts[goal.status]++;

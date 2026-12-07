@@ -22,15 +22,15 @@ interface ComputerSurfaceProvider {
 }
 
 const providers = new WeakMap<object, ComputerSurfaceProvider>();
-const holders = new WeakMap<object, () => { sessionId: string; projectId: string | null; lastInjectAt: number | null } | null>();
+const holders = new WeakMap<object, () => { sessionId: string; projectId: string | null } | null>();
 
 /** The desk that holds the computer, so a confirm opened from another project still resolves for that round. */
-function registerComputerHolder(owner: object, read: () => { sessionId: string; projectId: string | null; lastInjectAt: number | null } | null): () => void {
+function registerComputerHolder(owner: object, read: () => { sessionId: string; projectId: string | null } | null): () => void {
   holders.set(owner, read);
   return () => { if (holders.get(owner) === read) holders.delete(owner); };
 }
 
-export function computerHolderFor(owner: object): (() => { sessionId: string; projectId: string | null; lastInjectAt: number | null } | null) | undefined {
+export function computerHolderFor(owner: object): (() => { sessionId: string; projectId: string | null } | null) | undefined {
   return holders.get(owner);
 }
 

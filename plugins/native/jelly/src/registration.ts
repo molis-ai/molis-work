@@ -15,6 +15,5 @@ export const registration: PluginRegistration = {
     contributions: [jellyUiContribution],
     stylesheet: JELLY_STYLES,
     clientFactory: JELLY_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-jelly-id]", idDataset: "jellyId" },
   },
 };

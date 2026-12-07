@@ -26,8 +26,8 @@ for (const state of ["off", "auto", "manual"]) {
 const label = el("label", "mw-check-row"), radio = el("input"); radio.type = "radio"; radio.name = "skill-state-" + key(skill); radio.value = state; radio.checked = skill.state === state;
 label.append(radio, el("span", "", readText(STATES[state]))); if (!compact) label.append(el("small", "settings-muted", readText(state === "off" ? "workbench.settings-skills.never-use-this-skill" : state === "auto" ? "workbench.settings-skills.let-ai-choose-when-it-applies" : "workbench.settings-skills.use-only-when-you-name-it")));
 radio.addEventListener("change", async () => { const was = skill.state; group.disabled = true;
-try { const next = await api(project, "set", { scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision }); Object.assign(skill, next); changed(next, was, true); }
-catch (cause) { radio.checked = false; group.querySelector('input[value="' + was + '"]').checked = true; failure(new Error(readText("workbench.settings-skills.nothing-changed") + (cause && cause.message ? " " + cause.message : "")), async () => { if (cause.code === "skills.settings_conflict") { try { const data = await api(project, "list"); if (Array.isArray(data.scenes)) setScenes(data.scenes); const current = data.skills.find(value => key(value) === key(skill)); if (!current) throw new Error(readText("workbench.settings-skills.this-skill-was-removed-refresh-the-list")); Object.assign(skill, current); changed(current, was); } catch (refreshError) { failure(refreshError); } } else radio.click(); }); }
+try { const next = await api(project, "set", { scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state }); Object.assign(skill, next); changed(next, was, true); }
+catch (cause) { radio.checked = false; group.querySelector('input[value="' + was + '"]').checked = true; failure(new Error(readText("workbench.settings-skills.nothing-changed") + (cause && cause.message ? " " + cause.message : "")), () => { radio.click(); }); }
 finally { group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason); }
 }); group.append(label);
 } return group;
@@ -78,7 +78,7 @@ catch (cause) { error(fail, cause, () => scan.click()); }
 // The page's own notice under the toolbar: 已保存, with 撤销 putting back the state it had.
 const saved = (notice, skill, project, was, redraw) => {
 notice.hidden = false; notice.className = "mw-alert"; notice.replaceChildren(el("p", "", readText("workbench.placement.saved")));
-const revision = skill.settings_revision, undo = button("workbench.context-bus.undo", async () => { undo.disabled = true; try { const next = await api(project, "set", { scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: was, expected_revision: revision }); Object.assign(skill, next); notice.hidden = true; redraw(); } catch (cause) { error(notice, cause, redraw); } });
+const undo = button("workbench.context-bus.undo", async () => { undo.disabled = true; try { const next = await api(project, "set", { scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: was }); Object.assign(skill, next); notice.hidden = true; redraw(); } catch (cause) { error(notice, cause, redraw); } });
 const actions = el("div", "mw-alert__actions"); actions.append(undo); notice.append(actions);
 };
 // One Skill as 08 drew it, into box; redraw after its state changed, the notice saying so with undo.

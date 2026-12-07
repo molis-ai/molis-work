@@ -30,10 +30,7 @@ export const registration: PluginRegistration = {
     goalsDialogsUiContribution,
   ],
     stylesheet: GOALS_WORKBENCH_STYLESHEET,
-    stylesheetPrefixes: ["goal-"],
     clientFactory: GOALS_CLIENT_FACTORY_SCRIPT,
     clientMounts: "surfaces",
-    frameStyleFeatures: ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"],
-    recordRow: { selector: "[data-tree-item][data-goal-id]", idDataset: "goalId" },
   },
 };

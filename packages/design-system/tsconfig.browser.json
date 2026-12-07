@@ -11,8 +11,7 @@
     ]
   },
   "include": [
-    "src/browser/**/*.ts",
-    "src/board/browser/**/*.ts"
+    "src/browser/**/*.ts"
   ],
   "exclude": [
     "node_modules",

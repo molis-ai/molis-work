@@ -139,8 +139,8 @@ export class ProjectRecordsRepository {
   }
 }
 
-function projectDataClass(value: unknown): ProjectRecord["data_class"] {
-  return text(value) === "regenerable_demo" ? "regenerable_demo" : "user";
+function projectDataClass(_value: unknown): ProjectRecord["data_class"] {
+  return "user";
 }
 
 function mapProject(row: Row, projectsDirectory: string): ProjectRecord {

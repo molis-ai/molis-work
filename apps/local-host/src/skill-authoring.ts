@@ -1,9 +1,9 @@
 /**
  * Writing Skills of one's own in settings (specs/prologue-strategies/skill.md §10, batch 41 item 2; 定样 docs/design/skill-authoring, scheme
  * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the same packer as an import and installed through the install service's own preview and
- * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one makes the package's next version
- * with every other Skill as it was, and takes effect at once (decision 70); taking the last one away takes the package off. Only text:
- * no resources, no scripts.
+ * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one updates the scope's package in place
+ * with every other Skill as it was, and takes effect at once (decision 70: only the latest is kept, same-name skills allowed);
+ * taking the last one away takes the package off. Only text: no resources, no scripts.
  */
 import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -28,7 +28,7 @@ const PACKAGE_NAME = '我的技能';
 const NAME_CHARS = 80, SUMMARY_CHARS = 300;
 
 interface Who { project_id: string; actor_id: string }
-/** What a save writes: the fields, in a scope, as a new Skill or the next version of one of the person's own. */
+/** What a save writes: the fields, in a scope, as a new Skill or replacing one of the person's own. */
 type SkillSave = SkillAuthoredFields & { scope: SkillScope; skill_id?: string };
 
 export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' | 'retainedOf' | 'preview' | 'install' | 'activeScenes'> {
@@ -71,8 +71,8 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
-const declarationOf = (skillId: string, version: number, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
-  skill_id: skillId, version, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
+const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
+  skill_id: skillId, version: 1, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,
   ...(fields.argument_hint ? { argument_hint: fields.argument_hint } : {}), body: bodyPath(skillId),
 }) as PluginMethodDeclaration;
@@ -108,8 +108,8 @@ export class SkillAuthoringService {
   }
 
   /**
-   * A new Skill at version 1, or the next version of one of the person's own after the version in use now; every other Skill of the
-   * scope stays as it was. The later save wins: a version saved elsewhere in between is followed by the next one, not refused.
+   * Saves a new Skill or replaces one of the person's own in place; every other Skill of the scope stays as it was.
+   * Only the latest content is kept, same-name Skills are allowed (distinct UUIDs), and the later save always wins (decision 70).
    * `complete` settles what goes with the save inside the install's own commit (`saveOwnSkill`'s source record).
    */
   async save(input: SkillSave, who: Who, caller: ActionExecutionContext, complete?: (skillId: string) => void): Promise<SkillAuthoredSaveResult> {
@@ -123,18 +123,17 @@ export class SkillAuthoringService {
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (others.some(skill => skill.declaration.name.trim() === fields.name)) throw skillErrors.authored_name_taken(`你已经有一个叫「${fields.name}」的技能，换个名称`, { field: 'name' });
     if (!current && held.length >= SKILL_LIMITS.skillsPerPackage) throw skillErrors.authored_full(`这个范围里自己写的技能已有 ${SKILL_LIMITS.skillsPerPackage} 个，先删掉不用的`);
     // Removed Skills can still have drafts and usage records after their package bytes are gone.
-    const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), (current?.version ?? 0) + 1, fields);
+    const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), fields);
     this.assertMayEdit(declaration.skill_id, caller);
     const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope);
     const result = await this.publish(draft, who, caller,
       complete && (() => complete(declaration.skill_id)));
-    return { ...result, skill_id: declaration.skill_id, skill_version: declaration.version };
+    return { ...result, skill_id: declaration.skill_id };
   }
 
-  /** Takes one of the person's own Skills away: the package's next version without it, or the package itself when it was the last. */
+  /** Takes one of the person's own Skills away, updating the package in place or uninstalling it when it was the last. */
   async remove(input: SkillAuthoredRemoveRequest, who: Who, caller: ActionExecutionContext): Promise<SkillAuthoredRemoveResult> {
     assertScopeInPartition(input.scope, who);
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);

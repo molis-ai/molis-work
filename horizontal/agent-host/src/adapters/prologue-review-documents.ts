@@ -204,8 +204,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (changesAction && !selected) throw new Error("原能力审查授权不可读取");
       const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
         && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
-        ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.permissions.app(index.owner.project_id,
-          { session_id: pending.origin!.session!, run_id: pending.origin!.run! }, subject.scope)) : undefined;
+        ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.matchDesktopApp(index.owner.project_id, index.owner.plugin_id, subject.scope)) : undefined;
       const mcpInput = mcp && reusableInput(mcp.args), mcpIdentity = mcp?.transport.identity;
       const mcpExact: ExactPermission | undefined = mcpInput && mcpIdentity && run.work
         ? { title: mcp.tool, scope: { kind: "mcp-exact", source_id: mcp.transport.source, connection_identity: mcpIdentity,
@@ -294,7 +293,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
         if (!pendings.canAnswer(pending.ref) || queue.receipt(request.review_id)?.status !== "pending") throw new Error("原等待已结束，不能新增待批投影");
       });
     },
-    allowAppForRound(pending, request, receipt) {
+    async rememberDesktopApp(pending, request, receipt) {
       const runId = pending.origin?.run, run = runId && deps.state.activeRuns.get(runId);
       const effect = pending.effectRef && deps.runtime.effects.get(pending.effectRef), original = effect?.proposal.subject, document = request.document;
       if (!runId || !run || !run.live() || !run.stop || run.workSelection || document.kind !== "tool-operation" || !document.round_allow
@@ -302,14 +301,14 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
         || effect?.proposal.kind !== "external_send" || receipt.source?.kind !== "person" || !receipt.decided_at) {
         throw new Error("原轮次或桌面应用许可不再有效");
       }
-      queue.permissions.rememberApp(request, { id: original.scope, label: document.round_allow.label }, receipt.source.actor_id, receipt.decided_at,
-        () => { if (!run.live()) throw new Error("原轮次已结束"); run.assertAuthority(); });
+      run.assertAuthority();
+      await queue.rememberDesktopApp(request, { id: original.scope, label: document.round_allow.label }, receipt.source.actor_id, receipt.decided_at);
     },
     useRule(request, source) {
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
       if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection) throw new Error("原轮次不能继续使用这份许可");
       run.assertAuthority();
-      const held = queue.permissions.holdForRun(source, request, run.stop);
+      const held = queue.holdForRun(source, request, run.stop);
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
         activate: () => run.usePolicy!(source.id, held.assertCurrent), release: held.release };
     },

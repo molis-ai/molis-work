@@ -126,7 +126,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | Runtime 与已安装插件的 `methods` | 0 | Manifest `methods` 加 `PluginDefinition.methods` 的正文；插件启动时登记，停用、卸载时收回，升级后登记新版本的（决定 #18，W4-02，`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，与指令同一处；用例 `tests/plugin-methods-runtime.test.ts`）。停用后声明按「未运行」留在设置里、方法不给别的 Agent，卸载才删（PG-051 Q1 b，`agent-declarations` 库）。目录已登记该主人时拒绝启动；沙箱执行的生成插件不登记 |
 | 用户自定义角色 | 0 | 运行时数据（Characters），不改代码 |
 
-模型服务负责真实调用；消费者独立模型选择与设置由 `model-configuration.ts` 按可信声明提供，Images 的有限生图端口由 `plugin-image-generation-service.ts` 对接 Connector 和 agent-host。第 44B 批删除旧 Alchemist 后全仓构建期模型适配已归零；随系统自带的技能包迁入 `packages/system-skills`（不再放 `plugins/content` 写 `system`）；决定 67（`#2301`）起安全门控提示词支持零 DDL `override_policy: "protected"`（`S-protected-prompt-override`，保存/重置/导入/同步一律拒绝覆盖并进 `WORDING_HISTORY`）。
+模型服务负责真实调用；消费者独立模型选择与设置由 `model-configuration.ts` 按可信声明提供，Images 的有限生图端口由 `plugin-image-generation-service.ts` 对接 Connector 和 agent-host。第 44B 批删除旧 Alchemist 后全仓构建期模型适配已归零；随系统自带的技能包经 SLIM-09 统一归入 `plugins/content`（在 `pack-content.json` 写 `system.default_state`）；决定 67（`#2301`）起安全门控提示词支持零 DDL `override_policy: "protected"`（`S-protected-prompt-override`，保存/重置/导入/同步一律拒绝覆盖并进 `WORDING_HISTORY`）。
 
 **目标：0 / 0 / 2。** W3-06 E 已把模型做成 Runtime 插件服务（`services.model`，由 agent-host 支撑，带登记指令、concurrent 调度和 `beforeEffect`），不是新的 typed 宿主能力（2026-10-07「两套能力机制收敛」：typed 注册表只留作 Runtime 插件的宿主内服务通道，不许再加新项）。系统级调用保持 2：定义加登记是有意的显式登记，`tests/prompt-registration.test.ts` 已升级为覆盖 `apps/local-host/src`、`plugins/native/*/src`、`modules/*/src` 与 `horizontal/*/src` 的逐调用点 TS AST 门禁（覆盖低层入口与 `services.model.complete`）。`methods` 随 W4-02 生效：Runtime 和已安装插件声明的方法由监督器和安装宿主在启动时登记、在停用、卸载、升级时收回，目标同内置插件（0 处宿主改动）。
 

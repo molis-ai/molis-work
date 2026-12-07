@@ -119,20 +119,19 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
       const failed = await save(next);
       assert.equal(failed.status, 500, "the actual source record refuses the save");
       const installed = await mine();
-      const versionOf = async (skill: SkillCatalogEntry) => (await post<{ version: number }>("skills/source", { ref: skill.ref })).body.version;
+      const bodyOf = async (skill: SkillCatalogEntry) => (await post<{ body: string }>("skills/source", { ref: skill.ref })).body.body;
       t.diagnostic(JSON.stringify({ scope, upgrade, response: failed.status, count: installed.length }));
       assert.equal(installed.length, upgrade ? 1 : 0, "a failed save cannot leave a newly created Skill in the actual catalog");
       if (upgrade) {
-        assert.equal(await versionOf(installed[0]!), 1, "a failed save keeps the original Skill version");
+        assert.equal(await bodyOf(installed[0]!), fields.body, "a failed save keeps the original Skill body");
         assert.equal(installed[0]!.excerpt, fields.body);
       }
     } finally { alter("DROP TRIGGER qea_lineage_insert; DROP TRIGGER qea_lineage_update;"); }
     const retry = await save(next);
     assert.equal(retry.status, 200, JSON.stringify(retry.body));
-    assert.equal(retry.body.skill_version, upgrade ? 2 : 1);
     const installed = await mine();
     assert.equal(installed.length, 1);
-    assert.equal((await post<{ version: number }>("skills/source", { ref: installed[0]!.ref })).body.version, retry.body.skill_version);
+    assert.equal((await post<{ body: string }>("skills/source", { ref: installed[0]!.ref })).body.body, next.fields.body);
     assert.equal(installed[0]!.excerpt, next.fields.body);
     assert.deepEqual(installed[0]!.based_on, { source: copied.body.source }, "the retry records the copy's source once");
   });
@@ -185,16 +184,15 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
     observe.mock.restore();
     delayReceipt?.mock.restore();
     refresh?.restore();
-    const versionOf = async (item: SkillCatalogEntry) => (await post<{ version: number }>(project.project_id, "skills/source", { ref: item.ref })).body.version;
+    const bodyOf = async (item: SkillCatalogEntry) => (await post<{ body: string }>(project.project_id, "skills/source", { ref: item.ref })).body.body;
     const installed = await mine();
     if (committed) {
-      assert.deepEqual(await Promise.all(installed.map(async item => [await versionOf(item), item.excerpt])), [[1, body]], "losing the HTTP reply does not undo the committed save");
+      assert.deepEqual(await Promise.all(installed.map(async item => [await bodyOf(item), item.excerpt])), [[body, body]], "losing the HTTP reply does not undo the committed save");
     } else {
-      assert.deepEqual(await Promise.all(installed.map(async item => [await versionOf(item), item.excerpt])), old ? [[1, fields.body]] : [], "a disconnect before the commit leaves the Skill as it was");
+      assert.deepEqual(await Promise.all(installed.map(async item => [await bodyOf(item), item.excerpt])), old ? [[fields.body, fields.body]] : [], "a disconnect before the commit leaves the Skill as it was");
       const retry = await save(body, old?.body.skill_id);
       assert.equal(retry.status, 200, JSON.stringify(retry.body));
-      assert.equal(retry.body.skill_version, old ? 2 : 1);
-      assert.deepEqual(await Promise.all((await mine()).map(async item => [await versionOf(item), item.excerpt])), [[old ? 2 : 1, body]]);
+      assert.deepEqual(await Promise.all((await mine()).map(async item => [await bodyOf(item), item.excerpt])), [[body, body]]);
     }
   } finally {
     controller.abort(); refresh?.release(); release.resolve();
@@ -230,7 +228,7 @@ test("QEA-119 a real Home settings disable during a new install's final refresh 
     refresh.release();
     const saved = await pending;
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
-    assert.equal(saved.body.skill_version, 1);
+    assert.ok(saved.body.skill_id);
     const kept = personalPack(f);
     assert.ok(kept, "cleanup of the older attempt cannot turn a later disable into an uninstall");
     assert.equal(kept.installation_generation, disabled.installation_generation);

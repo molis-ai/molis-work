@@ -106,7 +106,6 @@ export function renderScheduleWorkbench(model: ScheduleUiModel): string {
       ${operations.map(run => renderOperationDetail(run, p)).join("")}
       <div class="mw-detail-empty mw-empty" data-schedule-detail-empty>${p.icon("timer")}<h1>${uiText("schedule.detail.choose")}</h1></div>
     </div>
-    ${renderReminderRecoveryDialog(p)}
     ${renderOperationRecoveryDialog(p)}
   </section>`;
 }
@@ -171,9 +170,8 @@ function renderTaskDetail(task: ScheduleConversationTaskView, p: ScheduleUiPrimi
   </article>`;
 }
 
-/** One status for an alarm row and its detail: a reminder that needs its installation confirmed, one skipped after a missed time, a running alarm, or a paused one. */
-function jobStatus(job: ScheduleJobView): { text: string; tone: "attention" | "progress" | "quiet"; state: "approval" | "stale" | "ready" | "paused" } {
-  if (job.reminder?.needs_confirmation) return { text: uiText.text("schedule.status.needs-confirmation"), tone: "attention", state: "approval" };
+/** One status for an alarm row and its detail: a reminder skipped after a missed time, a running alarm, or a paused one. */
+function jobStatus(job: ScheduleJobView): { text: string; tone: "attention" | "progress" | "quiet"; state: "stale" | "ready" | "paused" } {
   // The ring's word is 已过时 (stale), from the platform list: its time is over, and it reads apart from a reminder someone paused.
   if (job.reminder?.skipped) return { text: uiText.text("schedule.status.skipped"), tone: "quiet", state: "stale" };
   return job.enabled ? { text: uiText.text("schedule.status.enabled"), tone: "progress", state: "ready" } : { text: uiText.text("schedule.status.paused"), tone: "quiet", state: "paused" };
@@ -193,18 +191,15 @@ function renderScheduleRow(job: ScheduleJobView, p: ScheduleUiPrimitives): strin
 
 function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): string {
   const enabled = job.enabled;
-  const reminder = job.reminder, target = reminder?.installation;
+  const reminder = job.reminder;
   const { text: status, tone, state } = jobStatus(job);
-  const skipped = Boolean(reminder?.skipped && !reminder.needs_confirmation);
+  const skipped = Boolean(reminder?.skipped);
   const recurrence = job.recurrence.kind === "interval"
     ? uiText.text("schedule.label.every-seconds", { seconds: Math.round(job.recurrence.interval_ms / 1000) })
     : uiText.text("schedule.label.once");
   const receipt = receiptLabel(job, p);
   const lastAt = job.last_wakeup ? p.formatDate(job.last_wakeup.finished_at) : uiText.text("schedule.job.never-woken");
   const remove = `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-reminder-delete="${p.escape(job.job_id)}">${uiText("schedule.action.delete")}</button>`;
-  // A skipped reminder waiting on the plugin check can still be deleted: deleting rings nothing, so it needs no check first.
-  const recovery = reminder?.needs_confirmation
-    ? `${target ? `<button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-recover data-schedule-job-id="${p.escape(job.job_id)}">${uiText("schedule.action.confirm-restore")}</button>` : ""}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-reminder-refresh="${p.escape(job.job_id)}">${uiText("schedule.action.refresh-installation")}</button>${reminder.skipped ? remove : ""}` : "";
   // A skipped reminder's time has passed, so it gets a new time rather than a resume, or is deleted. The note says why, right above the
   // time it explains, and is read with that box.
   const noteId = `schedule-skipped-note-${p.escape(job.job_id)}`;
@@ -213,12 +208,12 @@ function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): st
     ? `<span class="schedule-reschedule"><input class="mw-input" type="datetime-local" data-schedule-reschedule-at aria-label="${uiText("schedule.field.reschedule-at")}" aria-describedby="${noteId}"></span><button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-reschedule="${p.escape(job.job_id)}">${uiText("schedule.action.reschedule")}</button>${remove}` : "";
   const toggle = skipped ? "" : enabled
     ? `<button class="mw-btn mw-btn--ghost" type="button" data-schedule-enabled-action="false" data-schedule-job-id="${p.escape(job.job_id)}">${uiText("schedule.action.pause")}</button>`
-    : reminder?.needs_confirmation ? "" : `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-enabled-action="true" data-schedule-job-id="${p.escape(job.job_id)}">${uiText("schedule.action.resume")}</button>`;
+    : `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-enabled-action="true" data-schedule-job-id="${p.escape(job.job_id)}">${uiText("schedule.action.resume")}</button>`;
   return `<article class="mw-detail mw-reference-detail" data-schedule-detail="${p.escape(job.job_id)}" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${p.icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${p.escape(reminder?.plugin_title ?? job.plugin_id)}</span><span class="mw-status mw-status--${tone}" data-schedule-detail-status data-mw-state="${state}">${p.escape(status)}</span></div></header>
     <header class="mw-detail-header"><h1>${p.escape(job.title)}</h1></header>
-    ${reminder ? `<div class="mw-reference-body"><p data-schedule-reminder-text>${p.escape(reminder.text)}</p>${reminder.needs_confirmation ? `<p>${uiText("schedule.job.identity-unverified")}</p><p data-schedule-reminder-target>${target ? p.escape(`${target.title} · ${target.publisher}`) : uiText("schedule.job.install-first")}</p>` : ""}</div>` : ""}
-    <div class="mw-reference-footer">${skippedNote}<div class="mw-detail-actions">${recovery}${reschedule}${toggle}</div><p class="mw-action-status" data-schedule-action-status role="status" hidden></p></div>
+    ${reminder ? `<div class="mw-reference-body"><p data-schedule-reminder-text>${p.escape(reminder.text)}</p></div>` : ""}
+    <div class="mw-reference-footer">${skippedNote}<div class="mw-detail-actions">${reschedule}${toggle}</div><p class="mw-action-status" data-schedule-action-status role="status" hidden></p></div>
     <div class="mw-reference-body"><section class="mw-detail-context" aria-label="${uiText("schedule.job.alarm")}"><dl>
       ${reminder ? "" : `<div><dt>${uiText("schedule.job.api")}</dt><dd>${p.escape(job.capability_id)}</dd></div>
       <div><dt>${uiText("schedule.job.object-key")}</dt><dd>${p.escape(job.object_ref)}</dd></div>`}
@@ -229,19 +224,6 @@ function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): st
       ${job.last_wakeup?.detail ? `<div><dt>${uiText("schedule.job.note")}</dt><dd>${p.escape(job.last_wakeup.detail)}</dd></div>` : ""}
     </dl></section></div>
   </article>`;
-}
-
-function renderReminderRecoveryDialog(p: ScheduleUiPrimitives): string {
-  return `<dialog class="mw-dialog mw-dialog--form" data-schedule-recovery-dialog aria-labelledby="schedule-recovery-title">
-    <form class="mw-form mw-dialog__shell" data-schedule-recovery-form>
-      <header class="mw-form__header"><h2 id="schedule-recovery-title">${uiText("schedule.recovery.title")}</h2><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-schedule-recovery-close aria-label="${uiText("schedule.action.close")}">${p.icon("x")}</button></header>
-      <div class="mw-form__body"><p data-schedule-recovery-text></p><p>${uiText("schedule.recovery.assign")}<span data-schedule-recovery-target></span></p>
-        <p>${uiText("schedule.recovery.note")}</p>
-        <p class="form-error" data-schedule-recovery-error role="alert" hidden></p>
-      </div>
-      <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-schedule-recovery-close>${uiText("schedule.action.cancel")}</button><button class="mw-btn mw-btn--ghost" type="button" data-schedule-recovery-refresh>${uiText("schedule.action.refresh-installation")}</button><button class="mw-btn mw-btn--primary" type="submit">${uiText("schedule.recovery.confirm")}</button></footer>
-    </form>
-  </dialog>`;
 }
 
 function receiptLabel(job: ScheduleJobRecord, _p: ScheduleUiPrimitives): string {

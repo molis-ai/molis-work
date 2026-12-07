@@ -13,7 +13,6 @@ import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
 import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
@@ -42,7 +41,7 @@ export interface SkillCatalogPorts {
   withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result,
     view?: "display"): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
-  /** The person's view adds each own Skill's source and its newer version (`SkillWorkshop.decorate`). */
+  /** The person's view adds each own Skill's source (`SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
 }
 
@@ -254,7 +253,7 @@ export class SkillCatalog {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, ref));
       if (!skill) throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试");
       try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试"); }
-      return { skill_id: ref.skill_id, version: skill.declaration.version, scope: skill.pack.scope, mine: isOwnSkill(skill), ...skillFields(skill) };
+      return { skill_id: ref.skill_id, scope: skill.pack.scope, mine: isOwnSkill(skill), ...skillFields(skill) };
     });
   }
 
@@ -285,24 +284,21 @@ export class SkillCatalog {
    * `skills.catalog.list@1` gives it, in its installation's pack, with the uses on record. Who it comes from is the install record's.
    */
   async kitReport(caller: ActionCallContext): Promise<KitReport> {
-    const { skills, scenes, exportable, versions } = await this.withSnapshot(caller, (items, settings, scenes) => ({
+    const { skills, scenes, exportable } = await this.withSnapshot(caller, (items, settings, scenes) => ({
       ...this.listFrom(caller, {}, items, settings, scenes),
       exportable: new Set(items.filter(item => item.exportable).map(item => item.ref.install_id)),
-      versions: new Map(items.map(item => [settingKey(item.ref.install_id, item.ref.skill_id), item.declaration.version])),
     }), catalogView(caller));
     const counts = this.ports.definitions.skills.useCounts();
     const locale = caller.locale ?? DEFAULT_WEB_LOCALE;
     const assistantLabel = readWorkbenchText("workbench.skill-catalog.assistant", locale);
-    const versionLabel = (version: number) => readWorkbenchText("workbench.skill-catalog.version-label", locale, textArgs({ version }));
     const active = scenes ?? skillSceneChoicesOf(builtinActiveSkillScenes());
     const sceneNames = new Map(active.map(row => [row.scene, row.name]));
     const forWhom = (entry: string) => entry === "assistant" ? assistantLabel : sceneNames.get(entry) ?? entry;
     return { entries: skills.map(skill => {
       const used = counts.get(settingKey(skill.ref.install_id, skill.ref.skill_id));
       return { kind: "skill" as const, entry_id: settingKey(skill.ref.install_id, skill.ref.skill_id).replace("\0", "/"), name: skill.name, description: skill.description,
-        // A copy whose source has a newer version the person has not left says so as a prompt does (design §2.5): the copy stays in use.
-        version: { label: versionLabel(versions.get(settingKey(skill.ref.install_id, skill.ref.skill_id))!), ...skill.based_on?.newer_version
-          ? { change: { kind: "default_updated" as const, base_version: skill.based_on.source.version, default_version: skill.based_on.newer_version } } : {} },
+        // Skills are versionless (decision 70: only latest is kept, save takes effect immediately).
+        version: { label: "" },
         declares: { tools: [...skill.tools], permissions: [], connector_categories: [...skill.connector_categories] }, scope: skill.pack.scope,
         where: skillEntriesOf(skill.applies_to, active.map(row => row.scene)).map(forWhom), availability: skill.availability.available
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
@@ -362,13 +358,12 @@ export class SkillCatalog {
     const store = this.ports.definitions.skills, scope = scopeOf(scoped), keepOff = skill.default_state !== undefined;
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;
-    if (store.set(scope, input.install_id, input.skill_id, input.state, input.expected_revision, caller.actor_id, keepOff) === "conflict")
-      throw skillErrors.settings_conflict("技能状态已变化，请刷新后再改");
+    store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id, keepOff);
     const result = entry(skill, store.setting(scope, input.install_id, input.skill_id));
     try { record?.(result); }
     catch (error) {
       // The local write cannot yield between committing its revision, recording it and restoring it on a receipt failure.
-      store.set(scope, input.install_id, input.skill_id, previous?.state ?? skill.default_state ?? "off", result.settings_revision, caller.actor_id, keepOff);
+      store.set(scope, input.install_id, input.skill_id, previous?.state ?? skill.default_state ?? "off", caller.actor_id, keepOff);
       throw error;
     }
     return result;

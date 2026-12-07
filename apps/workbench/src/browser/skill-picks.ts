@@ -79,7 +79,7 @@ export function mountSkillPicks(ports: Ports): void {
     const setState = async (entry: SkillCatalogEntry, state: SkillState, undo: boolean): Promise<void> => {
       const home = entry.enabled?.scope === "home" || !ports.project, was = entry.state;
       try {
-        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state, expected_revision: entry.settings_revision });
+        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state });
         close();
         ports.card(say(undo ? "restored" : NOW[state][0], { name: entry.name }), undo ? "" : say(NOW[state][1]),
           undo ? [] : [{ label: say("undo"), run: () => void setState({ ...next, enabled: entry.enabled }, was, true) }], "done");

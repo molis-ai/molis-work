@@ -116,14 +116,22 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const resolved = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
     assert.equal(resolved.reference, undefined, "input-only MaterialRef does not create another persisted format");
     assert.equal(String(resolved.object?.version), found.revision);
+    // Decision 70: a single-user "current" pin reads the latest revision cleanly instead of failing with a CAS conflict.
+    const beforeLatest = requests.length;
+    await service.send({ text: "带上最新正文", request_id: "mention-pinned-2", work_id: sent.work.work_id,
+      materials: [{ ...pinned, reference: { material: { ...pinned.reference.material, pin: { mode: "current", read_revision: "old" } } } }] }, {});
+    await until(async () => requests.length > beforeLatest && (await service.read(sent.work.work_id)).work.state === "completed", "current pin reads latest revision");
+    const latestResolved = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
+    assert.equal(String(latestResolved.object?.version), found.revision);
+    // Missing/unreadable material still stops before any work write or model call.
     const beforeRefusal = store.get("web-user", sent.work.work_id);
-    await assert.rejects(service.send({ text: "不要保存这次失败输入", request_id: "mention-pinned-2", work_id: sent.work.work_id,
-      materials: [{ ...pinned, reference: { material: { ...pinned.reference.material, pin: { mode: "current", read_revision: "old" } } } }] }, {}),
+    await assert.rejects(service.send({ text: "不要保存这次失败输入", request_id: "mention-pinned-missing", work_id: sent.work.work_id,
+      materials: [{ ...pinned, reference: { material: { subject: { kind: found.subject.kind, id: "missing-form" }, pin: { mode: "current", read_revision: found.revision } } } }] }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && Boolean(error.details?.unreadable));
     assert.deepEqual(store.get("web-user", sent.work.work_id), beforeRefusal, "refusal leaves the existing work, draft and continuation unchanged");
 
     // Files retirement S5: a quote of a project-folder file (the side panel's 「加入任务」) is read back through the platform's
-    // materials service before the round; the model is told where it came from, and a file changed since is refused before any call.
+    // materials service before the round; a current pin reads the latest file content without single-user CAS refusal.
     const quote = { material_id: "mat-1", kind: "object" as const, title: "plan.md · 第 2 行", explicit: true,
       reference: { material: { subject: { kind: "workspace_file", id: "ws-1:plan.md" }, pin: { mode: "snapshot" as const, version: { artifact_id: "system.materials:capture:1", version: 1 } } } },
       object: { kind: "workspace_file", id: "ws-1:plan.md", title: "plan.md · 第 2 行" } };
@@ -134,10 +142,11 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const quoted = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
     assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), quoted.reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
     const afterQuote = requests.length;
-    await assert.rejects(service.send({ text: "再看整份", request_id: "mention-quote-2", work_id: sent.work.work_id,
-      materials: [{ ...quote, reference: { material: { subject: quote.reference.material.subject, pin: { mode: "current" as const, read_revision: "c".repeat(64) } } } }] }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && Boolean(error.details?.unreadable));
-    assert.equal(requests.length, afterQuote, "a file changed since it was shown stops the send before any model call");
+    await service.send({ text: "再看整份", request_id: "mention-quote-2", work_id: sent.work.work_id,
+      materials: [{ ...quote, reference: { material: { subject: quote.reference.material.subject, pin: { mode: "current" as const, read_revision: "c".repeat(64) } } } }] }, {});
+    await until(async () => requests.length > afterQuote && (await service.read(sent.work.work_id)).work.state === "completed", "current file pin reads latest content");
+    const updatedFile = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
+    assert.equal(String(updatedFile.object?.version), "a".repeat(64), "current pin resolves to the latest file revision");
 
     // Which kind an open tab is, from what plugins declare for their searchable objects.
     // M8: the kind of a surface's tab item and the kind's icon both come from what the plugin declares, never a list in the shell.

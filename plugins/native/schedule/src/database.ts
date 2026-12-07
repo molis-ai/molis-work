@@ -69,7 +69,7 @@ const SCHEDULE_MISSED_RUNS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${SCHEDULE_M
 
 /**
  * Scheduled job rows owned by Schedule inside its own WAL partition DB (113-4, s-own-library-decisions-1206 #1):
- * job metadata, recurrence, next_due_at, enabled and authorization; no separate wakeup history or lease columns.
+ * job metadata, recurrence, next_due_at and enabled; no separate wakeup history, authorization or lease columns.
  * The platform derives due entries via `services.due` and wakes Schedule on time via `onDue`.
  */
 export const SCHEDULE_JOBS_SCHEMA_SQL = `
@@ -83,7 +83,6 @@ export const SCHEDULE_JOBS_SCHEMA_SQL = `
     interval_ms INTEGER,
     next_due_at TEXT NOT NULL,
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-    authorization TEXT NOT NULL DEFAULT 'current' CHECK (authorization IN ('current', 'needs_confirmation')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (plugin_id, capability_id, object_ref)

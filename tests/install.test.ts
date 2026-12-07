@@ -968,7 +968,7 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
     const trackedFiles = [
       join(source, "modules", "local-collab", "package.json"),
       join(source, "modules", "local-collab", "public", "client.js"),
-      join(source, "packages", "system-skills", "demo", "pack-content.json"),
+      join(source, "plugins", "content", "system-demo", "pack-content.json"),
       join(source, "plugins", "content", "demo", "pack-content.json"),
       join(source, "apps", "workbench", "resources", "languages.json"),
       join(source, "apps", "local-host", "prompts", "base.md"),
@@ -979,7 +979,7 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
     ];
     for (const dir of [
       join(source, "modules", "local-collab", "public"),
-      join(source, "packages", "system-skills", "demo"),
+      join(source, "plugins", "content", "system-demo"),
       join(source, "plugins", "content", "demo"),
       join(source, "apps", "workbench", "resources"),
       join(source, "apps", "local-host", "prompts"),

@@ -21,7 +21,7 @@ async function withCatalog(run: (catalog: SkillCatalog, skills: CatalogSkill[], 
   const home = await mkdtemp(join(tmpdir(), "skill-selection-"));
   try {
     const definitions = homeAgentDefinitions(home), skills = ["a", "b", "c", "d", "e", "m"].map(skillOf);
-    for (const skill of skills) definitions.skills.set("project-a", "install", skill.ref.skill_id, skill.ref.skill_id === "m" ? "manual" : "auto", 0, "person");
+    for (const skill of skills) definitions.skills.set("project-a", "install", skill.ref.skill_id, skill.ref.skill_id === "m" ? "manual" : "auto", "person");
     await run(new SkillCatalog({ definitions, withSkills: async (_caller, use) => use(skills), resource: () => new Uint8Array() }), skills, definitions);
   } finally { await rm(home, { recursive: true, force: true }); }
 }
@@ -125,7 +125,7 @@ test("S-skill-catalog: a refused resource read takes no choice and records no us
   try {
     const definitions = homeAgentDefinitions(home), skills = ["a", "b", "c", "d"].map(skillOf), a = skills[0]!;
     a.declaration.resources = [{ path: "skills/a/references/x.md", role: "reference", media_type: "text/markdown", bytes: 3, sha256: "0".repeat(64) }];
-    for (const skill of skills) definitions.skills.set("project-a", "install", skill.ref.skill_id, "auto", 0, "person");
+    for (const skill of skills) definitions.skills.set("project-a", "install", skill.ref.skill_id, "auto", "person");
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use(skills), resource: () => { throw new Error("the file is missing"); } });
     const round = agent({ consumer: "assistant", named: [], round: "resource-round", auto_chars: 3 * BODY });
     await assert.rejects(catalog.readResource(round, a.ref, "skills/a/references/x.md"),

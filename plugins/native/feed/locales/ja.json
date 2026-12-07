@@ -544,8 +544,6 @@
     "feed.actions.runs-decide.description": "見逃したソース取得を今すぐ 1 回実行するか、スキップするかを決めます。",
     "feed.actions.sources-wake.title": "期限の来たソースを取得",
     "feed.actions.sources-wake.description": "タイマーの起動時に期限の来た Feed ソースを取得し、次回の取得時刻を更新します。",
-    "feed.actions.demo-seed.title": "デモ用の記事を初期化",
-    "feed.actions.demo-seed.description": "デモプロジェクトにサンプルのソースと記事を追加します。初期化済みのプロジェクトは変更しません。",
     "feed.actions.information-plan.title": "情報整理プランを作成",
     "feed.actions.information-plan.description": "現在のプロジェクトの Feed と Inbox をもとに振り分けや執筆のプラン案を作成します。操作は実行しません。",
     "feed.actions.presentation-values.title": "Feed の表示情報",

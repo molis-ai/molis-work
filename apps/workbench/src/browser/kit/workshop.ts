@@ -156,10 +156,3 @@ export function workshopMarkup(w: Workshop, limits: SkillWritingLimits): string 
   return `<div class="sk-work" data-sk-work data-tab="${w.tab}">${head(w)}${narrow}<div class="sk-work__cols"><div class="sk-col sk-col--edit">${editor(w, limits)}</div>
     <aside class="sk-col sk-col--side" data-sk-side aria-label="${esc(improve("side-label"))}">${sideMarkup(w)}</aside></div>${saveBar(w)}</div>`;
 }
-
-/** At the top of a copy's detail when its source has a newer version: the copy stays in use; see, bring in, or leave it. */
-export function upstreamMarkup(source: string, seeing?: string): string {
-  return `<div class="sk-upstream">${renderAlert({ title: improve("upstream-title", { n: source }), body: improve("upstream-body"), tone: "info", role: "status",
-    actions: [{ label: improve(seeing === undefined ? "upstream-see" : "upstream-hide"), variant: "secondary", size: "sm", attrs: act("sk-up-see") }, { label: improve("upstream-take"), variant: "secondary", size: "sm", attrs: act("sk-up-take") },
-      { label: improve("upstream-later"), variant: "ghost", size: "sm", attrs: act("sk-up-later") }] })}${seeing ?? ""}</div>`;
-}

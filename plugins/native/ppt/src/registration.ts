@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [pptUiContribution],
     stylesheet: PPT_STYLES,
     clientFactory: PPT_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-ppt-id]", idDataset: "pptId" },
   },
 };

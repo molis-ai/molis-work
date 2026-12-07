@@ -23,7 +23,7 @@ import {
   renderScopeDeltaCard,
   renderTaskAttemptBudget,
 } from "@molis-ai/molis-work-design-system";
-import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import {
   activeLeafSteps,
   buildEnvironmentChecklistHtml,

@@ -109,17 +109,15 @@ test("SKP-01 SKP-08 SKP-10: Skill installation and settings work through the act
   assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id)[0]?.state, "manual", "undo uses the saved revision");
   await page.click('[data-kit-skill] input[value="auto"]');
   await page.wait("!document.querySelector('[data-kit-skill] fieldset')?.disabled");
-  // Another settings window commits first: conflict refreshes the current value before a new choice.
+  // Decision 70: no single-user CAS refusal — another settings window committing first does not block this window's save (latest wins).
   const concurrent = homeAgentDefinitions(f.home).skills.settings(project.project_id)[0]!;
   const concurrentResponse = await f.request(`/projects/${project.project_id}/api/skills/set`, { method: "POST", body: {
-    scope: "project", install_id: concurrent.install_id, skill_id: concurrent.skill_id, expected_revision: concurrent.revision, state: "manual",
+    scope: "project", install_id: concurrent.install_id, skill_id: concurrent.skill_id, state: "manual",
   } });
   assert.equal(concurrentResponse.status, 200);
   await page.click('[data-kit-skill] input[value="off"]');
-  await page.wait("!!document.querySelector('[data-kit-skill] [role=alert]') && !document.querySelector('[data-kit-skill] [role=alert]').hidden");
-  assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id)[0]?.state, "manual");
-  await page.click("[data-kit-skill] [role=alert] button");
-  await page.wait("document.querySelector('[data-kit-skill] input[value=manual]')?.checked");
+  await page.wait("document.querySelector('[data-kit-skill] input[value=off]')?.checked && !document.querySelector('[data-kit-skill] fieldset')?.disabled");
+  assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id).length, 0);
   await page.click('[data-kit-skill] input[value="auto"]');
   await page.wait("!document.querySelector('[data-kit-skill] fieldset')?.disabled");
   assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id)[0]?.state, "auto");

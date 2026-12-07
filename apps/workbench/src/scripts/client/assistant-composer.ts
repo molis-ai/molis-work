@@ -343,10 +343,11 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.
-  let mountedEditor = null;
+  let mountedEditor = null, draftRestoredMount = null;
   const mountPage = (target) => {
     const tab = target.itemTabId();
     mountedEditor = tab ? "tab:" + tab : null;
+    draftRestoredMount = null;
     mountedFor = target.key; boundPage = target; draftHere = null; painted = "";
     island.dataset.receiver = "page"; drawHead(); input.readOnly = false; input.placeholder = target.placeholder;
     // The page's own words, with the bar's where it gave none; its options are read live (getters kept), only the words are filled.
@@ -411,13 +412,27 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     try { return currentWorkItem ? JSON.parse(store.get(scoped("item-editor"))) : null; } catch { return null; }
   }
   function restoreItemEditor() {
+    if (!mountedEditor && boundPage) {
+      const tab = boundPage.itemTabId();
+      if (tab) mountedEditor = "tab:" + tab;
+    }
     const editor = savedItemEditor();
     if (editor && editor.mount === mountedEditor) {
       input.setSelectionRange(editor.start, editor.end, editor.direction);
       input.scrollTop = editor.top;
     }
   }
-  input.addEventListener("molis-work:composer-draft-restored", restoreItemEditor);
+  function onComposerDraftRestored() {
+    if (!mountedEditor && boundPage) {
+      const tab = boundPage.itemTabId();
+      if (tab) mountedEditor = "tab:" + tab;
+    }
+    draftRestoredMount = mountedEditor;
+    restoreItemEditor();
+  }
+  function clearDraftRestoredMount() { draftRestoredMount = null; }
+  input.addEventListener("molis-work:composer-draft-restored", onComposerDraftRestored);
+  input.addEventListener("input", clearDraftRestoredMount);
   function rememberItemEditor() {
     if (!currentWorkItem || !mountedEditor) return;
     store.set(scoped("item-editor"), JSON.stringify({ mount: mountedEditor, start: input.selectionStart, end: input.selectionEnd,
@@ -442,6 +457,8 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       const remembered = store.get(scoped("current"));
       const target = remembered && works.some((work) => work.work_id === remembered) ? remembered : null;
       void showWork(target);
+      // On reload, a framed receiver can restore its draft before mainline announces the active work item.
+      if (currentWorkItem && draftRestoredMount && draftRestoredMount === mountedEditor) restoreItemEditor();
     }
     paintItemPill();
     drawHead();
@@ -449,7 +466,8 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   document.addEventListener("molis-work:work-item-changed", onWorkItemChanged);
   function disposeWorkItemPill() {
     document.removeEventListener("molis-work:work-item-changed", onWorkItemChanged);
-    input.removeEventListener("molis-work:composer-draft-restored", restoreItemEditor);
+    input.removeEventListener("molis-work:composer-draft-restored", onComposerDraftRestored);
+    input.removeEventListener("input", clearDraftRestoredMount);
     input.removeEventListener("select", rememberFocusedEditor);
     input.removeEventListener("scroll", rememberFocusedEditor);
     window.removeEventListener("pagehide", rememberItemEditor);
@@ -460,6 +478,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     drawHead(); paintAim(false);
     refreshComposerWords = assistantInputName; refreshComposerWords();
     mountedEditor = mountedFor = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
+    draftRestoredMount = null;
     draftHere = discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftAdapter() : draftFor(curId);
     painted = shown();
     composer = window.molisComposer(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere },

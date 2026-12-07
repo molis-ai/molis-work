@@ -262,64 +262,11 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT
         });
       });
     };
-    const bindDemo = (scope) => {
-      const buttons = (scope || document).querySelectorAll("[data-demo-action]");
-      const disable = value => buttons.forEach(button => {button.disabled = value;});
-      buttons.forEach((button) => {
-        if (button.dataset.bound === "1") return;
-        button.dataset.bound = "1";
-        button.addEventListener("click", async () => {
-          const action = button.dataset.demoAction;
-          const error = button.closest("section, details")?.querySelector("[data-demo-error]") || document.querySelector("[data-demo-error]");
-          const toast = document.querySelector("[data-settings-toast]");
-          try {
-            if (action !== "create") {
-              const label = button.textContent.trim();
-              const confirmed = await globalThis.molisWorkPageConfirm({
-                title: label,
-                body: globalThis.t.text(action === "reset" ? "workbench.project-settings.rebuild-demo-description" : "workbench.project-settings.delete-demo-description"),
-                confirmLabel: label,
-                tone: "danger",
-              });
-              if (!confirmed) return;
-            }
-            disable(true);
-            if (error) error.hidden = true;
-            const result = await molisWorkRequest("/api/settings/demo", { body: { action, user_confirmed: true }, fallback: globalThis.t.text("workbench.project-settings.demo-action-failed") });
-            const message = result.message || globalThis.t.text("workbench.project-settings.demo-updated");
-            // Rebuilt or removed under the person's feet, the project this page belongs to is opened again from its start (or the
-            // projects, when it is gone): that is a navigation. Anywhere else the page and the project names follow in place.
-            const demoId = button.closest("[data-project-pane]")?.dataset.projectPane || "";
-            const here = action !== "create" && demoId !== "" && demoId === document.body.dataset.projectId;
-            const leave = here ? globalThis.molisWorkNavigationUrl(action === "remove" ? "/" : "/projects/" + encodeURIComponent(demoId) + "/") : "";
-            // A warning stays until the person reads on: its link opens the project again, or reads this page again in place.
-            if (result.warning && error) {
-              error.textContent = message + " " + result.warning + " ";
-              const refresh = document.createElement("a"); refresh.href = leave || location.href; refresh.textContent = globalThis.t.text("workbench.project-settings.refresh");
-              if (!leave) refresh.onclick = (event) => { event.preventDefault(); void followChange(button); };
-              error.append(refresh); error.hidden = false;
-              return;
-            }
-            if (leave) { location.assign(leave); return; }
-            if (toast) {
-              toast.textContent = message; toast.dataset.mwState = "done"; toast.classList.remove("is-error");
-              toast.classList.add("is-visible");
-              setTimeout(() => toast.classList.remove("is-visible"), 2600);
-            }
-            await followChange(button);
-          } catch (caught) {
-            if (error) { molisWorkRequest.show(error, caught); error.hidden = false; }
-            disable(false);
-          }
-        });
-      });
-    };
     globalThis.molisWorkBindProjectIdentity = (scope) => {
       bindWorkspaces(scope);
       bindRename(scope);
       bindRuntime(scope);
       bindDelete(scope);
-      bindDemo(scope);
       globalThis.molisWorkBindPersonalCrossSpace?.(scope);
     };
     globalThis.molisWorkBindProjectIdentity(document);

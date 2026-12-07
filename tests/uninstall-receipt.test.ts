@@ -13,15 +13,12 @@ async function fixture(t: TestContext) {
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const home = join(directory, "home");
   await fs.mkdir(join(home, "projects"), { recursive: true });
-  const demoFile = join(home, "projects", "demo.data");
   const userFile = join(home, "projects", "user.data");
-  await fs.writeFile(demoFile, "existing demo data\n");
   await fs.writeFile(userFile, "existing private user data\n");
   const projects: ProjectRecord[] = [
-    { project_id: "demo", display_name: "Demo", database_path: demoFile, source: "created", data_class: "regenerable_demo", created_at: "2026-10-24", updated_at: "2026-10-24" },
     { project_id: "user", display_name: "User", database_path: userFile, source: "created", data_class: "user", created_at: "2026-10-24", updated_at: "2026-10-24" },
   ];
-  const primary = new Error("演示项目清理失败");
+  const primary = new Error("常驻服务停止失败");
   const privateValue = "private-receipt-material-do-not-log";
   const receiptFailure = Object.assign(new Error(`${privateValue} ${home}/config/uninstall.json`), {
     name: "ReceiptWriteError", code: "EACCES", path: join(home, "config", "uninstall.json"),
@@ -29,17 +26,19 @@ async function fixture(t: TestContext) {
   const state: { deniedWrite: "none" | "initial" | "failed"; removals: number; writes: string[]; beforeRefusal?: string } = {
     deniedWrite: "none", removals: 0, writes: [],
   };
+  const webServiceManager = new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" });
+  t.mock.method(webServiceManager, "prepare", async () => ({ status: "ready", plan_id: "web-plan-1", detection: { plist_path: join(home, "web.plist"), running: false } }) as never);
+  t.mock.method(webServiceManager, "confirm", async () => { state.removals++; throw primary; });
   const service = new MolisWorkUninstallService({
     homeDirectory: home,
     projects: {
       inspect: async () => ({ projects, conflict: null }),
-      removeDemos: async () => { state.removals++; throw primary; },
     },
     runtimeIntegrationService: new RuntimeIntegrationService({
       homeDirectory: home, userHomeDirectory: directory,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
     }),
-    webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
+    webServiceManager,
   });
   const rename = fs.rename;
   t.mock.method(fs, "rename", async (...args: Parameters<typeof fs.rename>) => {
@@ -54,7 +53,6 @@ async function fixture(t: TestContext) {
     return rename(...args);
   });
   const unchanged = async () => {
-    assert.equal(await fs.readFile(demoFile, "utf8"), "existing demo data\n");
     assert.equal(await fs.readFile(userFile, "utf8"), "existing private user data\n");
   };
   return { home, service, state, primary, receiptFailure, privateValue, unchanged };

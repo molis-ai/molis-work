@@ -94,7 +94,6 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["an unknown state", { ...setInput, state: "on" }],
     ["enabled as a boolean", { ...setInput, state: true }],
-    ["no expected revision", { scope: setInput.scope, install_id: setInput.install_id, skill_id: setInput.skill_id, state: setInput.state }],
     ["a negative revision", { ...setInput, expected_revision: -1 }],
     ["an unknown scope", { ...setInput, scope: "everywhere" }],
     ["several Skills at once", { ...setInput, skill_id: undefined, skill_ids: ["a", "b"] }],
@@ -102,8 +101,9 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   ];
   for (const [what, input] of refused) await assert.rejects(service.invoke(person, reference(skillCatalogActions.setState), input), invalid, `accepted ${what}`);
   assert.deepEqual(calls, []);
+  await service.invoke(person, reference(skillCatalogActions.setState), { scope: setInput.scope, install_id: setInput.install_id, skill_id: setInput.skill_id, state: setInput.state });
   for (const state of ["off", "auto", "manual"]) await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, state, scope: "home" });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   // A project, a scope reference or an actor named in the input is dropped (W1-b): the change reaches the owner as the declared one.
   for (const extra of [{ project_id: "other" }, { scope_ref: "other" }, { actor_id: "someone-else" }]) {
     await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, ...extra });
@@ -266,9 +266,9 @@ test("SKC-09: a resource is named by its reference and a path under the Skill's 
 });
 
 test("the refusals are declared once under the skills owner, with a kind each", () => {
-  const raised = [skillErrors.not_found("x"), skillErrors.read_refused("x", { reason: "not_named" }), skillErrors.settings_conflict("x"), skillErrors.settings_locked("x"),
+  const raised = [skillErrors.not_found("x"), skillErrors.read_refused("x", { reason: "not_named" }), skillErrors.settings_locked("x"),
     skillErrors.resource_undeclared("x"), skillErrors.scope_mismatch("x"), skillErrors.import_preview_unknown("x"), skillErrors.import_skill_unknown("x"), skillErrors.import_source_unavailable("x")];
   for (const error of raised) assert.ok(error instanceof ActionError && error.code.startsWith("skills.") && error.kind, error.code);
-  assert.equal(skillErrors.settings_conflict("x").kind, "conflict");
+  assert.equal(skillErrors.settings_locked("x").kind, "conflict");
   assert.equal(skillErrors.read_refused("x").kind, "forbidden");
 });

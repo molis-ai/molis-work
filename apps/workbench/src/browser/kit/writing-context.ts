@@ -43,8 +43,6 @@ export interface WritingContext extends WritingPage {
   showOwn(scope: SkillScope, skillId: string): SkillEntry | undefined;
   /** Reads the kit again; what was read for a Skill's detail is read again too. */
   reload(): Promise<void>;
-  /** A source's differences being shown, by the Skill's key. */
-  upstream: Map<string, string>;
 }
 
 export const written = (key: string, values?: Record<string, string | number>) => readText(`workbench.skill-authoring.${key}`, values);
@@ -65,10 +63,8 @@ export function writingContext(page: WritingPage): WritingContext {
       return entry;
     },
     async reload() {
-      context.upstream.clear();
       await page.load();
     },
-    upstream: new Map(),
   };
   return context;
 }

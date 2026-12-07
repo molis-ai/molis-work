@@ -159,6 +159,8 @@ export type LocalPermissionService = UnifiedPermissionService & {
   revokeSync(caller: PermissionCaller, grantId: string): void;
   /** Atomic synchronous batch of toggle/revoke operations in one transaction (rolls back on any error; `onRevoked` fires only after commit). */
   applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
+  /** Updates non-authorizing audit metadata (`coverage_json`) on an existing stored allow row; returns false if the grant no longer exists. */
+  updateGrantCoverageSync(grantId: string, update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>): boolean;
   /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
   revocationEpoch(): number;
   /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
@@ -343,7 +345,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
     // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
     // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
-    if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")) {
+    if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")
+      || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
       const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
       // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
       // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
@@ -418,6 +421,23 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     if (onceRevoked.length > 0) emit(onceRevoked);
   }
 
+  function updateGrantCoverageSync(
+    grantId: string,
+    update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>,
+  ): boolean {
+    return write(db => {
+      const row = byId.get(grantId);
+      if (!row || row.effect !== "allow") return false;
+      const currentCoverage = row.coverage_json === null ? undefined : JSON.parse(row.coverage_json) as Readonly<Record<string, unknown>>;
+      const nextCoverage = JSON.stringify(update(currentCoverage));
+      if (row.coverage_json !== nextCoverage) {
+        db.prepare("UPDATE permission_grants SET coverage_json = ? WHERE grant_id = ?").run(nextCoverage, row.grant_id);
+        remember({ ...row, coverage_json: nextCoverage });
+      }
+      return true;
+    });
+  }
+
   const check = (request: PermissionCheckRequest): PermissionDecision => {
     current();
     return evaluatePermission(request, options.host, lookup);
@@ -448,7 +468,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
         let copied = 0;
         for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
-          if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("delegation:")) continue;
+          if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:") || row.capability.startsWith("delegation:")) continue;
           if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
           const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
           store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
@@ -476,6 +496,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     patchToggleSync,
     revokeSync,
     applySync,
+    updateGrantCoverageSync,
     revocationEpoch: () => revocationSeq,
     revokedSince: (epoch, scopeKey, subjectKey, capability) => (lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
     patchToggle: async (caller, input) => { patchToggleSync(caller, input); },

@@ -34,7 +34,7 @@ export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item:
   metadata: readonly Registered[]): SurfacePlacementTarget | undefined {
   if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !isSafeSurfaceReader(route.reader)) return undefined;
   const form = presentationFormFields(route.object, "card"), subject = item.subject;
-  const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind);
+  const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind, { provider_id: route.reader.provider.provider_id });
   if (!form || original.found !== "one" || original.view !== route.reader) return undefined;
   const available = kind === "hand_off" ? availableSurfaceReceivers(sample) : undefined;
   if (available && !available.length) return undefined;

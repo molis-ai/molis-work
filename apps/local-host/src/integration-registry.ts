@@ -156,12 +156,17 @@ export class IntegrationRegistry {
       if (!live()) return false;
       const held = this.drivers.get(parsed.plugin_uuid);
       const declared = JSON.stringify(parsed);
-      if (held?.instances && held.declarer?.install_id === installId && held.declared === declared) {
+      if (held?.instances && held.declarer?.install_id === installId && held.declared === declared && !held.instances.has(partitionId)) {
         held.instances.set(partitionId, { contribution, live, granted });
         return true;
       }
       // Validate the replacement before releasing anything the current installation holds. The queue keeps this change atomic.
-      const instances = new Map<string, PackageInstance>([[partitionId, { contribution, live, granted }]]);
+      // Same-partition re-attachment (e.g. same-UUID replacement with updated locale packs) must release and re-declare so
+      // prior word readers revoke immediately, while retaining other live partitions of the same installation.
+      const carried = held?.instances && held.declarer?.install_id === installId && held.declared === declared
+        ? [...held.instances.entries()].filter(([id, entry]) => id !== partitionId && entry.live())
+        : [];
+      const instances = new Map<string, PackageInstance>([...carried, [partitionId, { contribution, live, granted }]]);
       const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_uuid, install_id: installId, plugin_title: parsed.name }, instances, declared,
         contribution: (partition?: string) => {
           const chosen = partition === undefined ? [...instances.values()].find(item => item.live()) : instances.get(partition);

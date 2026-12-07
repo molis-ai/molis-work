@@ -1,37 +1,4 @@
-export const STYLES = `
-  * { box-sizing: border-box; }
-  html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
-  body { width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: none; }
-  button, input, textarea, select { font: inherit; }
-  button { color: inherit; }
-  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  [hidden] { display: none !important; }
-  .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-  .app { min-width: 0; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; display: grid; grid-template-rows: 58px minmax(0, 1fr); }
-  .topbar { position: relative; min-width: 0; display: flex; align-items: center; border-bottom: 1px solid var(--line-strong); background: color-mix(in srgb, var(--rail) 82%, var(--paper)); box-shadow: var(--lift-1); z-index: 10; }
-  .brand { min-width: 182px; height: 100%; padding: 0 32px; display: flex; align-items: center; gap: 12px; border-right: 1px solid var(--line); }
-  .brand svg { color: var(--blue); font-size: 20px; stroke-width: 2.4; }
-  .brand strong { font-size: 20px; letter-spacing: -.02em; }
-  .project-context { min-width: 0; height: 100%; padding: 0 16px 0 24px; display: flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--ink-soft); }
-  .project-context small { color: var(--muted); }
-  .project-context a { color: var(--blue-dark); font-size: 12px; font-weight: 400; text-decoration: none; }
-  .project-context a:hover { text-decoration: underline; }
-  .navigator-project { min-width: 0; padding: 12px 12px 8px; border-bottom: 1px solid var(--line-strong); background: color-mix(in srgb, var(--paper) 62%, var(--rail)); display: grid; gap: 8px; }
-  .navigator-project-primary { min-width: 0; display: flex; align-items: center; gap: 8px; }
-  .navigator-project-primary > strong { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-  .top-spacer { min-width: 0; flex: 1; }
-  .top-action { height: 34px; margin-right: 12px; padding: 0 12px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-soft); display: inline-flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; white-space: nowrap; }
-  a.top-action { color: var(--ink-soft); text-decoration: none; }
-  .top-action:hover, a.top-action:hover { color: var(--ink); background: var(--nav-hover); }
-  .top-action.is-current, a.top-action.is-current { color: var(--ink); background: var(--nav-active); }
-  .top-action svg { font-size: 17px; }
-  .workspace { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; display: grid; grid-template-columns: var(--tree-width, clamp(280px, 22vw, 360px)) 5px minmax(0, 1fr); }
-  .tree-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr) 48px; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); border-right: 1px solid var(--line-strong); container-type: inline-size; }
-  .tree-resizer { position: relative; z-index: 3; cursor: col-resize; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); touch-action: none; }
-  .tree-resizer::before { content: ""; position: absolute; inset: 0 -5px; }
-  .tree-resizer::after { content: ""; position: absolute; inset: 0 auto 0 2px; width: 1px; background: var(--line-strong); }
-  .tree-resizer:hover::after, .tree-resizer:focus-visible::after, .tree-resizer.is-dragging::after { width: 2px; background: var(--blue); }
+export const TREE_DOCUMENT_STYLES = `
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--rail) 55%, var(--paper)); display: grid; gap: 8px; }
   .tree-search { position: relative; display: flex; align-items: center; }
   .tree-search svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
@@ -183,5 +150,41 @@ export const STYLES = `
   .check-box.is-checked { color: var(--action-ink); border-color: var(--action); background: var(--action); }
   .check-box svg { font-size: 12px; stroke-width: 3; }
 `;
+
+export const STYLES = `
+  * { box-sizing: border-box; }
+  html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
+  body { width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: none; }
+  button, input, textarea, select { font: inherit; }
+  button { color: inherit; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  [hidden] { display: none !important; }
+  .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .app { min-width: 0; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; display: grid; grid-template-rows: 58px minmax(0, 1fr); }
+  .topbar { position: relative; min-width: 0; display: flex; align-items: center; border-bottom: 1px solid var(--line-strong); background: color-mix(in srgb, var(--rail) 82%, var(--paper)); box-shadow: var(--lift-1); z-index: 10; }
+  .brand { min-width: 182px; height: 100%; padding: 0 32px; display: flex; align-items: center; gap: 12px; border-right: 1px solid var(--line); }
+  .brand svg { color: var(--blue); font-size: 20px; stroke-width: 2.4; }
+  .brand strong { font-size: 20px; letter-spacing: -.02em; }
+  .project-context { min-width: 0; height: 100%; padding: 0 16px 0 24px; display: flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--ink-soft); }
+  .project-context small { color: var(--muted); }
+  .project-context a { color: var(--blue-dark); font-size: 12px; font-weight: 400; text-decoration: none; }
+  .project-context a:hover { text-decoration: underline; }
+  .navigator-project { min-width: 0; padding: 12px 12px 8px; border-bottom: 1px solid var(--line-strong); background: color-mix(in srgb, var(--paper) 62%, var(--rail)); display: grid; gap: 8px; }
+  .navigator-project-primary { min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .navigator-project-primary > strong { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  .top-spacer { min-width: 0; flex: 1; }
+  .top-action { height: 34px; margin-right: 12px; padding: 0 12px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-soft); display: inline-flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; white-space: nowrap; }
+  a.top-action { color: var(--ink-soft); text-decoration: none; }
+  .top-action:hover, a.top-action:hover { color: var(--ink); background: var(--nav-hover); }
+  .top-action.is-current, a.top-action.is-current { color: var(--ink); background: var(--nav-active); }
+  .top-action svg { font-size: 17px; }
+  .workspace { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; display: grid; grid-template-columns: var(--tree-width, clamp(280px, 22vw, 360px)) 5px minmax(0, 1fr); }
+  .tree-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr) 48px; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); border-right: 1px solid var(--line-strong); container-type: inline-size; }
+  .tree-resizer { position: relative; z-index: 3; cursor: col-resize; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); touch-action: none; }
+  .tree-resizer::before { content: ""; position: absolute; inset: 0 -5px; }
+  .tree-resizer::after { content: ""; position: absolute; inset: 0 auto 0 2px; width: 1px; background: var(--line-strong); }
+  .tree-resizer:hover::after, .tree-resizer:focus-visible::after, .tree-resizer.is-dragging::after { width: 2px; background: var(--blue); }
+` + TREE_DOCUMENT_STYLES;
 
 

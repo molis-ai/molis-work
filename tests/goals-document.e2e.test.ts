@@ -14,30 +14,33 @@ const GOALS_EVENT_DOCUMENT_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("../plug
 test("Goal document tabs retry lazy loading, restore selection, and keep the current event document", { timeout: 60_000 }, async (t) => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, origin, before, sessionId, command, evaluate, waitFor, click, reloadPage, openGoalWork } = browser;
+  const { store, origin, before, sessionId, command, evaluate, waitFor, reloadPage, openGoalWork, goals } = browser;
   await command("Network.enable", {}, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await command("Page.navigate", { url: origin + "/goals/V1" }, sessionId);
   await command("Page.bringToFront", {}, sessionId);
   const dom = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
-  await waitFor("document.readyState === 'complete' && " + dom("[data-goal-event-document]"));
+  await waitFor("document.readyState === 'complete'");
+  await goals.clientReady();
+  await goals.waitFor(dom("[data-goal-event-document]"));
   // A Goal opens on its Frame tab; the event document lives in its workspace view.
   await openGoalWork();
-  assert.equal(await evaluate(dom("[data-goal-event-document]") + ".dataset.goalView"), "V1");
+  assert.equal(await goals.evaluate(dom("[data-goal-event-document]") + ".dataset.goalView"), "V1");
   await command("Network.setBlockedURLs", { urls: [origin + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/event-state*"] }, sessionId);
-  await evaluate(`document.querySelector(".goal-more").open = true; document.querySelector('.goal-more [data-event-reader="planning"]').click();`);
-  await waitFor(dom("[data-event-reader-root]") + " && !" + dom("[data-event-reader-root]") + ".hasAttribute('hidden')");
+  await goals.evaluate(`document.querySelector(".goal-more").open = true; document.querySelector('.goal-more [data-event-reader="planning"]').click();`);
+  await goals.waitFor(dom("[data-event-reader-root]") + " && !" + dom("[data-event-reader-root]") + ".hasAttribute('hidden')");
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click("[data-event-back]");
+  await goals.click("[data-event-back]");
   // Back closes the reader layer and returns focus to what opened it (the Goal's 更多 menu), not to a separate sheet.
-  await waitFor("!" + dom("[data-event-reader-root]") + "?.getClientRects().length && document.activeElement?.closest('.goal-more') !== null");
+  await goals.waitFor("!" + dom("[data-event-reader-root]") + "?.getClientRects().length && document.activeElement?.closest('.goal-more') !== null");
   await reloadPage();
-  await waitFor(dom("[data-goal-event-document]") + "?.dataset.goalView === 'V1'");
-  await click('.tree-node[data-select-goal="RELEASE"]');
-  await waitFor(dom("[data-goal-event-document]") + "?.dataset.goalView === 'RELEASE'");
-  assert.equal(await evaluate(dom("[data-current-summary]") + " != null"), true);
+  await goals.clientReady();
+  await goals.waitFor(dom("[data-goal-event-document]") + "?.dataset.goalView === 'V1'");
+  await goals.click('.tree-node[data-select-goal="RELEASE"]');
+  await goals.waitFor(dom("[data-goal-event-document]") + "?.dataset.goalView === 'RELEASE'");
+  assert.equal(await goals.evaluate(dom("[data-current-summary]") + " != null"), true);
   const screenshots = process.env.MOLIS_WORK_TEST_CAPTURE === "1" ? await mkdtemp(join(tmpdir(), "molis-work-gw5-document-")) : null;
   async function capture(name: string) {
     if (!screenshots) return;
@@ -47,9 +50,9 @@ test("Goal document tabs retry lazy loading, restore selection, and keep the cur
   }
   await capture("desktop");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
-  await evaluate(`document.querySelector(".goal-more").open = true; document.querySelector('.goal-more [data-event-reader="planning"]').click();`);
-  await waitFor(dom("[data-event-reader-root]") + " && !" + dom("[data-event-reader-root]") + ".hasAttribute('hidden')");
-  assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false);
+  await goals.evaluate(`document.querySelector(".goal-more").open = true; document.querySelector('.goal-more [data-event-reader="planning"]').click();`);
+  await goals.waitFor(dom("[data-event-reader-root]") + " && !" + dom("[data-event-reader-root]") + ".hasAttribute('hidden')");
+  assert.equal(await goals.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
   await capture("mobile");
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.deepEqual(after.goals, before.goals);
@@ -59,11 +62,11 @@ test("Goal document tabs retry lazy loading, restore selection, and keep the cur
 test("late completed document response never replaces the newer selected Goal", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, before, origin, sessionId, command, evaluate, waitFor, click, navigate, openGoalWork } = browser;
+  const { store, before, origin, sessionId, command, evaluate, waitFor, navigate, openGoalWork, goals } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/goals/V1" }, sessionId));
-  await waitFor("document.querySelector('[data-goal-event-document]')");
+  await goals.waitFor("document.querySelector('[data-goal-event-document]')");
   // The Goal tree is in the work view; open it before holding a response, as opening it loads the page again.
   await openGoalWork();
   // Delay delivery of a real, fully read HTTP response. No invented document or server state.
@@ -83,14 +86,14 @@ test("late completed document response never replaces the newer selected Goal", 
     };
     return true;
   })()`);
-  await click('.tree-node[data-select-goal="RELEASE"]');
+  await goals.click('.tree-node[data-select-goal="RELEASE"]');
   await waitFor("globalThis.__heldGoalResponse === true");
-  await click('.tree-node[data-select-goal="V1"]');
-  await waitFor("document.querySelector('[data-document-pane]').getAttribute('aria-busy') !== 'true' && document.querySelector('[data-goal-view]').dataset.goalView === 'V1'");
+  await goals.click('.tree-node[data-select-goal="V1"]');
+  await goals.waitFor("document.querySelector('[data-document-pane]').getAttribute('aria-busy') !== 'true' && document.querySelector('[data-goal-view]').dataset.goalView === 'V1'");
   await evaluate("globalThis.__releaseGoalResponse(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate("globalThis.__lateGoalDelivered"), true);
-  assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "V1");
-  assert.equal(await evaluate("document.querySelector('.tree-node.is-selected').dataset.selectGoal"), "V1");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "V1");
+  assert.equal(await goals.evaluate("document.querySelector('.tree-node.is-selected').dataset.selectGoal"), "V1");
   assert.equal(await evaluate("location.pathname"), "/goals/V1");
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).relations, before.relations);
@@ -101,12 +104,16 @@ test("public document clients isolate requests and keep Host callbacks, failure 
   if (!browser) return;
   const { store, before, origin, sessionId, command, navigate, evaluate } = browser;
   await navigate(() => command("Page.navigate", { url: origin + "/goals/V1" }, sessionId));
+  const goalsMessages = (JSON.parse(readFileSync(new URL("../plugins/native/goals/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
   const result = await evaluate<{
     first: boolean | null; second: boolean | null; newer: boolean | null; failed: boolean | null; retry: boolean | null;
     aGoal: string; bGoal: string; failedGoal: string; aBusy: boolean; bBusy: boolean;
     heldBusy: boolean; aAborted: boolean; bAborted: boolean; bareReplaced: boolean; siblingKept: boolean;
     calls: string[]; errors: string[]; caches: string[];
   }>(`(async () => {
+    const ownMessages = ${JSON.stringify(goalsMessages)};
+    const prevT = globalThis.t;
+    globalThis.t = Object.assign((k, v) => ownMessages[k] ?? prevT(k, v), { text: (k, v) => ownMessages[k] ?? prevT.text(k, v) });
     const createClient = (${GOALS_DOCUMENT_CLIENT_FACTORY_SCRIPT});
     const aPane = document.createElement('section');
     aPane.innerHTML = '<aside>Host sibling</aside><div data-work-surface="goals"><article data-goal-view="initial-a"></article></div>';
@@ -164,7 +171,7 @@ test("public document clients isolate requests and keep Host callbacks, failure 
         aAborted:aSignal.aborted,bAborted:bSignal.aborted,
         bareReplaced:bPane.children.length === 1,siblingKept:aPane.firstElementChild === sibling,
         calls,errors,caches};
-    } finally { releaseBody(); globalThis.fetch = originalFetch; }
+    } finally { releaseBody(); globalThis.fetch = originalFetch; globalThis.t = prevT; }
   })()`);
   assert.equal(result.first, null);
   assert.equal(result.second, true);
@@ -191,11 +198,11 @@ test("public document clients isolate requests and keep Host callbacks, failure 
 test("switching Goals while a document is loading still keeps the later selection after the old response arrives", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, before, origin, sessionId, command, navigate, evaluate, click, waitFor, openGoalWork } = browser;
+  const { store, before, origin, sessionId, command, navigate, evaluate, waitFor, openGoalWork, goals } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/goals/V1" }, sessionId));
-  await waitFor("document.querySelector('[data-goal-event-document]')");
+  await goals.waitFor("document.querySelector('[data-goal-event-document]')");
   // The Goal tree is in the work view; open it before holding a response, as opening it loads the page again.
   await openGoalWork();
   await evaluate(`(() => {
@@ -214,14 +221,14 @@ test("switching Goals while a document is loading still keeps the later selectio
     };
     return true;
   })()`);
-  await click('.tree-node[data-select-goal="RELEASE"]');
+  await goals.click('.tree-node[data-select-goal="RELEASE"]');
   await waitFor("globalThis.__heldDocumentResponse === true");
-  await click('.tree-node[data-select-goal="V1"]');
+  await goals.click('.tree-node[data-select-goal="V1"]');
   // A single click is applied after the double-click window, and the document still shows V1 meanwhile:
   // wait until V1 is really the selection before letting the old RELEASE response arrive.
-  await waitFor("document.querySelector('.tree-node[data-select-goal=\"V1\"]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'V1'");
+  await goals.waitFor("document.querySelector('.tree-node[data-select-goal=\"V1\"]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'V1'");
   await evaluate("__releaseDocumentResponse(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  assert.equal(await evaluate("document.querySelector('[data-goal-event-document]').dataset.goalView"), "V1");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-event-document]').dataset.goalView"), "V1");
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   for (const key of ["goals", "relations"] as const) assert.deepEqual(after[key], before[key]);
 });

@@ -1,6 +1,5 @@
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createCodingPlugin, CODING_PROJECT_PLUGIN_ID, CODING_STYLES, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, codingManifest, codingSettingsContribution, codingUiView } from "./index.js";
-import { CODING_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
 import { codingBoardSpecimens } from "./board-specimens.js";
 
 /**
@@ -19,7 +18,6 @@ export const registration: PluginRegistration = {
     clientMounts: "surfaces",
     stylesheet: CODING_STYLES,
     frameStyleFeatures: ["composer", "coding-basics", "coding-companions", "settings-document", "input-receipts", "interaction"],
-    settingsClient: CODING_SETTINGS_CLIENT_SCRIPT,
     // The attributes the Characters import page and the shared diff view read or set.
     stylesheetShared: ["data-coding-line"],
     specimens: codingBoardSpecimens,

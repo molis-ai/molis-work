@@ -115,23 +115,25 @@ test("VUX-31: quick loads never flash a waiting mark, and a slow refresh shows i
 // first frame of every switch, and the old document never faded in the work view (the rule only reached a direct child).
 test("VUX-31: switching the Goal in the work view keeps the old document until the wait passes", { timeout: 300_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const { evaluate, waitFor, command, sessionId, navigate, click, openGoalFrame, openGoalWork, origin, projectId } = browser;
+  const { waitFor, command, sessionId, navigate, click, openGoalFrame, openGoalWork, origin, projectId, goals } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
+  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
   await openGoalFrame('.tree-node[data-select-goal="CORE"]');
   await openGoalWork();
-  await waitFor("document.querySelector('.document-pane [data-goal-view]')?.dataset.goalView === 'CORE' && document.querySelector('.document-pane').getClientRects().length > 0", 15_000);
+  await goals.waitFor("document.querySelector('.document-pane [data-goal-view]')?.dataset.goalView === 'CORE' && document.querySelector('.document-pane').getClientRects().length > 0", 15_000);
   const parts = `(() => { const pane = document.querySelector('.document-pane'), view = pane.querySelector('[data-goal-view]'), mark = pane.querySelector('[data-goal-document-loading]');
     return { busy: pane.getAttribute('aria-busy') === 'true', view: view.dataset.goalView, opacity: Math.round(+getComputedStyle(view).opacity * 100) / 100, mark: mark ? Math.round(+getComputedStyle(mark).opacity * 100) / 100 : null }; })()`;
   const barrier = await sendBarrier(browser as never, [{ urlPattern: "*/api/goals/V1/document*", requestStage: "Request" }]);
-  await evaluate(`[...document.querySelectorAll('.tree-node[data-select-goal="V1"]')].find((node) => node.getClientRects().length).click()`);
+  await goals.evaluate(`[...document.querySelectorAll('.tree-node[data-select-goal="V1"]')].find((node) => node.getClientRects().length).click()`);
   const held = await barrier.next();
   // The wait is two animations' 250ms delay, so a runner that answers the click late would sample the finished fade. Hold the
   // pane's real animations at a known time (240ms in, just inside the wait, then past delay plus duration) and read both states in one script.
-  const seen = await evaluate<{ motions: string[]; elapsed: number; early: Seen; late: Seen }>(`(() => {
+  const seen = await goals.evaluate<{ motions: string[]; elapsed: number; early: Seen; late: Seen }>(`(() => {
     const motions = document.querySelector('.document-pane').getAnimations({ subtree: true }).filter((motion) => ['mw-busy-dim', 'mw-loading-in'].includes(motion.animationName));
     const elapsed = Math.max(0, ...motions.map((motion) => Number(motion.currentTime) || 0));
     const at = (time) => { for (const motion of motions) { motion.pause(); motion.currentTime = time; } return ${parts}; };
@@ -143,6 +145,6 @@ test("VUX-31: switching the Goal in the work view keeps the old document until t
   assert.deepEqual(seen.early, { busy: true, view: "CORE", opacity: 1, mark: 0 }, "just after the switch the old document stays and no mark shows");
   assert.deepEqual(seen.late, { busy: true, view: "CORE", opacity: 0, mark: 1 }, "past the wait the old document has faded under the mark");
   await barrier.release(held); await barrier.close();
-  await waitFor("document.querySelector('.document-pane [data-goal-view]')?.dataset.goalView === 'V1'", 15_000);
-  assert.deepEqual(await evaluate(parts), { busy: false, view: "V1", opacity: 1, mark: null }, "the new document shows at once when it answers");
+  await goals.waitFor("document.querySelector('.document-pane [data-goal-view]')?.dataset.goalView === 'V1'", 15_000);
+  assert.deepEqual(await goals.evaluate(parts), { busy: false, view: "V1", opacity: 1, mark: null }, "the new document shows at once when it answers");
 });

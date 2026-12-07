@@ -213,7 +213,10 @@ test("07-2a N53 request counts: loading the chooser and a project page, switchin
   await waitFor("document.body.dataset.desktopSurface === 'todo'", 30_000); await settle();
   phase = "project";
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals` }, sessionId));
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true' && document.querySelectorAll('[data-titlebar-tabs] .tab-item').length >= 2", 30_000); await settle();
+  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelectorAll('[data-titlebar-tabs] .tab-item').length >= 2", 30_000);
+  await browser.goals.clientReady();
+  await browser.goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'", 30_000);
+  await settle();
   phase = "tab";
   await click('[data-titlebar-tabs] .tab-item[data-tab-kind="plugin"][data-plugin="todo"] .tab-item-trigger');
   await waitFor("document.body.dataset.desktopSurface === 'todo'");
@@ -240,9 +243,9 @@ test("07-2a N53 request counts: loading the chooser and a project page, switchin
     const words = reads.filter(one => one.method === "GET" && LANGUAGE_SCRIPT.test(one.path));
     const frameWords = reads.filter(one => one.method === "GET" && one.path === "/api/ui/locales");
     const registrations = reads.filter(one => one.method === "POST" && one.path === "/api/host/plugin-pages");
-    // The chooser uses only the shell. Each project document registers the inline Goals board once, so it hears Goals' change notices;
-    // the first Todo visit also mounts Todo's own document, and the tab switch and the opened side each mount one plugin document.
-    const expectedRegistrations = name === "chooser" ? 0 : name === "todo" ? 2 : 1;
+    // The chooser uses only the shell. Every framed plugin (including Goals) registers its own document once when opened,
+    // so Todo, Goals, the tab switch, and the opened side each register exactly one plugin document.
+    const expectedRegistrations = name === "chooser" ? 0 : 1;
     assert.equal(registrations.length, expectedRegistrations, `${name}: register each opened plugin document exactly once`);
     assert.equal(words.length, new Set(words.map(one => one.frame)).size, `${name}: at most one language script per document`);
     assert.ok(frameWords.length <= registrations.length, `${name}: no repeated frame word reads`);

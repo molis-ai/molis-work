@@ -9,7 +9,7 @@ import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 test("event document writes planning, report, concern, decision and closure through the production UI", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, evaluate, click, navigate } = browser;
+  const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -25,34 +25,35 @@ test("event document writes planning, report, concern, decision and closure thro
   const goalId = created.goal.goal_id;
   async function waitDom(expression: string) {
     for (let attempt = 0; attempt < 16; attempt += 1) {
-      if (await evaluate(`Boolean(${expression})`)) return;
-      await evaluate("new Promise((resolve) => setTimeout(resolve, 400))");
+      if (await goals.evaluate(`Boolean(${expression})`)) return;
+      await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 400))");
     }
-    throw new Error("DOM condition timeout: " + expression + "; " + await evaluate(
-      "JSON.stringify({toast:document.querySelector('[data-toast]')?.textContent,status:document.querySelector('[data-form-status]:not([hidden])')?.textContent,conflict:document.querySelector('[data-event-conflict]:not([hidden])')?.textContent,busy:document.querySelector('[data-document-pane]')?.getAttribute('aria-busy'),goal:document.querySelector('[data-goal-event-document]')?.dataset.goalView,cursor:document.querySelector('[data-goal-event-document]')?.dataset.goalEventCursor})",
+    const toast = await evaluate<string>("document.querySelector('[data-toast]')?.textContent ?? ''");
+    throw new Error("DOM condition timeout: " + expression + "; " + await goals.evaluate(
+      `JSON.stringify({toast:${JSON.stringify(toast)},status:document.querySelector('[data-form-status]:not([hidden])')?.textContent,conflict:document.querySelector('[data-event-conflict]:not([hidden])')?.textContent,busy:document.querySelector('[data-document-pane]')?.getAttribute('aria-busy'),goal:document.querySelector('[data-goal-event-document]')?.dataset.goalView,cursor:document.querySelector('[data-goal-event-document]')?.dataset.goalEventCursor})`,
     ));
   }
   const visibleDoc = "[data-goal-event-document]:not([hidden])";
   async function openPlanning() {
     await waitIdle();
-    await click(`${visibleDoc} .goal-more > summary`);
-    await click(`${visibleDoc} .goal-more [data-event-reader="planning"]`);
+    await goals.click(`${visibleDoc} .goal-more > summary`);
+    await goals.click(`${visibleDoc} .goal-more [data-event-reader="planning"]`);
     await waitDom(`document.querySelector('${visibleDoc} [data-event-reader-root]') && !document.querySelector('${visibleDoc} [data-event-reader-root]').hasAttribute('hidden')`);
   }
   async function openNamedForm(name: string) {
     await waitIdle();
     // Types/planning are configuration; progress/problems and completion are Goal actions.
     if (name === "note" || name === "progress" || name === "concern") {
-      await click(`${visibleDoc} [data-record-menu] > summary`);
-      await click(`${visibleDoc} [data-record-menu] [data-event-form-open=${JSON.stringify(name)}]`);
+      await goals.click(`${visibleDoc} [data-record-menu] > summary`);
+      await goals.click(`${visibleDoc} [data-record-menu] [data-event-form-open=${JSON.stringify(name)}]`);
     } else if (name === "adopt") {
       await openPlanning();
-      await click(`${visibleDoc} [data-event-panel="planning"] [data-event-form-open="adopt"]`);
+      await goals.click(`${visibleDoc} [data-event-panel="planning"] [data-event-form-open="adopt"]`);
     } else {
-      const back = await evaluate(`Boolean(document.querySelector('${visibleDoc}.is-editing-goal'))`);
-      if (back) await click(`${visibleDoc} .detail-toolbar [data-event-back]`);
-      await click(`${visibleDoc} [data-event-reader="requirements"]`);
-      await click(`${visibleDoc} [data-event-panel="requirements"] [data-event-form-open=${JSON.stringify(name)}]`);
+      const back = await goals.evaluate(`Boolean(document.querySelector('${visibleDoc}.is-editing-goal'))`);
+      if (back) await goals.click(`${visibleDoc} .detail-toolbar [data-event-back]`);
+      await goals.click(`${visibleDoc} [data-event-reader="requirements"]`);
+      await goals.click(`${visibleDoc} [data-event-panel="requirements"] [data-event-form-open=${JSON.stringify(name)}]`);
     }
     await waitDom(`document.querySelector('${visibleDoc} [data-event-form=${JSON.stringify(name)}]')?.hidden === false`);
   }
@@ -63,14 +64,14 @@ test("event document writes planning, report, concern, decision and closure thro
     const before = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).goal_event_cursor;
     // The page puts the re-read document in first and closes its panels after; the submitted form stays busy until both are
     // done, so the next step does not open a form the closing then hides (seen on the slower Linux runner).
-    await evaluate(`(window.__savingForm = document.querySelector(${JSON.stringify(selector)})?.closest("[data-event-form]") ?? null, true)`);
-    await click(selector);
+    await goals.evaluate(`(window.__savingForm = document.querySelector(${JSON.stringify(selector)})?.closest("[data-event-form]") ?? null, true)`);
+    await goals.click(selector);
     await waitDom(
       `document.querySelector("[data-goal-event-document]")?.dataset.goalView === ${JSON.stringify(goalId)} && Number(document.querySelector("[data-goal-event-document]")?.dataset.goalEventCursor) > ${before} && document.querySelector("[data-document-pane]")?.getAttribute("aria-busy") !== "true" && !window.__savingForm?.hasAttribute("aria-busy")`,
     );
   }
   async function fillField(selector: string, value: string) {
-    await evaluate(`(() => {
+    await goals.evaluate(`(() => {
       const input = document.querySelector(${JSON.stringify(selector)});
       input.focus();
       input.value = ${JSON.stringify(value)};
@@ -83,14 +84,14 @@ test("event document writes planning, report, concern, decision and closure thro
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
     await browser.openGoalWork();
   await waitDom(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
-  const headerBeforeHistory = await evaluate("document.querySelector('[data-current-summary]')?.textContent");
+  const headerBeforeHistory = await goals.evaluate("document.querySelector('[data-current-summary]')?.textContent");
   await openPlanning();
   await waitDom("document.querySelector('[data-event-reader-root]') && !document.querySelector('[data-event-reader-root]').hasAttribute('hidden')");
   // Batch 41 (41-2): the panel no longer says which planning method was adopted; the methods are Skills of the catalog.
-  assert.doesNotMatch(await evaluate("document.querySelector('[data-event-panel=planning]')?.textContent || ''"), /未采用模板|空白起点/);
-  await click("[data-goal-event-document]:not([hidden]) [data-event-panel='planning'] [data-event-reader='type']");
+  assert.doesNotMatch(await goals.evaluate("document.querySelector('[data-event-panel=planning]')?.textContent || ''"), /未采用模板|空白起点/);
+  await goals.click("[data-goal-event-document]:not([hidden]) [data-event-panel='planning'] [data-event-reader='type']");
   await waitDom("document.querySelector('[data-event-form=type]') && document.querySelector('[data-event-form=type]').hidden === false");
-  await evaluate(`(() => {
+  await goals.evaluate(`(() => {
     const form = document.querySelector('[data-event-form="type"]');
     form.querySelector('[name="name"]').value = "进展记录";
     form.querySelector('[name="purpose"]').value = "记下实际做成的事";
@@ -101,32 +102,32 @@ test("event document writes planning, report, concern, decision and closure thro
   await submitSuccess('[data-event-form="type"] button[type="submit"]');
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (app.goalEvents.readState(DEMO_PROJECT_ID, goalId).config.types.some((type) => type.name === "进展记录")) break;
-    await evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
+    await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
   }
   const typeId = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).config.types.find((type) => type.name === "进展记录")?.type_id;
   assert.ok(typeId);
   await waitDom(`document.querySelector('[data-event-report="${typeId}"]')`);
   await openNamedForm("agreement");
-  await evaluate(`document.querySelector('[data-event-form="agreement"] [name="outcome"]').value='经页面修改后的约定'`);
+  await goals.evaluate(`document.querySelector('[data-event-form="agreement"] [name="outcome"]').value='经页面修改后的约定'`);
   await submitSuccess('[data-event-form="agreement"] button[type="submit"]');
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (/经页面修改后的约定/.test(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).agreement.outcome)) break;
-    await evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
+    await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
   }
   assert.match(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).agreement.outcome, /经页面修改后的约定/);
   await openPlanning();
-  await click(`[data-goal-event-document]:not([hidden]) [data-event-form-open="type-edit"][data-type-id="${typeId}"]`);
+  await goals.click(`[data-goal-event-document]:not([hidden]) [data-event-form-open="type-edit"][data-type-id="${typeId}"]`);
   await waitDom(`document.querySelector('[data-event-form="type-edit"][data-type-id="${typeId}"]') && document.querySelector('[data-event-form="type-edit"][data-type-id="${typeId}"]').hidden === false`);
   await submitSuccess(`[data-event-form="type-edit"][data-type-id="${typeId}"] button[type="submit"]`);
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (app.goalEvents.readState(DEMO_PROJECT_ID, goalId).config.types.find((type) => type.type_id === typeId)?.version === 2) break;
-    await evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
+    await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
   }
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).config.types.find((type) => type.type_id === typeId)?.version, 2);
   await openPlanning();
-  await click(`[data-goal-event-document]:not([hidden]) [data-event-report="${typeId}"]`);
+  await goals.click(`[data-goal-event-document]:not([hidden]) [data-event-report="${typeId}"]`);
   await waitDom(`document.querySelector('[data-event-form=report][data-type-id="${typeId}"]') && document.querySelector('[data-event-form=report][data-type-id="${typeId}"]').hidden === false`);
-  await evaluate(`(() => {
+  await goals.evaluate(`(() => {
     const form = document.querySelector('[data-event-form="report"][data-type-id=${JSON.stringify(typeId)}]');
     form.querySelector('[data-event-title]').value = "时间线已经接到真实写入";
     const body = form.querySelector("[data-report-field]");
@@ -136,7 +137,7 @@ test("event document writes planning, report, concern, decision and closure thro
   await submitSuccess(`[data-event-form="report"][data-type-id="${typeId}"] button[type="submit"]`);
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (app.goalEvents.readState(DEMO_PROJECT_ID, goalId).latest_reports[0]?.title === "时间线已经接到真实写入") break;
-    await evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
+    await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
   }
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).latest_reports[0]?.title, "时间线已经接到真实写入");
   await openNamedForm("progress");
@@ -145,14 +146,14 @@ test("event document writes planning, report, concern, decision and closure thro
   await submitSuccess('[data-event-form="progress"] button[type="submit"]');
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).progress_summary?.summary, "主流程已跑通，正在核对问题");
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).progress_summary?.next_step, "验证异常恢复");
-  assert.match(await evaluate("document.querySelector('[data-current-summary]').textContent"), /主流程已跑通/);
+  assert.match(await goals.evaluate("document.querySelector('[data-current-summary]').textContent"), /主流程已跑通/);
   await openNamedForm("note");
   await fillField('[data-event-form="note"] [name="note"]', "备注只留在时间线，下一次试用时核对");
   await submitSuccess('[data-event-form="note"] button[type="submit"]');
   await waitDom("document.querySelector('[data-event-timeline]').textContent.includes('备注只留在时间线')");
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).progress_summary?.summary, "主流程已跑通，正在核对问题");
   await openNamedForm("concern");
-  await evaluate(`(() => {
+  await goals.evaluate(`(() => {
     const form = document.querySelector('[data-event-form="concern"]');
     form.querySelector('[name="title"]').value = "还要核对范围";
     form.querySelector('[name="statement"]').value = "Concern 必须指出影响的要求";
@@ -163,11 +164,11 @@ test("event document writes planning, report, concern, decision and closure thro
   await submitSuccess('[data-event-form="concern"] button[type="submit"]');
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (app.goalEvents.readState(DEMO_PROJECT_ID, goalId).concerns.length >= 1) break;
-    await evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
+    await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
   }
   assert.ok(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).concerns.length >= 1);
   await openNamedForm("decision");
-  await evaluate(`(() => {
+  await goals.evaluate(`(() => {
     const form = document.querySelector('[data-event-form="decision"]');
     const conclusion = form.querySelector('[name="conclusion"]');
     if (conclusion) conclusion.value = "接受当前范围";
@@ -181,22 +182,22 @@ test("event document writes planning, report, concern, decision and closure thro
   await submitSuccess('[data-event-form="decision"] button[type="submit"]');
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (app.goalEvents.readState(DEMO_PROJECT_ID, goalId).current_decisions.length >= 1) break;
-    await evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
+    await goals.evaluate("new Promise((resolve) => setTimeout(resolve, 250))");
   }
   assert.ok(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).current_decisions.length >= 1);
-  const headerAfterWrites = await evaluate("document.querySelector('[data-current-summary]')?.textContent");
+  const headerAfterWrites = await goals.evaluate("document.querySelector('[data-current-summary]')?.textContent");
   await waitDom(`document.querySelectorAll('${visibleDoc} [data-timeline-item]').length > 1`);
-  const older = await evaluate(`document.querySelectorAll('${visibleDoc} [data-timeline-item]').length`) as number;
+  const older = await goals.evaluate(`document.querySelectorAll('${visibleDoc} [data-timeline-item]').length`) as number;
   assert.ok(older > 1);
-  const olderId = await evaluate(`document.querySelectorAll('${visibleDoc} [data-timeline-item]')[1].dataset.timelineItem`) as string;
-  await click(`${visibleDoc} [data-timeline-item="${olderId}"]`);
+  const olderId = await goals.evaluate(`document.querySelectorAll('${visibleDoc} [data-timeline-item]')[1].dataset.timelineItem`) as string;
+  await goals.click(`${visibleDoc} [data-timeline-item="${olderId}"]`);
   await waitDom("document.querySelector('[data-event-sheet] .event, [data-event-sheet] .no-results')");
-  assert.equal(await evaluate("document.querySelector('[data-current-summary]')?.textContent"), headerAfterWrites);
+  assert.equal(await goals.evaluate("document.querySelector('[data-current-summary]')?.textContent"), headerAfterWrites);
   assert.notEqual(headerAfterWrites, headerBeforeHistory);
   await openNamedForm("closure");
   // The closure offers the 成果库's versions as deliverables (artifact-positioning A5); the list finishes loading.
   await waitDom(`(() => { const list = document.querySelector('[data-event-form="closure"] [data-closure-deliverable-list]'); return Boolean(list?.textContent) && !/正在读取/.test(list.textContent); })()`);
-  const versions = await evaluate<{ config: string; agreement: string }>(`({
+  const versions = await goals.evaluate<{ config: string; agreement: string }>(`({
     config: document.querySelector('[data-event-form="closure"] [name="expected_config_version"]').value,
     agreement: document.querySelector('[data-event-form="closure"] [name="expected_agreement_version"]').value,
   })`);
@@ -212,39 +213,46 @@ test("event document writes planning, report, concern, decision and closure thro
     outcome: "并发修改后的约定，用来制造过期收尾",
     idempotency_key: "e2e-conflict-bump",
   });
-  await click('[data-event-form="closure"] button[type="submit"]');
+  await goals.click('[data-event-form="closure"] button[type="submit"]');
   await waitDom("document.querySelector('[data-conflict-retry]')");
-  assert.equal(await evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value"), "旧版本收尾");
-  assert.equal(await evaluate("document.querySelector('[data-event-form=closure] [name=expected_config_version]').value"), versions.config);
-  assert.equal(await evaluate("document.querySelector('[data-event-form=closure] [name=expected_agreement_version]').value"), versions.agreement);
-  assert.match(await evaluate("document.querySelector('[data-event-conflict]').textContent || ''"), /当前预期结果|约定版本|配置版本|并发修改后的约定/);
-  const retryKey = await evaluate("document.querySelector('[data-event-form=closure]').dataset.idempotencyKey || ''");
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value"), "旧版本收尾");
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=closure] [name=expected_config_version]').value"), versions.config);
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=closure] [name=expected_agreement_version]').value"), versions.agreement);
+  assert.match(await goals.evaluate("document.querySelector('[data-event-conflict]').textContent || ''"), /当前预期结果|约定版本|配置版本|并发修改后的约定/);
+  const retryKey = await goals.evaluate("document.querySelector('[data-event-form=closure]').dataset.idempotencyKey || ''");
   assert.ok(retryKey);
   const beforeReviewCursor = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).goal_event_cursor;
   await evaluate(`(() => {
     const real = window.fetch.bind(window);
+    window.__eventStateHeld = false;
     window.fetch = async (input, init) => {
       const response = await real(input, init);
       if (String(input).endsWith("/event-state")) {
         window.fetch = real;
-        // Deliver a directory refresh during conflict review. Release the review response when Goals applies the projection.
-        const tree = document.querySelector("[data-tree-scroll]");
-        const applied = new Promise(resolve => {
-          const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
-          observer.observe(tree.querySelector("[data-goal-list-view]") ?? tree, { childList: true });
-        });
-        document.querySelector('[data-work-surface="goals"]').dispatchEvent(new CustomEvent("molis-work:view-refresh", {
-          detail: { trigger: "invalidated", target: { topics: ["view:tree"] } },
-        }));
-        await applied;
+        window.__eventStateHeld = true;
+        await new Promise(resolve => { window.__releaseEventState = resolve; });
       }
       return response;
     };
   })()`);
-  await click("[data-conflict-retry]");
+  await goals.click("[data-conflict-retry]");
+  await waitFor("window.__eventStateHeld === true");
+  // Deliver a directory refresh during conflict review. Release the review response when Goals applies the projection.
+  await goals.evaluate(`(() => {
+    const tree = document.querySelector("[data-tree-scroll]");
+    window.__treeApplied = new Promise(resolve => {
+      const observer = new MutationObserver(() => { observer.disconnect(); resolve(true); });
+      observer.observe(tree.querySelector("[data-goal-list-view]") ?? tree, { childList: true });
+    });
+  })()`);
+  await evaluate(`document.querySelector('[data-work-surface="goals"]').dispatchEvent(new CustomEvent("molis-work:view-refresh", {
+    detail: { trigger: "invalidated", target: { topics: ["view:tree"] } },
+  }))`);
+  await goals.evaluate("window.__treeApplied");
+  await evaluate("window.__releaseEventState()");
   await waitDom(`document.querySelector('[data-event-form=closure] [name=expected_agreement_version]')?.value !== ${JSON.stringify(versions.agreement)}`);
-  assert.equal(await evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value"), "旧版本收尾");
-  assert.equal(await evaluate("document.querySelector('[data-event-form=closure]').dataset.idempotencyKey || ''"), "");
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value"), "旧版本收尾");
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=closure]').dataset.idempotencyKey || ''"), "");
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).goal_event_cursor, beforeReviewCursor);
   const state = app.goalEvents.readState(DEMO_PROJECT_ID, goalId);
   assert.equal(state.latest_reports[0]?.title, "时间线已经接到真实写入");
@@ -255,7 +263,7 @@ test("event document writes planning, report, concern, decision and closure thro
 
 for (const action of ["resolve", "overturn"] as const) test(`W2-18-CONCERN-EVIDENCE-01 ${action} sends subsequent evidence and retains refused input`, { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const { store, origin, projectId, command, sessionId, evaluate, click, navigate, waitFor } = browser, app = new GoalProjectApplication(store);
+  const { store, origin, projectId, command, sessionId, navigate, goals } = browser, app = new GoalProjectApplication(store);
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "证据处理", outcome: "真实后续事实", requirements: [{ requirement_id: "delivered", statement: "真实结果" }], actor_id: "web-user", actor_kind: "user", idempotency_key: "concern-goal" }).goal;
@@ -271,63 +279,63 @@ for (const action of ["resolve", "overturn"] as const) test(`W2-18-CONCERN-EVIDE
   const foreign = app.goalEvents.recordNote({ project_id: DEMO_PROJECT_ID, goal_id: other.goal_id, body: "其他 Goal 的备注", actor_id: "web-user", actor_kind: "user", idempotency_key: "foreign-note" });
   const formSelector = '[data-goal-event-document]:not([hidden]) [data-event-form="concern"]';
   const open = async (kind: string) => {
-    await click('[data-goal-event-document]:not([hidden]) [data-record-menu] > summary');
-    await click(`[data-goal-event-document]:not([hidden]) [data-event-form-open="${kind}"]`);
-    await waitFor(`document.querySelector('[data-event-form="${kind}"]')?.hidden === false`);
+    await goals.click('[data-goal-event-document]:not([hidden]) [data-record-menu] > summary');
+    await goals.click(`[data-goal-event-document]:not([hidden]) [data-event-form-open="${kind}"]`);
+    await goals.waitFor(`document.querySelector('[data-event-form="${kind}"]')?.hidden === false`);
   };
   const submit = async (selector: string) => {
     const cursor = app.goalEvents.readState(DEMO_PROJECT_ID, goal.goal_id).goal_event_cursor;
-    await click(selector);
-    await waitFor(`Number(document.querySelector('[data-goal-event-document]')?.dataset.goalEventCursor) > ${cursor} && document.querySelector('[data-document-pane]')?.getAttribute('aria-busy') !== 'true'`, 10_000);
+    await goals.click(selector);
+    await goals.waitFor(`Number(document.querySelector('[data-goal-event-document]')?.dataset.goalEventCursor) > ${cursor} && document.querySelector('[data-document-pane]')?.getAttribute('aria-busy') !== 'true'`, 10_000);
   };
   // The Goal details sit beside the work at the desktop width the other journeys here use; below 840px they fold away.
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + goal.goal_id }, sessionId));
   await browser.openGoalWork();
   await open("concern");
-  await evaluate(`(() => { const form = document.querySelector(${JSON.stringify(formSelector)});
+  await goals.evaluate(`(() => { const form = document.querySelector(${JSON.stringify(formSelector)});
     form.querySelector('[name=title]').value='待核对的问题'; form.querySelector('[name=statement]').value='需要真实后续事实';
     form.querySelector('[name=scope_action]').value='complete'; })()`);
   await submit(formSelector + ' button[type=submit]');
   const concern = app.goalEvents.readState(DEMO_PROJECT_ID, goal.goal_id).concerns[0]!;
   assert.equal(concern.status, "open"); assert.equal(concern.blocks_closure, true);
   await open("note");
-  await evaluate("document.querySelector('[data-event-form=note] [name=note]').value='问题提出之后的实际处理记录'");
+  await goals.evaluate("document.querySelector('[data-event-form=note] [name=note]').value='问题提出之后的实际处理记录'");
   await submit('[data-event-form=note] button[type=submit]');
   const later = app.goalEvents.listLatestEvents(DEMO_PROJECT_ID, goal.goal_id).events.find(event => event.kind === "system" && event.payload.operation === "observation_note")!;
   assert.ok(later); assert.notEqual(later.event_id, earlier.event_id);
   await open("concern");
-  await evaluate(`(() => { const form=document.querySelector(${JSON.stringify(formSelector)}); const choose=form.querySelector('[name=concern_id]');
+  await goals.evaluate(`(() => { const form=document.querySelector(${JSON.stringify(formSelector)}); const choose=form.querySelector('[name=concern_id]');
     choose.value=${JSON.stringify(concern.concern_id)}; choose.dispatchEvent(new Event('change',{bubbles:true}));
     const action=form.querySelector('[name=action]'); action.value=${JSON.stringify(action)}; action.dispatchEvent(new Event('change',{bubbles:true}));
     form.querySelector('[name=reason]').value='已检查实际处理记录'; })()`);
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[data-concern-evidence]').hidden`), false);
+  assert.equal(await goals.evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[data-concern-evidence]').hidden`), false);
   const before = app.goalEvents.readState(DEMO_PROJECT_ID, goal.goal_id);
   for (const evidence of [earlier.event_id, foreign.event_id]) {
-    await evaluate(`(() => { const input=document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=supporting_event_ids]');
+    await goals.evaluate(`(() => { const input=document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=supporting_event_ids]');
       input.value=${JSON.stringify(evidence)}; input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-    await click(formSelector + ' button[type=submit]');
-    await waitFor(`!document.querySelector(${JSON.stringify(formSelector)}).querySelector('[data-form-status]').hidden && !document.querySelector(${JSON.stringify(formSelector)}).querySelector('[type=submit]').disabled`);
+    await goals.click(formSelector + ' button[type=submit]');
+    await goals.waitFor(`!document.querySelector(${JSON.stringify(formSelector)}).querySelector('[data-form-status]').hidden && !document.querySelector(${JSON.stringify(formSelector)}).querySelector('[type=submit]').disabled`);
     assert.deepEqual(app.goalEvents.readState(DEMO_PROJECT_ID, goal.goal_id), before);
-    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=supporting_event_ids]').value`), evidence);
-    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=reason]').value`), "已检查实际处理记录");
+    assert.equal(await goals.evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=supporting_event_ids]').value`), evidence);
+    assert.equal(await goals.evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=reason]').value`), "已检查实际处理记录");
   }
-  await evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=supporting_event_ids]').value=${JSON.stringify(later.event_id)}`);
+  await goals.evaluate(`document.querySelector(${JSON.stringify(formSelector)}).querySelector('[name=supporting_event_ids]').value=${JSON.stringify(later.event_id)}`);
   await submit(formSelector + ' button[type=submit]');
   const updated = app.goalEvents.readState(DEMO_PROJECT_ID, goal.goal_id).concerns[0]!;
   assert.equal(updated.status, action === "resolve" ? "resolved" : "overturned");
   const resolution = app.goalEvents.readEvent(DEMO_PROJECT_ID, goal.goal_id, updated.resolution_event_id!);
   assert.deepEqual((resolution.payload as { supporting_event_ids: string[] }).supporting_event_ids, [later.event_id]);
-  await click('[data-goal-event-document]:not([hidden]) [data-goal-requirement-progress]');
-  await click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
-  await evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value='问题已按证据处理'; document.querySelector('[data-event-form=closure] [name=result]').value='真实结果与处理记录可读'");
+  await goals.click('[data-goal-event-document]:not([hidden]) [data-goal-requirement-progress]');
+  await goals.click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
+  await goals.evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value='问题已按证据处理'; document.querySelector('[data-event-form=closure] [name=result]').value='真实结果与处理记录可读'");
   await submit('[data-event-form=closure] button[type=submit]');
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goal.goal_id).work_status, "completed", "the handled concern no longer blocks closure");
 });
 
 test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled before retry, while a new explicit intent pins a new version", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const { origin, store, controlToken, projectId, command, sessionId, navigate, evaluate, waitFor, click, reloadPage } = browser, app = new GoalProjectApplication(store);
+  const { origin, store, controlToken, projectId, command, sessionId, navigate, evaluate, reloadPage, goals } = browser, app = new GoalProjectApplication(store);
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "固定回包恢复", outcome: "重复收尾不重复固定", requirements: [{ requirement_id: "pending", statement: "仍待验收" }],
@@ -341,10 +349,20 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
   app.goalInputs.register({ binding_id: "pin-retry-binding", project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, input_name: "交付稿", source_type: GOAL_PLUGIN_OBJECT_SOURCE,
     source_ref: goalPluginObjectRef(subject), snapshot_digest: null, state: "confirmed", reason: "Fixture", created_by: "web-user", created_at: new Date().toISOString() });
   const openClosure = async () => {
-    await click('[data-goal-event-document]:not([hidden]) [data-goal-requirement-progress]');
-    await click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
-    await waitFor("!!document.querySelector('[data-event-form=closure] input[name=deliverable-pin]')");
-    await evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value='记录真实交付物'");
+    await goals.click('[data-goal-event-document]:not([hidden]) [data-goal-requirement-progress]');
+    await goals.click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
+    await goals.waitFor("!!document.querySelector('[data-event-form=closure] input[name=deliverable-pin]')");
+    await goals.evaluate("document.querySelector('[data-event-form=closure] [name=reason]').value='记录真实交付物'");
+  };
+  const waitClosureRefused = async () => {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const done = await goals.evaluate<{ idle: boolean; status: string }>("({ idle: !document.querySelector('[data-event-form=closure] [type=submit]')?.disabled, status: document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent || '' })");
+      const toast = await evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''");
+      if (done.idle && (done.status.includes("收尾未生效") || toast.includes("收尾未生效"))) return;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    throw new Error("Timed out waiting for closure refusal status/toast");
   };
   const submit = '[data-event-form=closure] button[type=submit]';
   // The Goal details sit beside the work at the desktop width the other journeys here use; below 840px they fold away.
@@ -363,34 +381,34 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
       if(endpoint && (!options?.method || options.method === 'GET') && window.__rejectDeliverableRead) return new Response('{}',{status:503});
       return original(url,options);
     }; })()`);
-  await click('[data-event-form=closure] input[name=deliverable-pin]');
-  await click(submit);
-  await waitFor("document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent.includes('暂时不确定是否固定成功') && !document.querySelector('[data-event-form=closure] [type=submit]').disabled");
+  await goals.click('[data-event-form=closure] input[name=deliverable-pin]');
+  await goals.click(submit);
+  await goals.waitFor("document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent.includes('暂时不确定是否固定成功') && !document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   const versions = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, artifactId).map(row => row.version);
   const linked = async () => (await (await fetch(origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/deliverables")).json() as { items: Array<{ reference: { version: number } }> }).items.map(row => row.reference.version);
   assert.deepEqual(versions(), [1]); assert.deepEqual(await linked(), [1]);
-  await click(submit); await waitFor("!document.querySelector('[data-event-form=closure] [type=submit]').disabled");
+  await goals.click(submit); await goals.waitFor("!document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   assert.equal(await evaluate("window.__pinPosts"), 1);
-  await evaluate("window.__rejectDeliverableRead=true"); await click('[data-reconcile-deliverables]');
-  await waitFor("document.querySelector('[data-deliverable-read-status]').textContent.includes('没能读回交付物清单') && !document.querySelector('[data-reconcile-deliverables]').disabled");
-  await click(submit); await waitFor("!document.querySelector('[data-event-form=closure] [type=submit]').disabled");
+  await evaluate("window.__rejectDeliverableRead=true"); await goals.click('[data-reconcile-deliverables]');
+  await goals.waitFor("document.querySelector('[data-deliverable-read-status]').textContent.includes('没能读回交付物清单') && !document.querySelector('[data-reconcile-deliverables]').disabled");
+  await goals.click(submit); await goals.waitFor("!document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   assert.equal(await evaluate("window.__pinPosts"), 1, "a failed read cannot unblock the original pin");
-  await evaluate("window.__rejectDeliverableRead=false"); await click('[data-reconcile-deliverables]');
-  await waitFor("document.querySelector('[data-reconcile-deliverables]').hidden && !!document.querySelector('[data-event-form=closure] input[name=deliverable]:checked')");
+  await evaluate("window.__rejectDeliverableRead=false"); await goals.click('[data-reconcile-deliverables]');
+  await goals.waitFor("document.querySelector('[data-reconcile-deliverables]').hidden && !!document.querySelector('[data-event-form=closure] input[name=deliverable]:checked')");
   // The closure is refused and said so; after the document reads back the message is the page's status toast (same on main), and
   // the versions below prove nothing was pinned or linked twice.
-  await click(submit); await waitFor("[document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent, document.querySelector('[data-toast]')?.textContent].some(text => text?.includes('收尾未生效')) && !document.querySelector('[data-event-form=closure] [type=submit]').disabled", 10_000);
+  await goals.click(submit); await waitClosureRefused();
   assert.deepEqual(versions(), [1]); assert.deepEqual(await linked(), [1]);
   await reloadPage(); await browser.openGoalWork(); await openClosure();
-  await click('[data-event-form=closure] input[name=deliverable-pin]'); await click(submit);
-  await waitFor("[document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent, document.querySelector('[data-toast]')?.textContent].some(text => text?.includes('收尾未生效')) && !document.querySelector('[data-event-form=closure] [type=submit]').disabled", 10_000);
+  await goals.click('[data-event-form=closure] input[name=deliverable-pin]'); await goals.click(submit);
+  await waitClosureRefused();
   assert.deepEqual(versions(), [1, 2]); assert.deepEqual((await linked()).sort(), [1, 2]);
 });
 
 test("a Goal without event work stays readable without writing an owner or offering a retired transfer form", { timeout: 60_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, evaluate, click, navigate, waitFor, reloadPage } = browser;
+  const { store, origin, projectId, sessionId, command, navigate, reloadPage, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -420,42 +438,43 @@ test("a Goal without event work stays readable without writing an owner or offer
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
     await browser.openGoalWork();
-  await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
-  const page = await evaluate("document.querySelector('[data-goal-event-document]:not([hidden])')?.outerHTML || ''") as string;
+  await goals.waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
+  const page = await goals.evaluate("document.querySelector('[data-goal-event-document]:not([hidden])')?.outerHTML || ''") as string;
   assert.match(page, new RegExp(originalTitle));
   assert.match(page, new RegExp(originalOutcome));
   assert.doesNotMatch(page, /data-open-goal-edit|data-event-form-open="note"|data-event-form="note"|data-event-form="type"|data-event-form="agreement"|data-event-form="closure"|data-event-form="continue"|data-event-form-open="resume"/);
   assert.match(page, /阅读原来的说明、要求和历史/);
-  assert.equal(await evaluate(`document.querySelector('[data-event-form="continue"], [data-event-form-open="note"]')`), null);
-  await click("[data-goal-event-document]:not([hidden]) .goal-info-actions > [data-event-reader='description']");
-  await waitFor("document.querySelector('[data-event-reader-root]') && !document.querySelector('[data-event-reader-root]').hasAttribute('hidden')");
-  const description = await evaluate("document.querySelector('[data-event-panel=description]')?.textContent || ''") as string;
+  assert.equal(await goals.evaluate(`document.querySelector('[data-event-form="continue"], [data-event-form-open="note"]')`), null);
+  await goals.click("[data-goal-event-document]:not([hidden]) .goal-info-actions > [data-event-reader='description']");
+  await goals.waitFor("document.querySelector('[data-event-reader-root]') && !document.querySelector('[data-event-reader-root]').hasAttribute('hidden')");
+  const description = await goals.evaluate("document.querySelector('[data-event-panel=description]')?.textContent || ''") as string;
   assert.match(description, new RegExp(originalWhy));
   assert.match(description, new RegExp(originalLogic));
   assert.match(description, new RegExp(originalConstraint));
-  await click("[data-goal-event-document]:not([hidden]) [data-event-back]");
-  await waitFor(`document.querySelector('[data-event-reader-root]')?.hasAttribute('hidden') === true`);
-  const historyId = await evaluate(`document.querySelector('[data-source="journal"]')?.dataset.timelineItem || ""`) as string;
+  await goals.click("[data-goal-event-document]:not([hidden]) [data-event-back]");
+  await goals.waitFor(`document.querySelector('[data-event-reader-root]')?.hasAttribute('hidden') === true`);
+  const historyId = await goals.evaluate(`document.querySelector('[data-source="journal"]')?.dataset.timelineItem || ""`) as string;
   assert.ok(historyId, "an unowned Goal keeps its journal records in the timeline");
-  await click(`[data-timeline-item="${historyId}"]`);
-  await waitFor("document.querySelector('[data-event-sheet] .event')");
-  const body = await evaluate("document.querySelector('[data-event-sheet]')?.textContent || ''") as string;
+  await goals.click(`[data-timeline-item="${historyId}"]`);
+  await goals.waitFor("document.querySelector('[data-event-sheet] .event')");
+  const body = await goals.evaluate("document.querySelector('[data-event-sheet]')?.textContent || ''") as string;
   assert.match(body, /隔离验收无 owner 历史阅读/);
   await reloadPage();
-  await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
+  await goals.clientReady();
+  await goals.waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   const afterGoal = after.goals.find((item) => item.goal_id === goalId)!;
   assert.equal(app.goalEvents.isEventStateOwner(DEMO_PROJECT_ID, goalId), false);
   assert.equal(afterGoal.title, beforeGoal.title);
   assert.equal(afterGoal.outcome, beforeGoal.outcome);
   assert.deepEqual(afterGoal.constraints, beforeGoal.constraints);
-  assert.equal(await evaluate(`document.querySelector('[data-event-form-open="note"], [data-open-goal-edit], [data-event-form="continue"]')`), null);
+  assert.equal(await goals.evaluate(`document.querySelector('[data-event-form-open="note"], [data-open-goal-edit], [data-event-form="continue"]')`), null);
 });
 
 test("timeline pagination retries in place and preserves dates, type markers and readable historical results", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, evaluate, waitFor, click, navigate } = browser;
+  const { store, origin, projectId, sessionId, command, waitFor, navigate, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -463,30 +482,32 @@ test("timeline pagination retries in place and preserves dates, type markers and
   for (let index = 0; index < 42; index += 1) {
     app.goalEvents.recordNote({ project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: "paged-note-" + index, body: "最近的工作记录 " + index });
   }
-  store.appendEvent({ eventId: "paged-historical-result", projectId: DEMO_PROJECT_ID, actorId: "web-user", type: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.updated", objectType: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal",
+  app.goalsStore.appendEvent({ eventId: "paged-historical-result", projectId: DEMO_PROJECT_ID, actorId: "web-user", type: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.updated", objectType: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal",
     objectId: goal.goal_id, reason: "更早的说明修订", payload: {}, at: "2026-09-01T16:40:00.000Z" });
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   await command("Network.enable", {}, sessionId);
   await command("Emulation.setTimezoneOverride", { timezoneId: "Asia/Shanghai" }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goal.goal_id) }, sessionId));
-    await browser.openGoalWork();
-  await waitFor("document.querySelector('[data-load-more-timeline]') && !document.querySelector('[data-load-more-timeline]').hidden");
+  await browser.openGoalWork();
+  await goals.frameCommand("Emulation.setTimezoneOverride", { timezoneId: "Asia/Shanghai" });
+  await goals.waitFor("document.querySelector('[data-load-more-timeline]') && !document.querySelector('[data-load-more-timeline]').hidden");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/event-timeline*"] }, sessionId);
-  await click("[data-load-more-timeline]");
-  await waitFor("!document.querySelector('[data-load-more-timeline]').disabled && document.querySelector('[data-toast]').textContent.length > 0");
-  assert.equal(await evaluate("document.querySelectorAll('[data-timeline-item]').length"), 40);
+  await goals.click("[data-load-more-timeline]");
+  await goals.waitFor("!document.querySelector('[data-load-more-timeline]').disabled");
+  await waitFor("document.querySelector('[data-toast]').textContent.length > 0");
+  assert.equal(await goals.evaluate("document.querySelectorAll('[data-timeline-item]').length"), 40);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click("[data-load-more-timeline]");
+  await goals.click("[data-load-more-timeline]");
   const older = '[data-timeline-item][data-original-id="paged-historical-result"]';
-  await waitFor("document.querySelector(" + JSON.stringify(older) + ")");
-  assert.equal(await evaluate("document.querySelector(" + JSON.stringify(older) + ").querySelector('time').textContent"), "00:40");
-  assert.equal(await evaluate("[...document.querySelectorAll('[data-event-timeline] .day-label')].at(-1).textContent"), "2026-09-02");
-  assert.equal(await evaluate("document.querySelector(" + JSON.stringify(older) + ").getAttribute('aria-expanded')"), "false");
-  assert.match(await evaluate<string>("document.querySelector(" + JSON.stringify(older) + ").querySelector('.timeline-type').textContent"), /更新目标/);
-  await click(older);
-  await waitFor("document.querySelector('[data-event-sheet]').textContent.includes('更早的说明修订')");
-  assert.equal(await evaluate("document.querySelector('[data-event-sheet]').previousElementSibling.dataset.originalId"), "paged-historical-result");
-  const ids = await evaluate<string[]>("[...document.querySelectorAll('[data-timeline-item]')].map(node=>node.dataset.timelineItem)");
+  await goals.waitFor("document.querySelector(" + JSON.stringify(older) + ")");
+  assert.equal(await goals.evaluate("document.querySelector(" + JSON.stringify(older) + ").querySelector('time').textContent"), "00:40");
+  assert.equal(await goals.evaluate("[...document.querySelectorAll('[data-event-timeline] .day-label')].at(-1).textContent"), "2026-09-02");
+  assert.equal(await goals.evaluate("document.querySelector(" + JSON.stringify(older) + ").getAttribute('aria-expanded')"), "false");
+  assert.match(await goals.evaluate<string>("document.querySelector(" + JSON.stringify(older) + ").querySelector('.timeline-type').textContent"), /更新目标/);
+  await goals.click(older);
+  await goals.waitFor("document.querySelector('[data-event-sheet]').textContent.includes('更早的说明修订')");
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-sheet]').previousElementSibling.dataset.originalId"), "paged-historical-result");
+  const ids = await goals.evaluate<string[]>("[...document.querySelectorAll('[data-timeline-item]')].map(node=>node.dataset.timelineItem)");
   assert.equal(ids.length, new Set(ids).size);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID), before, "reading and retrying history must not write facts");
 });

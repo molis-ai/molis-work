@@ -12,7 +12,7 @@ import { markNativeWindow } from "./fixtures/native-window.js";
 test("Immersive directories resize and retain compact, operable Goal and Feed lists", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded");
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, reloadPage, origin, store, projectId, homeDirectory } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, reloadPage, origin, store, projectId, homeDirectory, goals } = browser;
   const todo = await pluginFrameBrowser(t, browser, "todo");
   const feedView = await pluginFrameBrowser(t, browser, "feed");
   for (const plugin_id of ["feed"] as const) await addProjectPlugin(browser.web, projectId!, plugin_id);
@@ -52,7 +52,9 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   assert.equal(await evaluate("document.querySelector('[data-plugin-section=goals]')"), null);
   assert.equal(await evaluate("document.querySelector('[data-plugin-section=feed]')?.hidden"), true);
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=goals]')?.getAttribute('aria-current') === 'page' && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty') && document.querySelector('[data-goal-stage-chrome] [data-open-create]') && document.querySelector('[data-goal-stage-list] [data-tree-root]')");
+  await waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=goals]')?.getAttribute('aria-current') === 'page' && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-stage-chrome] [data-open-create]') && document.querySelector('[data-goal-stage-list] [data-tree-root]')");
   const addLayout = await evaluate<{ ok: boolean; dump: string }>(`(()=>{
     const tabs=[...document.querySelectorAll('[data-titlebar-tabs] .tab-item')].filter((tab)=>tab.getClientRects().length);
     // Goals' own page is a tab like any other (specs/screen-polish §3 方案 C): ＋ follows the last tab, or the first place with none.
@@ -72,9 +74,9 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
     };
   })()`);
   assert.ok(addLayout.ok, "ISSUE-30, PFG-22, WLN-16: ＋ follows the tabs; no Home tools in the titlebar; the right side's glyph strip (when shown), then the layout button at the titlebar's right end with no project after it, without overlap " + addLayout.dump);
-  assert.ok(await evaluate("(()=>{const create=document.querySelector('[data-goal-stage-chrome] [data-open-create]'),filter=document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger]'),board=document.querySelector('[data-goal-stage-chrome] [data-board-switch]'),shell=document.querySelector('[data-goal-canvas-shell]');if(!create||!filter||!board||!shell)return false;const c=create.getBoundingClientRect(),f=filter.getBoundingClientRect(),b=board.getBoundingClientRect(),s=shell.getBoundingClientRect();return c.left-s.left<40 && f.left-s.left<200 && b.left>=f.right && b.left-f.right<16 && Math.abs(b.top-f.top)<8 && s.right-b.right>80 && Math.abs(c.top-s.top)<28 && Math.abs(f.top-s.top)<28;})()"), "New Goal, filter, and icon view switch sit together in the stage top-left");
+  assert.ok(await goals.evaluate("(()=>{const create=document.querySelector('[data-goal-stage-chrome] [data-open-create]'),filter=document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger]'),board=document.querySelector('[data-goal-stage-chrome] [data-board-switch]'),shell=document.querySelector('[data-goal-canvas-shell]');if(!create||!filter||!board||!shell)return false;const c=create.getBoundingClientRect(),f=filter.getBoundingClientRect(),b=board.getBoundingClientRect(),s=shell.getBoundingClientRect();return c.left-s.left<40 && f.left-s.left<200 && b.left>=f.right && b.left-f.right<16 && Math.abs(b.top-f.top)<8 && s.right-b.right>80 && Math.abs(c.top-s.top)<28 && Math.abs(f.top-s.top)<28;})()"), "New Goal, filter, and icon view switch sit together in the stage top-left");
   assert.ok(await evaluate("(()=>{const search=document.querySelector('[data-workspace-chrome] [data-global-search-open]'),settings=document.querySelector('.titlebar-chrome .navigator-project-settings'),toggle=document.querySelector('.titlebar-chrome [data-directory-toggle]');return search.closest('.navigator-project-primary') && settings?.closest('.navigator-project-menu-popover') && getComputedStyle(toggle).display==='none';})()"), "Project settings live in the project menu; desktop hides directory collapse even on plugins without a directory");
-  const create = await evaluate<{ bg: string; color: string; radius: string; icon: string; border: string }>("(()=>{const button=document.querySelector('[data-open-create]'),icon=button.querySelector('svg');const s=getComputedStyle(button);return {bg:s.backgroundColor,color:s.color,radius:s.borderRadius,icon:getComputedStyle(icon).color,border:s.borderTopColor};})()");
+  const create = await goals.evaluate<{ bg: string; color: string; radius: string; icon: string; border: string }>("(()=>{const button=document.querySelector('[data-open-create]'),icon=button.querySelector('svg');const s=getComputedStyle(button);return {bg:s.backgroundColor,color:s.color,radius:s.borderRadius,icon:getComputedStyle(icon).color,border:s.borderTopColor};})()");
   // New Goal is the Goals page's one ink-blue button, like every list page's first create action
   // (DESIGN.md → Plugin stage; specs/archive/plugin-e2e-review/spec.md §4 X5, kept by the user after #108):
   // ink-blue --action fill (#1f3c56, calibrated WCAG AA in Batch 91-0b Decision 60), --action-ink text and glyph, 8px control corners (--r-control), no outline.
@@ -83,7 +85,7 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   assert.equal(create.icon, create.color);
   assert.equal(create.radius, "8px");
   assert.equal(create.border, "rgba(0, 0, 0, 0)", "New Goal has no outline");
-  const filter = await evaluate<{ bg: string; color: string; radius: string; icon: string; height: number; width: number; border: string }>("(()=>{const button=document.querySelector('[data-tree-filter-trigger]'),icon=button.querySelector('svg');const s=getComputedStyle(button);return {bg:s.backgroundColor,color:s.color,radius:s.borderRadius,icon:getComputedStyle(icon).color,height:Math.round(button.getBoundingClientRect().height),width:Math.round(button.getBoundingClientRect().width),border:s.borderTopColor};})()");
+  const filter = await goals.evaluate<{ bg: string; color: string; radius: string; icon: string; height: number; width: number; border: string }>("(()=>{const button=document.querySelector('[data-tree-filter-trigger]'),icon=button.querySelector('svg');const s=getComputedStyle(button);return {bg:s.backgroundColor,color:s.color,radius:s.borderRadius,icon:getComputedStyle(icon).color,height:Math.round(button.getBoundingClientRect().height),width:Math.round(button.getBoundingClientRect().width),border:s.borderTopColor};})()");
   // The filter stays a quiet toolbar control: the ink-4% wash, ink text and glyph, same corners, no outline.
   assert.equal(filter.bg, "color(srgb 0.0823529 0.12549 0.168627 / 0.04)", "Filter keeps the quiet control wash");
   assert.equal(filter.color, "rgb(21, 32, 43)");
@@ -95,26 +97,26 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   assert.equal(filter.height, 32);
   assert.ok(filter.width > 32, "the status filter shows its name on a wide stage");
   // The trigger is a grid, so its label is blockified: check that it renders with width and says 状态, not its display keyword.
-  assert.ok(await evaluate("(()=>{const label=document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger] > span');return Boolean(label) && getComputedStyle(label).display!=='none' && label.getBoundingClientRect().width>0 && label.textContent.trim()==='状态';})()"), "the status filter label is visible on a wide stage");
-  assert.ok(await evaluate("(()=>{const shell=document.querySelector('[data-goal-canvas-shell]'),list=document.querySelector('[data-goal-stage-list]'),chrome=document.querySelector('[data-goal-stage-chrome]');if(!shell||!list||!chrome)return false;const c=chrome.getBoundingClientRect(),l=list.getBoundingClientRect();return l.top>=c.bottom && getComputedStyle(shell).backgroundColor===getComputedStyle(list).backgroundColor && getComputedStyle(chrome).backgroundColor==='rgba(0, 0, 0, 0)';})()"), "List paper fills the stage top (the shell's paper above the list is the same); chrome has no toolbar strip, and the list scrolls below it, not under it");
-  await evaluate("document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger]')?.click()");
-  await waitFor("document.querySelector('[data-goal-stage-chrome] [data-tree-filter]') && !document.querySelector('[data-goal-stage-chrome] [data-tree-filter]').hidden");
-  await evaluate("document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger]')?.click()");
-  await waitFor("document.querySelector('[data-tree-filter]')?.hidden === true");
-  assert.ok(await evaluate("(()=>{const fold=document.querySelector('[data-goal-collection-fold=current]'),archive=document.querySelector('[data-goal-collection-fold=archive]'),trash=document.querySelector('[data-goal-collection-fold=trash]');return Boolean(fold?.open) && fold?.querySelector('strong')?.textContent==='当前' && archive && !archive.open && trash && !trash.open && fold.querySelector('[data-tree-root]');})()"), "Live Goals sit in an open Current fold above collapsed archive and trash");
-  assert.ok(await evaluate(`(() => {
+  assert.ok(await goals.evaluate("(()=>{const label=document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger] > span');return Boolean(label) && getComputedStyle(label).display!=='none' && label.getBoundingClientRect().width>0 && label.textContent.trim()==='状态';})()"), "the status filter label is visible on a wide stage");
+  assert.ok(await goals.evaluate("(()=>{const shell=document.querySelector('[data-goal-canvas-shell]'),list=document.querySelector('[data-goal-stage-list]'),chrome=document.querySelector('[data-goal-stage-chrome]');if(!shell||!list||!chrome)return false;const c=chrome.getBoundingClientRect(),l=list.getBoundingClientRect();return l.top>=c.bottom && getComputedStyle(shell).backgroundColor===getComputedStyle(list).backgroundColor && getComputedStyle(chrome).backgroundColor==='rgba(0, 0, 0, 0)';})()"), "List paper fills the stage top (the shell's paper above the list is the same); chrome has no toolbar strip, and the list scrolls below it, not under it");
+  await goals.evaluate("document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger]')?.click()");
+  await goals.waitFor("document.querySelector('[data-goal-stage-chrome] [data-tree-filter]') && !document.querySelector('[data-goal-stage-chrome] [data-tree-filter]').hidden");
+  await goals.evaluate("document.querySelector('[data-goal-stage-chrome] [data-tree-filter-trigger]')?.click()");
+  await goals.waitFor("document.querySelector('[data-tree-filter]')?.hidden === true");
+  assert.ok(await goals.evaluate("(()=>{const fold=document.querySelector('[data-goal-collection-fold=current]'),archive=document.querySelector('[data-goal-collection-fold=archive]'),trash=document.querySelector('[data-goal-collection-fold=trash]');return Boolean(fold?.open) && fold?.querySelector('strong')?.textContent==='当前' && archive && !archive.open && trash && !trash.open && fold.querySelector('[data-tree-root]');})()"), "Live Goals sit in an open Current fold above collapsed archive and trash");
+  assert.ok(await goals.evaluate(`(() => {
     const fold = document.querySelector('[data-goal-stage-list] [data-goal-collection-fold=current]');
     const header = fold?.querySelector(':scope > summary .mw-collection-caret');
     const root = fold?.querySelector('[data-tree-item][data-tree-depth="0"] :is(.tree-toggle, .tree-guide)');
     if (!header || !root) return false;
     return Math.abs((root.getBoundingClientRect().left - header.getBoundingClientRect().left) - 16) <= 2;
   })()`), "Root goals sit one indent step under the collection caret");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-goal-collection-fold=archive]')).borderTopWidth"), "0px", "Current/archive/trash folds share one stack without a divider");
+  assert.equal(await goals.evaluate("getComputedStyle(document.querySelector('[data-goal-collection-fold=archive]')).borderTopWidth"), "0px", "Current/archive/trash folds share one stack without a divider");
   assert.equal(await evaluate("document.querySelector('[data-directory-panel=goals]')"), null);
   assert.equal(await evaluate("document.querySelector('[data-plugin-section=goals]')"), null);
-  assert.notEqual(await evaluate("document.querySelector('[data-goal-canvas-shell]')?.getAttribute('data-expanded')"), "true", "Opening the Goals plugin must not expand a Goal");
-  assert.equal(await evaluate("document.querySelector('[data-goal-node-workspace]')?.hidden"), true);
-  const metrics = await evaluate<{ height: number; weight: string; line: string; titleWidth: number; titleRight: number; stateLeft: number; border: string; selected: boolean; relationsLine?: string; relationsHeight?: number }[]>(`[...document.querySelectorAll('[data-goal-stage-list] [data-tree-root]:not([data-collection-tree]) .tree-entry')].map(row => {
+  assert.notEqual(await goals.evaluate("document.querySelector('[data-goal-canvas-shell]')?.getAttribute('data-expanded')"), "true", "Opening the Goals plugin must not expand a Goal");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-node-workspace]')?.hidden"), true);
+  const metrics = await goals.evaluate<{ height: number; weight: string; line: string; titleWidth: number; titleRight: number; stateLeft: number; border: string; selected: boolean; relationsLine?: string; relationsHeight?: number }[]>(`[...document.querySelectorAll('[data-goal-stage-list] [data-tree-root]:not([data-collection-tree]) .tree-entry')].map(row => {
     const title = row.querySelector('strong'), state = row.querySelector('.directory-row-state'), relations = row.querySelector('.tree-relations-copy');
     return {
       height: Math.round(row.getBoundingClientRect().height),
@@ -132,7 +134,7 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   assert.ok(metrics.length > 10);
   const stateLefts = new Set(metrics.map(row => row.stateLeft));
   assert.equal(stateLefts.size, 1, "Status columns align across parent and child rows");
-  const indent = await evaluate<{ depths: number[]; step: number; errors: string[] }>(`(() => {
+  const indent = await goals.evaluate<{ depths: number[]; step: number; errors: string[] }>(`(() => {
     const items = [...document.querySelectorAll('[data-goal-stage-list] [data-tree-root]:not([data-collection-tree]) [data-tree-item]')];
     const rows = items.map((item) => {
       const title = item.querySelector(':scope > .tree-row :is(.tree-title-line strong, .tree-presentation-name .mw-presentation__tag strong)');
@@ -195,12 +197,14 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   await waitFor("document.body.dataset.desktopSurface === 'todo' && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
   await todo.waitFor("document.querySelector('[data-todo-stage-shell]')");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty') && Boolean(document.querySelector('[data-graph-node][data-goal-id=long-child] [data-graph-open]'))");
-  await click("[data-board-view-tab=canvas]");
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'canvas'");
-  await click('[data-graph-node][data-goal-id="long-child"] [data-graph-open]');
-  await waitFor("document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal==='long-child'");
-  await click('[data-goal-collapse]');
+  await waitFor("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
+  await goals.clientReady();
+  await goals.waitFor("Boolean(document.querySelector('[data-graph-node][data-goal-id=long-child] [data-graph-open]'))");
+  await goals.click("[data-board-view-tab=canvas]");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'canvas'");
+  await goals.click('[data-graph-node][data-goal-id="long-child"] [data-graph-open]');
+  await goals.waitFor("document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal==='long-child'");
+  await goals.click('[data-goal-collapse]');
   await click('[data-plugin-strip] [data-plugin-id="feed"]');
   await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('[data-work-surface=feed]:not([hidden])') && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
   await feedView.waitFor("document.querySelector('[data-feed-stage-directory]') && document.querySelector('[data-feed-list]')");
@@ -281,7 +285,8 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   await evaluate("(()=>{const input=document.querySelector('[data-global-search]');input.focus();input.value=" + JSON.stringify(coreTitle) + ";input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await waitFor("Boolean(document.querySelector('[data-global-search-id=\"CORE\"]'))");
   await click("[data-global-search-id=\"CORE\"]");
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')"), true);
   assert.equal(await evaluate("document.querySelector('[data-directory-panel=goals]')"), null);
   await viewport(1024, 800);
@@ -301,13 +306,15 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
   await capture("directory-mobile");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
   await waitFor("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty') && !document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')");
-  await evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list' && document.querySelector('[data-goal-stage-list] .tree-node[data-select-goal=\"long-child\"]')?.getClientRects().length > 0");
-  await click('[data-select-goal="long-child"]');
+  await goals.clientReady();
+  await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list' && document.querySelector('[data-goal-stage-list] .tree-node[data-select-goal=\"long-child\"]')?.getClientRects().length > 0");
+  await goals.click('[data-select-goal="long-child"]');
   await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')");
   assert.deepEqual(boardSnapshot(store, projectId!).goals, before.goals);
   assert.deepEqual(boardSnapshot(store, projectId!).runs, before.runs);
   assert.deepEqual(await evaluate("window.__uiErrors"), []);
+  assert.deepEqual(await goals.evaluate("window.__uiErrors"), []);
 });
 
 test("顶条与事项线：输入框常驻在线上，回答在上方先写问题；插件在顶条切换；顶条只留项目主页", { timeout: 60_000 }, async t => {

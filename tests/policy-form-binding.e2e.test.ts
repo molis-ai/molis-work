@@ -5,7 +5,7 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
 test("W1-18-GOAL-POLICY-01 Goal requirements use events, while the project rules page saves its current default once", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const { origin, projectId, command, sessionId, evaluate, navigate, waitFor, click } = browser;
+  const { origin, projectId, command, sessionId, evaluate, navigate, waitFor, click, goals } = browser;
   const prefix = `/projects/${projectId}`;
   assert.ok(projectId);
   const app = new GoalProjectApplication(browser.store);
@@ -25,18 +25,19 @@ test("W1-18-GOAL-POLICY-01 Goal requirements use events, while the project rules
     WHERE json_extract(scope_json, '$.kind') = 'project_default' AND state = 'active'`).all());
   const before = projectDefaults();
 
-  await waitFor("!!document.querySelector('[data-goal-event-document]')", 15_000);
+  await goals.waitFor("!!document.querySelector('[data-goal-event-document]')", 15_000);
+  assert.equal(await goals.evaluate("!!document.querySelector('[data-policy-form] [name=goal_id], [data-policy-form] [name=scope][value=goal]')"), false);
   assert.equal(await evaluate("!!document.querySelector('[data-policy-form] [name=goal_id], [data-policy-form] [name=scope][value=goal]')"), false);
-  await click('[data-goal-event-document]:not([hidden]) [data-goal-requirement-progress]');
-  assert.equal(await evaluate("!!document.querySelector('[data-event-form=\"requirement\"]')"), false,
+  await goals.click('[data-goal-event-document]:not([hidden]) [data-goal-requirement-progress]');
+  assert.equal(await goals.evaluate("!!document.querySelector('[data-event-form=\"requirement\"]')"), false,
     "requirements live in the platform acceptance drawer rather than an inline Goal form");
-  assert.equal(await evaluate("!!document.querySelector('[data-event-panel=\"requirements\"] [data-acceptance-review]')"), true);
-  await click('[data-event-panel="requirements"] [data-event-form-open="agreement"]');
-  await evaluate(`(() => { const form = document.querySelector('[data-event-form="agreement"]');
+  assert.equal(await goals.evaluate("!!document.querySelector('[data-event-panel=\"requirements\"] [data-acceptance-review]')"), true);
+  await goals.click('[data-event-panel="requirements"] [data-event-form-open="agreement"]');
+  await goals.evaluate(`(() => { const form = document.querySelector('[data-event-form="agreement"]');
     form.querySelector('[name="outcome"]').value = '由用户核对真实结果';
     form.querySelector('[name="outcome"]').dispatchEvent(new Event('input', {bubbles:true})); })()`);
-  await click('[data-event-form="agreement"] button[type=submit]');
-  await waitFor("document.querySelector('[data-document-pane]')?.getAttribute('aria-busy') !== 'true' && document.querySelector('[data-goal-event-document]')?.textContent.includes('由用户核对真实结果')", 10_000);
+  await goals.click('[data-event-form="agreement"] button[type=submit]');
+  await goals.waitFor("document.querySelector('[data-document-pane]')?.getAttribute('aria-busy') !== 'true' && document.querySelector('[data-goal-event-document]')?.textContent.includes('由用户核对真实结果')", 10_000);
   assert.equal(app.goalEvents.readState(projectId, goal.goal_id).agreement.outcome, "由用户核对真实结果");
   assert.deepEqual(await posts(), []);
   assert.equal(projectDefaults(), before, "a Goal agreement change does not rewrite the project default");

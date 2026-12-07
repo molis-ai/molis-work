@@ -8,7 +8,7 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 
 test('icon tabs pin, restore, expose keyboard and touch actions and keep fixed dimensions', {timeout:90000}, async t => {
   const b = await openGoalBrowser(t, true); if (!b) return;
-  const { command, sessionId, evaluate, waitFor, click, openGoalFrame, navigate, origin, projectId} = b;
+  const { command, sessionId, evaluate, waitFor, click, openGoalFrame, navigate, origin, projectId, goals } = b;
   for (const plugin_id of ["feed"] as const) await addProjectPlugin(b.web, projectId!, plugin_id);
 
   await command('Emulation.setDeviceMetricsOverride', {width:1440,height:900,deviceScaleFactor:1,mobile:false}, sessionId);
@@ -27,7 +27,7 @@ test('icon tabs pin, restore, expose keyboard and touch actions and keep fixed d
   assert.equal(await evaluate("document.querySelector('.tab-item').dataset.pinned"),'true');
   assert.equal(await evaluate("document.querySelector('.tab-item [data-tab-close]')"), null);
   await openGoalFrame('.tree-node[data-select-goal=CORE]');
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
   const coreId=await evaluate<string>("document.querySelector('.tab-item[aria-current]').dataset.tabId");
   const coreSelector=`[data-tab-id="${coreId}"]`;
   const before=await evaluate<number>(`document.querySelector('${coreSelector}').getBoundingClientRect().width`);
@@ -52,7 +52,9 @@ test('icon tabs pin, restore, expose keyboard and touch actions and keep fixed d
   await click(coreSelector+' .tab-item-trigger');
   assert.equal(await evaluate("document.querySelectorAll('.tab-item[data-pinned]').length"),2);
   await navigate(()=>command('Page.reload',{},sessionId));
-  await waitFor("document.querySelectorAll('.tab-item[data-pinned]').length===2 && document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
+  await waitFor("document.querySelectorAll('.tab-item[data-pinned]').length===2");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
   assert.equal(await evaluate("document.querySelector('.tab-item').dataset.tabId"),homeId);
   const dir=`${REVIEW_EVIDENCE}/icon-tabs`;await mkdir(dir,{recursive:true});
   const shot=async(name:string)=>{ await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))).then(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))))"); const result=await command<{data:string}>('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(`${dir}/${name}.png`,Buffer.from(result.data,'base64')); };

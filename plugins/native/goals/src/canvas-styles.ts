@@ -1,6 +1,14 @@
 /** Goals canvas, list, kanban, and document workspace styles (owned by Goals, PEQ-08). */
 export const GOAL_CANVAS_STYLES = `
-  .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
+  .goals-stage-root { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .goal-stage-list { position: relative; inset: auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); background: var(--surface-soft); padding: 12px 12px 24px; }
+  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .document-pane { position: relative; inset: auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  @media (max-width: 760px) {
+    .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 34%) minmax(0, 1fr); }
+    .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .goal-stage-list { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+  .goals-stage-root > .goal-canvas-shell, .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
   .goal-canvas-shell [hidden] { display: none !important; }
   .goal-canvas-shell .goal-canvas-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; padding: 0; margin: 0; overflow: hidden; background: transparent; }
   .goal-canvas-shell .goal-kanban { position: absolute; inset: 0; display: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; background: var(--canvas); }
@@ -174,9 +182,9 @@ export const GOAL_CANVAS_STYLES = `
   }
   /* In its own list a Goal's name is plain words on the row: every row there is a Goal, so the owner's tile says nothing, the status
      column already carries the state, and a capsule around each name made seventeen boxes of one list. */
-  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; }
+  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__owner { display: none; }
-  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 0 1 auto; min-inline-size: 0; }
+  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-status { display: none; padding: 0; background: none; box-shadow: none; }
   .goal-stage-list .tree-entry:hover { background: var(--nav-hover); }
   .goal-stage-list .tree-entry.is-selected { background: var(--nav-active); }
@@ -597,7 +605,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-frame-surface .frame-picker > header h2 { margin:0; font-size:15px; }
   .goal-frame-surface .frame-picker > header button { width:32px; height:32px; }
   .goal-frame-surface .frame-picker-tools { display:flex; gap:8px; padding:0 24px 16px; flex:none; border-bottom:1px solid var(--line); }
-  .goal-frame-surface .frame-picker-tools :is(input,select) { font:inherit; font-size:13px; }
+  .goal-frame-surface .frame-picker-tools :is(input,select) { font:inherit; font-size:13px; min-height:var(--control-h); height:var(--control-h); padding:0 12px; border:1px solid var(--control-input); border-radius:var(--radius-control); color:var(--ink); background:var(--paper); box-shadow:none; }
   .goal-frame-surface .frame-picker-tools input { min-width:0; flex:1; }
   .goal-frame-surface .frame-picker-tools select { max-width:130px; }
   .goal-frame-surface .frame-picker-list { min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px; }

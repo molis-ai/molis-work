@@ -10,7 +10,9 @@ import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./f
 
 test("Goal Frame keeps the outer tabs and layout offers explicit bottom splitting", { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {}, undefined, undefined, true); if (!b) return;
-  const { evaluate, waitFor, click, openGoalFrame, command, sessionId, navigate, origin, projectId } = b;
+  const { evaluate, waitFor, click, openGoalFrame, command, sessionId, navigate, origin, projectId, goals } = b;
+  const pane0Goals = await pluginFrameBrowser(t, b, "goals", undefined, '[data-tab-pane][data-e2e-pane="0"] iframe[data-plugin-frame="goals"]');
+  const pane1Goals = await pluginFrameBrowser(t, b, "goals", undefined, '[data-tab-pane][data-e2e-pane="1"] iframe[data-plugin-frame="goals"]');
   const paneReads: Array<{ url: string; started: number; finished?: number }> = [];
   const observePane = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
     if (request.method !== "GET" || !request.url?.includes("workbenchPane=")) return;
@@ -24,19 +26,25 @@ test("Goal Frame keeps the outer tabs and layout offers explicit bottom splittin
   await waitFor("document.querySelector('[data-titlebar-tabs] .tab-add-button')");
   await click('[data-plugin-id="goals"]');
   await openGoalFrame('.tree-node[data-select-goal="CORE"]');
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE' && !document.querySelector('[data-goal-frame-surface]').hidden");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE' && !document.querySelector('[data-goal-frame-surface]').hidden");
   assert.equal(await evaluate("document.querySelector('[data-titlebar-tabs]').getBoundingClientRect().height>0"), true);
   const core = boardSnapshot(b.store, DEMO_PROJECT_ID).goals.find(goal => goal.goal_id === "CORE")!;
-  assert.equal(await evaluate<string>("document.querySelector('[data-frame-goal-title]').textContent"), core.title);
-  assert.equal(await evaluate<string>("document.querySelector('[data-frame-goal-outcome]').textContent"), core.outcome);
-  assert.equal(await evaluate<string>("document.querySelector('[data-frame-goal-status]').textContent"), "已完成");
+  assert.equal(await goals.evaluate<string>("document.querySelector('[data-frame-goal-title]').textContent"), core.title);
+  assert.equal(await goals.evaluate<string>("document.querySelector('[data-frame-goal-outcome]').textContent"), core.outcome);
+  assert.equal(await goals.evaluate<string>("document.querySelector('[data-frame-goal-status]').textContent"), "已完成");
   await click('[data-layout-open]');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-layout-split]')].map(x=>x.dataset.layoutSplit)"), ["right","bottom"], "07-S2: the titlebar's one layout menu splits right or down (copy table)");
   await click('[data-layout-split="bottom"]');
   await waitFor("document.querySelectorAll('[data-tab-pane]').length===2 && document.querySelectorAll('iframe.tab-content-frame').length===0 && document.querySelector('[data-direction=column]')");
-  try { await waitFor("[...document.querySelectorAll('[data-tab-pane]')].every(p=>p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal==='CORE')", 8_000); }
+  await evaluate("[...document.querySelectorAll('[data-tab-pane]')].forEach((p, i) => { p.dataset.e2ePane = String(i); })");
+  try {
+    await Promise.all([pane0Goals, pane1Goals].map(async pane => {
+      await pane.clientReady(8_000);
+      await pane.waitFor("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal==='CORE'", 8_000);
+    }));
+  }
   catch (error) {
-    const state = await command("Runtime.evaluate", { expression: "(()=>({surface:document.body?.dataset.desktopSurface,panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,current:p.querySelector('.tab-item[aria-current]')?.outerHTML.slice(0,200),goal:p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal}))}))()", returnByValue: true }, sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
+    const state = await command("Runtime.evaluate", { expression: "(()=>({surface:document.body?.dataset.desktopSurface,panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,current:p.querySelector('.tab-item[aria-current]')?.outerHTML.slice(0,200),hasGoalsFrame:Boolean(p.querySelector('iframe[data-plugin-frame=\"goals\"]'))}))}))()", returnByValue: true }, sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic("T405 product after split " + JSON.stringify({ paneReads, state })); throw error;
   }
 });

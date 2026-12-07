@@ -8,7 +8,7 @@ import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 test("event document pointer path covers the requirement review entry, concern body, note, selection and resume", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, waitFor, click, navigate, projectId, openGoalWork } = browser;
+  const { store, origin, sessionId, command, evaluate, navigate, projectId, openGoalWork, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -51,31 +51,31 @@ test("event document pointer path covers the requirement review entry, concern b
     title: "重启接续还没有验证", statement: "这项结果只有首次使用证据，不能据此认定重启接续完成。",
     scope: { requirement_ids: ["restart"] }, blocks_closure: true,
   });
-  const visible = (selector: string) => evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});return Boolean(e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')})()`);
+  const visible = (selector: string) => goals.evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});return Boolean(e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')})()`);
   const history = () => app.goalEvents.listEvents(DEMO_PROJECT_ID, goalId, { limit: 100 }).events;
   async function openGoal() {
     await navigate(() => command("Page.navigate", { url: `${origin}${prefix}/goals/${goalId}` }, sessionId));
     await openGoalWork();
-    await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
+    await goals.waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
   }
   async function planning() {
-    if (await evaluate("document.querySelector('[data-goal-event-document]')?.classList.contains('is-editing-goal')")) {
+    if (await goals.evaluate("document.querySelector('[data-goal-event-document]')?.classList.contains('is-editing-goal')")) {
       const formOpen = await visible('[data-event-form]:not([hidden])');
-      await click(formOpen ? '[data-event-form]:not([hidden]) footer [data-event-back]' : '.detail-toolbar [data-event-back]');
+      await goals.click(formOpen ? '[data-event-form]:not([hidden]) footer [data-event-back]' : '.detail-toolbar [data-event-back]');
     }
-    await click('.goal-more > summary');
-    await click('[data-event-reader="planning"]');
-    await waitFor(`!document.querySelector('[data-event-reader-root]').hidden`);
+    await goals.click('.goal-more > summary');
+    await goals.click('[data-event-reader="planning"]');
+    await goals.waitFor(`!document.querySelector('[data-event-reader-root]').hidden`);
   }
   async function submitSuccess(selector: string) {
     const before = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).goal_event_cursor;
-    await click(selector);
-    await waitFor(
+    await goals.click(selector);
+    await goals.waitFor(
       `document.querySelector("[data-goal-event-document]")?.dataset.goalView === ${JSON.stringify(goalId)} && Number(document.querySelector("[data-goal-event-document]")?.dataset.goalEventCursor) > ${before} && document.querySelector("[data-document-pane]")?.getAttribute("aria-busy") !== "true"`,
     );
   }
   async function fillField(selector: string, value: string) {
-    await evaluate(`(() => {
+    await goals.evaluate(`(() => {
       const input = document.querySelector(${JSON.stringify(selector)});
       input.focus();
       input.value = ${JSON.stringify(value)};
@@ -86,71 +86,82 @@ test("event document pointer path covers the requirement review entry, concern b
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await openGoal();
-  await click('[data-event-reader="requirements"]');
+  await goals.click('[data-event-reader="requirements"]');
   // The requirements are the platform's: the panel offers its review card, and Goals draws no requirement form (contract-design §10.3).
   assert.equal(await visible('[data-event-panel="requirements"] [data-acceptance-review]'), true);
-  assert.equal(await evaluate(`Boolean(document.querySelector('[data-event-form="requirement"]'))`), false);
+  assert.equal(await goals.evaluate(`Boolean(document.querySelector('[data-event-form="requirement"]'))`), false);
 
   await openGoal();
-  await click(`[data-event-id="${concern.event_id}"]`);
-  await waitFor(`document.querySelector('[data-event-sheet] .event')`);
-  const concernBody = await evaluate("document.querySelector('[data-event-sheet]').textContent") as string;
+  await goals.click(`[data-event-id="${concern.event_id}"]`);
+  await goals.waitFor(`document.querySelector('[data-event-sheet] .event')`);
+  const concernBody = await goals.evaluate("document.querySelector('[data-event-sheet]').textContent") as string;
   assert.match(concernBody, /这项结果只有首次使用证据/);
   assert.match(concernBody, /重启后仍能接续同一个目标|restart/);
 
   await openGoal();
-  await click('[data-record-menu] > summary');
-  await click('[data-record-menu] [data-event-form-open="note"]');
+  await goals.click('[data-record-menu] > summary');
+  await goals.click('[data-record-menu] [data-event-form-open="note"]');
   const beforeNote = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).observed_event_cursor;
   await fillField('[data-event-form="note"] [name="note"]', "补充说明：明天继续核对重启后的历史读取。");
   await submitSuccess('[data-event-form="note"] button[type="submit"]');
   assert.ok(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).observed_event_cursor > beforeNote);
 
   await openGoal();
-  const selection = await evaluate(`document.querySelectorAll('[data-timeline-item]')[2].dataset.timelineItem`) as string;
-  await click(`[data-timeline-item="${selection}"]`);
-  await waitFor(`document.querySelector('[data-event-sheet] .event')`);
+  const selection = await goals.evaluate(`document.querySelectorAll('[data-timeline-item]')[2].dataset.timelineItem`) as string;
+  await goals.click(`[data-timeline-item="${selection}"]`);
+  await goals.waitFor(`document.querySelector('[data-event-sheet] .event')`);
   await planning();
-  await click('.detail-toolbar [data-event-back]');
-  await click('[data-record-menu] > summary');
-  await click('[data-record-menu] [data-event-form-open="progress"]');
+  await goals.click('.detail-toolbar [data-event-back]');
+  await goals.click('[data-record-menu] > summary');
+  await goals.click('[data-record-menu] [data-event-form-open="progress"]');
   await fillField('[data-event-form="progress"] [name="summary"]', "保留当前阅读位置的进度更新");
   await fillField('[data-event-form="progress"] [name="next_step"]', "继续核对读取行为");
   await submitSuccess('[data-event-form="progress"] button[type="submit"]');
-  assert.match(await evaluate("document.querySelector('[data-current-summary]')?.textContent || ''") as string, /保留当前阅读位置的进度更新/);
-  const selectionAfter = await evaluate(`document.querySelector('[data-timeline-item][aria-current="true"]')?.dataset.timelineItem`);
+  assert.match(await goals.evaluate("document.querySelector('[data-current-summary]')?.textContent || ''") as string, /保留当前阅读位置的进度更新/);
+  const selectionAfter = await goals.evaluate(`document.querySelector('[data-timeline-item][aria-current="true"]')?.dataset.timelineItem`);
   assert.equal(selectionAfter, selection);
 
   await planning();
-  await click('.detail-toolbar [data-event-back]');
-  await click('[data-record-menu] > summary');
-  await click('[data-record-menu] [data-event-form-open="progress"]');
+  await goals.click('.detail-toolbar [data-event-back]');
+  await goals.click('[data-record-menu] > summary');
+  await goals.click('[data-record-menu] [data-event-form-open="progress"]');
   const beforeRetry = history().filter((event) => event.kind === "system" && event.payload.operation === "progress_summary").length;
   await fillField('[data-event-form="progress"] [name="summary"]', "写入成功但读回断线");
   await evaluate(`(() => {
     window.__reviewFetch=window.fetch.bind(window); window.__reviewBreakReads=true;
     window.fetch=(input, init) => { const url=String(input); if(window.__reviewBreakReads && (!init?.method || init.method==='GET') && (url.includes('/document?') || url.endsWith('/event-state'))) return Promise.reject(new Error('验收注入：写入后读取断线')); return window.__reviewFetch(input, init); };
   })()`);
-  await click('[data-event-form="progress"] button[type="submit"]');
-  await waitFor(`(document.querySelector('[data-event-form="progress"] [data-form-status]')?.textContent || document.querySelector('[data-toast]')?.textContent || '').includes('读取断线')`);
+  await goals.click('[data-event-form="progress"] button[type="submit"]');
+  {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const status = await goals.evaluate<string>("document.querySelector('[data-event-form=\"progress\"] [data-form-status]')?.textContent || ''");
+      const toast = await evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''");
+      if ((status || toast).includes("读取断线")) break;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    const status = await goals.evaluate<string>("document.querySelector('[data-event-form=\"progress\"] [data-form-status]')?.textContent || ''");
+    const toast = await evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''");
+    assert.ok((status || toast).includes("读取断线"), `expected 读取断线 in status=${JSON.stringify(status)} or toast=${JSON.stringify(toast)}`);
+  }
   const firstCount = history().filter((event) => event.kind === "system" && event.payload.operation === "progress_summary").length;
-  const retainedKey = await evaluate(`document.querySelector('[data-event-form="progress"]').dataset.idempotencyKey || ''`);
+  const retainedKey = await goals.evaluate(`document.querySelector('[data-event-form="progress"]').dataset.idempotencyKey || ''`);
   assert.ok(retainedKey);
   await evaluate(`window.__reviewBreakReads=false; true`);
   assert.equal(await visible("[data-retry-read]"), true);
-  await click("[data-retry-read]");
-  await waitFor(`document.querySelector('[data-current-summary]')?.textContent.includes('写入成功但读回断线')`);
+  await goals.click("[data-retry-read]");
+  await goals.waitFor(`document.querySelector('[data-current-summary]')?.textContent.includes('写入成功但读回断线')`);
   const secondCount = history().filter((event) => event.kind === "system" && event.payload.operation === "progress_summary").length;
   assert.equal(firstCount, beforeRetry + 1);
   assert.equal(secondCount, firstCount);
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).progress_summary?.summary, "写入成功但读回断线");
 
   await planning();
-  await click('.detail-toolbar [data-event-back]');
-  await click('[data-event-reader="requirements"]');
-  await click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
-  await waitFor(`document.querySelector('[data-event-form="closure"]') && document.querySelector('[data-event-form="closure"]').hidden === false`);
-  await evaluate(`(() => { const f=document.querySelector('[data-event-form="closure"]'); f.querySelector('[name="kind"]').value='complete'; })()`);
+  await goals.click('.detail-toolbar [data-event-back]');
+  await goals.click('[data-event-reader="requirements"]');
+  await goals.click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
+  await goals.waitFor(`document.querySelector('[data-event-form="closure"]') && document.querySelector('[data-event-form="closure"]').hidden === false`);
+  await goals.evaluate(`(() => { const f=document.querySelector('[data-event-form="closure"]'); f.querySelector('[name="kind"]').value='complete'; })()`);
   await fillField('[data-event-form="closure"] [name="reason"]', "Concern 仍开着，完成应被挡住");
   await fillField('[data-event-form="closure"] [name="result"]', "还不能完成");
   const beforeBlocked = app.goalEvents.readState(DEMO_PROJECT_ID, goalId);
@@ -162,14 +173,14 @@ test("event document pointer path covers the requirement review entry, concern b
   assert.ok(blocked.closure?.unmet_reasons.length);
   assert.ok(blocked.goal_event_cursor > beforeBlockedCursor);
 
-  await waitFor(`document.querySelector('[data-event-form="closure"]')?.hidden === false`);
-  await evaluate(`(() => { document.querySelector('[data-event-form="closure"] [name="kind"]').value='cancel'; })()`);
+  await goals.waitFor(`document.querySelector('[data-event-form="closure"]')?.hidden === false`);
+  await goals.evaluate(`(() => { document.querySelector('[data-event-form="closure"] [name="kind"]').value='cancel'; })()`);
   await fillField('[data-event-form="closure"] [name="reason"]', "核对取消后的显式继续入口");
   await submitSuccess('[data-event-form="closure"]:not([hidden]) button[type="submit"]');
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).work_status, "cancelled");
-  await waitFor(`document.querySelector('[data-event-form-open="resume"]') && document.querySelector('[data-event-form-open="resume"]').getClientRects().length > 0`);
+  await goals.waitFor(`document.querySelector('[data-event-form-open="resume"]') && document.querySelector('[data-event-form-open="resume"]').getClientRects().length > 0`);
   assert.equal(await visible('[data-event-form-open="resume"]'), true);
-  await click('[data-event-form-open="resume"]');
+  await goals.click('[data-event-form-open="resume"]');
   await fillField('[data-event-form="resume"] [name="reason"]', "继续核对完成闭环");
   await submitSuccess('[data-event-form="resume"] button[type="submit"]');
   assert.equal(app.goalEvents.readState(DEMO_PROJECT_ID, goalId).work_status, "open");

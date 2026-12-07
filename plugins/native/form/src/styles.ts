@@ -17,7 +17,7 @@ export const FORM_STYLES = `
   [data-form=workbench] { --plugin-tint: var(--ink-soft); }
   [data-form-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
   .form-workspace > * { flex-shrink: 0; }
-  [data-form-stage-workspace] > .form-note { flex-shrink: 0; }
+  [data-form-stage-workspace] > .form-status-note { flex-shrink: 0; }
   .form-tabs { display: flex; gap: 4px; margin-left: auto; }
   .form-tabs [data-form-tab=editor] { --tab-tone: var(--ink-soft); }
   .form-tabs [data-form-tab=preview] { --tab-tone: var(--tone-progress); }
@@ -113,8 +113,8 @@ export const FORM_STYLES = `
   .form-result p span:last-child { color: var(--ink); overflow-wrap: anywhere; }
   .form-export-panel { max-width: 36rem; }
   .form-export-panel summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-  .form-note { margin: 0 24px 16px; max-width: 40rem; font-size: 12px; color: var(--muted); }
-  .form-note.is-error { color: var(--red); }
+  .form-status-note { margin: 0 24px 16px; max-width: 40rem; font-size: 12px; color: var(--muted); }
+  .form-status-note.is-error { color: var(--red); }
   .form-export { margin: 8px 0 0; padding: 12px; border-radius: 8px; background: var(--rail); white-space: pre-wrap; font-size: 12px; }
   .plugin-stage-detail-bar [data-form-editor-status].mw-status {
     flex: none; color: var(--status-tone, var(--muted)); font-size: 11px;

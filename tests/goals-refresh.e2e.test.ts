@@ -26,14 +26,15 @@ async function addGoal(origin: string, prefix: string, goalId: string) {
 
 async function openDocument(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) {
   await b.openGoalWork();
-  await b.waitFor("document.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true})");
+  await b.goals.waitFor("document.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true})");
 }
 
 async function showFrame(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, goalId: string) {
+  await b.goals.clientReady();
   const frame = "document.querySelector('[data-goal-frame-surface]')";
   const visible = `${frame}?.dataset.frameGoal === ${JSON.stringify(goalId)} && ${frame}.checkVisibility({visibilityProperty:true})`;
-  if (!await b.evaluate(visible)) await b.openGoalFrame(`.tree-node[data-select-goal=${JSON.stringify(goalId)}]`);
-  await b.waitFor(visible);
+  if (!await b.goals.evaluate(visible)) await b.openGoalFrame(`.tree-node[data-select-goal=${JSON.stringify(goalId)}]`);
+  await b.goals.waitFor(visible);
 }
 
 test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-GRAPH-REFRESH-01 Goal refresh across surfaces", { timeout: 240_000 }, async t => {
@@ -49,17 +50,19 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   const b = browser;
 
   await t.test("background refresh follows external archive and restore without changing the Goal or execution history", { timeout: 60_000 }, async () => {
-    const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate } = browser;
+    const { store, origin, projectId, sessionId, command, evaluate, navigate, goals } = browser;
     // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
     const prefix = `/projects/${projectId}`;
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
+    await goals.clientReady();
     for (const archived of [true, false]) {
       await navigate(() => post(origin, prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive",
         { archived, reason: "Another user's archive action" }, "refresh-archive-" + archived));
       const afterExternalWrite = boardSnapshot(store, projectId!);
       const path = prefix + (archived ? "/archive/goals/CORE" : "/goals/CORE");
       assert.equal(await evaluate("location.pathname"), path);
-      await waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView === 'CORE'");
+      await goals.clientReady();
+      await goals.waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView === 'CORE'");
       assert.match(await evaluate<string>("document.querySelector('[data-toast]').textContent"), archived ? /已归档/ : /已恢复/);
       assert.deepEqual(boardSnapshot(store, projectId!), afterExternalWrite, "Refresh is read-only, including history and active Goal");
     }
@@ -67,7 +70,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
 
   // QEA-172, QEA-199: Goal-only scenarios use the same seed in a normal project; the Feed fallback keeps the demo.
   await t.test("a completed refresh response cannot overwrite a Goal selected while it was in flight", { timeout: 60_000 }, async () => {
-    const { store, origin, projectId, sessionId, command, evaluate, waitFor, click, navigate } = browser;
+    const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate, goals } = browser;
     // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
     const prefix = `/projects/${projectId}`;
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -95,15 +98,15 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     await addGoal(origin, prefix, "REFRESH-RACE");
     const afterExternalWrite = boardSnapshot(store, projectId!);
     await waitFor("globalThis.__refreshHeld === true", 10_000);
-    await click('.tree-node[data-select-goal="RELEASE"]');
-    await waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView === 'RELEASE' && !document.querySelector('[data-document-pane]').hasAttribute('aria-busy')");
+    await goals.click('.tree-node[data-select-goal="RELEASE"]');
+    await goals.waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView === 'RELEASE' && !document.querySelector('[data-document-pane]').hasAttribute('aria-busy')");
     await evaluate("globalThis.__releaseRefresh(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     assert.equal(await evaluate("globalThis.__refreshDelivered"), true);
-    assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "RELEASE");
+    assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "RELEASE");
     // The new directory entry is applied while the selected document stays on RELEASE.
-    await waitFor("document.querySelector('.tree-node[data-select-goal=REFRESH-RACE]')", 10_000);
-    assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "RELEASE");
-    assert.equal(await evaluate("document.querySelector('.tree-node.is-selected').dataset.selectGoal"), "RELEASE");
+    await goals.waitFor("document.querySelector('.tree-node[data-select-goal=REFRESH-RACE]')", 10_000);
+    assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "RELEASE");
+    assert.equal(await goals.evaluate("document.querySelector('.tree-node.is-selected').dataset.selectGoal"), "RELEASE");
     assert.equal(await evaluate("location.pathname"), prefix + "/goals/RELEASE");
     // PG094-TITLE-02: the focused item still owns its normal Goal title.
     const release = afterExternalWrite.goals.find(goal => goal.goal_id === "RELEASE")!;
@@ -112,11 +115,12 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   });
 
   for (const destination of ["home", "settings"] as const) await t.test(`PG094-TITLE-01 a real completed Goal refresh preserves the focused ${destination} title`, { timeout: 60_000 }, async () => {
-    const { store, origin, projectId, command, sessionId, evaluate, waitFor, navigate, click } = browser;
+    const { store, origin, projectId, command, sessionId, evaluate, waitFor, navigate, click, goals } = browser;
     // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
     const prefix = `/projects/${projectId}`;
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1" }, sessionId));
     await openDocument(browser);
+    await goals.evaluate("globalThis.__heldGoalDocument = document.querySelector('[data-goal-event-document]')");
     await evaluate(`(() => {
       const original = fetch.bind(globalThis); let held = false;
       globalThis.fetch = async (input, options) => {
@@ -127,7 +131,6 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
         if (!held && pathname === route_prefix + '/api/board/refresh') {
           held = true; const body = await response.text();
           globalThis.__refreshHeld = true;
-          globalThis.__heldGoalDocument = document.querySelector('[data-goal-event-document]');
           await new Promise(resolve => { globalThis.__releaseRefresh = resolve; });
           globalThis.__refreshDelivered = true;
           return new Response(body, { status: response.status, headers: response.headers });
@@ -145,22 +148,22 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const title = await evaluate<string>("document.title");
     assert.match(title, destination === "home" ? /^项目主页/ : /^设置/);
     await evaluate("globalThis.__releaseRefresh()");
-    await waitFor(`Number(JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor) === ${afterExternalWrite.cursor} && document.querySelector('.tree-node[data-select-goal="${goalId}"]')`, 10_000);
+    await goals.waitFor(`Number(JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor) === ${afterExternalWrite.cursor} && document.querySelector('.tree-node[data-select-goal="${goalId}"]')`, 10_000);
     assert.equal(await evaluate("globalThis.__refreshDelivered"), true);
-    assert.equal(await evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__heldGoalDocument"), true, "QEA-114 a full response received after hiding only applies its collection");
+    assert.equal(await goals.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__heldGoalDocument"), true, "QEA-114 a full response received after hiding only applies its collection");
     assert.deepEqual(boardSnapshot(store, projectId!), afterExternalWrite, "refresh made no writes beyond the one actual external Goal creation");
     assert.equal(await evaluate("document.title"), title, "the background response applied without taking the focused surface's title");
   });
 
   // QEA-161: these projection cases use a normal new project with Goals and the Workbench.
-  await t.test("QEA-113 a hidden Goal keeps its document while the background collection receives an external write", { timeout: 60_000 }, async () => {
+  await t.test("QEA-113 a hidden Goal defers refresh while on Home and catches up on return without bleeding requests", { timeout: 60_000 }, async () => {
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
+    await b.goals.evaluate("globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]')");
     await b.evaluate(`(() => {
-      globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
       globalThis.__collectionRequests = [];
       const original = fetch.bind(globalThis);
       globalThis.fetch = (input, options) => {
@@ -171,12 +174,17 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     })()`);
     await addGoal(b.origin, prefix, "HIDDEN-COLLECTION");
     const after = boardSnapshot(b.store, b.projectId!);
-    await b.waitFor("document.querySelector('.tree-node[data-select-goal=HIDDEN-COLLECTION]')", 15_000);
-    assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true, "the hidden document was not replaced");
-    const paths = await b.evaluate<string[]>("globalThis.__collectionRequests");
-    assert.ok(paths.length > 0);
-    assert.ok(paths.every(path => new URLSearchParams(path).get("projection") === "collection" && !new URLSearchParams(path).has("goal_id")), JSON.stringify(paths));
+    await b.evaluate("new Promise(resolve => setTimeout(resolve, 250))");
+    assert.deepEqual(await b.evaluate<string[]>("globalThis.__collectionRequests"), [], "hidden Goals frame makes zero /api/board/refresh calls while on Home");
+    assert.equal(await b.goals.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=HIDDEN-COLLECTION]'))"), false);
+    assert.equal(await b.goals.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true, "the hidden document was not replaced");
     assert.equal(await b.evaluate("document.body.dataset.desktopSurface"), "home");
+    // Returning to Goals triggers catchUp() and projects the external Goal cleanly.
+    await b.click('.tab-item[data-item-id="V1"] .tab-item-trigger');
+    await b.waitFor("document.body.dataset.desktopSurface === 'goals'");
+    await b.goals.waitFor("document.querySelector('.tree-node[data-select-goal=HIDDEN-COLLECTION]')", 15_000);
+    const paths = await b.evaluate<string[]>("globalThis.__collectionRequests");
+    assert.ok(paths.length > 0, JSON.stringify(paths));
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
@@ -187,9 +195,9 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     // V1's work view loads its document in its own tab; another Goal's Frame opens in a second tab and keeps that document hidden.
     await openDocument(b);
     await showFrame(b, "FRAME-OTHER");
-    assert.equal(await b.evaluate("document.querySelector('[data-document-pane] [data-work-surface=goals]').checkVisibility({visibilityProperty:true})"), false);
+    assert.equal(await b.goals.evaluate("document.querySelector('[data-document-pane] [data-work-surface=goals]').checkVisibility({visibilityProperty:true})"), false);
+    await b.goals.evaluate("globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]')");
     await b.evaluate(`(() => {
-      globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
       globalThis.__frameRefreshes = [];
       const original = fetch.bind(globalThis);
       globalThis.fetch = (input, options) => {
@@ -200,8 +208,8 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     })()`);
     await addGoal(b.origin, prefix, "FRAME-COLLECTION");
     const after = boardSnapshot(b.store, b.projectId!);
-    await b.waitFor("document.querySelector('.tree-node[data-select-goal=FRAME-COLLECTION]')", 12_000);
-    assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
+    await b.goals.waitFor("document.querySelector('.tree-node[data-select-goal=FRAME-COLLECTION]')", 12_000);
+    assert.equal(await b.goals.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
     const reads = await b.evaluate<string[]>("globalThis.__frameRefreshes");
     assert.ok(reads.length > 0 && reads.every(path => new URLSearchParams(path).get('projection') === 'collection'), JSON.stringify(reads));
     // Back to V1's work-view tab in the page (no navigation): the stale hidden document is read whole and replaced.
@@ -210,42 +218,57 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     assert.ok(workTab, JSON.stringify(tabState));
     await b.click(`.tab-item[data-tab-id="${workTab.id}"] .tab-item-trigger`);
     await b.waitFor("globalThis.__frameRefreshes.some(path => !new URLSearchParams(path).has('projection'))", 12_000);
-    await b.waitFor("document.querySelector('[data-goal-event-document]') !== globalThis.__oldGoalDocument");
+    await b.goals.waitFor("document.querySelector('[data-goal-event-document]') !== globalThis.__oldGoalDocument");
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
-  await t.test("QEA-113 hidden handwritten Goal input survives a collection refresh without blocking new directory facts", { timeout: 60_000 }, async t => {
+  await t.test("QEA-113 hidden handwritten Goal input survives Home hide and collection catchUp without blocking new directory facts", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`, goal = "DIRTY-COLLECTION";
     await addGoal(b.origin, prefix, goal);
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/" + goal + "" }, b.sessionId));
     await openDocument(b);
-    await b.click('[data-record-menu] > summary');
-    await b.click('[data-record-menu] [data-event-form-open=concern]');
-    await b.waitFor("!document.querySelector('[data-event-form=concern]').hidden");
-    await b.evaluate(`(() => { const input = document.querySelector('[data-event-form=concern] [name=statement]');
+    await b.goals.click('[data-record-menu] > summary');
+    await b.goals.click('[data-record-menu] [data-event-form-open=concern]');
+    await b.goals.waitFor("!document.querySelector('[data-event-form=concern]').hidden");
+    await b.goals.evaluate(`(() => { const input = document.querySelector('[data-event-form=concern] [name=statement]');
       input.value = 'Unsubmitted concern stays with its author'; input.dispatchEvent(new Event('input', { bubbles: true })); globalThis.__dirtyConcern = input; })()`);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
+    await b.evaluate(`(() => {
+      globalThis.__dirtyRefreshes = 0;
+      const original = fetch.bind(globalThis);
+      globalThis.fetch = (input, options) => {
+        if (new URL(String(input), location.href).pathname.endsWith('/api/board/refresh')) globalThis.__dirtyRefreshes += 1;
+        return original(input, options);
+      };
+    })()`);
     await addGoal(b.origin, prefix, "AFTER-DIRTY");
     const after = boardSnapshot(b.store, b.projectId!);
-    await b.waitFor("document.querySelector('.tree-node[data-select-goal=AFTER-DIRTY]')", 12_000);
-    assert.equal(await b.evaluate("document.querySelector('[data-event-form=concern] [name=statement]') === globalThis.__dirtyConcern"), true);
-    assert.equal(await b.evaluate("globalThis.__dirtyConcern.value"), "Unsubmitted concern stays with its author");
-    assert.equal(await b.evaluate("globalThis.__dirtyConcern.closest('form').dataset.liveDirty"), "true");
+    await b.evaluate("new Promise(resolve => setTimeout(resolve, 250))");
+    assert.equal(await b.evaluate("globalThis.__dirtyRefreshes"), 0, "zero refreshes while Goals is hidden on Home");
+    assert.equal(await b.goals.evaluate("document.querySelector('[data-event-form=concern] [name=statement]') === globalThis.__dirtyConcern"), true);
+    // Returning to Goals board/Frame view catches up the directory while keeping the hidden dirty document untouched.
+    await b.click('[data-plugin-strip] [data-plugin-id="goals"]');
+    await b.waitFor("document.body.dataset.desktopSurface === 'goals'");
+    await b.goals.waitFor("document.querySelector('.tree-node[data-select-goal=AFTER-DIRTY]')", 12_000);
+    assert.equal(await b.goals.evaluate("document.querySelector('[data-event-form=concern] [name=statement]') === globalThis.__dirtyConcern"), true);
+    assert.equal(await b.goals.evaluate("globalThis.__dirtyConcern.value"), "Unsubmitted concern stays with its author");
+    assert.equal(await b.goals.evaluate("globalThis.__dirtyConcern.closest('form').dataset.liveDirty"), "true");
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
-  await t.test("QEA-114 the last hidden collection failure recovers once the window is shown again, without replacing the document or falling back to a full page", { timeout: 60_000 }, async t => {
+  await t.test("QEA-114 the last collection failure recovers once the window is shown again, without replacing the hidden document or falling back to a full page", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     await openDocument(b);
-    await b.click('[data-corner-home]');
-    await b.waitFor("document.body.dataset.desktopSurface === 'home'");
+    // Keep Goals visible in collection-only mode (board view) while V1's work document remains hidden.
+    await b.click('[data-plugin-strip] [data-plugin-id="goals"]');
+    await b.goals.waitFor("!document.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true})");
     const before = boardSnapshot(b.store, b.projectId!).cursor;
     const applied = "JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor";
-    await b.waitFor(applied + " === " + before);
+    await b.goals.waitFor(applied + " === " + before);
+    await b.goals.evaluate("globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]')");
     await b.evaluate(`(() => {
-      globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
       globalThis.__failCollection = true; globalThis.__collectionFailed = false; globalThis.__pageFallbacks = [];
       const original = fetch.bind(globalThis);
       globalThis.fetch = async (input, options) => {
@@ -261,11 +284,11 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     await addGoal(b.origin, prefix, "COLLECTION-RECOVERY");
     const after = boardSnapshot(b.store, b.projectId!);
     await b.waitFor("globalThis.__collectionFailed");
-    assert.equal(await b.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]'))"), false);
-    assert.equal(await b.evaluate(applied), before, "a failed read keeps the last applied Goal projection");
+    assert.equal(await b.goals.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]'))"), false);
+    assert.equal(await b.goals.evaluate(applied), before, "a failed read keeps the last applied Goal projection");
     await b.evaluate("globalThis.__failCollection = false");
     // No second write and no timer: Goals keeps the change it could not read and reads it once the person comes back to the window.
-    await b.evaluate(`(() => {
+    const triggerVisibility = `(() => {
       const show = shown => {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => !shown });
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => shown ? 'visible' : 'hidden' });
@@ -273,10 +296,12 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
       };
       show(false); show(true);
       delete document.hidden; delete document.visibilityState;
-    })()`);
-    await b.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]')", 12_000);
+    })()`;
+    await b.evaluate(triggerVisibility);
+    await b.goals.evaluate(triggerVisibility);
+    await b.goals.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]')", 12_000);
     assert.deepEqual(await b.evaluate("globalThis.__pageFallbacks"), []);
-    assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
+    assert.equal(await b.goals.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
@@ -284,13 +309,14 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     await openDocument(b);
-    await b.click('[data-corner-home]');
-    await b.waitFor("document.body.dataset.desktopSurface === 'home'");
+    // Keep Goals visible in collection-only mode (board view) while V1's work document remains hidden.
+    await b.click('[data-plugin-strip] [data-plugin-id="goals"]');
+    await b.goals.waitFor("!document.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true})");
     const applied = "JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor";
-    await b.waitFor(applied + " === " + boardSnapshot(b.store, b.projectId!).cursor);
+    await b.goals.waitFor(applied + " === " + boardSnapshot(b.store, b.projectId!).cursor);
+    await b.goals.evaluate("globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]')");
     await b.evaluate(`(() => {
       globalThis.__holds = 0; globalThis.__held = []; globalThis.__release = [];
-      globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
       const original = fetch.bind(globalThis);
       globalThis.fetch = async (input, options) => {
         const response = await original(input, options);
@@ -309,12 +335,12 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
       const after = boardSnapshot(b.store, b.projectId!);
       await b.evaluate("globalThis.__release[0]()");
       await b.waitFor("globalThis.__held[1]");
-      await b.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-FIRST]')");
-      assert.equal(await b.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]'))"), false);
-      assert.ok(await b.evaluate<number>(applied) < after.cursor);
+      await b.goals.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-FIRST]')");
+      assert.equal(await b.goals.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]'))"), false);
+      assert.ok(await b.goals.evaluate<number>(applied) < after.cursor);
       await b.evaluate("globalThis.__release[1]()");
-      await b.waitFor(`document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]') && ${applied} === ${after.cursor}`);
-      assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
+      await b.goals.waitFor(`document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]') && ${applied} === ${after.cursor}`);
+      assert.equal(await b.goals.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
       assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
     } finally { await b.evaluate("globalThis.__release.forEach(release => release?.())").catch(() => {}); }
   });
@@ -340,19 +366,20 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     try {
       await addGoal(b.origin, prefix, "FORCE-PROJECTION");
       await b.waitFor("globalThis.__held", 12_000);
-      if (await b.evaluate("!document.querySelector('[data-goal-info]').open")) await b.click('[data-goal-info] > summary');
-      await b.click('[data-event-reader=description]');
-      await b.click('#goal-factor-tab-relations-CORE');
-      await b.click('[data-relation-editor] > summary');
-      await b.evaluate(`(() => { const form = document.querySelector('[data-relation-form]'); form.elements.target_goal_id.value = 'PLATFORM';
+      if (await b.goals.evaluate("!document.querySelector('[data-goal-info]').open")) await b.goals.click('[data-goal-info] > summary');
+      await b.goals.click('[data-event-reader=description]');
+      await b.goals.click('#goal-factor-tab-relations-CORE');
+      await b.goals.click('[data-relation-editor] > summary');
+      await b.goals.evaluate(`(() => { const form = document.querySelector('[data-relation-form]'); form.elements.target_goal_id.value = 'PLATFORM';
         form.elements.relation_intent.value = 'enables'; form.elements.relation_intent.dispatchEvent(new Event('change', { bubbles:true })); form.elements.reason.value = ${JSON.stringify(reason)}; })()`);
-      await b.click('[data-relation-form] button[type=submit]');
-      await b.waitFor("globalThis.__relationResult && document.querySelector('[data-relation-form]').getAttribute('aria-busy') === 'true'");
+      await b.goals.click('[data-relation-form] button[type=submit]');
+      await b.waitFor("Boolean(globalThis.__relationResult)");
+      await b.goals.waitFor("document.querySelector('[data-relation-form]').getAttribute('aria-busy') === 'true'");
       assert.equal(await b.evaluate("Boolean(globalThis.__relationResult.error)"), false);
       const saved = boardSnapshot(b.store, b.projectId!);
       assert.equal(saved.relations.filter(row => row.reason === reason).length, 1);
       await b.evaluate("globalThis.__release()");
-      await b.waitFor(`[...document.querySelectorAll('.relation-record')].some(node => node.textContent.includes(${JSON.stringify(reason)}))`, 12_000);
+      await b.goals.waitFor(`[...document.querySelectorAll('.relation-record')].some(node => node.textContent.includes(${JSON.stringify(reason)}))`, 12_000);
       assert.equal(await b.evaluate("globalThis.__relationWrites"), 1);
       assert.deepEqual(boardSnapshot(b.store, b.projectId!), saved);
     } finally { await b.evaluate("globalThis.__release?.()").catch(() => {}); }
@@ -360,11 +387,11 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
 
   // BL-140: an open menu holds back document replacement until the person closes it.
   await t.test("BL-140: a menu open in the Goal document holds the background refresh until it is closed", { timeout: 60_000 }, async () => {
-    const { origin, projectId, sessionId, command, evaluate, waitFor, navigate } = browser;
+    const { origin, projectId, sessionId, command, evaluate, waitFor, navigate, goals } = browser;
     const prefix = `/projects/${projectId}`;
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
     await openDocument(browser);
-    await waitFor("document.querySelector('[data-goal-event-document] .goal-more')", 10_000);
+    await goals.waitFor("document.querySelector('[data-goal-event-document] .goal-more')", 10_000);
     await evaluate(`(() => {
       window.__refreshes = 0;
       const original = window.fetch;
@@ -374,20 +401,20 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
         if ((route_prefix && wire.startsWith(route_prefix) ? wire.slice(route_prefix.length) : wire) === '/api/board/refresh') window.__refreshes += 1;
         return original(input, init);
       };
-      document.querySelector('[data-goal-event-document] .goal-more').open = true;
       return true;
     })()`);
+    await goals.evaluate("document.querySelector('[data-goal-event-document] .goal-more').open = true; true");
     await addGoal(origin, prefix, "MENU-HELD");
     // Two declared refresh intervals pass while the menu is open.
     await evaluate("new Promise(resolve => setTimeout(resolve, 9000))");
     assert.equal(await evaluate("window.__refreshes"), 0, "no refresh replaces the document under an open menu");
-    assert.equal(await evaluate("document.querySelector('[data-goal-event-document] .goal-more').open"), true);
-    await evaluate("document.querySelector('[data-goal-event-document] .goal-more').open = false");
+    assert.equal(await goals.evaluate("document.querySelector('[data-goal-event-document] .goal-more').open"), true);
+    await goals.evaluate("document.querySelector('[data-goal-event-document] .goal-more').open = false");
     await waitFor("window.__refreshes > 0", 10_000);
   });
 
   await t.test("服务接入 §10.6 ASC-41: a pending save blocks an in-flight refresh and later refreshes until its own response arrives", { timeout: 60_000 }, async () => {
-    const { store, origin, projectId, sessionId, command, evaluate, waitFor, click, navigate } = browser;
+    const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate, goals } = browser;
     const prefix = `/projects/${projectId}`;
     const goalId = "REFRESH-SAVING";
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -424,45 +451,46 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     })()`);
     await addGoal(origin, prefix, "REFRESH-TRIGGER");
     await waitFor("window.__refreshHeld === true", 10_000);
-    await click(".goal-more > summary");
-    await click('[data-goal-view="' + goalId + '"] [data-open-goal-trash]');
-    await evaluate("document.querySelector('[data-goal-trash-form] [name=reason]').value = 'Keep the pending save in view'");
-    await click("[data-goal-trash-submit]");
+    await goals.click(".goal-more > summary");
+    await goals.click('[data-goal-view="' + goalId + '"] [data-open-goal-trash]');
+    await goals.evaluate("document.querySelector('[data-goal-trash-form] [name=reason]').value = 'Keep the pending save in view'");
+    await goals.click("[data-goal-trash-submit]");
     await waitFor("window.__saveHeld === true");
-    assert.equal(await evaluate("document.activeElement === document.body"), true, "disabling the submit button loses focus");
+    assert.equal(await goals.evaluate("document.activeElement === document.body"), true, "disabling the submit button loses focus");
     const saved = boardSnapshot(store, projectId!);
     assert.ok(saved.goals.find(goal => goal.goal_id === goalId)?.trashed_at);
     // The request began before saving; its actual response now describes the Goal in the trash.
     await evaluate("window.__releaseRefresh()");
     await waitFor("window.__refreshDelivered === true");
-    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await goals.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     assert.equal(await evaluate("location.pathname"), prefix + "/goals/" + goalId);
-    assert.equal(await evaluate("document.querySelector('[data-goal-trash-dialog]').open"), true);
+    assert.equal(await goals.evaluate("document.querySelector('[data-goal-trash-dialog]').open"), true);
     // Two declared refresh intervals must also respect the still-pending save.
     await evaluate("new Promise(resolve => setTimeout(resolve, 9000))");
-    assert.deepEqual(await evaluate(`({ requests: window.__refreshRequests, saves: window.__trashRequests,
-      open: document.querySelector('[data-goal-trash-dialog]').open,
-      busy: document.querySelector('[data-goal-trash-form]').getAttribute('aria-busy') })`),
-    { requests: 1, saves: 1, open: true, busy: "true" });
+    assert.deepEqual({
+      ...await evaluate<{ requests: number; saves: number }>("({ requests: window.__refreshRequests, saves: window.__trashRequests })"),
+      ...await goals.evaluate<{ open: boolean; busy: string | null }>("({ open: document.querySelector('[data-goal-trash-dialog]').open, busy: document.querySelector('[data-goal-trash-form]').getAttribute('aria-busy') })"),
+    }, { requests: 1, saves: 1, open: true, busy: "true" });
     assert.deepEqual(boardSnapshot(store, projectId!), saved, "waiting and refreshing cause no further writes");
     await navigate(() => evaluate("window.__releaseSave()"));
-    await waitFor("document.querySelector('.trash-goal-panel--restore [data-open-goal-restore]')");
+    await goals.clientReady();
+    await goals.waitFor("document.querySelector('.trash-goal-panel--restore [data-open-goal-restore]')");
     assert.equal(await evaluate("location.pathname"), prefix + "/trash/goals/" + goalId);
     assert.deepEqual(boardSnapshot(store, projectId!), saved);
   });
 
   // T01-GRAPH-REFRESH-01: a focused workspace also consumes the graph, even when its mode is not "graph".
   await t.test("T01-GRAPH-REFRESH-01 a focused Goal workspace reloads graph facts after a real board refresh", { timeout: 60_000 }, async () => {
-    const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate } = browser;
+    const { store, origin, projectId, sessionId, command, navigate, goals } = browser;
     const prefix = `/projects/${projectId}`;
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
     await openDocument(browser);
-    await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
+    await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
     await addGoal(origin, prefix, "T01-GRAPH-REFRESH");
     const saved = boardSnapshot(store, projectId!);
-    await waitFor("document.querySelector('.tree-node[data-select-goal=T01-GRAPH-REFRESH]')", 10_000);
-    await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true' && document.querySelector('[data-goal-momentum] [data-goal-id=T01-GRAPH-REFRESH]')", 10_000);
-    assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "CORE");
+    await goals.waitFor("document.querySelector('.tree-node[data-select-goal=T01-GRAPH-REFRESH]')", 10_000);
+    await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true' && document.querySelector('[data-goal-momentum] [data-goal-id=T01-GRAPH-REFRESH]')", 10_000);
+    assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "CORE");
     assert.deepEqual(boardSnapshot(store, projectId!), saved, "the graph refresh is read-only");
   });
 
@@ -494,11 +522,11 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
       await b.waitFor("globalThis.__held", 12_000);
       assert.equal(await b.evaluate("globalThis.__heldProjection"), "collection");
       await b.openGoalFrame('.tree-node[data-select-goal="RELEASE"]');
-      await b.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'RELEASE'");
+      await b.goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'RELEASE'");
       const address = await b.evaluate<string>("location.href"), saved = boardSnapshot(b.store, b.projectId!);
       await b.evaluate("globalThis.__release()");
-      await b.waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor === ${saved.cursor}`);
-      assert.equal(await b.evaluate("document.querySelector('[data-goal-frame-surface]').dataset.frameGoal"), "RELEASE");
+      await b.goals.waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor === ${saved.cursor}`);
+      assert.equal(await b.goals.evaluate("document.querySelector('[data-goal-frame-surface]').dataset.frameGoal"), "RELEASE");
       assert.equal(await b.evaluate("location.href"), address);
       assert.equal(await b.evaluate("globalThis.__delivered"), true);
       assert.deepEqual(boardSnapshot(b.store, b.projectId!), saved);
@@ -512,7 +540,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
 test("failed compact refresh falls back to the full Goal page and keeps other work surfaces intact", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate } = browser;
+  const { store, origin, projectId, sessionId, command, evaluate, navigate, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1" }, sessionId));
@@ -537,11 +565,11 @@ test("failed compact refresh falls back to the full Goal page and keeps other wo
   })()`);
   await addGoal(origin, prefix, "REFRESH-FALLBACK");
   const afterExternalWrite = boardSnapshot(store, DEMO_PROJECT_ID);
-  await waitFor("document.querySelector('.tree-node[data-select-goal=REFRESH-FALLBACK]')", 10_000);
+  await goals.waitFor("document.querySelector('.tree-node[data-select-goal=REFRESH-FALLBACK]')", 10_000);
   const paths = await evaluate<string[]>("globalThis.__refreshPaths");
   assert.ok(paths.includes("/api/board/refresh"));
   assert.ok(paths.indexOf("/goals/V1") > paths.indexOf("/api/board/refresh"));
-  assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "V1");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "V1");
   assert.equal(await evaluate("Boolean(globalThis.__feedSurface) && document.querySelector('[data-work-surface=feed]') === globalThis.__feedSurface"), true);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID), afterExternalWrite);
 });

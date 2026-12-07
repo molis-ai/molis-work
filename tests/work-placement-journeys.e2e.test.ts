@@ -27,7 +27,9 @@ async function journey(t: TestContext, mode: "empty" | "seeded", name: string) {
   const visible = (selector: string, label?: string) => `[...document.querySelectorAll(${text(selector)})].find(node => node.getClientRects().length${label ? ` && node.textContent.trim() === ${text(label)}` : ""})`;
   // A bar or list may repaint between marking the target and clicking it; mark the fresh one and click again.
   const press = async (selector: string, label?: string) => {
-    const { evaluate, waitFor, click } = /data-pages-|data-page-id/.test(selector) ? pages : browser;
+    const view = /data-pages-|data-page-id/.test(selector) ? pages : /data-goal-|data-placement-material/.test(selector) ? browser.goals : browser;
+    if (view !== browser && label === undefined) return view.click(selector);
+    const { evaluate, waitFor, click } = view;
     for (let attempt = 0; ; attempt++) {
       await waitFor(`Boolean(${visible(selector, label)})`, 15_000);
       await evaluate(`(() => { document.querySelectorAll('[data-e2e-target]').forEach(node => node.removeAttribute('data-e2e-target')); ${visible(selector, label)}.setAttribute('data-e2e-target', ''); })()`);
@@ -232,12 +234,13 @@ test("placement journey: one document used by two projects and a Goal — edit, 
     await evaluate("new Promise(resolve => setTimeout(resolve, 200))");
   }
   await go(`/projects/${projectId}/?openPlugin=goals&openItem=CORE&openView=work`);
+  await j.goals.clientReady(15_000);
   await press('[data-goal-view="CORE"] [data-goal-materials-entry]');
-  await waitFor(`Boolean(${j.visible(`[data-placement-material][data-placement-id="${doc.id}"]`)}) && ${j.visible(`[data-placement-material][data-placement-id="${doc.id}"]`)}.innerText.includes('原对象已删除')`, 15_000);
+  await j.goals.waitFor(`Boolean(${j.visible(`[data-placement-material][data-placement-id="${doc.id}"]`)}) && ${j.visible(`[data-placement-material][data-placement-id="${doc.id}"]`)}.innerText.includes('原对象已删除')`, 15_000);
   await screenshot("deleted-in-goal");
   await press(`[data-placement-material][data-placement-id="${doc.id}"] button`, "清理");
   await card("已移除关联");
-  await waitFor(`!document.querySelector('[data-placement-material][data-placement-id="${doc.id}"]')`, 12_000);
+  await j.goals.waitFor(`!document.querySelector('[data-placement-material][data-placement-id="${doc.id}"]')`, 12_000);
 });
 
 // AC5 for forms: the exported fill page is what someone else gets. It speaks their browser's language, refuses an empty

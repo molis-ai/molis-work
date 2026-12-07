@@ -10,6 +10,8 @@ export {
 export {
   PROJECT_GUIDANCE_CLIENT_SCRIPT,
   SETTINGS_CLIENT_SCRIPT,
+  SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT,
+  SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   RUNTIME_PLAN_CLIENT_SCRIPT,
 } from "./scripts/settings.js";
 export { WEB_SERVICE_SETTINGS_SCRIPT } from "./scripts/settings-web-service.js";

@@ -26,7 +26,7 @@ function futurePlugin(): PluginRegistration {
       surfaces: [{ surface_id: 'panel', target_slot_id: 'workbench.main', format: 'declarative-html' }] },
       render: ({ model }) => `<article>${(model as { title: string }).title}</article>` }],
       stylesheet: '.future{color:red}', clientFactory: "api => api.mountPluginClient('future', api.projectId())",
-      settingsClient: "mountPluginClient('future.settings', state.project.project_id);", searchRow: { selector: '[data-future-id]', idDataset: 'futureId' } },
+      searchRow: { selector: '[data-future-id]', idDataset: 'futureId' } },
   };
 }
 
@@ -43,7 +43,7 @@ test('one unknown bundled entry supplies actual UI mounting, ordered assets, cli
   const mounted: unknown[] = [];
   runInNewContext(pluginWorkbenchClientBootstrap(packs, false), { mountPluginClient: (...args: unknown[]) => mounted.push(args),
     state: { project: { project_id: 'project-1' } }, api: () => {}, route: () => {} });
-  assert.deepEqual(mounted.map(args => [...args as unknown[]]), [['future', 'project-1'], ['future.settings', 'project-1']]);
+  assert.deepEqual(mounted.map(args => [...args as unknown[]]), [['future', 'project-1']]);
   assert.equal(pluginSurfaceClients(packs, [second, entry]).find(client => client.id === 'future')?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
 });
 

@@ -1,4 +1,5 @@
 /** The blocks of a Goal frame: what each holds and how its body is read from the item's owner. */
+import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Route } from "./types.js";
 
 /** What a row of the page or the frame-asset service offers for a frame. */
@@ -22,6 +23,7 @@ export interface FrameAssetService {
   list(signal?: AbortSignal): Promise<FrameAsset[]>;
   resolve(asset: FrameAsset, signal?: AbortSignal): Promise<FrameAsset | undefined>;
   drag(value: unknown, signal?: AbortSignal): Promise<FrameAsset | undefined>;
+  readBlock?(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<string>;
 }
 
 /** A block on a Goal's frame, as it is saved. */
@@ -78,19 +80,23 @@ const loadReadingBody = (body: HTMLElement, block: FrameBlock, row: HTMLElement 
   if (copy.textContent) article.append(copy);
   body.replaceChildren(article);
 };
-const loadStageBody = async (body: HTMLElement, surface: string, objectId: string, route: Route) => {
-  const html = await molisWorkRequest<string>(route("/api/stage/" + encodeURIComponent(surface) + "/objects/" + encodeURIComponent(objectId) + "?surface=frame-block"), { as: "text", fallback: globalThis.t.text("goals.frame-container-client.could-not-load-item") });
+const loadStageBody = async (body: HTMLElement, surface: string, objectId: string, route: Route, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
+  const html = readBlock
+    ? await readBlock({ kind: "stage", surface, objectId })
+    : await molisWorkRequest<string>(route("/api/stage/" + encodeURIComponent(surface) + "/objects/" + encodeURIComponent(objectId) + "?surface=frame-block"), { as: "text", fallback: globalThis.t.text("goals.frame-container-client.could-not-load-item") });
   const template = document.createElement("template");
   template.innerHTML = html.trim();
   const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector(".frame-reading") || template.content.firstElementChild;
   if (!reading) throw new Error(globalThis.t.text("goals.frame-container-client.could-not-load-item"));
   body.replaceChildren(reading);
 };
-const loadArtifactBody = async (body: HTMLElement, block: FrameBlock, route: Route) => {
+const loadArtifactBody = async (body: HTMLElement, block: FrameBlock, route: Route, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
   const sep = String(block.itemId).lastIndexOf("#");
   const artifactId = sep === -1 ? block.itemId : block.itemId.slice(0, sep);
   const version = sep === -1 ? "1" : block.itemId.slice(sep + 1);
-  const html = await molisWorkRequest<string>(route("/artifacts/" + encodeURIComponent(artifactId) + "/versions/" + encodeURIComponent(version)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") });
+  const html = readBlock
+    ? await readBlock({ kind: "artifact", artifactId, version })
+    : await molisWorkRequest<string>(route("/artifacts/" + encodeURIComponent(artifactId) + "/versions/" + encodeURIComponent(version)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") });
   const template = document.createElement("template");
   template.innerHTML = html;
   const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector("[data-artifact-detail]");
@@ -102,7 +108,7 @@ const loadArtifactBody = async (body: HTMLElement, block: FrameBlock, route: Rou
 };
 
 /** Reads an opened block's body from its owner; a newer read of the same body wins. */
-export const fillBody = async (article: HTMLElement | null, block: FrameBlock | undefined, route: Route, force = false, pluginTitle?: PluginTitleLookup) => {
+export const fillBody = async (article: HTMLElement | null, block: FrameBlock | undefined, route: Route, force = false, pluginTitle?: PluginTitleLookup, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
   const body = article?.querySelector<HTMLElement>("[data-frame-block-body]");
   if (!body || !block) return;
   const stamp = block.kind + ":" + block.itemId;
@@ -120,8 +126,8 @@ export const fillBody = async (article: HTMLElement | null, block: FrameBlock | 
       || (row?.dataset.frameReadingSurface && FRAME_SURFACE.test(row.dataset.frameReadingSurface) ? row.dataset.frameReadingSurface : "");
     const objectId = (block.readingObject && FRAME_READING_ID.test(block.readingObject) ? block.readingObject : "")
       || (row?.dataset.frameReadingObject && FRAME_READING_ID.test(row.dataset.frameReadingObject) ? row.dataset.frameReadingObject : "");
-    if (surface && objectId) await loadStageBody(body, surface, objectId, route);
-    else if (block.kind === "artifact") await loadArtifactBody(body, block, route);
+    if (surface && objectId) await loadStageBody(body, surface, objectId, route, readBlock);
+    else if (block.kind === "artifact") await loadArtifactBody(body, block, route, readBlock);
     else loadReadingBody(body, block, row, pluginTitle);
     if (!body.isConnected || body.dataset.loadToken !== token) return;
     body.dataset.loaded = stamp;

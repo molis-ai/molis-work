@@ -63,7 +63,7 @@ const GATE_DATA = [
   { inputs: ["tests/home-store-baselines.test.ts"], tests: [] },
   { inputs: ["tests/ci-shard-weights.json"], tests: ["tests/ci-shard-weights.test.ts", "tests/run-tests-shard.test.ts", "tests/ci-product-subset-plan.test.ts", "tests/ci-test-selection.test.ts"] },
   { inputs: ["docs/system/DEVELOPMENT-REQUIREMENTS.md"], tests: ["tests/affected-tests.test.ts"] },
-  { inputs: ["docs/platform/UI-PLATFORM.md", "tests/fixtures/web-route-table.snapshot.json", "tests/fixtures/goals-page-golden/golden.json"], tests: [] },
+  { inputs: ["docs/platform/UI-PLATFORM.md", "tests/fixtures/web-route-table.snapshot.json"], tests: [] },
 ];
 const designPrototype = /^docs\/design\/.+\.(?:html|css|js|svg)$/;
 // Machine-read documents that no guardrail test opens since 113-2 retired the document gates.

@@ -615,7 +615,7 @@ test("RAC-2794 RAC-2797: reopening a failed plugin tab and then retrying runs th
   } finally { fixture.releaseHeld(); }
 });
 
-// RAC-2794/2795/2796/2797: applying real refreshed data preserves a failed surface until an explicit retry.
+// RAC-2794/2795/2796/2797: an external Goal write and attention refresh preserve a failed surface until an explicit retry, and opening Goals afterward shows the new Goal.
 test("RAC-2794 RAC-2797: a real background Goal refresh preserves the failed plugin and its next retry", { timeout: 90_000 }, async t => {
   const { boardSnapshot } = await import("./fixtures/goal-application.js");
   const fixture = await failedMainSurface(t); if (!fixture) return;
@@ -624,20 +624,14 @@ test("RAC-2794 RAC-2797: a real background Goal refresh preserves the failed plu
   try {
     await browser.evaluate(`(() => {
       const original = fetch.bind(globalThis); globalThis.__retryOriginalFetch = globalThis.fetch;
-      let held = false;
+      globalThis.__retryRefreshCount = 0;
+      globalThis.__retryAttentionCursors = [];
+      globalThis.__retryOnAttention = e => globalThis.__retryAttentionCursors.push(Number(e.detail?.board_cursor ?? -1));
+      document.addEventListener('molis-work:attention', globalThis.__retryOnAttention);
       globalThis.fetch = async (input, options) => {
-        const response = await original(input, options);
         const pathname = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
-        if (!held && pathname === ${JSON.stringify(prefix + "/api/board/refresh")} && response.ok) {
-          const body = await response.clone().text(), parsed = new DOMParser().parseFromString(body, 'text/html');
-          if (parsed.querySelector('.tree-node[data-select-goal="${goalId}"]')) {
-            held = true; globalThis.__retryRefreshCursor = JSON.parse(parsed.querySelector('#molis-work-data').textContent).snapshot.cursor;
-            globalThis.__retryRefreshHeld = true;
-            await new Promise(resolve => { globalThis.__retryReleaseRefresh = resolve; });
-            globalThis.__retryRefreshDelivered = true;
-          }
-        }
-        return response;
+        if (pathname === ${JSON.stringify(prefix + "/api/board/refresh")}) globalThis.__retryRefreshCount++;
+        return original(input, options);
       };
     })()`);
     await browser.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
@@ -648,11 +642,9 @@ test("RAC-2794 RAC-2797: a real background Goal refresh preserves the failed plu
     assert.ok(afterWrite.cursor > before.cursor);
     assert.ok(afterWrite.goals.some(goal => goal.goal_id === goalId));
     await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
-    await browser.waitFor("globalThis.__retryRefreshHeld === true", 10_000);
-    assert.equal(fixture.requests(), 1); assert.deepEqual(await guardWrites(browser), []);
-    await browser.evaluate("globalThis.__retryReleaseRefresh()");
-    await browser.waitFor(`globalThis.__retryRefreshDelivered === true && Number(JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor) === Number(globalThis.__retryRefreshCursor) && !!document.querySelector('.tree-node[data-select-goal="${goalId}"]')`, 10_000);
-    assert.ok(await browser.evaluate<number>("Number(globalThis.__retryRefreshCursor)") >= afterWrite.cursor);
+    await browser.waitFor(`globalThis.__retryAttentionCursors.some(cursor => cursor >= ${afterWrite.cursor})`, 10_000);
+    assert.equal(await browser.evaluate("globalThis.__retryRefreshCount"), 0, "unmounted Goals srcdoc iframe must not issue background /api/board/refresh");
+    assert.equal(await browser.evaluate("document.querySelector('#molis-work-data')"), null, "host DOM carries no Goals #molis-work-data");
     assert.deepEqual(boardSnapshot(browser.store, browser.projectId!), afterWrite, "refresh only projects the external Goal write; it adds no business history");
     assert.deepEqual(await guardWrites(browser), [], "restoring the same failed surface after a completed refresh must not start another guard cycle");
     assert.equal(fixture.requests(), 1);
@@ -663,7 +655,10 @@ test("RAC-2794 RAC-2797: a real background Goal refresh preserves the failed plu
     assert.equal(fixture.requests(), 2); assert.deepEqual(await guardWrites(browser), failedGuardCycle("failed"));
     assert.deepEqual(await retrySurface(browser), { sameRoot: true, samePane: true, rootCount: 1, state: "failed", inert: false, busy: false, deferred: true,
       oldNoticeConnected: false, buttons: [{ original: false, owned: true, hit: true }] });
+    await browser.click('[data-plugin-strip] [data-plugin-id="goals"]');
+    await browser.goals.clientReady();
+    await browser.goals.waitFor(`Boolean(document.querySelector('.tree-node[data-select-goal="${goalId}"]'))`, 10_000);
   } finally {
-    await browser.evaluate("globalThis.__retryReleaseRefresh?.(); if (globalThis.__retryOriginalFetch) globalThis.fetch = globalThis.__retryOriginalFetch");
+    await browser.evaluate("if (globalThis.__retryOnAttention) document.removeEventListener('molis-work:attention', globalThis.__retryOnAttention); if (globalThis.__retryOriginalFetch) globalThis.fetch = globalThis.__retryOriginalFetch");
   }
 });

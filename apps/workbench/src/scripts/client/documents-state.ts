@@ -9,7 +9,6 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
         disclosure.open = true;
         disclosure = disclosure.parentElement?.closest?.("details");
       }
-      pages.forEach((page) => page.reveal?.(target));
       return target;
     };
 
@@ -30,7 +29,6 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
       treeResizer.setAttribute("aria-valuemin", String(minimum));
       treeResizer.setAttribute("aria-valuemax", String(maximum));
       treeResizer.setAttribute("aria-valuenow", String(width));
-      pages.forEach((page) => page.layout?.());
       if (persist) queueSave();
     };
 
@@ -49,13 +47,11 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
       });
       treeResizer?.setAttribute("aria-hidden", String(nextCollapsed));
       immersiveNavigation?.sync();
-      pages.forEach((page) => page.layout?.());
       if (persist) queueSave();
     };
 
     const readUiState = () => {
       return ({
-      ...Object.assign({}, ...pages.map((page) => page.readUiState?.() || {})),
       disclosures: [...document.querySelectorAll("[data-persist-open][open]")].map((item) => item.dataset.persistOpen),
       workSurface: activeDesktopSurface,
       surfaceScroll: { ...desktopSurfaceScroll, [activeDesktopSurface]: scrollPaneOf(activeDesktopSurface)?.scrollTop || 0 },
@@ -75,7 +71,6 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
 
     const applyUiState = (ui) => {
       desktopSurfaceScroll = ui?.surfaceScroll && typeof ui.surfaceScroll === "object" ? { ...ui.surfaceScroll } : {};
-      pages.forEach((page) => page.applyUiState?.(ui, "start", desktopSurfaceScroll));
       const requestedDesktopSurface = ui?.workSurface ? canonicalSurface(ui.workSurface) : "home";
       let nextDesktopSurface = desktopWorkSurfaces.some((candidate) => candidate.dataset.workSurface === requestedDesktopSurface)
         ? requestedDesktopSurface
@@ -89,12 +84,9 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
         const restoredDirectory = directoryPanelFor(restoredDirectoryRaw);
         setDesktopDirectory(restoredDirectory, false, false);
       }
-      pages.forEach((page) => page.applyUiState?.(ui, "tree", desktopSurfaceScroll));
       restoreDisclosures(document, ui?.disclosures);
-      pages.forEach((page) => page.applyUiState?.(ui, "filters", desktopSurfaceScroll));
       setWorkspaceMode(ui?.workspaceMode || "graph", false, true);
       if (desktopWorkSurfaces.length) setDesktopWorkSurface(nextDesktopSurface, false, false, "restore");
-      pages.forEach((page) => page.applyUiState?.(ui, "surface", desktopSurfaceScroll));
       const restoredMobileView = ui?.mobileView === "document" || ui?.mobileView === "tree"
         ? ui.mobileView
         : "tree";

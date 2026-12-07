@@ -41,10 +41,7 @@ import { KIT_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTI
 
 export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setDirectory, setExclusive, hideDirectory } = host;
-  const projectId = host.projectId || (() => {
-    try { return JSON.parse(document.querySelector("#molis-work-data")?.textContent || "{}").project?.project_id || ""; }
-    catch { return ""; }
-  })();
+  const projectId = host.projectId || document.body.dataset.projectId || "";
   const projectPrefix = projectId ? "/projects/" + encodeURIComponent(projectId) : "";
   // The pages' own address declarations (settings-address-params.ts): a page that hands over a settings address can only keep what the
   // page being opened reads. A page adds its own variables to the defaults of its kind; a plugin page has the defaults only.
@@ -223,11 +220,13 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         markNav(section);
         return;
       }
-      if (!fresh && !fetchPath && caches.has(section) && !caches.get(section).dataset.settingsAddress) {
+      const cached = caches.get(section);
+      const staleFrame = Boolean(cached && (cached.matches('[data-plugin-slot="workbench.settings"]') || cached.querySelector('[data-plugin-slot="workbench.settings"]')) && !cached.querySelector('iframe[data-plugin-frame]'));
+      if (!fresh && !fetchPath && cached && !staleFrame && !cached.dataset.settingsAddress) {
         loading = null;
         host.noteCover?.(options.kind, section);
-        showNode(caches.get(section), dir);
-        bindEmbed(caches.get(section), options);
+        showNode(cached, dir);
+        bindEmbed(cached, options);
         active = section;
         markNav(section);
         return;

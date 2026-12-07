@@ -1,6 +1,6 @@
 import type { ShelfDeviceSettings, ShelfHotKeyChord, ShelfHotKeys } from "../../../contract.js";
 
-/** What the server-side wrapper (src/settings-client.ts) puts in front of the bundle: the chord tables and the plugin's route. */
+/** The chord tables Shelf uses to map KeyboardEvent codes to Carbon hotkeys. */
 export interface HotkeyTables {
   readonly codes: Readonly<Record<string, number>>;
   readonly names: Readonly<Record<number, string>>;
@@ -12,10 +12,11 @@ export interface HotkeyTables {
   readonly cmd: number;
 }
 declare global {
-  var __TAURI__: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } | undefined;
-  var molisWorkRefreshShelfPreferences: (() => Promise<void>) | undefined;
-  var __molisWorkShelfHotkeyRecorder: boolean | undefined;
-  var molisWorkBindShelfSettings: ((root?: ParentNode) => void) | undefined;
+  var molisShelfSettingsBridge: {
+    invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
+    refreshPreferences(): Promise<void>;
+    notifyRefresh(): void;
+  } | undefined;
 }
 
 export type Settings = ShelfDeviceSettings;

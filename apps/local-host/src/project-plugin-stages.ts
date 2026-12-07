@@ -16,15 +16,14 @@ import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
-import { activeLocale, runWithRegisteredText, DEFAULT_WEB_LOCALE } from "./web-locale.js";
+import { runWithRegisteredText } from "./web-locale.js";
 import { pluginViewText } from "./plugin-host-services.js";
-import { projectTextPacks } from "./ui-text-provider.js";
 import { installedStageIdentity } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 /** A plugin whose stage the project page draws: a catalog registration. */
 export type StageEntry = { readonly project_plugin_id: string; readonly manifest: PluginManifest;
-  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientFactory" | "clientMounts" | "pageClient"> };
+  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientFactory" | "clientMounts"> };
 
 /** A running contribution supplies its main surface. An installed package opens in the workbench frame. */
 export function projectHomeStageLocation(manifest: PluginManifest, contribution?: UiContribution) {
@@ -368,12 +367,7 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
           owner.assertCurrent();
           const reader = pluginViewText(owner.view);
           return reader ? runWithRegisteredText(reader, draw) : draw();
-        },
-        ...(entry.workbench?.pageClient && !entry.workbench.clientFactory ? { textPacks: () => {
-          owner.assertCurrent();
-          const reader = pluginViewText(owner.view), language = activeLocale() ?? DEFAULT_WEB_LOCALE;
-          return reader ? projectTextPacks(reader, language, owner.entry.manifest.ui.locales?.available.includes(language) === true) : [];
-        } } : {}) };
+        } };
     } catch (error) {
       if (!(error instanceof ActionError) || !["actions.forbidden", "actions.plugin_disabled", "actions.missing", "actions.provider_changed", "actions.input_invalid"].includes(error.code)) throw error;
       errors[entry.project_plugin_id] = error;

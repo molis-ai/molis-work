@@ -5,6 +5,7 @@ import type { CodingHost } from "./main/host.js";
 import { mountCodingDirectory } from "./main/directory-mount.js";
 import { mountCodingSubtask } from "./subtask-conversation.js";
 import { mountCoding } from "./main/mount.js";
+import { mountCodingSettings } from "./settings/mcp.js";
 
 /** What Git's client hands back; it reads through its own plugin's routes. */
 interface CompanionBrowser {
@@ -22,7 +23,7 @@ type CompanionClient = (ports: { readonly root: Element; readonly openResult: ()
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the Git client Coding's
  * registration names in `clientUses` (`clients`), and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "showToast"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope"> {
   readonly root: Element;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -54,6 +55,8 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
 export function codingWorkbench(host: CodingWorkbenchHost): void {
   const codingRoot = (host.root.matches("[data-coding-workbench]") ? host.root : host.root.querySelector("[data-coding-workbench]")) as HTMLElement | null;
   if (!codingRoot) {
+    const settings = (host.root.matches("[data-coding-settings]") ? host.root : host.root.querySelector("[data-coding-settings]")) as HTMLElement | null;
+    if (settings) { mountCodingSettings(host, settings); return; }
     const directory = host.root.matches("[data-coding-directory]") ? host.root : host.root.querySelector("[data-coding-directory]");
     if (directory) mountCodingDirectory({ ...host, root: directory });
     return;

@@ -1,6 +1,6 @@
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createGoalsPlugin } from "./plugin.js";
-import { GOALS_PAGE_CLIENT_FACTORY_SCRIPT } from "./page-client.js";
+import { GOALS_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import { GOALS_WORKBENCH_STYLESHEET } from "./workbench-styles.js";
 import { goalsStageUiContribution } from "./page/workbench-stage.js";
 import { GOALS_PROJECT_PLUGIN_ID, goalsManifest, goalsContextUiContribution, goalsDecisionResultsUiContribution, goalsDialogsUiContribution, goalsDocumentUiContribution, goalsFactorsUiContribution, goalsMomentumUiContribution, goalsPolicyUiContribution, goalsProposalUiContribution, goalsRelationUiContribution, goalsStatusUiContribution, goalsTreeUiContribution } from "./index.js";
@@ -31,7 +31,9 @@ export const registration: PluginRegistration = {
   ],
     stylesheet: GOALS_WORKBENCH_STYLESHEET,
     stylesheetPrefixes: ["goal-"],
-    pageClient: GOALS_PAGE_CLIENT_FACTORY_SCRIPT,
+    clientFactory: GOALS_CLIENT_FACTORY_SCRIPT,
+    clientMounts: "surfaces",
+    frameStyleFeatures: ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"],
     recordRow: { selector: "[data-tree-item][data-goal-id]", idDataset: "goalId" },
   },
 };

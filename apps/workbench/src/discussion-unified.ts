@@ -170,6 +170,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-msg-time{font-size:var(--type-note-size,12px);color:var(--muted)}
 .mw-disc-msg-acts{margin-left:auto;display:inline-flex;gap:4px;opacity:0;transition:opacity var(--motion-fast) var(--ease-out)}
 .mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1}
+@media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1}}
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
 .mw-disc-msg-body{margin:0;font-size:var(--type-body-size,14px);line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .mw-disc-msg-share{font-size:var(--type-note-size,12px);color:var(--ink-soft);padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--surface)}

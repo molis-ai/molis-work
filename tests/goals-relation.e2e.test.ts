@@ -2,21 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { boardSnapshot } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 test("Goals relation UI preserves incoming direction, historical reading and reload", { timeout: 60_000 }, async (t) => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, origin, before, sessionId, command, evaluate, waitFor, click, reloadPage, openGoalWork } = browser;
+  const { store, origin, before, sessionId, command, waitFor, reloadPage, openGoalWork, goals } = browser;
   const relationId = "legacy-inactive-extends-v1";
   const creationReason = 'historical incoming "extends" <preserved>';
   const deactivationReason = "Result no longer needs this relation";
-  store.db.prepare(`
+  const goalsDb = new GoalProjectApplication(store).goalsStore.db;
+  goalsDb.prepare(`
     INSERT INTO goal_relations (
       relation_id, from_goal_id, to_goal_id, type, state, reason, created_by, created_at, deactivated_at
     ) VALUES (?, ?, ?, 'extends', 'inactive', ?, 'history-fixture', ?, ?)
   `).run(relationId, "PLATFORM", "V1", creationReason, "2026-09-01T01:00:00.000Z", "2026-09-01T02:00:00.000Z");
-  store.db.prepare(`
+  goalsDb.prepare(`
     INSERT INTO events (
       event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at
     ) VALUES (?, ?, 'history-fixture', '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:relation.deactivated', '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:relation', ?, ?, ?, ?)
@@ -46,30 +47,32 @@ test("Goals relation UI preserves incoming direction, historical reading and rel
   const panel = "#goal-factor-panel-relations-V1";
   const record = "#relation-" + relationId;
   async function openRelations() {
-    await waitFor("document.readyState === 'complete' && document.querySelector('[data-goal-event-document]')");
+    await waitFor("document.readyState === 'complete'");
+    await goals.clientReady();
+    await goals.waitFor("document.querySelector('[data-goal-event-document]')");
     await openGoalWork();
-    if (await evaluate("!document.querySelector('[data-event-panel=description]')?.hidden")) await click('.detail-toolbar [data-event-back]');
-    await click('[data-event-reader="description"]');
-    await waitFor("document.querySelector('[data-event-panel=\"description\"]') && document.querySelector('[data-event-panel=\"description\"]').hidden === false");
-    await waitFor("document.querySelector('#goal-factor-tab-relations-V1')");
-    await click("#goal-factor-tab-relations-V1");
-    await waitFor("document.querySelector('#goal-factor-panel-relations-V1') && document.querySelector('#goal-factor-panel-relations-V1').hidden === false");
+    if (await goals.evaluate("!document.querySelector('[data-event-panel=description]')?.hidden")) await goals.click('.detail-toolbar [data-event-back]');
+    await goals.click('[data-event-reader="description"]');
+    await goals.waitFor("document.querySelector('[data-event-panel=\"description\"]') && document.querySelector('[data-event-panel=\"description\"]').hidden === false");
+    await goals.waitFor("document.querySelector('#goal-factor-tab-relations-V1')");
+    await goals.click("#goal-factor-tab-relations-V1");
+    await goals.waitFor("document.querySelector('#goal-factor-panel-relations-V1') && document.querySelector('#goal-factor-panel-relations-V1').hidden === false");
   }
   await openRelations();
-  const panelText = await evaluate<string>("document.querySelector('#goal-factor-panel-relations-V1')?.textContent || ''");
+  const panelText = await goals.evaluate<string>("document.querySelector('#goal-factor-panel-relations-V1')?.textContent || ''");
   assert.match(panelText, new RegExp(platform.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(panelText, /包含/);
-  const platformKind = await evaluate<string>(
+  const platformKind = await goals.evaluate<string>(
     "document.querySelector('#goal-factor-panel-relations-V1 [data-select-goal=\"PLATFORM\"]')?.closest('.relation-record:not(.relation-record--inactive)')?.querySelector('.relation-kind')?.textContent || ''",
   );
   assert.equal(platformKind, "包含");
-  await click(panel + " .relation-inactive-history > summary");
-  await waitFor("document.querySelector(" + JSON.stringify(record) + ")");
-  const inactiveText = await evaluate<string>("document.querySelector(" + JSON.stringify(record) + ")?.textContent || ''");
+  await goals.click(panel + " .relation-inactive-history > summary");
+  await goals.waitFor("document.querySelector(" + JSON.stringify(record) + ")");
+  const inactiveText = await goals.evaluate<string>("document.querySelector(" + JSON.stringify(record) + ")?.textContent || ''");
   assert.match(inactiveText, /Result no longer needs this relation/);
   assert.match(inactiveText, new RegExp(creationReason.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.equal(await evaluate("document.querySelector(" + JSON.stringify(record + " [data-relation-deactivate-open]") + ")"), null);
-  assert.equal(await evaluate<string>("document.querySelector(" + JSON.stringify(record + " .relation-kind") + ")?.textContent || ''"), "由此扩展");
+  assert.equal(await goals.evaluate("document.querySelector(" + JSON.stringify(record + " [data-relation-deactivate-open]") + ")"), null);
+  assert.equal(await goals.evaluate<string>("document.querySelector(" + JSON.stringify(record + " .relation-kind") + ")?.textContent || ''"), "由此扩展");
   const beforeRelations = seeded.relations.map((relation) => ({
     relation_id: relation.relation_id,
     from_goal_id: relation.from_goal_id,
@@ -81,14 +84,14 @@ test("Goals relation UI preserves incoming direction, historical reading and rel
   }));
   await reloadPage();
   await openRelations();
-  const afterKind = await evaluate<string>(
+  const afterKind = await goals.evaluate<string>(
     "document.querySelector('#goal-factor-panel-relations-V1 [data-select-goal=\"PLATFORM\"]')?.closest('.relation-record:not(.relation-record--inactive)')?.querySelector('.relation-kind')?.textContent || ''",
   );
   assert.equal(afterKind, "包含");
-  await click(panel + " .relation-inactive-history > summary");
-  await waitFor("document.querySelector(" + JSON.stringify(record) + ")");
-  assert.match(await evaluate<string>("document.querySelector(" + JSON.stringify(record) + ")?.textContent || ''"), /Result no longer needs this relation/);
-  assert.equal(await evaluate<string>("document.querySelector(" + JSON.stringify(record + " .relation-kind") + ")?.textContent || ''"), "由此扩展");
+  await goals.click(panel + " .relation-inactive-history > summary");
+  await goals.waitFor("document.querySelector(" + JSON.stringify(record) + ")");
+  assert.match(await goals.evaluate<string>("document.querySelector(" + JSON.stringify(record) + ")?.textContent || ''"), /Result no longer needs this relation/);
+  assert.equal(await goals.evaluate<string>("document.querySelector(" + JSON.stringify(record + " .relation-kind") + ")?.textContent || ''"), "由此扩展");
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.deepEqual(after.relations.map((relation) => ({
     relation_id: relation.relation_id,

@@ -243,12 +243,13 @@ test("ONB-22/23/28, PWA-36, PF-A15, VUX-54/55/56, ONB-48: settings, whole-prompt
   for (const plugin_id of ["goals", "work-brief"]) {
     await b.web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id, expected_revision: await projectPluginRevision(b.web, projectId) });
   }
+  const goalsFrame = await pluginFrameBrowser(t, b, "goals");
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${encodeURIComponent(projectId)}/?openPlugin=goals` }, sessionId));
-  await waitFor("!!document.querySelector('[data-goal-stage-chrome] [data-mw-help-trigger]')");
-  await click("[data-goal-stage-chrome] [data-mw-help-trigger]");
-  await waitFor("!!document.querySelector('.mw-help-card .mw-help-section')");
-  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
-  await waitFor("!document.querySelector('.mw-help-card')");
+  await goalsFrame.waitFor("!!document.querySelector('[data-goal-stage-chrome] [data-mw-help-trigger]')");
+  await goalsFrame.click("[data-goal-stage-chrome] [data-mw-help-trigger]");
+  await goalsFrame.waitFor("!!document.querySelector('.mw-help-card .mw-help-section')");
+  await goalsFrame.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await goalsFrame.waitFor("!document.querySelector('.mw-help-card')");
 
   const briefFrame = await pluginFrameBrowser(t, b, "work-brief");
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${encodeURIComponent(projectId)}/?openPlugin=work-brief` }, sessionId));

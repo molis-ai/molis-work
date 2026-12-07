@@ -13,8 +13,6 @@ export const registration: PluginRegistration = {
     order: 10,
     contributions: [formUiContribution],
     stylesheet: FORM_STYLES,
-    // Goals' event documents, drawn in the shell, use this class.
-    stylesheetShared: ["form-note"],
     clientFactory: FORM_CLIENT_FACTORY_SCRIPT,
     searchRow: { selector: "[data-form-id]", idDataset: "formId" },
   },

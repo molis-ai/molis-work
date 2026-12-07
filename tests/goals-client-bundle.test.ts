@@ -20,15 +20,16 @@ test("PCL-09 the Goals page client is typed browser code bundled by esbuild, ask
   }
   const pkg = JSON.parse(readFileSync(join(DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
   assert.match(pkg.scripts.build, /tsc -p tsconfig\.browser\.json/u, "the build type-checks the browser code");
-  assert.match(pkg.scripts.build, /esbuild src\/browser\/page\.ts --bundle/u, "and bundles the page client");
+  assert.match(pkg.scripts.build, /esbuild src\/browser\/factory\.ts --bundle/u, "and bundles the framed client");
   assert.match(pkg.scripts.build, /node scripts\/build-test-pieces\.mjs/u, "and the parts only the tests read");
   assert.match(pkg.scripts.typecheck, /tsc -p tsconfig\.browser\.json/u, "and so does the type check");
-  // The shell receives one function expression; it is the bundle, not text written in a template string.
-  const client = goalsRegistration.workbench?.pageClient ?? "";
-  assert.equal(client, readFileSync(join(DIR, "dist/goals-page-client.js"), "utf8").trim(), "the registration hands over the built bundle");
+  // The framed client is one function expression registered as workbench.clientFactory (zero shell pageClient).
+  assert.equal("pageClient" in (goalsRegistration.workbench ?? {}), false, "Goals registers no legacy shell pageClient");
+  const client = goalsRegistration.workbench?.clientFactory ?? "";
+  assert.equal(client, readFileSync(join(DIR, "dist/goals-client.js"), "utf8").trim(), "the registration hands over the built bundle");
   assert.match(client, /^\(host\) => \{/u);
   assert.doesNotThrow(() => new Function(`return ${client}`), "the bundle is a function expression");
-  for (const mark of ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.page-client.new-goal", "/api/board/refresh?view="]) {
+  for (const mark of ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.page-client.collapse-goal-return-canvas", "/api/board/refresh?view="]) {
     assert.ok(client.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(client, /molisWorkControlHeaders/u, "requests go through molisWorkRequest");

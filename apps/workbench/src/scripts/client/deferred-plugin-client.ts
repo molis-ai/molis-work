@@ -8,7 +8,7 @@ import { slowSurface } from "./slow-surface.js";
  */
 export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each failure says what went wrong (F-21); the toast carries it, and the button on the surface only offers to load it again.
-  const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, searchRow, recordRow }) => [id, plugin_id, bundle, assets, searchRow, recordRow]))}.map(([id, plugin_id, bundle, assets, searchRow, recordRow]) => ({ id, plugin_id, bundle, assets, searchRow, recordRow }));
+  const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes }) => [id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes]))}.map(([id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes]) => ({ id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes }));
   const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap(), records = new WeakMap();
   // A record asked of a framed page that is not mounted yet (\`open-record\`) is handed to its frame once the frame listens; the
   // ask is answered \`false\` when the mount fails or the page is put away first.

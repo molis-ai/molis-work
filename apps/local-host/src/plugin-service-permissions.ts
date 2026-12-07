@@ -24,7 +24,7 @@ export type HostServiceEffect = "read" | "local_write" | "local_read" | "exec" |
  * on what the plugin holds: declared in its Manifest and granted at install. A string the table does not list is no platform service.
  */
 export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> = {
-  "artifact:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
+  "artifact:read": "read", "artifacts:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
   [SCHEDULE_READ_PERMISSION]: "read", "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
   "materials:read": "read", "materials:original": "read",
   "artifact:write": "local_write", [SCHEDULE_WRITE_PERMISSION]: "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",

@@ -28,7 +28,8 @@ export const SETTINGS_REREAD_CLIENT_SCRIPT = `
       globalThis.molisWorkBindProjectIdentity?.(root);
       globalThis.molisWorkBindProjectManager?.(root, { hash });
       globalThis.molisWorkBindProjectGuidance?.(root, { search });
-      globalThis.molisWorkBindShelfSettings?.(root);
+      globalThis.molisWorkMountSettingsFrames?.(root, page);
+      globalThis.molisWorkBindPluginEnableSettings?.(root);
       globalThis.molisWorkBindModelSettings?.(root, saved ? { saved } : undefined);
       globalThis.molisWorkBindConnectorsSettings?.(root, page);
       globalThis.molisWorkBindMcpAccess?.(root, page);
@@ -45,6 +46,7 @@ export const SETTINGS_REREAD_CLIENT_SCRIPT = `
       const html = await molisWorkRequest(location.pathname + location.search, { as: "text", headers: { Accept: "text/html" } });
       const fresh = new DOMParser().parseFromString(html, "text/html").querySelector(".settings-content");
       if (!fresh || !live.isConnected) return;
+      globalThis.molisWorkDisposeSettingsFrames?.(live);
       live.replaceChildren(...[...fresh.childNodes].map((child) => document.importNode(child, true)));
       live.dataset.settingsSearch = location.search;
       live.dataset.settingsHash = location.hash;

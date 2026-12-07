@@ -208,22 +208,27 @@ test("S-ui-text-page FSS-37 Coding receives only the words of its actual embedde
   } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
 });
 
-test("FSS-20 FSS-37 the Workbench and its inline Goals load again together in the chosen language", { timeout: 120_000 }, async t => {
+test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the chosen language", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const problemsBefore = new Set(hostTextProblems());
   const route = "/projects/" + b.projectId + "/?openPlugin=goals";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
-  await b.waitFor("typeof t === 'function' && document.querySelector('[data-open-create] span')");
+  await b.waitFor("typeof t === 'function'");
+  await b.goals.clientReady(25000);
+  await b.goals.waitFor("typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
   const projection = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]')?.textContent || '[]').map(row => [row.slot,row.packs.map(pack => pack.owner)])");
-  assert.deepEqual(projection, [["project:goals", ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"]], ["mainline:receive", ["system.shelf"]]]);
+  assert.deepEqual(projection, [["mainline:receive", ["system.shelf"]]]);
   const stationKeys = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]').textContent).find(row => row.slot === 'mainline:receive').packs.flatMap(pack => Object.keys(pack.messages))");
   assert.deepEqual(stationKeys, ["shelf.directory.name"], "the placement menu receives only the station title");
-  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
+  assert.equal(await b.goals.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
+  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "这句话暂时显示不了", "Goals' opaque client words do not enter the shell");
   assert.equal(await b.evaluate("t.text('git.commit.plain')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
   await chooseEnglishInSettings(t, b);
-  await b.waitFor("document.documentElement.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
+  await b.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
+  await b.goals.waitFor("document.documentElement.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
+  await b.goals.clientReady(25000);
   assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), "goals", "the Workbench loads again where it was");
-  assert.deepEqual(await b.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
+  assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real Host rendered every visible owner without missing text");
 });
 

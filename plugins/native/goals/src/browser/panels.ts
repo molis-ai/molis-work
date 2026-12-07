@@ -5,11 +5,14 @@ export interface PanelsHost {
   readonly activateFocusSection: (trigger: Element) => boolean;
   readonly queueSave: () => void;
   readonly openEventReader?: (name: string) => unknown;
+  readonly getHash?: () => string;
+  readonly replaceHash?: (hash: string) => void;
 }
 
 /** The factor tabs and event readers of a Goal's document. */
 export function panelsClient(host: PanelsHost) {
-  const { documentPane, activateFocusSection, queueSave, openEventReader } = host;
+  const { documentPane, activateFocusSection, queueSave, openEventReader, getHash, replaceHash } = host;
+  const readHash = () => (getHash ? getHash() : location.hash).slice(1);
   const goalFactorKeys = ["relations", "rules"];
   const eventReaderFromTargetId = (targetId: string) => {
     if (!targetId) return "";
@@ -22,7 +25,7 @@ export function panelsClient(host: PanelsHost) {
     return "";
   };
 
-  const eventReaderFromHash = () => eventReaderFromTargetId(decodeURIComponent(location.hash.slice(1)));
+  const eventReaderFromHash = () => eventReaderFromTargetId(decodeURIComponent(readHash()));
 
   const openEventReaderFromHash = () => {
     const reader = eventReaderFromHash();
@@ -42,7 +45,7 @@ export function panelsClient(host: PanelsHost) {
   };
 
   const goalFactorFromHash = () => {
-    const targetId = decodeURIComponent(location.hash.slice(1));
+    const targetId = decodeURIComponent(readHash());
     return goalFactorFromTargetId(targetId);
   };
 
@@ -63,7 +66,10 @@ export function panelsClient(host: PanelsHost) {
       button.setAttribute("aria-selected", String(active));
       button.setAttribute("tabindex", active ? "0" : "-1");
     });
-    if (updateHash) history.replaceState(history.state, "", "#" + activePanel.id);
+    if (updateHash) {
+      if (replaceHash) replaceHash("#" + activePanel.id);
+      else history.replaceState(history.state, "", "#" + activePanel.id);
+    }
     if (persist) queueSave();
     return true;
   };

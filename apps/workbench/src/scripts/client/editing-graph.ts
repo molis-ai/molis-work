@@ -1,9 +1,7 @@
 import { TAB_WORKSPACE_FACTORY_SCRIPT } from "./tab-workspace.js";
-import { pluginPageClientScript } from "../../plugin-workbench.js";
 
 /**
- * AP3 Workbench client segment: editing-graph. The shell's own form, toast, pane and workspace-mode helpers, then the page
- * clients of the plugins whose page the shell draws (specs/page-client-lifecycle) and the tab workspace.
+ * AP3 Workbench client segment: editing-graph. The shell's own form, toast, pane and workspace-mode helpers and the tab workspace.
  */
 export const CLIENT_EDITING_GRAPH_SCRIPT = `
     const requireFormFacts = (form, errorBox) => {
@@ -64,30 +62,12 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
       if (immersiveNavigation) { immersiveNavigation.syncPresence(); return; }
       const narrow = matchMedia("(max-width: 760px)").matches;
       const view = workspace.dataset.mobileView || "tree";
-      const mode = workspace.dataset.workspaceMode;
-      if (pages.some((page) => page.presence?.({ narrow, view, mode }))) return;
-      const own = pages.map((page) => page.panes?.() || {});
-      const documentPane = own.map((panes) => panes.document).find(Boolean) || null;
-      const graph = own.map((panes) => panes.graph).find(Boolean) || null;
-      const visiblePane = !narrow
-        ? null
-        : mode === "graph" && view !== "tree"
-          ? graph
-          : view === "document"
-            ? documentPane
-            : treePane;
-      const panes = [treePane, documentPane, graph].filter(Boolean);
-      const active = document.activeElement;
-      const shouldMoveFocus = Boolean(active && narrow && visiblePane && panes.some((pane) => pane !== visiblePane && pane.contains(active)));
-      panes.forEach((pane) => {
-        if (!narrow) {
-          pane.removeAttribute("inert");
-          return;
-        }
-        pane.toggleAttribute("inert", pane !== visiblePane);
-      });
-      if (!shouldMoveFocus || !visiblePane) return;
-      if (visiblePane.nodeType === 1) visiblePane.focus({ preventScroll: true });
+      const visiblePane = !narrow ? null : view === "document" ? null : treePane;
+      if (!narrow) {
+        treePane.removeAttribute("inert");
+        return;
+      }
+      treePane.toggleAttribute("inert", treePane !== visiblePane);
     };
 
     const setMobileView = (view) => {
@@ -103,65 +83,19 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
       });
     };
     const setWorkspaceMode = (view, persist = true, preserveMobile = false) => {
-      const graph = pages.map((page) => page.graph?.()).find(Boolean) || null;
-      const nextMode = view === "graph" && graph ? "graph" : "focus";
-      navigatorView = nextMode === "graph" ? "graph" : "list";
+      const nextMode = "focus";
+      navigatorView = "list";
       treePane.dataset.navigatorView = navigatorView;
       workspace.dataset.navigatorView = navigatorView;
       workspace.dataset.workspaceMode = nextMode;
-      workspace.classList.toggle("is-graph-view", nextMode === "graph");
-      if (pages.some((page) => page.mode?.(nextMode, { persist, preserveMobile, syncNavigator: syncNavigatorButtons }))) return;
+      workspace.classList.remove("is-graph-view");
       syncNavigatorButtons();
-      pages.forEach((page) => page.modeShown?.(nextMode));
       if (matchMedia("(max-width: 760px)").matches) {
         if (!preserveMobile) setMobileView("document");
       } else applyMobilePanePresence();
       if (persist) queueSave();
     };
 
-    const pageHost = {
-      workspace, directoryPane: treePane, route, translate: readText, showToast, requireFormFacts,
-      isAbortError: (...args) => isAbortError(...args),
-      lifetime: () => pageLifetime, getSurface: () => activeDesktopSurface,
-      setWorkSurface: (...args) => setDesktopWorkSurface(...args), setDirectory: (...args) => setDesktopDirectory(...args),
-      setDirectoryCollapsed: (...args) => setDirectoryCollapsed(...args),
-      setWorkspaceMode, setMobileView, applyMobilePanePresence,
-      tabs: () => tabWorkspace, immersive: () => immersiveNavigation, frameAssets: () => deferredClients.frameAssets(),
-      revealDeepLinkTarget: (...args) => revealDeepLinkTarget(...args), revealDeepLinkFromId: (...args) => revealDeepLinkFromId(...args),
-      queueSave, saveUiState: () => saveUiState(), readUiState: () => readUiState(), applyUiState: (ui) => applyUiState(ui),
-      restoreDisclosures: (...args) => restoreDisclosures(...args),
-      searchBusy: () => globalSearchPalette?.isBusy?.() || Date.now() < searchBusyUntil, searchQuietAt: () => searchBusyUntil,
-      pageChanged: () => { projectHome?.sync(); tabWorkspace?.syncHomeClones?.(); projectPositions?.invalidate(); },
-      localPathname, uiStorageKey, navigationVersion: desktopNavigationStateVersion,
-      openEntryItem: (...args) => openDirectorySurface(...args), surfaceScroll: (surface) => desktopSurfaceScroll[surface],
-    };
-    for (const [plugin, factory, pluginId] of ${pluginPageClientScript()}) {
-      try {
-        let opening;
-        const failed = error => { if (!isAbortError(error)) showToast(molisWorkRequest.text(error), true); };
-        const refresh = () => opening ??= Promise.resolve().then(async () => {
-          const root = document.querySelector('[data-work-surface="' + CSS.escape(plugin) + '"]');
-          if (!root || !pluginId) throw new DOMException("View closed", "AbortError");
-          await deferredClients.frameAssets(root);
-          pageLifetime.assertCurrent();
-          // A shell-drawn page client spans its navigator and its stage, so its refresh lives and shows with the page; the client decides which region to reread.
-          return await globalThis.molisPluginFrames.pageRefresh(root, pageLifetime, pluginId, route, failed);
-        }).catch(error => { opening = undefined; throw error; });
-        const page = factory({ ...pageHost,
-          onRefresh(handler) {
-            let subscribed = true, release;
-            void refresh().then(port => { if (subscribed) release = port.onRefresh(handler); }).catch(failed);
-            return () => { subscribed = false; release?.(); };
-          },
-          invalidate(target) { void refresh().then(port => port.invalidate(target)).catch(failed); },
-        });
-        if (page) pages.push(page);
-      } catch (error) {
-        console.warn("Molis Work page client failed to start", plugin, error);
-      }
-    }
-    uiScope = pages.map((page) => page.uiScope?.()).find(Boolean) || "current";
-    storageKey = uiStorageKey + ":" + uiScope;
     try {
       tabWorkspace = (${TAB_WORKSPACE_FACTORY_SCRIPT})({
         prepareSurface: (surface, intent) => deferredClients?.prepare(surface, intent),
@@ -199,9 +133,6 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
         setWorkspaceMode: (...args) => setWorkspaceMode(...args),
         setMobileView: (...args) => setMobileView(...args),
         getProjectId: () => project.project_id,
-        pageClient: (plugin) => pageFor(plugin),
-        pageClients: () => pages,
-        declareTab: (tab) => pages.forEach((page) => page.declare?.(tab)),
         openEntry: (plugin, origin) => openSurfaceEntry(plugin, origin),
       });
     } catch (error) {

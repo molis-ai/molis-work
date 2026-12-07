@@ -8,7 +8,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 test("the bar toggles back, covers close four ways, and history walks covers and their pages", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, goals } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
@@ -20,7 +20,8 @@ test("the bar toggles back, covers close four ways, and history walks covers and
   await click('[data-plugin-picker-popover] [data-plugin-id="goals"]');
   await waitFor(shows("goals"));
   // PIF-ESC-01: wait for the real board's open groups before leaving; its retained state must not consume Escape.
-  await waitFor("!!document.querySelector('[data-goal-kanban] details[open][data-layer-open]')");
+  await goals.clientReady();
+  await goals.waitFor("!!document.querySelector('[data-goal-kanban] details[open][data-layer-open]')");
   await click('[data-plugin-picker-popover] [data-plugin-id="inbox"]');
   await waitFor(shows("inbox"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-dock-pins] > *')].map((node) => node.className)"), ["top-corner"], "the Dock is the project's first place alone");
@@ -35,8 +36,8 @@ test("the bar toggles back, covers close four ways, and history walks covers and
   assert.equal(await evaluate("document.title.startsWith('设置')"), true);
   assert.equal(await evaluate("document.querySelectorAll('[data-dock-pins] [aria-current]').length"), 0);
   assert.equal(await evaluate("document.querySelector('[data-workspace-history=back]').disabled"), false);
-  await waitFor("[...document.querySelectorAll('[data-goal-kanban] details[open][data-layer-open]')].some(node => node.closest('[hidden], [inert]'))");
-  assert.equal(await evaluate("[...document.querySelectorAll('[data-goal-kanban] details[open][data-layer-open]')].some(node => node.closest('[hidden], [inert]'))"), true,
+  await waitFor("Boolean(document.querySelector('[data-work-surface=\"goals\"]')?.closest('[hidden], [inert]'))");
+  assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-goal-kanban] details[open][data-layer-open]'))"), true,
     "PIF-ESC-01: the real board retains its open groups in a hidden or inert surface");
   // 1. Esc.
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);

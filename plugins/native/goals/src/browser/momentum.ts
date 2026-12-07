@@ -1,3 +1,4 @@
+import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf, failureOf } from "./dom.js";
 import { type CanvasView, momentumViewport } from "./momentum-viewport.js";
 import type { GoalCollection, Route, SetWorkspaceMode } from "./types.js";
@@ -6,6 +7,7 @@ export interface MomentumHost {
   readonly workspace: HTMLElement;
   readonly documentCollection: GoalCollection;
   readonly route: Route;
+  readonly readPageFragment?: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
   readonly getSelected: () => string;
   readonly queueSave: () => void;
   readonly setWorkspaceMode: SetWorkspaceMode;
@@ -18,7 +20,7 @@ export interface MomentumHost {
 
 /** The Goal graph (momentum), its canvas and board views. */
 export function momentumClient(host: MomentumHost) {
-  const { workspace, documentCollection, route, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
+  const { workspace, documentCollection, route, readPageFragment, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
   const shell = workspace.querySelector<HTMLElement>("[data-goal-canvas-shell]");
   const frame = workspace.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const graphElement = () => workspace.querySelector<HTMLElement>("[data-goal-momentum]");
@@ -184,7 +186,15 @@ export function momentumClient(host: MomentumHost) {
     goalGraphRequest = (async () => {
       try {
         const selected = getSelected();
-        const html = await molisWorkRequest<string>(route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : "")), { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
+        const path = route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : ""));
+        let html: string;
+        if (readPageFragment) {
+          const res = await readPageFragment(path, { signal });
+          if (!res.ok) throw Object.assign(new Error(globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry")), { status: res.status });
+          html = res.text;
+        } else {
+          html = await molisWorkRequest<string>(path, { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
+        }
         if (signal?.aborted || selected !== getSelected()) return false;
         const template = document.createElement("template");
         template.innerHTML = html;

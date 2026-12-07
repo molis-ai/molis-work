@@ -23,10 +23,9 @@ import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
 
 export { placeLayoutMenu } from "./tab-workspace-menus.js";
 
-/** Cross-plugin tabs and split panes. A plugin whose page the shell draws answers for its own tabs through its page client (`pageClient`, specs/page-client-lifecycle). */
+/** Cross-plugin tabs and split panes. */
 export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
-  const { showToast, translate: readText, getSurface, setWorkSurface, setDirectory, setWorkspaceMode, setMobileView, getProjectId, pageClient,
-    pageClients, declareTab } = host;
+  const { showToast, translate: readText, getSurface, setWorkSurface, setDirectory, setWorkspaceMode, setMobileView, getProjectId } = host;
   const root = document.querySelector("[data-tab-workspace]");
   const panesEl = document.querySelector("[data-tab-panes]");
   const pool = document.querySelector("[data-surface-pool]");
@@ -765,9 +764,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     if (existing) { if (tab.view === "work") existing.view = "work"; activate(pane.id, existing.id); return; }
     tab.itemId = itemId;
     if (event.detail.title) tab.title = event.detail.title;
-    const page = pageClient?.(plugin);
-    if (page?.withItem) page.withItem(itemId, () => { apply(); persist(); });
-    else { apply(); persist(); }
+    apply(); persist();
   });
   // Per-item PFG-22 workspace state layer (specs/work-mainline §4.3, MLN-05, MLN-06): switching work items saves
   // the current item's panes/tabs/side/scroll and restores the target item's (or opens its First Page + 「这件事的东西」).

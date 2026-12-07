@@ -28,7 +28,7 @@ export function takeSearchHits(
 }
 
 export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
-  const { translate: readText, setMobileView, noteSearchActivity, openTabItem, openPlugin, openPluginRecord, expandDirectory, askAssistant, showToast, route, projectId, itemTabs: ITEM_TABS, records, pageClient } = host;
+  const { translate: readText, setMobileView, noteSearchActivity, openTabItem, openPlugin, openPluginRecord, expandDirectory, askAssistant, showToast, route, projectId, itemTabs: ITEM_TABS, records } = host;
   // \`home\`: the Home's project list (BL-041). No project is open there: every hit opens in its own space (a Home-level record in the
   // personal space), and there are no tools or quick actions to switch to.
   const home = Boolean(host.home);
@@ -96,9 +96,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     const limit = q ? 12 : 8;
     const tools = takeSearchHits(items, q, limit);
     if (tools.length) groups.push({ label: globalThis.t.text("workbench.global-search.plugin"), items: tools });
-    const created = host.createCommand?.();
     const actions = [
-      ...(created ? [["create", created.title, created.keywords, created.selector]] : []),
       ["home", globalThis.t.text("workbench.global-search.project-home"), "项目主页 home", '[data-plugin-id="home"]'],
       ["settings", globalThis.t.text("workbench.global-search.settings"), "设置 settings", '[data-plugin-id="settings"]'],
       ["market", globalThis.t.text("workbench.global-search.plugin-market"), "插件市场 market", '[data-plugin-id="market"]'],
@@ -291,8 +289,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     let seen = false;
     const attempt = () => {
       for (const doc of documents()) {
-        const stageRoot = pageClient?.(surface)?.searchRoot;
-        const roots = [...doc.querySelectorAll((stageRoot ? stageRoot + ', ' : '') + '[data-work-surface="' + surface + '"]')].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
+        const roots = [...doc.querySelectorAll('[data-work-surface="' + surface + '"]')].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
         if (!roots.length && doc !== document && doc.body) roots.push(doc.body);
         for (const root of roots) {
           if (!seen) { seen = true; report("visible"); }
@@ -335,9 +332,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   const openTarget = (target, _kind, title) => {
     const surface = target.surface, id = target.id;
     expandDirectory?.(surface);
-    const page = pageClient?.(surface);
-    if (page?.openSearchHit) page.openSearchHit(id, title);
-    else if (surface === "artifacts") openTabItem?.("artifacts", id.startsWith("/projects/") ? id : route(id), title);
+    if (surface === "artifacts") openTabItem?.("artifacts", id.startsWith("/projects/") ? id : route(id), title);
     else if (ITEM_TABS.includes(surface)) openTabItem?.(surface, id, title);
     else if (RECORD_ROWS.includes(surface)) openPluginRecord?.(surface, id);
     else openPlugin?.(surface);
@@ -364,7 +359,8 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     const view = Object.hasOwn(RECORD_VIEWS, target.surface) && Object.hasOwn(RECORD_VIEWS[target.surface], kind) ? RECORD_VIEWS[target.surface][kind] : "";
     if (!view) { openTarget(target, kind, title); locate(target.surface, text, report); return; }
     expandDirectory?.(target.surface);
-    openPlugin?.(target.surface, view);
+    if (ITEM_TABS.includes(target.surface)) openTabItem?.(target.surface, target.id, title);
+    else openPlugin?.(target.surface, view);
     mobileDocument();
     askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
   };

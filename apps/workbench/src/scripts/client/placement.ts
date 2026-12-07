@@ -566,8 +566,8 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     });
     chooser.addEventListener("close", () => lifetime.abort(), { once: true });
   };
-  const paintMaterials = () => {
-    document.querySelectorAll("[data-placement-material]:not([data-placement-filled])").forEach((row) => {
+  const paintMaterials = (container = document) => {
+    container.querySelectorAll("[data-placement-material]:not([data-placement-filled])").forEach((row) => {
       row.dataset.placementFilled = "1";
       const state = row.querySelector("[data-placement-material-state]"), actions = row.querySelector(".placement-linked-material-actions");
       const object = { kind: row.dataset.placementKind, id: row.dataset.placementId, project_id: here() };
@@ -653,7 +653,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       }).catch((error) => { molisWorkRequest.show(state,error); });
     });
     // Versions the materials service fixed for a target: only whether the person can still read each is asked, never where it was.
-    const fixed = [...document.querySelectorAll("[data-placement-snapshot]:not([data-placement-filled])")];
+    const fixed = [...container.querySelectorAll("[data-placement-snapshot]:not([data-placement-filled])")];
     if (!fixed.length) return;
     fixed.forEach((row) => { row.dataset.placementFilled = "1"; });
     const versions = fixed.map((row) => { try { const [artifact_id, version] = JSON.parse(row.dataset.placementSnapshot); return { artifact_id, version }; } catch { return null; } });
@@ -681,6 +681,23 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
         .catch((error) => { act.disabled = false; card(act.dataset.placementInputFail, error, [], "error"); });
     }
   });
+  const createAttached = async (station, kind, attachTo) => {
+    try {
+      const result = await api("create", { station, project_id: here(), attach_to: attachTo, request_id: crypto.randomUUID(), title: readText("workbench.placement.untitled-kind", { kind }) });
+      invalidate();
+      let attached = null;
+      if (result.attached_key) {
+        const parts = JSON.parse(result.attached_key);
+        attached = { kind: result.object.kind, id: result.object.id, title: result.title, targetKind: parts[2], targetId: parts[3] };
+      }
+      card(readText("workbench.placement.created-kind-title", { kind, title: result.title }), readText("workbench.placement.saved-place", { place: result.location.title }) + (attachTo ? " · " + readText("workbench.placement.linked-goal") : ""),
+        result.open ? [{ label: readText("common.control.open"), primary: true, run: () => openObject(result.open, result.title) }] : [], "done");
+      return attached;
+    } catch (error) {
+      card(readText("workbench.placement.couldn-t-create"), error, [], "error");
+      return null;
+    }
+  };
   document.addEventListener("click", async (event) => {
     const button = event.target.closest && event.target.closest("[data-placement-create]");
     if (!button || !here()) return;
@@ -691,24 +708,19 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     // What this kind is called is the title its plugin's view declares; the button carries it (goal-inputs-html.ts), worded with that plugin's words.
     const kind = (button.textContent || "").trim() || (button.dataset.placementCreateTitle || "");
     try {
-      const result = await api("create", { station, project_id: here(), attach_to: attachTo, request_id: crypto.randomUUID(), title: readText("workbench.placement.untitled-kind", { kind }) });
-      invalidate();
+      const attached = await createAttached(station, kind, attachTo);
       const section = button.closest("[data-placement-linked-materials]");
-      if (section && result.attached_key) {
-        const parts = JSON.parse(result.attached_key);
+      if (section && attached) {
         const row = node("article", undefined, "placement-linked-material");
-        row.dataset.placementMaterial = ""; row.dataset.placementKind = result.object.kind; row.dataset.placementId = result.object.id;
-        row.dataset.placementTargetKind = parts[2]; row.dataset.placementTargetId = parts[3];
-        const text = node("div"); text.append(node("strong", result.title)); const state = node("small", readText("workbench.placement.loading")); state.dataset.placementMaterialState = ""; text.append(state);
+        row.dataset.placementMaterial = ""; row.dataset.placementKind = attached.kind; row.dataset.placementId = attached.id;
+        row.dataset.placementTargetKind = attached.targetKind; row.dataset.placementTargetId = attached.targetId;
+        const text = node("div"); text.append(node("strong", attached.title)); const state = node("small", readText("workbench.placement.loading")); state.dataset.placementMaterialState = ""; text.append(state);
         row.append(text, node("span", undefined, "placement-linked-material-actions"));
         let list = section.querySelector(".bound-list");
         if (!list) { list = node("div", undefined, "bound-list"); section.querySelector(".empty-row")?.replaceWith(list); }
         list.prepend(row); paintMaterials();
       }
-      card(readText("workbench.placement.created-kind-title", { kind, title: result.title }), readText("workbench.placement.saved-place", { place: result.location.title }) + (attachTo ? " · " + readText("workbench.placement.linked-goal") : ""),
-        result.open ? [{ label: readText("common.control.open"), primary: true, run: () => openObject(result.open, result.title) }] : [], "done");
-    } catch (error) { card(readText("workbench.placement.couldn-t-create"), error, [], "error"); }
-    finally { button.disabled = false; }
+    } finally { button.disabled = false; }
   });
 
   /* ---- Project home: what from elsewhere is used here ---- */
@@ -795,5 +807,5 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   window.addEventListener("molis:assistant-effect", () => { invalidate(); repaint(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { invalidate(); repaint(); } });
   repaint();
-  return { describe, openObject, repaint, card, paintBar, paintTargets };
+  return { describe, openObject, repaint, card, paintBar, paintTargets, paintMaterials, addTargetInput, createAttached };
 }`;

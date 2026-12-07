@@ -189,13 +189,14 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal(decidedView.requirements[0]?.person, "accepted", "PEQ-02: requirement accepted before removing Goals");
 
   const withGoalsHtml = await fetch(prefix + "/").then(r => r.text());
-  assert.match(withGoalsHtml, /href="\/assets\/molis-work-plugins\/goals\.css" data-plugin-shell-style="goals"/, "PEQ-08: goals.css linked when Goals is enabled");
+  assert.doesNotMatch(withGoalsHtml, /data-plugin-shell-style="goals"/, "SLIM-06: framed Goals never injects a shell stylesheet link");
+  assert.match(withGoalsHtml, /data-work-surface="goals"[^>]*data-plugin-client="goals"/, "PEQ-08: Goals mounts as a standard framed plugin surface when enabled");
   assert.match(withGoalsHtml, /移除后保留的目标/);
 
-  // Remove Goals: succeeds (PEQ-01/PEQ-12), removes goals.css and bootstrap, refuses Goals routes, keeps DB rows (PEQ-02).
+  // Remove Goals: succeeds (PEQ-01/PEQ-12), removes Goals framed surface and bootstrap, refuses Goals routes, keeps DB rows (PEQ-02).
   assert.equal((await changePlugin("DELETE", "goals")).status, 200, "PEQ-01: Goals can be removed from a project");
   const removedHtml = await fetch(prefix + "/").then(r => r.text());
-  assert.doesNotMatch(removedHtml, /data-plugin-shell-style="goals"|id="molis-work-data"/, "PEQ-08: goals.css and bootstrap leave when Goals is removed");
+  assert.doesNotMatch(removedHtml, /data-plugin-shell-style="goals"|data-work-surface="goals"|id="molis-work-data"/, "PEQ-08: Goals surface and bootstrap leave when Goals is removed");
   assert.equal((await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
 
   // PEQ-01: Project arrival brief, platform guidance, co-installed plugins (Pages/Coding/Feed/Inbox), and MCP context_resolve all work after removing Goals.

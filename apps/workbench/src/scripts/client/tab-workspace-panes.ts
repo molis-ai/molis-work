@@ -42,15 +42,6 @@ ${TAB_WORKSPACE_CLONES_PART}
   const applyTabContent = (pane, tab, node) => {
     if (!tab || tab.kind === "system" || !node) return;
     const isClone = node.hasAttribute("data-pane-clone");
-    const isSplit = state.panes.length > 1;
-    const isFocused = pane.id === state.focusedPaneId;
-    const page = pageClient?.(tab.plugin);
-    if (page?.showTab) {
-      // A plugin that draws its own tabs shows this one on its page, or on this pane's copy of it (102-1).
-      page.showTab(tab, false, { node, isClone, isSplit, isFocused, paneId: pane.id });
-      return;
-    }
-    if (isFocused) declareTab?.(tab);
     if (isClone && tab.plugin === "artifacts") {
       void loadArtifactClone(node, tab.kind === "item" ? tab.itemId : null);
       return;
@@ -249,7 +240,6 @@ ${TAB_WORKSPACE_CLONES_PART}
       if (!["settings", "project-settings"].includes(document.querySelector("[data-directory-pane]")?.dataset.desktopDirectory)) {
         setDirectory(directoryOf(focusedTab.plugin), false, false);
       }
-      if (focusedTab.kind === "item" && !embedded && state.panes.length > 1) pageClient?.(focusedTab.plugin)?.focusItem?.(focusedTab.itemId);
       document.title = tabLabel(focusedTab) + " · Molis Work";
     } else if (focusedView) {
       const surface = focusedView;
@@ -366,12 +356,10 @@ ${TAB_WORKSPACE_CLONES_PART}
           if (handle) mountedMaterialsClones.set(node, handle);
         }
         if (tab) {
-          if (!unchanged || pageClient?.(tab.plugin)?.showTab) applyTabContent(pane, tab, node);
-          else if (pane.id === state.focusedPaneId) declareTab?.(tab);
+          if (!unchanged) applyTabContent(pane, tab, node);
           if (returning && surfaceShows.get(tab.plugin) === "tab:" + tab.id) restoreScroll(node);
           if (pane.id === state.focusedPaneId) surfaceShows.set(tab.plugin, "tab:" + tab.id);
         } else if (viewPlugin === "home") {
-          if (pane.id === state.focusedPaneId) declareTab?.(null);
           if (returning) restoreScroll(node);
           mountedHomeClones.get(node)?.sync?.();
           if (!unchanged) selectItem(node, null, readView(pane.id));
@@ -381,24 +369,25 @@ ${TAB_WORKSPACE_CLONES_PART}
             node.dataset.paneSearch = buildPaneSearch(pane, null, viewPlugin, isClone);
             host.prepareSurface?.(node, "restore");
           }
-          const viewPage = pageClient?.(viewPlugin);
-          if (isClone && viewPage?.showPaneView) {
-            viewPage.showPaneView(node);
-          } else if (isClone && viewPlugin === "artifacts") {
+          if (isClone && viewPlugin === "artifacts") {
             void loadArtifactClone(node, null);
           } else {
             // A plugin page keeps what was open in it. It goes back to its list only after showing one of its tabs,
             // whose item is not the page's, or when asked to (the plugin tab, the plugin's own back).
             const shown = surfaceShows.get(viewPlugin);
+            const intent = openingPluginIntent === viewPlugin ? "open" : "restore";
             if (pane.id === state.focusedPaneId) surfaceShows.set(viewPlugin, "page");
-            if (shown === "page") { if (returning) restoreScroll(node); }
-            else if (!isClone && !unchanged) {
-              applyPluginDefault(viewPlugin, node);
+            if (shown === "page") {
+              if (returning) restoreScroll(node);
+              if (!unchanged) selectItem(node, null, readView(pane.id), intent);
+            } else if (!isClone && !unchanged) {
+              applyPluginDefault(viewPlugin, node, intent);
               // First showing since the page loaded: reopen what was open before the reload.
               // A walk through history decides the record itself; otherwise returning from a tab shows the list.
               if (shown === undefined) reopenRecord(viewPlugin); else if (!historyLock) forgetRecord(viewPlugin);
+            } else if (!unchanged) {
+              selectItem(node, null, readView(pane.id), intent);
             }
-            if (!unchanged) selectItem(node, null, readView(pane.id));
           }
         }
       }

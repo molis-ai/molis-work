@@ -1,7 +1,8 @@
 import { SKILL_SETTINGS_CLIENT_SCRIPT } from "../settings-skills.js";
 import { KIT_SETTINGS_LOADER_SCRIPT } from "../settings-kit.js";
 import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "../characters/client-asset.js";
-import { pluginSettingsClients } from "../plugin-workbench.js";
+import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { pluginSurfaceClients } from "../plugin-workbench.js";
 import { PROMPT_SETTINGS_CLIENT_SCRIPT } from "../settings-prompts.js";
 import { SYNC_SETTINGS_CLIENT_SCRIPT } from '../settings-sync.js';
 import { ASSISTANT_SETTINGS_CLIENT_SCRIPT } from "../settings-assistant.js";
@@ -153,8 +154,188 @@ document.addEventListener('submit', async event => {
 });
 `;
 
-export const SETTINGS_CLIENT_SCRIPT = SETTINGS_REREAD_CLIENT_SCRIPT + PLUGIN_SETTINGS_EDITOR + SKILL_SETTINGS_CLIENT_SCRIPT + KIT_SETTINGS_LOADER_SCRIPT + CHARACTERS_SETTINGS_LOADER_SCRIPT + MODEL_SETTINGS_CLIENT_SCRIPT + WEB_SERVICE_SETTINGS_SCRIPT + PROJECT_SETTINGS_CLIENT_SCRIPT + RUNTIME_PLAN_CLIENT_SCRIPT + CONNECTORS_SETTINGS_CLIENT_SCRIPT + PROMPT_SETTINGS_CLIENT_SCRIPT + ASSISTANT_SETTINGS_CLIENT_SCRIPT + LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT + WEB_SEARCH_SETTINGS_CLIENT_SCRIPT + MEMORY_SETTINGS_CLIENT_SCRIPT + AGENT_DIAGNOSTICS_CLIENT_SCRIPT + SETTINGS_UPDATE_CLIENT_SCRIPT + `
-` + pluginSettingsClients() + FUNCTIONS_SETTINGS_CLIENT_SCRIPT + MCP_ACCESS_CLIENT_SCRIPT + SYNC_SETTINGS_CLIENT_SCRIPT + WORK_RECORDS_SETTINGS_LOADER_SCRIPT + SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT;
+export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `
+  (() => {
+    const packs = Object.fromEntries(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle, assets }) => [id, { id, plugin_id, bundle, assets }]))});
+    const mountedByContainer = new WeakMap();
+    const mountedByRoot = new WeakMap();
+    let frameScript = null;
+    const ensureFrameBridge = () => {
+      if (typeof globalThis.molisPluginFrames?.mount === "function") return Promise.resolve();
+      if (!frameScript) {
+        frameScript = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "/assets/molis-work-plugin-frame.js";
+          script.onload = () => resolve();
+          script.onerror = () => { frameScript = null; reject(new Error(globalThis.t.text("common.child.view-code-not-fetched"))); };
+          document.head.append(script);
+        });
+      }
+      return frameScript;
+    };
+    const showToast = (text, opt) => {
+      const toast = document.querySelector("[data-settings-toast], [data-toast]");
+      if (!toast) return;
+      const isError = opt === true || (opt && typeof opt === "object" && opt.tone === "error");
+      toast.textContent = String(text ?? "");
+      toast.classList.toggle("is-error", Boolean(isError));
+      toast.classList.add("is-visible");
+      setTimeout(() => toast.classList.remove("is-visible"), 3000);
+    };
+    const disposeFrames = (container) => {
+      const entry = mountedByContainer.get(container);
+      if (entry) { mountedByContainer.delete(container); entry.dispose(); }
+    };
+    globalThis.molisWorkDisposeSettingsFrames = disposeFrames;
+    const mountSettingsFrames = (root = document, page = null) => {
+      const scope = root && root.querySelectorAll ? root : document;
+      const targets = [
+        ...(scope instanceof HTMLElement && scope.matches('[data-plugin-slot="workbench.settings"]') ? [scope] : []),
+        ...scope.querySelectorAll('[data-plugin-slot="workbench.settings"]'),
+      ];
+      if (!targets.length) return;
+      const container = scope instanceof HTMLElement ? scope : (document.querySelector("body.settings-page .settings-content") || document.body);
+      const pending = targets.filter(frameRoot => {
+        const live = mountedByRoot.get(frameRoot);
+        return !(live && live.alive() && frameRoot.isConnected && (frameRoot.dataset.uiClientState === "loading" || frameRoot.querySelector(":scope > iframe[data-plugin-frame]")?.isConnected));
+      });
+      const existing = mountedByContainer.get(container);
+      if (!pending.length && existing) {
+        if (page?.retain) page.retain({ dispose: existing.dispose, beforeReplace: async () => true });
+        return;
+      }
+      disposeFrames(container);
+      let disposed = false;
+      const scopes = [];
+      const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        while (scopes.length) scopes.pop().dispose();
+      };
+      mountedByContainer.set(container, { dispose });
+      if (page?.retain) page.retain({ dispose, beforeReplace: async () => true });
+      const baseMountPluginClient = (globalThis.__molisSettingsLifecycle ||= (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})());
+      void ensureFrameBridge().then(() => {
+        if (disposed) return;
+        for (const frameRoot of targets) {
+          if (!frameRoot.isConnected) continue;
+          const prev = mountedByRoot.get(frameRoot);
+          if (prev) { mountedByRoot.delete(frameRoot); prev.dispose(); }
+          frameRoot.querySelectorAll(":scope > iframe[data-plugin-frame]").forEach(node => node.remove());
+          frameRoot.removeAttribute("data-ui-client-state");
+          const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
+          const base = packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
+          const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
+          const prefix = frameRoot.dataset.settingsRoutePrefix || "";
+          let rootScope = null;
+          const frameHost = {
+            mountPluginClient: (el) => {
+              const s = baseMountPluginClient(el);
+              if (s && el === frameRoot) {
+                rootScope = s;
+                scopes.push(s);
+                mountedByRoot.set(frameRoot, { alive: () => s.alive, dispose: () => s.dispose() });
+                s.own(() => { if (mountedByRoot.get(frameRoot)?.dispose) mountedByRoot.delete(frameRoot); });
+                if (frameRoot.closest("[data-work-surface]")) {
+                  s.whenVisible(() => () => { if (!disposed) disposeFrames(container); });
+                }
+              }
+              return s;
+            },
+            route: path => prefix + path,
+            projectId: () => (prefix.startsWith("/projects/") ? decodeURIComponent(prefix.slice("/projects/".length)) : document.body.dataset.projectId || ""),
+            projectTitle: () => "",
+            showToast,
+          };
+          void globalThis.molisPluginFrames.mount(frameRoot, frameHost, pack).then(mounted => {
+            if (disposed) mounted.scope.dispose();
+            else if (mounted.scope !== rootScope) scopes.push(mounted.scope);
+          }, error => {
+            if (!disposed && frameRoot.isConnected) showToast(error?.message || String(error), true);
+          });
+        }
+      }, error => { if (!disposed) showToast(error?.message || String(error), true); });
+    };
+    globalThis.molisWorkMountSettingsFrames = mountSettingsFrames;
+    if (!globalThis.__molisStandaloneSettingsLinkListener) {
+      globalThis.__molisStandaloneSettingsLinkListener = true;
+      document.addEventListener("molis-work:open-settings-path", event => {
+        if (event.defaultPrevented || !document.body.classList.contains("settings-page") || document.querySelector("[data-tab-workspace]")) return;
+        const href = event.detail?.href;
+        if (typeof href !== "string") return;
+        let url;
+        try { url = new URL(href, location.origin); } catch { return; }
+        if (url.origin === location.origin && url.pathname.startsWith("/settings")) {
+          event.preventDefault();
+          location.assign(url.pathname + url.search + url.hash);
+        }
+      });
+    }
+    if (document.body.classList.contains("settings-page")) mountSettingsFrames(document);
+  })();
+`;
+
+export const SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT = `
+  (() => {
+    const bind = (root = document) => {
+      const scope = root && root.querySelectorAll ? root : document;
+      scope.querySelectorAll("[data-settings-plugin-disabled]").forEach(card => {
+        if (card.dataset.bound === "1") return;
+        card.dataset.bound = "1";
+        const pluginId = card.dataset.pluginId || "";
+        const projectId = card.dataset.projectId || "";
+        let expectedRevision = card.dataset.expectedRevision || "";
+        const statusEl = card.querySelector("[data-settings-plugin-enable-status]");
+        const button = card.querySelector("[data-settings-plugin-enable]");
+        if (!pluginId || !projectId || !button) return;
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            await molisWorkRequest("/api/settings/projects/" + encodeURIComponent(projectId) + "/plugins", {
+              method: "POST",
+              body: { plugin_id: pluginId, expected_revision: expectedRevision },
+              fallback: globalThis.t.text("workbench.settings.plugin-enable-failed"),
+            });
+            await globalThis.molisWorkRereadSettings?.(card);
+          } catch (error) {
+            if (!card.isConnected) return;
+            const message = error?.message || globalThis.t.text("workbench.settings.plugin-enable-failed");
+            if (error?.body?.details?.committed === true) {
+              if (statusEl) statusEl.textContent = message;
+              button.remove();
+              return;
+            }
+            try {
+              const { projects } = await molisWorkRequest("/api/settings/project-plugins", {
+                fallback: globalThis.t.text("workbench.settings.plugin-enable-failed"),
+              });
+              if (!card.isConnected) return;
+              const observed = (projects || []).find(row => row.project_id === projectId);
+              if (observed?.plugins?.includes(pluginId)) {
+                await globalThis.molisWorkRereadSettings?.(card);
+                return;
+              }
+              if (observed?.revision) {
+                expectedRevision = observed.revision;
+                card.dataset.expectedRevision = expectedRevision;
+              }
+              if (statusEl) statusEl.textContent = message;
+              button.disabled = false;
+            } catch (readError) {
+              if (statusEl) statusEl.textContent = readError?.message || message;
+              button.disabled = false;
+            }
+          }
+        });
+      });
+    };
+    globalThis.molisWorkBindPluginEnableSettings = bind;
+    bind(document);
+  })();
+`;
+
+export const SETTINGS_CLIENT_SCRIPT = SETTINGS_REREAD_CLIENT_SCRIPT + PLUGIN_SETTINGS_EDITOR + SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT + SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT + SKILL_SETTINGS_CLIENT_SCRIPT + KIT_SETTINGS_LOADER_SCRIPT + CHARACTERS_SETTINGS_LOADER_SCRIPT + MODEL_SETTINGS_CLIENT_SCRIPT + WEB_SERVICE_SETTINGS_SCRIPT + PROJECT_SETTINGS_CLIENT_SCRIPT + RUNTIME_PLAN_CLIENT_SCRIPT + CONNECTORS_SETTINGS_CLIENT_SCRIPT + PROMPT_SETTINGS_CLIENT_SCRIPT + ASSISTANT_SETTINGS_CLIENT_SCRIPT + LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT + WEB_SEARCH_SETTINGS_CLIENT_SCRIPT + MEMORY_SETTINGS_CLIENT_SCRIPT + AGENT_DIAGNOSTICS_CLIENT_SCRIPT + SETTINGS_UPDATE_CLIENT_SCRIPT + `
+` + FUNCTIONS_SETTINGS_CLIENT_SCRIPT + MCP_ACCESS_CLIENT_SCRIPT + SYNC_SETTINGS_CLIENT_SCRIPT + WORK_RECORDS_SETTINGS_LOADER_SCRIPT + SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT;
 
 
 export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `

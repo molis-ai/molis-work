@@ -210,7 +210,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
         await runWithLocale(locale.tag, async () => {
           if (!authorizeLocalWebRequest(request, response, url, controlToken, mutationKeys)) return;
           if (localHost.lifecycle() !== "running") throw new Error("Local Host is closing");
-          await pluginPagesFor(storageHome).bind(request, url, response);
+          await pluginPagesFor(storageHome).bind(request, url, response, fixture?.projectId);
           if (await handleLanguagePreference(request, response, url, controlToken, appearance.locale.remember, serverOptions.assertAccountCurrent)) return;
           if (await appearanceHttp.handle(request, response, url)) return;
           if (await handleAccountHttp(request, response, url, account, serverOptions.isNativeAccountRequest)) return;

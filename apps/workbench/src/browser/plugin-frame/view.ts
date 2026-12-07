@@ -198,6 +198,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
   grant: NonNullable<FramePack["authorization"]>, route: (path: string) => string, visible: () => boolean,
   post: (event: Notice) => void, revoke: () => void, failed: (error: unknown) => void) {
   let stop: (() => void) | undefined;
+  let syncVisible: ((shown: boolean) => void) | undefined;
   const permissions = grant.refresh;
   const view = permissions?.view;
   const headers = { "x-molis-plugin-page": grant.page_id };
@@ -208,7 +209,9 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     const lifetime = new AbortController();
     const signal = AbortSignal.any([scope.signal, lifetime.signal]);
     const handlers = createRefreshHandlers(signal, () => {}, failed);
-    handlers.setVisible(visible());
+    let shown = visible();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    handlers.setVisible(shown);
     const verify = (source?: string) => molisWorkRequest(route("/api/host/plugin-page-check"), {
       scope, signal, headers, body: { refresh_activation: permissions.activation, ...(source ? { refresh_source: source } : {}) },
     });
@@ -257,18 +260,34 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     const focus = () => { if (visible() && view?.refresh?.revalidate_on_focus) dispatch({ trigger: "focus" }); };
     const blur = scope.listen(window, "focus", focus);
     let first = true;
+    const armInterval = () => {
+      clearInterval(timer);
+      timer = view?.refresh?.interval_ms === undefined ? undefined : setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(view.refresh.interval_ms, 2 ** 31 - 1));
+    };
+    const setShown = (next: boolean) => {
+      if (next === shown) return;
+      shown = next;
+      clearInterval(timer);
+      timer = undefined;
+      handlers.setVisible(shown);
+      if (shown) {
+        if (!first && view?.refresh?.revalidate_on_visible) dispatch({ trigger: "visible" });
+        first = false;
+        armInterval();
+      }
+    };
+    if (shown) { first = false; armInterval(); }
+    syncVisible = setShown;
     const visibility = scope.whenVisible(() => {
-      handlers.setVisible(true);
-      if (!first && view?.refresh?.revalidate_on_visible) dispatch({ trigger: "visible" });
-      first = false;
-      const timer = view?.refresh?.interval_ms === undefined ? undefined : setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(view.refresh.interval_ms, 2 ** 31 - 1));
-      return () => { clearInterval(timer); handlers.setVisible(false); };
+      setShown(visible());
+      return () => setShown(false);
     });
-    stop = () => { lifetime.abort(); unbind(); stream.close(); blur(); visibility(); stop = undefined; };
+    stop = () => { clearInterval(timer); timer = undefined; syncVisible = undefined; lifetime.abort(); unbind(); stream.close(); blur(); visibility(); stop = undefined; };
   };
   scope.own(() => stop?.());
   return {
     subscribe(active: boolean) { if (active) listen(); else stop?.(); },
+    setVisible(shown: boolean) { syncVisible?.(shown); },
     invalidate(target?: InvalidateTarget) {
       void molisWorkRequest(route(pluginRouteBase(plugin) + "/invalidate"), { scope, headers, body: target ?? {} }).catch(failed);
     },

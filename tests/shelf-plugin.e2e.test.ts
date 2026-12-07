@@ -286,23 +286,25 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/settings/shelf` }, sessionId));
     await browser.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
-    await browser.waitFor("document.querySelector('[data-shelf-settings-pane=machine]')", 8_000);
-    assert.equal(await browser.evaluate("document.querySelectorAll('[data-shelf-settings-pane]').length"), 6);
-    assert.equal(await browser.evaluate("document.querySelectorAll('[data-shelf-settings-tab]').length"), 0);
-    assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-shelf-settings-pane]')].every((pane) => !pane.hidden)"), true);
-    assert.equal(await browser.evaluate("document.querySelectorAll('[data-shelf-panel-slot]').length"), 4);
-    assert.equal(await browser.evaluate("document.querySelectorAll('[data-shelf-model]').length"), 1);
-    assert.equal(await browser.evaluate("document.querySelector('[data-shelf-model]')?.value"), "");
-    assert.equal(await browser.evaluate("document.querySelector('[data-shelf-settings] a[href=\"/settings/models\"]')?.textContent"), "配置 AI 模型");
+    const shelfSettings = await pluginFrameBrowser(t, browser, "shelf:settings");
+    await shelfSettings.clientReady(10_000);
+    await shelfSettings.waitFor("document.querySelector('[data-shelf-settings-pane=machine]')", 8_000);
+    assert.equal(await shelfSettings.evaluate("document.querySelectorAll('[data-shelf-settings-pane]').length"), 6);
+    assert.equal(await shelfSettings.evaluate("document.querySelectorAll('[data-shelf-settings-tab]').length"), 0);
+    assert.equal(await shelfSettings.evaluate("[...document.querySelectorAll('[data-shelf-settings-pane]')].every((pane) => !pane.hidden)"), true);
+    assert.equal(await shelfSettings.evaluate("document.querySelectorAll('[data-shelf-panel-slot]').length"), 4);
+    assert.equal(await shelfSettings.evaluate("document.querySelectorAll('[data-shelf-model]').length"), 1);
+    assert.equal(await shelfSettings.evaluate("document.querySelector('[data-shelf-model]')?.value"), "");
+    assert.equal(await shelfSettings.evaluate("document.querySelector('[data-shelf-settings] a[href=\"/settings/models\"]')?.textContent"), "配置 AI 模型");
     // Soft Workbench (DESIGN.md → Plugin identity): the settings surface keeps DropAgent's `--da-*` names, now
     // aliased to the shared press tone of the current theme.
-    const press = await browser.evaluate<string>("getComputedStyle(document.querySelector('[data-shelf=settings]')).getPropertyValue('--da-press').trim()");
-    const shared = await browser.evaluate<string>("getComputedStyle(document.querySelector('[data-shelf=settings]')).getPropertyValue('--nav-press').trim()");
+    const press = await shelfSettings.evaluate<string>("getComputedStyle(document.querySelector('[data-shelf=settings]')).getPropertyValue('--da-press').trim()");
+    const shared = await shelfSettings.evaluate<string>("getComputedStyle(document.querySelector('[data-shelf=settings]')).getPropertyValue('--nav-press').trim()");
     assert.equal(press, shared);
     assert.match(press, theme === "light" ? /#15202b 11%/ : /#ecf1f6 14%/);
-    await browser.evaluate("document.querySelector('[data-shelf-settings-pane=machine]').scrollIntoView({block: 'start'})");
+    await shelfSettings.evaluate("document.querySelector('[data-shelf-settings-pane=machine]').scrollIntoView({block: 'start'})");
     // Let the compositor land on the new palette before the shot is taken.
-    await browser.evaluate("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    await shelfSettings.evaluate("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
     const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, sessionId);
     await writeFile(`${dir}/settings-${theme}.png`, Buffer.from(shot.data, "base64"));
   }

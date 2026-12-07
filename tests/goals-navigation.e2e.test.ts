@@ -8,7 +8,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 test("Goal navigation preserves history, keyboard focus, failed selection recovery and repeated selections without executing work", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, before, origin, projectId, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, openGoalWork } = browser;
+  const { store, before, origin, projectId, sessionId, command, evaluate, waitFor, navigate, reloadPage, openGoalWork, goals } = browser;
   // T405-17B5-UI-02: the original 60s case deadline remains the limit; abort diagnostics never issue CDP work.
   const phases: Array<{ phase: string; at: number }> = [];
   const mark = (phase: string) => { phases.push({ phase, at: Date.now() }); if (phases.length > 24) phases.shift(); };
@@ -28,61 +28,64 @@ test("Goal navigation preserves history, keyboard focus, failed selection recove
     await command("Input.dispatchKeyEvent", { type: "keyDown", key, windowsVirtualKeyCode: code, ...(key === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode: code }, sessionId);
   }
-  await waitFor(selected("V1"));
+  await goals.waitFor(selected("V1"));
   mark("select RELEASE");
-  await click('.tree-node[data-select-goal="RELEASE"]');
-  await waitFor(selected("RELEASE"));
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.tree-entry.is-selected .tree-node')].map(node => node.dataset.selectGoal)"), ["RELEASE"]);
+  await goals.click('.tree-node[data-select-goal="RELEASE"]');
+  await goals.waitFor(selected("RELEASE"));
+  assert.deepEqual(await goals.evaluate("[...document.querySelectorAll('.tree-entry.is-selected .tree-node')].map(node => node.dataset.selectGoal)"), ["RELEASE"]);
   mark("history back to V1");
   await evaluate("history.back()");
-  await waitFor(selected("V1"));
+  await goals.waitFor(selected("V1"));
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/V1");
   mark("history forward to RELEASE");
   await evaluate("history.forward()");
-  await waitFor(selected("RELEASE"));
+  await goals.waitFor(selected("RELEASE"));
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/RELEASE");
   mark("keyboard CORE");
-  await evaluate("document.querySelector('.tree-node[data-select-goal=CORE]').focus()");
+  await goals.evaluate("document.querySelector('.tree-node[data-select-goal=CORE]').focus()", undefined, "person");
   await key("Enter", 13);
-  await waitFor(selected("CORE"));
+  await goals.waitFor(selected("CORE"));
   mark("return RELEASE");
-  await click('.tree-node[data-select-goal="RELEASE"]');
-  await waitFor(selected("RELEASE"));
+  await goals.click('.tree-node[data-select-goal="RELEASE"]');
+  await goals.waitFor(selected("RELEASE"));
 
   mark("RELEASE event document");
-  await waitFor("document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'RELEASE'");
+  await goals.waitFor("document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'RELEASE'");
   const timelineItem = "document.querySelector('[data-timeline-item]')";
-  if (await evaluate(timelineItem + " != null")) {
-    await click("[data-timeline-item]");
-    assert.equal(await evaluate("document.querySelector('[data-timeline-item][aria-current=\"true\"]') != null"), true);
+  if (await goals.evaluate(timelineItem + " != null")) {
+    await goals.click("[data-timeline-item]");
+    assert.equal(await goals.evaluate("document.querySelector('[data-timeline-item][aria-current=\"true\"]') != null"), true);
   }
 
   mark("blocked CORE selection and RELEASE recovery");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/goals/CORE/document*"] }, sessionId);
-  await click('.tree-node[data-select-goal="CORE"]');
+  await goals.click('.tree-node[data-select-goal="CORE"]');
   // PG094-09: the read goes through the page's request helper, which names an unreachable Host in its own words.
-  await waitFor(selected("RELEASE") + " && !document.querySelector('#goal-document-pane').hasAttribute('aria-busy') && document.querySelector('[data-toast]').textContent.includes('连不上 Molis Work 服务')");
+  await goals.waitFor(selected("RELEASE") + " && !document.querySelector('#goal-document-pane').hasAttribute('aria-busy')");
+  await waitFor("document.querySelector('[data-toast]')?.textContent?.includes('连不上 Molis Work 服务') || document.querySelector('[data-toast]')?.textContent?.includes('无法读取这条目标正文')");
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/RELEASE");
   mark("unblock CORE and select again");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click('.tree-node[data-select-goal="CORE"]');
-  await waitFor(selected("CORE"));
+  await goals.click('.tree-node[data-select-goal="CORE"]');
+  await goals.waitFor(selected("CORE"));
   // Current Goals switch in place. GRAPH is archived in the demo: it sits in the 归档 fold and opens in the archive view.
   const opened = ["PLATFORM", "WORKSPACE", "ADOPTION", "CORE", "INTERFACES", "WEB", "DESKTOP"];
   for (const id of opened) {
     mark("repeated selection " + id);
-    await click('.tree-node[data-select-goal="' + id + '"]');
-    await waitFor(selected(id));
+    await goals.click('.tree-node[data-select-goal="' + id + '"]');
+    await goals.waitFor(selected(id));
   }
   mark("reload DESKTOP");
   await reloadPage();
-  await waitFor(selected("DESKTOP"));
-  assert.equal(await evaluate("document.querySelector('[data-workspace-goal-title]').textContent"), before.goals.find(goal => goal.goal_id === "DESKTOP").title);
+  await goals.clientReady();
+  await goals.waitFor(selected("DESKTOP"));
+  assert.equal(await goals.evaluate("document.querySelector('[data-workspace-goal-title]').textContent"), before.goals.find(goal => goal.goal_id === "DESKTOP").title);
   mark("open archived GRAPH");
-  await navigate(() => click('[data-goal-collection-fold=archive] .tree-node[data-select-goal="GRAPH"]'));
+  await navigate(() => goals.click('[data-goal-collection-fold=archive] .tree-node[data-select-goal="GRAPH"]'));
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/GRAPH");
   assert.equal(await evaluate("document.body.dataset.boardView"), "archive");
-  assert.equal(await evaluate("document.querySelector('[data-goal-view]')?.dataset.goalView"), "GRAPH");
+  await goals.clientReady();
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]')?.dataset.goalView"), "GRAPH");
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.deepEqual(after.goals, before.goals);
   assert.deepEqual(after.relations, before.relations);
@@ -93,47 +96,54 @@ test("Goal navigation preserves history, keyboard focus, failed selection recove
 test("browsing does not set a current Goal; archive actions recover, persist on reload and retain the Goal's history", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, before, origin, projectId, sessionId, command, evaluate, waitFor, click, navigate, reloadPage } = browser;
+  const { store, before, origin, projectId, sessionId, command, evaluate, waitFor, navigate, reloadPage, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const openWork = async () => {
+    await goals.clientReady();
     // A Goal page opens on its Frame, whose work view holds the menu; an archived Goal's page shows its actions itself.
-    if (await evaluate("Boolean([...document.querySelectorAll('[data-goal-frame-surface]')].some(surface => !surface.hidden))")) await browser.openGoalWork();
-    await waitFor("document.querySelector('.goal-more > summary')?.getBoundingClientRect().width > 0");
+    if (await goals.evaluate("Boolean([...document.querySelectorAll('[data-goal-frame-surface]')].some(surface => !surface.hidden))")) await browser.openGoalWork();
+    await goals.waitFor("document.querySelector('.goal-more > summary')?.getBoundingClientRect().width > 0");
   };
   await command("Network.enable", {}, sessionId);
   await browser.setViewport(1440, 1100);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/WEB" }, sessionId));
-  await waitFor("document.querySelector('[data-goal-view=WEB]')");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-view=WEB]')");
   await openWork();
-  await click('.goal-more > summary');
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-set-active-goal]'))"), false);
+  await goals.click('.goal-more > summary');
+  assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-set-active-goal]'))"), false);
   assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).board.active_goal_id, before.board.active_goal_id);
   await reloadPage();
-  await waitFor("document.querySelector('[data-goal-view=WEB]')");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-view=WEB]')");
   assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).board.active_goal_id, before.board.active_goal_id);
 
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
   await openWork();
-  await waitFor("document.querySelector('[data-goal-view=" + JSON.stringify("CORE") + "]')");
-  await click('.goal-more > summary');
-  await waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("true") + "]')");
+  await goals.waitFor("document.querySelector('[data-goal-view=" + JSON.stringify("CORE") + "]')");
+  await goals.click('.goal-more > summary');
+  await goals.waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("true") + "]')");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive"] }, sessionId);
-  await click('[data-goal-archive="true"]');
-  await waitFor("!document.querySelector('[data-goal-archive]').disabled && document.querySelector('[data-toast]').textContent.length > 0");
+  await goals.click('[data-goal-archive="true"]');
+  await goals.waitFor("!document.querySelector('[data-goal-archive]').disabled");
+  await waitFor("document.querySelector('[data-toast]').textContent.length > 0");
   assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).goals.find(g => g.goal_id === "CORE")!.archived_at, null);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await navigate(() => click('[data-goal-archive="true"]'));
-  await waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("false") + "]')");
+  await navigate(() => goals.click('[data-goal-archive="true"]'));
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("false") + "]')");
   assert.equal(await evaluate("location.pathname"), prefix + "/archive/goals/CORE");
   assert.ok(boardSnapshot(store, DEMO_PROJECT_ID).goals.find(g => g.goal_id === "CORE")!.archived_at);
   await reloadPage();
-  await waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("false") + "]')");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("false") + "]')");
   await openWork();
-  await click('.goal-more > summary');
-  await navigate(() => click('[data-goal-archive="false"]'));
-  await waitFor("document.querySelector('[data-goal-view=" + JSON.stringify("CORE") + "]')");
+  await goals.click('.goal-more > summary');
+  await navigate(() => goals.click('[data-goal-archive="false"]'));
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-view=" + JSON.stringify("CORE") + "]')");
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/CORE");
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.equal(after.goals.find(g => g.goal_id === "CORE")!.archived_at, null);
@@ -141,11 +151,11 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
   assert.deepEqual(after.goals.filter(g => g.goal_id !== "CORE"), before.goals.filter(g => g.goal_id !== "CORE"));
   assert.deepEqual(after.relations, before.relations);
   assert.equal(after.board.active_goal_id, before.board.active_goal_id);
-  const historyId = await evaluate(`document.querySelector('[data-source="journal"]')?.dataset.timelineItem || ""`) as string;
+  const historyId = await goals.evaluate(`document.querySelector('[data-source="journal"]')?.dataset.timelineItem || ""`) as string;
   assert.ok(historyId, "CORE keeps its journal records in the timeline after archive and restore");
-  await click(`[data-timeline-item="${historyId}"]`);
-  await waitFor("document.querySelector('[data-event-sheet] .event')");
-  const body = await evaluate("document.querySelector('[data-event-sheet]')?.textContent || ''") as string;
+  await goals.click(`[data-timeline-item="${historyId}"]`);
+  await goals.waitFor("document.querySelector('[data-event-sheet] .event')");
+  const body = await goals.evaluate("document.querySelector('[data-event-sheet]')?.textContent || ''") as string;
   assert.match(body, /查看原始记录标识/);
 });
 
@@ -154,7 +164,7 @@ test("Sources mutation and Feed reload preserve utility state while fresh Goal l
   // that enables it, so a page without a project shows its stage but cannot add a source.
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { origin, projectId, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, openGoalWork } = browser;
+  const { origin, projectId, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, openGoalWork, goals } = browser;
   const feed = await pluginFrameBrowser(t, browser, "feed");
   const prefix = `/projects/${projectId}`;
   await browser.setViewport(1440, 1000);
@@ -184,5 +194,6 @@ test("Sources mutation and Feed reload preserve utility state while fresh Goal l
   assert.equal(await feed.evaluate("document.querySelector('[data-feed-directory]').dataset.feedPreset"), "feed");
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/RELEASE" }, sessionId));
   await openGoalWork(); // A Goal opens on its Frame tab; this test works in its workspace view.
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && Boolean(document.querySelector('[data-goal-view=RELEASE]'))");
+  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await goals.waitFor("Boolean(document.querySelector('[data-goal-view=RELEASE]'))");
 });

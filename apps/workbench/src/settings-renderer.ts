@@ -2,7 +2,7 @@ import { renderKitSettings } from "./settings-kit.js";
 import { renderWebSearchSection } from "./settings-web-search.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
-import { renderInlinePageText, renderLanguageHead } from "./language-resource.js";
+import { renderLanguageHead } from "./language-resource.js";
 import { t as uiText, icon as modelIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
 import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
@@ -12,8 +12,7 @@ import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog } from "./settings-appearance.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./appearance-document.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { BUILTIN_PLUGIN_WORKBENCH, pluginSettingsStyleLinks } from "./plugin-workbench.js";
-import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
+import { pluginSettingsStyleLinks } from "./plugin-workbench.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
 import { renderPromptSettings } from "./settings-prompts.js";
@@ -63,19 +62,6 @@ export interface SettingsRenderPrimitives {
   renderSettingsNavigation: ReturnType<typeof createWorkbenchSettingsNavigation>["renderSettingsNavigation"];
   appearance?: WorkbenchAppearancePorts;
   projectDeletionLabels?(): readonly string[];
-}
-
-/** Settings clients use stable keys carried as literals in the registered bundle. */
-function settingsText(page: ReturnType<typeof findPluginSettingsNavItem>, packsFor: SettingsRenderPrimitives["catalogTextPacks"]): string {
-  if (!page) return "";
-  const manifest = SHIPPED_WORKBENCH_PARTS.find(entry => entry.manifest.plugin_uuid === page.plugin_id)?.manifest;
-  const client = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.contributions.some(contribution =>
-    contribution.descriptor.contribution_id === page.contribution_id))?.settingsClient;
-  if (!manifest || !client) return "";
-  const packs = packsFor(manifest).map(pack => ({ ...pack, messages: Object.fromEntries(
-    Object.entries(pack.messages).filter(([key]) => client.includes(JSON.stringify(key))),
-  ) })).filter(pack => Object.keys(pack.messages).length);
-  return packs.length ? renderInlinePageText([{ slot: `settings:${page.section_id}`, producer: manifest.plugin_uuid, packs }]) : "";
 }
 
 interface SettingsPageInput {
@@ -137,10 +123,11 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const parent = declared?.under ? platformSettingsPage(declared.under) : undefined;
   const content = parent?.row ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: uiText.text(parent.row.label), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
+  const hasPluginFrame = Boolean(pluginPage || drawn.includes('data-plugin-slot="workbench.settings"'));
   return `<!doctype html>
 <html lang="${escapeHtml(htmlLang())}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${pluginSettingsStyleLinks(pluginPage?.contribution_id ?? "")}${appearanceHead(appearance)}</head>
-<body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page" data-settings-section="${escapeHtml(view.section)}" data-desktop-shell="false">
+<body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page" data-settings-section="${escapeHtml(view.section)}"${contextProject ? ` data-project-id="${escapeHtml(contextProject.project_id)}"` : ""} data-desktop-shell="false">
   ${renderIconSprite()}
   <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
   <main class="settings-shell${projectManager ? " settings-shell--standalone" : ""}">
@@ -149,7 +136,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   </main>
   ${renderRuntimePlanDialog({ readText, icon })}
   <div class="mw-toast toast" data-settings-toast role="status" aria-live="polite"></div>${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
-  ${settingsText(pluginPage, primitives.catalogTextPacks)}${renderLanguageHead(htmlLang())}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
+  ${renderLanguageHead(htmlLang())}${hasPluginFrame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }
 

@@ -95,7 +95,7 @@ test("Host-provided Capabilities satisfy requirements without adding an ordering
   assert.deepEqual(resolution.diagnostics, []);
 });
 
-test("a different Capability ID is an unsatisfied requirement, not a silent match", () => {
+test("a different Capability ID or legacy @N suffix is an unsatisfied requirement, not a silent match", () => {
   const resolution = resolvePluginActivation({
     manifests: [
       manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.write" }] }),
@@ -104,6 +104,15 @@ test("a different Capability ID is an unsatisfied requirement, not a silent matc
   });
   assert.deepEqual(resolution.blocked, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.equal(resolution.diagnostics[0]?.contract, "projects.write");
+
+  const suffixed = resolvePluginActivation({
+    manifests: [
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read" }] }),
+      manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read@2"] }),
+    ],
+  });
+  assert.deepEqual(suffixed.blocked, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
+  assert.equal(suffixed.diagnostics[0]?.contract, "projects.read");
 });
 
 test("a dependency cycle blocks its members with a named diagnostic and spares the rest", () => {

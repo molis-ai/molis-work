@@ -58,15 +58,11 @@ function capabilityKey(capabilityId: string): string {
   return capabilityId;
 }
 
-/** A provided capability identifier (strips any legacy `@N` suffix if present). */
+/** A provided capability identifier (plain capability_id; no legacy `@N` suffix). */
 function parseProvided(entry: string): PluginCapabilityProvider | null {
   const trimmed = entry.trim();
-  if (trimmed === "") return null;
-  const at = trimmed.lastIndexOf("@");
-  if (at <= 0) return { capability_id: trimmed };
-  const version = Number(trimmed.slice(at + 1));
-  if (!Number.isSafeInteger(version) || version < 1) return null;
-  return { capability_id: trimmed.slice(0, at) };
+  if (trimmed === "" || trimmed.includes("@")) return null;
+  return { capability_id: trimmed };
 }
 
 function portTypeKey(artifactTypeId: string, schemaVersion: number): string {

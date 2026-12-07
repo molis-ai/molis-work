@@ -304,7 +304,7 @@ test("RAC-2510 object reads and finite stage surfaces obey the same owner/read/p
     { ...object, operation: "command", action: { ...object.action, kind: "operation" } }, readAction({ audiences: ["agent"] }, "notes.object")]) {
     assert.match(manifestProblems(withViews([opening], [readAction(), invalid])), /stage_data.object_action/);
   }
-  assert.match(manifestProblems(withViews([opening], [readAction(), object, readAction({}, "notes.object", 2)])), /stage_data.object_action/);
+  assert.match(manifestProblems(withViews([opening], [readAction(), object, readAction({}, "notes.object")])), /stage_data.object_action/);
   for (const list of [[], ["source-workbench"], ["workbench", "workbench"], ["workbench", ""], "workbench"]) {
     assert.match(manifestProblems(withViews([navigator({ stage_surfaces: list })])), /stage_surfaces/);
   }

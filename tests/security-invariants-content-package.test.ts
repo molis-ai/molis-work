@@ -118,7 +118,7 @@ test("SKC-02 S-content-package a plugin with only declarations that writes an en
   const cases: Array<[string, (manifest: PluginManifest) => void]> = [
     ["an entrypoint", manifest => { manifest.entrypoints = [{ deployment: "local", entrypoint: "plugin.mjs" }]; }],
     ["a permission", manifest => { manifest.permissions = [{ permission: "storage.read", reason: "读" }] as PluginManifest["permissions"]; }],
-    ["an action it provides", manifest => { manifest.capabilities = { provides: ["meeting.notes@1"] }; }],
+    ["an action it provides", manifest => { manifest.capabilities = { provides: ["meeting.notes"] }; }],
     ["a Skill declared twice", manifest => { manifest.methods = [manifest.methods![0]!, manifest.methods![0]!]; }],
     ["a Skill that names a tool outside the allowed set", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, tools: ["shell.exec"] }; }],
     ["a Skill for a surface that does not exist", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, applies_to: "everywhere" as never }; }],

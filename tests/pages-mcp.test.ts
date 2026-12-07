@@ -45,7 +45,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     assert.deepEqual((await call(reader, "pages.get", { id: document.id })).document.body, document.body);
     assert.deepEqual((await call(b, "pages.list", {})).items, []);
     assert.equal((await b.callTool({ name: tool("pages.get"), arguments: { id: document.id } })).isError, true);
-    assert.equal((await reader.callTool({ name: tool("pages.create", 1), arguments: { title: "Denied" } })).isError, true);
+    assert.equal((await reader.callTool({ name: tool("pages.create"), arguments: { title: "Denied" } })).isError, true);
     assert.deepEqual((await call(a, "pages.list", {})).items.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
     assert.deepEqual((await call(b, "pages.list", {})).items, []);
     // An AI source (here MCP) sends the version it read when it rewrites a document. A write on an older read is no longer

@@ -186,7 +186,7 @@ test("B-10 independent Plugins start concurrently and a dependent waits only for
     };
     return probe;
   };
-  const provider = gated(providerId, { provides: ["probe.capability@1"] });
+  const provider = gated(providerId, { provides: ["probe.capability"] });
   const sibling = gated(siblingId);
   const dependent = gated(dependentId, { requires: [{ capability_id: "probe.capability" }] });
   const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));

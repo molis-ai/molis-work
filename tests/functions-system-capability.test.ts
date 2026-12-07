@@ -204,7 +204,7 @@ test("authoring names the owning plugin by its plugin id, never by the installat
     [{ offer_id: "notes.finish", title: "Finish note", action: { capability_id: "notes.finish" } }]);
   const offers: ActionView = { capability_id: offerDefinition.capability_id, operation: "query", provider: notes,
     availability: { available: true }, action: { ...offerDefinition.action, audiences: ["user"] } };
-  const system: ActionView = catalogAction("system.read", 1, "system-host");
+  const system: ActionView = catalogAction("system.read", "system-host");
   const scene = (provider: ActionProvider, definition: Partial<ActionSceneView["definition"]>): ActionSceneView => ({
     configuration_availability: { available: true }, availability: { available: true }, compatible: true, provider,
     definition: { scene_id: "example.scene", version: 1, title: "Scene", description: "Picks a next step", trigger: "when it fires", scope: "project", subject_kinds: ["note"],

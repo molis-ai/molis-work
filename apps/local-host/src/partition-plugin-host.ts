@@ -390,8 +390,15 @@ export class PartitionPluginHost {
   private async deliverDue(entry: DueEntryRecord): Promise<boolean> {
     const platform = this.platform(entry.plugin_id, entry.partition_id), manifest = this.manifestOf(entry.plugin_id);
     if (!platform || !manifest) throw new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行");
-    const late = Date.now() - Date.parse(entry.due_at) > REMINDER_LATE_MS;
-    const outcome = await platform.deliverDue(entry.plugin_id, { entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late });
+    const nowMs = Date.now();
+    const late = nowMs - Date.parse(entry.due_at) > REMINDER_LATE_MS;
+    const outcome = await platform.deliverDue(entry.plugin_id, {
+      entry_key: entry.entry_key,
+      due_at: entry.due_at,
+      source: entry.source,
+      late,
+      delivered_at: new Date(nowMs).toISOString(),
+    });
     if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) return false;
     // An overview reminder the plugin does not speak for shows its overview row; `null` says it no longer stands.
     const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? await this.overviewReminder(entry, manifest) : null;

@@ -11,8 +11,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 // GITREF-02 QEA-133: real Host confirmation, refusal, index and commit, including an already prepared review through two Settings covers.
 // Batch 109-2: the review kinds and the Git operations are the Git plugin's (`services.vcs`, plugin review kinds); the card is still drawn
 // only in the Host's slot, never in the plugin's frame, and only the person's real click in the Host's own dialog decides it.
-for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git"] }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "git");
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {

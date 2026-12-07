@@ -41,11 +41,14 @@ export interface FrameHost {
   positionChanged?(): void;
 }
 export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
+  /** Read-only opaque frame with no plugin JS bundle or runtime grant (e.g. project-scoped settings before a project is selected). */
+  static?: boolean;
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; refresh?: PageRefreshScope } }
 export interface FrameConfig {
+  static?: boolean;
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
   appearance?: AppearanceProjection;
@@ -156,6 +159,9 @@ export type FrameUp =
   | { type: "page-message"; message: UiPageMessage }
   | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string }
   | { type: "link"; url: string; download: boolean } | { type: "context"; value: string | null; expanded: string | null }
+  | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
+  | { type: "shelf-settings-refresh-prefs"; id: number }
+  | { type: "shelf-settings-notify" }
   | { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null };
 export type FrameDown =
   | { type: "refresh"; trigger: RefreshTrigger; target?: InvalidateTarget } | { type: "refresh-revoke" }
@@ -187,6 +193,7 @@ export type FrameDown =
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }
   | { type: "model-ready" }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
+  | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
   | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] } | { type: "open-record"; id: number; request: OpenRecordRequest }
@@ -210,4 +217,10 @@ declare global {
     receipts: unknown;
     surfaceFocus(host: { surfaceOnly: true }): void;
   };
+  var molisShelfSettingsBridge: {
+    invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
+    refreshPreferences(): Promise<void>;
+    notifyRefresh(): void;
+  } | undefined;
+  var molisWorkRefreshShelfPreferences: (() => Promise<void>) | undefined;
 }

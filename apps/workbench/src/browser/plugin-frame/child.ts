@@ -61,6 +61,36 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   // The frame keeps no read-out region of its own: what it has to say is said by the host page's one announcer. Set before the shared
   // page scripts run, so they find it and make no regions here.
   window.molisAnnounce = (text, options) => { if (text) send({ type: "announce", text: String(text), ...(options?.urgent ? { urgent: true } : {}) }); };
+  const settingsSlot = config.mount?.target_slot_id === "workbench.settings";
+  if (config.static) {
+    const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
+    const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
+    root.hidden = false;
+    const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
+    if (!scope) throw new Error("Cannot mount plugin document");
+    const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
+    port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+      const message = event.data;
+      if (message.type === "state") {
+        document.body.hidden = !message.visible;
+        Object.assign(document.documentElement.dataset, message.theme);
+        if (!message.visible) updateAppearance(undefined);
+      } else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
+      else if (message.type === "dispose") scope.dispose();
+    });
+    document.addEventListener("click", event => {
+      const target = event.target instanceof Element ? event.target : null;
+      const link = target?.closest<HTMLAnchorElement>("a[href]");
+      if (!link || event.defaultPrevented || event.button !== 0) return;
+      const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
+      event.preventDefault();
+      let resolved: string;
+      try { resolved = new URL(href, config.origin).href; } catch { return; }
+      send({ type: "link", url: resolved, download: link.hasAttribute("download") });
+    });
+    send({ type: "ready" });
+    return;
+  }
   if (config.text.owner !== config.pluginId) throw new Error("View text owner does not match");
   const showStageWords = ({ title, description }: FrameStageWords) => {
     root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
@@ -86,6 +116,28 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const route = (path: string) => config.routePrefix + path;
   const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
   if (!scope) throw new Error("Cannot mount plugin document");
+  const shelfCalls = new Map<number, (value: unknown) => void>();
+  let shelfSeq = 0;
+  if (config.pluginId === "system.shelf" && settingsSlot) {
+    globalThis.molisShelfSettingsBridge = {
+      invoke: (name) => new Promise((resolve) => {
+        const id = ++shelfSeq;
+        shelfCalls.set(id, resolve);
+        send({ type: "shelf-settings-invoke", id, name });
+      }),
+      refreshPreferences: () => new Promise<void>((resolve) => {
+        const id = ++shelfSeq;
+        shelfCalls.set(id, () => resolve());
+        send({ type: "shelf-settings-refresh-prefs", id });
+      }),
+      notifyRefresh: () => send({ type: "shelf-settings-notify" }),
+    };
+    scope.own(() => {
+      for (const resolve of shelfCalls.values()) resolve(null);
+      shelfCalls.clear();
+      globalThis.molisShelfSettingsBridge = undefined;
+    });
+  }
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
   childComposer(port, scope, config.bar);
   childIntake(port, scope); childMaterialsPicker(port, scope); childSkillPicks(port, scope);
@@ -178,6 +230,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       if (message.name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
       else if (message.name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
     }
+    else if (message.type === "shelf-settings-result") {
+      const done = shelfCalls.get(message.id);
+      if (done) { shelfCalls.delete(message.id); done(message.value); }
+    }
     else if (message.type === "toast-undo") {
       const undo = undos.get(message.token);
       undos.delete(message.token);
@@ -219,7 +275,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   childPlacement(port, scope);
   childFrameAssets(port, scope, root);
   childNavigation(port, scope, config, () => itemTab);
-  mountDeclaredHelp(config.side, root, scope);
+  mountDeclaredHelp(config.side || settingsSlot, root, scope);
   context();
   send({ type: "ready" });
 }

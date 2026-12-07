@@ -271,7 +271,7 @@ function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, document
     unlisten();
     const reply = event.ports[0]!;
     void settledConfig().then(prepared => {
-      if (!frame.isConnected || prepared.text.language.tag !== pageLanguage()) throw new Error("View closed or language changed");
+      if (!frame.isConnected || (!prepared.static && prepared.text.language.tag !== pageLanguage())) throw new Error("View closed or language changed");
       reply.postMessage({ type: "molis:plugin-connect", config: prepared }, [port]);
       connected();
     }).catch(error => reject(error instanceof Error ? error : new Error(String(error)))).finally(() => reply.close());
@@ -332,10 +332,10 @@ function codeClientModule(page: unknown): string | undefined {
 /**
  * The trusted shell binds a real frame, channel and server authorization; child-supplied identity never selects them.
  */
-function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined): HTMLIFrameElement {
+function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined, settingsSlot = false): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.title = root.dataset.workSurfaceLabel ?? pack.id; frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : root.dataset.workSurface || pack.id;
+  frame.title = root.dataset.workSurfaceLabel ?? pack.id; frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
   frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
   return frame;
 }
@@ -365,17 +365,22 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const reload = new Error("View reloaded");
   try {
   const mount = trustedMount(root, pack.plugin_id);
+  const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
   directoryLayout(root);
+  const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
+  const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
-  const { grant, page } = await openFrameGrant(root, pack, scope, route, mount, () => closing);
-  const clientModule = codeClientModule(page ?? host.page?.() ?? null);
-  const surfaces = await subjectSurfaces(route, scope);
+  const { grant, page } = staticFrame
+    ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
+    : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
+  const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
+  const surfaces = staticFrame ? {} : await subjectSurfaces(route, scope);
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
-  root.dataset.pluginPage = grant.page_id;
-  const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":", storage = stored(storagePrefix);
-  const frame = createPluginFrame(root, pack, mount?.target_slot_id === "workbench.directory" ? mount.surface : undefined), channel = new MessageChannel();
+  if (grant.page_id) root.dataset.pluginPage = grant.page_id;
+  const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":", storage = staticFrame ? { localStorage: {}, sessionStorage: {} } : stored(storagePrefix);
+  const frame = createPluginFrame(root, effectivePack, mount?.target_slot_id === "workbench.directory" ? mount.surface : undefined, settingsSlot), channel = new MessageChannel();
   const transition = accountTransition();
   const businessScope = new Proxy(scope, {get(target, key) {
     if (key === "assertCurrent") return () => { target.assertCurrent(); if (transition.preparing) throw new Error("Account is switching"); };
@@ -456,11 +461,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flushShelf = relayShelfEvents(pack.plugin_id, scope, port, () => childReady);
   const environment = frameEnvironment(port, scope, root, frame);
   const { visible } = environment;
-  const refresh = pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
-    event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
-    () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
-    if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
-  });
+  const refresh = staticFrame
+    ? { subscribe: () => {}, invalidate: () => {} }
+    : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
+      event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
+      () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
+      if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
+    });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -506,6 +513,27 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
     if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
+    if (message.type === "shelf-settings-invoke") {
+      if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
+        const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;
+        void (typeof invoke === "function" ? invoke(message.name) : Promise.resolve(null))
+          .catch(() => null)
+          .then(value => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value } satisfies FrameDown); });
+      }
+      return;
+    }
+    if (message.type === "shelf-settings-refresh-prefs") {
+      if (pack.plugin_id === "system.shelf" && settingsSlot) {
+        void Promise.resolve(globalThis.molisWorkRefreshShelfPreferences?.())
+          .catch(() => undefined)
+          .then(() => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value: true } satisfies FrameDown); });
+      }
+      return;
+    }
+    if (message.type === "shelf-settings-notify") {
+      if (pack.plugin_id === "system.shelf" && settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
+      return;
+    }
     if (message.type === "document-cancel") { documentReads.get(message.id)?.abort(); documentReads.delete(message.id); return; }
     if (message.type === "frame-asset-layout") { assetLayout(message); return; }
     if (message.type === "connection-slot-cancel") { connectionSlot.cancel(message.id); return; }
@@ -668,14 +696,17 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, pack, challenge, environment.initial, clientModule), channel.port2, async () => ({
+  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
+    ...(staticFrame ? { static: true } : {}),
     mount: clientMount, subjectSurfaces: surfaces, search: root.dataset.paneSearch || location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
-    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
+    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
+      ? { language: { tag: (pageLanguage() || "zh") as import("@molis-ai/molis-work-contracts/platform/ui").UiLanguageTag, html_lang: document.documentElement.lang || "zh-CN", intl: document.documentElement.lang || "zh-CN", direction: "ltr" }, owner: pack.plugin_id, packs: [] }
+      : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
-    sideHelp: !host.side && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),
+    sideHelp: !host.side && !settingsSlot && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });

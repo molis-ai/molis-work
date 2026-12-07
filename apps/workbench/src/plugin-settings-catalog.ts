@@ -12,7 +12,9 @@ import { listWorkbenchUiContributions, WORKBENCH_UI_SLOTS } from "./ui-compositi
 interface PluginSettingsNavItem {
   readonly section_id: string;
   readonly contribution_id: string;
+  readonly surface_id: string;
   readonly plugin_id: string;
+  readonly project_plugin_id: string;
   readonly label: string;
   readonly icon: PluginIconName;
   /** Whether this settings view requests the Host's Agent Runtime list. */
@@ -70,10 +72,14 @@ export function pluginSettingsNavItemsFrom(
     ))
     .map((item) => {
       const section_id = item.navigation_id || item.plugin_id.split(".").at(-1) || item.plugin_id;
+      const surface_id = item.surfaces?.find((surface) => surface.target_slot_id === WORKBENCH_UI_SLOTS.settings.slot_id)?.surface_id ?? "settings";
+      const project_plugin_id = SHIPPED_WORKBENCH_PARTS.find((entry) => entry.manifest.plugin_uuid === item.plugin_id)?.project_plugin_id ?? section_id;
       return {
         section_id,
         contribution_id: item.contribution_id,
+        surface_id,
         plugin_id: item.plugin_id,
+        project_plugin_id,
         label: item.label,
         icon: icons.get(item.contribution_id) ?? "settings",
         settings_runtimes: declaredSettingsInputs().get(item.contribution_id)?.runtimes ?? false,

@@ -223,11 +223,13 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         markNav(section);
         return;
       }
-      if (!fresh && !fetchPath && caches.has(section) && !caches.get(section).dataset.settingsAddress) {
+      const cached = caches.get(section);
+      const staleFrame = Boolean(cached && (cached.matches('[data-plugin-slot="workbench.settings"]') || cached.querySelector('[data-plugin-slot="workbench.settings"]')) && !cached.querySelector('iframe[data-plugin-frame]'));
+      if (!fresh && !fetchPath && cached && !staleFrame && !cached.dataset.settingsAddress) {
         loading = null;
         host.noteCover?.(options.kind, section);
-        showNode(caches.get(section), dir);
-        bindEmbed(caches.get(section), options);
+        showNode(cached, dir);
+        bindEmbed(cached, options);
         active = section;
         markNav(section);
         return;

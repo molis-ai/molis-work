@@ -4,7 +4,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { findPluginSettingsNavItem, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import { findPluginSettingsNavItem, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -248,12 +250,12 @@ async function projectShownJudge(composition: LocalWebComposition, homeDirectory
 
 /** A project's plugins as the settings show them; what they show is the Host's to say (W5-02 B1): without a project, none. */
 async function pluginMembership(composition: LocalWebComposition, homeDirectory: string | undefined, projectId: string | null): Promise<{
-  plugins: readonly string[] | undefined; shown: readonly string[];
+  plugins: readonly string[] | undefined; shown: readonly string[]; revision?: string;
 }> {
   if (!projectId || !homeDirectory) return { plugins: undefined, shown: [] };
   return composition.withCatalog({ homeDirectory }, (catalog) => {
-    const { plugins } = catalog.projectPluginMembership(projectId);
-    return { plugins, shown: plugins };
+    const { plugins, revision } = catalog.projectPluginMembershipWithRevision(projectId);
+    return { plugins, shown: plugins, revision };
   });
 }
 
@@ -361,20 +363,62 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   if (!pluginSettings && matching.length > 1) { sendJson(response, 409, { error: "请从设置菜单选择要打开的插件安装" }); return true; }
   const dynamicTarget = pluginSettings ? undefined : matching[0];
   if (!pluginSettings && !dynamicTarget) return false;
+  const membership = await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
   let plugin_settings_html: string;
   let sectionId: string;
   if (pluginSettings) {
     // One route for every plugin's settings page (W5-02 PR-D, PG-072): the platform's facts in one shape, and the answer of the read
-    // action the page's Manifest view declares (`settings_data`). The Host knows no plugin here; the page renders what it is given.
+    // action the page's Manifest view declares (`settings_data`). The Host knows no plugin here; the page renders inside an opaque srcdoc frame.
+    const hostEntry = hostSurfaceByManifestId(pluginSettings.plugin_id);
+    const builtinEntry = builtinPluginByManifestId(pluginSettings.plugin_id);
+    const isHomeScoped = Boolean(hostEntry) || builtinEntry?.manifest.runtime?.scope === "home";
+    const pluginKey = pluginSettings.project_plugin_id;
+    const disabledInProject = Boolean(!isHomeScoped && contextProject && membership.plugins && !membership.plugins.includes(pluginKey));
     const context: SettingsPageContext = {
-      projects: projects.map((project) => ({ project_id: project.project_id, name: project.display_name })),
-      project: contextProject ? { project_id: contextProject.project_id, name: contextProject.display_name, href: `/projects/${encodeURIComponent(contextProject.project_id)}/` } : null,
+      projects: disabledInProject ? [] : projects.map((project) => ({ project_id: project.project_id, name: project.display_name })),
+      project: !disabledInProject && contextProject ? { project_id: contextProject.project_id, name: contextProject.display_name, href: `/projects/${encodeURIComponent(contextProject.project_id)}/` } : null,
       runtimes: pluginSettings.settings_runtimes ? await agentRuntimes() : [],
     };
     const dataAction = pluginSettingsDataAction(pluginSettings.contribution_id);
-    const data = dataAction ? await bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS).invoke(dataAction, {}) : undefined;
+    const data = dataAction
+      ? await bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS).invoke(dataAction, {})
+      : (!disabledInProject && pluginSettings.settings_runtimes && serverOptions.homeDirectory
+        ? {
+          mcp_connections: listConnectorConnectionViews(serverOptions.homeDirectory)
+            .filter(item => item.state === "connected" && (item.service_id === "mcp-bearer" || (item.auth_method === "mcp" && item.agent_available !== false)))
+            .map(item => ({ connection_id: item.connection_id, display_name: item.display_name, ...(item.mcp_endpoint ? { mcp_endpoint: item.mcp_endpoint } : {}) })),
+        }
+        : undefined);
     const model: SettingsPageModel = { context, data, primitives: { escape: escapeHtml, text: readText } };
-    plugin_settings_html = renderPluginSettingsContribution(pluginSettings.contribution_id, model);
+    const rawHtml = renderPluginSettingsContribution(pluginSettings.contribution_id, model);
+    const staticFrame = disabledInProject || (!isHomeScoped && !contextProject);
+    const frameRoutePrefix = !isHomeScoped && !disabledInProject && contextProject ? `/projects/${encodeURIComponent(contextProject.project_id)}` : "";
+    const framed = renderPluginFrameSurface(
+      rawHtml,
+      pluginKey,
+      pluginSettings.label,
+      false,
+      true,
+      pluginKey,
+      { contribution_id: pluginSettings.contribution_id, surface: pluginSettings.surface_id, target_slot_id: "workbench.settings" },
+      pluginSettings.plugin_id,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      { routePrefix: frameRoutePrefix, static: staticFrame },
+    );
+    const disabledCard = disabledInProject && contextProject
+      ? `<section class="mw-settings-section" data-settings-plugin-disabled data-plugin-id="${escapeHtml(pluginKey)}" data-project-id="${escapeHtml(contextProject.project_id)}" data-expected-revision="${escapeHtml(membership.revision ?? "")}">
+        <div class="mw-settings-section__rows">
+          <div class="mw-settings-section__block">
+            <p class="mw-settings-section__note" role="status" data-settings-plugin-enable-status>${escapeHtml(readText("workbench.settings.plugin-not-enabled", { name: pluginSettings.label }))}</p>
+            <button type="button" class="mw-btn mw-btn--secondary" data-settings-plugin-enable>${escapeHtml(readText("workbench.settings.plugin-enable", { name: pluginSettings.label }))}</button>
+          </div>
+        </div>
+      </section>`
+      : "";
+    plugin_settings_html = framed + disabledCard;
     sectionId = pluginSettings.section_id;
   } else {
     const projectRef = dynamicTarget!.scope === "project" && contextProject
@@ -384,7 +428,6 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     plugin_settings_html = renderDynamicPluginSettingsHtml(dynamicTarget!, values, contextProject?.project_id ?? null);
     sectionId = dynamicTarget!.section_id;
   }
-  const membership = await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
   response.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",

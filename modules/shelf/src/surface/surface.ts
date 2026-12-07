@@ -5,7 +5,6 @@ import { shelfUiContribution } from "./ui.js";
 import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { SHELF_STYLES } from "./styles.js";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
-import { SHELF_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
 import { shelfBoardSpecimens } from "./board-specimens.js";
 
 /**
@@ -24,7 +23,6 @@ export const shelfSurface: HostSurfaceRegistration = {
     stylesheet: SHELF_STYLES,
     frameStyleFeatures: ["settings-document"],
     clientFactory: SHELF_CLIENT_FACTORY_SCRIPT,
-    settingsClient: SHELF_SETTINGS_CLIENT_SCRIPT,
     specimens: shelfBoardSpecimens,
   },
 };

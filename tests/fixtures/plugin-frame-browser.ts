@@ -253,6 +253,9 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
     const move = async (point: {x:number; y:number}, offset: {x:number; y:number}) => {
       await callReceipt('function(x,y){this.arm(x,y);}', point);
       const position = {x:offset.x + point.x, y:offset.y + point.y};
+      if (movedTo?.x === position.x && movedTo?.y === position.y) {
+        await browser.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.max(0, position.x - 1), y: Math.max(0, position.y - 1) }, browser.sessionId, remaining());
+      }
       await browser.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...position }, browser.sessionId, remaining());
       movedTo = position;
     };
@@ -279,7 +282,7 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
       })()`, remaining());
       if (hover) {
         const offset = await browser.evaluate<{ x: number; y: number }>(`(()=>{${owner}
-          const box=doc.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(),outer=owner?.getBoundingClientRect()??{x:0,y:0};
+          const box=doc.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(),outer=owner?(()=>{const r=owner.getBoundingClientRect();return{x:r.x+owner.clientLeft,y:r.y+owner.clientTop};})():{x:0,y:0};
           return{x:outer.x+box.x,y:outer.y+box.y};})()`);
         await move(hover, offset);
       }
@@ -305,7 +308,7 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
           if (remaining() <= pageMargin) throw new Error("Target is hidden, disabled or covered: " + found.miss);
           if (found.at) {
             const offset = await browser.evaluate<{ x: number; y: number }>(`(()=>{${owner}
-              const box=doc.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(),outer=owner?.getBoundingClientRect()??{x:0,y:0};
+              const box=doc.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(),outer=owner?(()=>{const r=owner.getBoundingClientRect();return{x:r.x+owner.clientLeft,y:r.y+owner.clientTop};})():{x:0,y:0};
               return{x:outer.x+box.x,y:outer.y+box.y};})()`);
             await move(found.at, offset);
           }
@@ -313,7 +316,7 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
         }
         const point = found;
         const frame = await browser.evaluate<{ x: number; y: number; covered?: unknown }>(`(()=>{${owner}
-          const frame=doc.querySelector(${JSON.stringify(selector)}), box=frame.getBoundingClientRect(), outer=owner?.getBoundingClientRect()??{x:0,y:0};
+          const frame=doc.querySelector(${JSON.stringify(selector)}), box=frame.getBoundingClientRect(), outer=owner?(()=>{const r=owner.getBoundingClientRect();return{x:r.x+owner.clientLeft,y:r.y+owner.clientTop,toJSON:()=>r.toJSON()};})():{x:0,y:0,toJSON:()=>({x:0,y:0})};
           const hit=doc.elementFromPoint(box.x+${point.x},box.y+${point.y});
           if(hit!==frame)return{covered:{target:${JSON.stringify(target)},point:${JSON.stringify(point)},frame:box.toJSON(),hit:hit?.outerHTML.slice(0,600),viewport:[doc.defaultView.innerWidth,doc.defaultView.innerHeight]}};
           const ownerHit=owner&&document.elementFromPoint(outer.x+box.x+${point.x},outer.y+box.y+${point.y});

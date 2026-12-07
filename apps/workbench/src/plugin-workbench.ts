@@ -180,11 +180,6 @@ export function pluginSettingsStyles(packs: readonly BuiltinPluginWorkbenchPack[
   return packs.map((pack) => pack.settingsStylesheet ?? "").join("");
 }
 
-/** Every plugin's settings script, for a settings page the shell draws as a whole page of its own. */
-export function pluginSettingsClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  return packs.map((pack) => pack.settingsClient ?? "").join("");
-}
-
 /**
  * The page clients of the plugins whose page the shell draws (`pageClient`, specs/page-client-lifecycle), in registration order,
  * as one script expression: an array of `[plugin, factory, manifest UUID]`. The shell's page script calls each and never names a plugin.
@@ -233,7 +228,6 @@ export function pluginWorkbenchClientBootstrap(packs: readonly BuiltinPluginWork
       // The page translates what the client draws with the words of the plugin it belongs to, never with another's.
       lines.push(`(${pack.clientFactory})({ mountPluginClient, projectId: () => state.project?.project_id || document.body.dataset.projectId || "", projectTitle: () => state.project?.display_name || "", api, route });`);
     }
-    if (pack.settingsClient) lines.push(pack.settingsClient);
     return lines;
   }).join("\n    ");
 }

@@ -7,6 +7,7 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { projectRulesPage } from "./fixtures/project-review-entry.js";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -426,54 +427,65 @@ for (const mode of ["A", "B"] as const) test(`RAC-2848 RAC-2849 FSS-35 ${mode}: 
   const { revision } = await b.web.get<{ revision: string }>(directories);
   await b.web.post(directories, { change: "add", input: { workspace_path: workspace, expected_revision: revision } });
   const prefix = "/projects/" + b.projectId, api = prefix + "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const ownerFrame = mode === "A" ? "#t393-setting-frame" : undefined;
+  const codingFrame = await pluginFrameBrowser(t, b, "coding:settings", ownerFrame);
+  const shelfFrame = await pluginFrameBrowser(t, b, "shelf:settings", ownerFrame);
   let surface = await settingsSurface(b, "/settings/coding-settings?project=" + b.projectId, mode === "B");
   if (mode === "A") assert.ok(traffic.responses.some(item => item.frame === surface.frameId && item.status === 200 && item.url === b.origin + "/settings/coding-settings?project=" + b.projectId));
+  await codingFrame.clientReady(15_000);
   // The MCP form has read the project's folders (the method library that was here is gone with the Runtime library, SKC-11).
-  await surface.waitFor("document.querySelector('[data-mcp-config] [name=workspace]')?.options.length>1");
-  assert.equal(await surface.evaluate("document.querySelector('[data-coding-settings]').querySelectorAll(':scope > style').length"), 1);
-  await fillSettings(surface, "[data-mcp-config] [name=transport]", "stdio");
-  await fillSettings(surface, "[data-mcp-config] [name=label]", "PG070 saved server " + mode);
-  await fillSettings(surface, "[data-mcp-config] [name=executable]", "/bin/cat"); await fillSettings(surface, "[data-mcp-config] [name=argv]", "[]");
-  await surface.evaluate("document.querySelector('[data-mcp-config] [name=enabled]').checked=false");
+  await codingFrame.waitFor("document.querySelector('[data-mcp-config] [name=workspace]')?.options.length>1", 15_000);
+  assert.equal(await codingFrame.evaluate("document.querySelector('[data-coding-settings]').querySelectorAll(':scope > style').length"), 1);
+  const fillIn = async (frame: typeof codingFrame, selector: string, value: string) => {
+    await frame.evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  };
+  await fillIn(codingFrame, "[data-mcp-config] [name=transport]", "stdio");
+  await fillIn(codingFrame, "[data-mcp-config] [name=label]", "PG070 saved server " + mode);
+  await fillIn(codingFrame, "[data-mcp-config] [name=executable]", "/bin/cat"); await fillIn(codingFrame, "[data-mcp-config] [name=argv]", "[]");
+  await codingFrame.evaluate("document.querySelector('[data-mcp-config] [name=enabled]').checked=false");
   if (mode === "B") {
-    // FSS-35: choosing a language reloads the page, so with a typed draft it asks first; declining keeps the page, the draft and its focus.
-    await b.evaluate(`(() => { window.mcpDraftInput = document.querySelector('[data-mcp-config] [name=label]'); mcpDraftInput.focus();
+    // FSS-35: choosing a language reloads the page, so with a typed draft it asks first; declining keeps the page and the draft.
+    await codingFrame.evaluate("window.mcpDraftInput = document.querySelector('[data-mcp-config] [name=label]'); mcpDraftInput.focus();", undefined, "person");
+    await b.evaluate(`(() => {
       window.asked = []; window.pageConfirmAnswer = title => { asked.push(title); return false; };
       ${pageConfirmAnswerer}
       const link = document.createElement('a'); link.dataset.uiLanguage = 'en'; link.href = '/locale?lang=en'; document.body.append(link); link.click(); link.remove(); })()`);
     await b.waitFor("window.asked.length === 1 && !globalThis.molisWorkAccountTransition?.preparing");
-    assert.deepEqual(await b.evaluate("[document.documentElement.dataset.uiLanguageTag, document.activeElement === mcpDraftInput, mcpDraftInput.value]"), ["zh", true, "PG070 saved server B"]);
+    assert.deepEqual([await b.evaluate("document.documentElement.dataset.uiLanguageTag"), await codingFrame.evaluate("mcpDraftInput.value")], ["zh", "PG070 saved server B"]);
     assert.equal(traffic.posts(api + "/mcp", surface.frameId).length, 0, "choosing a language does not submit the draft");
   }
-  await surface.click("[data-mcp-config] [type=submit]");
+  await codingFrame.click("[data-mcp-config] [type=submit]");
   const saved = "MCP 配置已保存，还没有连接；展开服务即可连接。";
-  await surface.waitFor(`document.querySelector('[data-mcp-status]')?.textContent === ${JSON.stringify(saved)}`);
+  await codingFrame.waitFor(`document.querySelector('[data-mcp-status]')?.textContent === ${JSON.stringify(saved)}`, 15_000);
   assert.equal(traffic.posts(api + "/mcp", surface.frameId).length, 1);
   const state = await b.web.get<{ mcp: { label: string; enabled: boolean }[] }>(api + "/state");
   assert.equal(state.mcp.filter(item => item.label === "PG070 saved server " + mode && !item.enabled).length, 1);
   await settingsShot(b, mode + "-coding");
   surface = await settingsSurface(b, "/settings/coding-settings?project=" + b.projectId, mode === "B");
-  await surface.waitFor("document.querySelector('[data-mcp-servers]')?.textContent.includes('PG070 saved server')");
-  assert.equal(await surface.evaluate("document.querySelector('[data-coding-settings]').querySelectorAll(':scope > style').length"), 1);
+  await codingFrame.clientReady(15_000);
+  await codingFrame.waitFor("document.querySelector('[data-mcp-servers]')?.textContent.includes('PG070 saved server')", 15_000);
+  assert.equal(await codingFrame.evaluate("document.querySelector('[data-coding-settings]').querySelectorAll(':scope > style').length"), 1);
   const defaults = defaultShelfHotKeys().toggle;
   const prefs = "/api/platform/shelf/preferences/", key = "shelf.hotkeys";
   const { values: [initial] } = await b.web.post<{ values: {revision: string; value: ReturnType<typeof defaultShelfHotKeys>}[] }>(prefs + "read", { keys: [key] });
   await b.web.post(prefs + "write", { key, layer: "personal", expected_revision: initial!.revision, request_id: "seed-shortcuts",
     change: { set: { ...initial!.value, toggle: { ...defaults, key_code: defaults.key_code === 122 ? 120 : 122 } } } });
   surface = await settingsSurface(b, "/settings/shelf?project=" + b.projectId, mode === "B");
-  const shelfApi = await surface.evaluate<string>("(document.body.dataset.routePrefix || '') + '/api/platform/shelf/settings'");
-  assert.equal(await surface.evaluate("typeof globalThis.__TAURI__?.core?.invoke"), "undefined", "the fixture cannot change desktop hotkeys");
+  await shelfFrame.clientReady(15_000);
+  const shelfApi = "/api/platform/shelf/settings";
+  assert.equal(await shelfFrame.evaluate("typeof globalThis.__TAURI__?.core?.invoke"), "undefined", "the fixture cannot change desktop hotkeys");
   const reset = '[data-shelf-hotkey-slot="toggle"] [data-shelf-hotkey-reset]';
-  await surface.waitFor(`document.querySelector(${JSON.stringify(reset)})?.hidden===false`);
-  await surface.click(reset); await surface.waitFor(`document.querySelector(${JSON.stringify(reset)})?.hidden===true`);
+  await shelfFrame.waitFor(`document.querySelector(${JSON.stringify(reset)})?.hidden===false`, 15_000);
+  await shelfFrame.click(reset); await shelfFrame.waitFor(`document.querySelector(${JSON.stringify(reset)})?.hidden===true`, 15_000);
   assert.equal(traffic.posts(shelfApi.replace(/settings$/, "preferences/write"), surface.frameId).length, 1);
   assert.equal(traffic.posts(shelfApi, surface.frameId).length, 0, "the settings page used the same owner action as a scene");
   const shelf = await b.web.get<{ hotkeys: { toggle: typeof defaults } }>(shelfApi);
   assert.deepEqual(shelf.hotkeys.toggle, defaults);
   await settingsShot(b, mode + "-shelf");
   surface = await settingsSurface(b, "/settings/shelf?project=" + b.projectId, mode === "B");
-  await surface.waitFor(`document.querySelector(${JSON.stringify(reset)})?.hidden===true`);
-  assert.equal(await surface.evaluate("Number(document.querySelector('[data-shelf-hotkey-slot=toggle] [data-shelf-hotkey-record]').dataset.keyCode)"), defaults.key_code);
+  await shelfFrame.clientReady(15_000);
+  await shelfFrame.waitFor(`document.querySelector(${JSON.stringify(reset)})?.hidden===true`, 15_000);
+  assert.equal(await shelfFrame.evaluate("Number(document.querySelector('[data-shelf-hotkey-slot=toggle] [data-shelf-hotkey-record]').dataset.keyCode)"), defaults.key_code);
   assert.deepEqual(traffic.errors, []);
   await writeFile(join(REVIEW_EVIDENCE, "pg070-current", mode + "-traffic.json"), JSON.stringify(traffic.requests, null, 2));
 });

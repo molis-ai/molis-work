@@ -33,8 +33,51 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
     throw new ActionError("actions.input_invalid", "舞台挂载无效");
   const { contribution_id, surface, target_slot_id } = mount as Record<string, unknown>;
   const { localHost } = context;
-  const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
   const pluginId = typeof body.plugin_id === "string" ? body.plugin_id : undefined;
+  if (target_slot_id === "workbench.settings") {
+    const entry = pluginId === undefined ? undefined : (builtinPluginByManifestId(pluginId) ?? hostSurfaceByManifestId(pluginId));
+    const contribution = entry?.workbench?.contributions.find(item => item.descriptor.contribution_id === contribution_id
+      && item.descriptor.kind === "settings-page"
+      && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
+    if (!entry || !contribution) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+    const settingsView = (entry.manifest.ui.views ?? []).find(view => view.slot === "settings"
+      && (view.contribution_id ?? entry.manifest.plugin_uuid + "." + view.view_id) === contribution_id);
+    if (hostSurfaceByManifestId(pluginId!)) {
+      const shelf = localHost.shelf;
+      if (!shelf || shelf.manifest.plugin_uuid !== pluginId) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+      return {
+        view_id: settingsView?.view_id,
+        project_key: undefined,
+        install_id: shelf.record.install_id,
+        installation_generation: shelf.record.installation_generation,
+        project_id: null,
+        assertCurrent: () => {
+          if (localHost.lifecycle() !== "running" || !localHost.shelf?.installation(shelf.record.install_id)) {
+            throw new ActionError("actions.plugin_unavailable", "插件不可用");
+          }
+        },
+        embedded: [],
+      };
+    }
+    const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
+    const platform = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
+    const record = platform?.runtime.list().find(item => item.plugin_id === pluginId && item.state === "running");
+    if (!project || !platform || !record) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+    return {
+      view_id: settingsView?.view_id,
+      project_key: entry.project_plugin_id,
+      install_id: record.install_id,
+      installation_generation: record.installation_generation,
+      project_id: project.project_id,
+      assertCurrent: () => {
+        if (platform.runtime.get(record.install_id)?.installation_generation !== record.installation_generation) {
+          throw new ActionError("actions.provider_changed", "原设置页实例已变化，请重新读取");
+        }
+      },
+      embedded: [],
+    };
+  }
+  const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
   const platform = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
   const entry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId);
   const manifest = pluginId === undefined ? undefined : platform?.supervisor.manifest(pluginId);
@@ -157,15 +200,21 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       throw new ActionError("actions.input_invalid", "请选择插件");
     // A platform surface is in every project, so its page has no shown-list key.
     if (body.plugin_id === BUILDER_PLUGIN_ID) ensurePluginStudioPageActivation(serverOptions.homeDirectory, localHost);
-    const surface = hostSurfaceByManifestId(body.plugin_id);
-    const selected = await stagePageSelection(context, project, body);
     if (body.plugin_id === localHost.shelf?.manifest.plugin_uuid) await localHost.shelf.ready();
-    const key = selected?.project_key ?? (surface ? undefined : builtinPluginByManifestId(body.plugin_id)?.project_plugin_id);
+    const surface = hostSurfaceByManifestId(body.plugin_id);
+    const settingsMount = isRecord(body.mount) && body.mount.target_slot_id === "workbench.settings";
+    const preKey = surface ? undefined : builtinPluginByManifestId(body.plugin_id)?.project_plugin_id;
+    if (settingsMount && project) {
+      if (shown && preKey && !(await shown()).includes(preKey)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
+      await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project);
+    }
+    const selected = await stagePageSelection(context, project, body);
+    const key = selected?.project_key ?? preKey;
     const assertScope = async (readShown = shown) => {
       if (readShown && key && !(await readShown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     };
     await assertScope();
-    if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" }}, project);
+    if (project && !settingsMount) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" }}, project);
     await assertScope();
     sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
   } catch (error) {

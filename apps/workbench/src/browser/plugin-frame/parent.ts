@@ -43,6 +43,25 @@ import { barTakes, pageComposer } from "./composer-parent.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
 
+function hasShellSessionMeta(html: string): boolean {
+  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="molis-work-page-session"]') !== null;
+}
+
+/** Extract only this plugin's own embedded document from a shell page response, never shell credentials or sibling surfaces. */
+function extractOwnPluginDocument(shellHtml: string, surfaceId: string): string | null {
+  const parsed = new DOMParser().parseFromString(shellHtml, "text/html");
+  const escaped = CSS.escape(surfaceId);
+  const script = parsed.querySelector(`[data-work-surface="${escaped}"] > script[data-plugin-document]`)?.textContent;
+  if (script) {
+    try {
+      const decoded: unknown = JSON.parse(script);
+      if (typeof decoded === "string" && !hasShellSessionMeta(decoded)) return decoded;
+    } catch { return null; }
+  }
+  const srcdoc = parsed.querySelector(`iframe[data-plugin-frame="${escaped}"]`)?.getAttribute("srcdoc");
+  return typeof srcdoc === "string" && srcdoc.length > 0 && !hasShellSessionMeta(srcdoc) ? srcdoc : null;
+}
+
 function stored(prefix: string): FrameConfig["storage"] {
   const storage: FrameConfig["storage"] = { localStorage: {}, sessionStorage: {} };
   for (const area of ["localStorage", "sessionStorage"] as const) {
@@ -750,8 +769,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "read-page-fragment") {
       const id = message.id;
       if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
-      const allowedRoutes = [...(pack.fragmentRoutes ?? []), ...(pack.pageRoutes ?? [])];
-      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), allowedRoutes) : null;
+      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.fragmentRoutes) : null;
+      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      const target = fragmentTarget ?? pageTarget;
       if (!target) {
         if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
         return;
@@ -764,13 +784,36 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
           scope.assertCurrent(signal);
           const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
-          const text = await response.text();
+          const rawText = await response.text();
           let body: unknown = null;
-          if (!response.ok) { try { body = text ? JSON.parse(text) : null; } catch { body = null; } }
+          if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }
           await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
           scope.assertCurrent(signal);
+          let ok = response.ok;
+          let status = response.status;
+          let text = rawText;
+          if (pageTarget) {
+            if (response.ok) {
+              const extracted = extractOwnPluginDocument(rawText, pack.id);
+              if (extracted === null) {
+                ok = false;
+                status = 404;
+                text = "";
+                body = null;
+              } else {
+                text = extracted;
+              }
+            } else {
+              text = "";
+            }
+          } else if (hasShellSessionMeta(rawText)) {
+            ok = false;
+            status = 403;
+            text = "";
+            body = null;
+          }
           if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, result: { ok: response.ok, status: response.status, text, body } } satisfies FrameDown);
+            port.postMessage({ type: "page-fragment-result", id, result: { ok, status, text, body } } satisfies FrameDown);
           }
         } catch (error) {
           if (scope.alive && !controller.signal.aborted) {

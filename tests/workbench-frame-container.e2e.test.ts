@@ -164,7 +164,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   await child.evaluate(`document.querySelector('[data-feed-search]').value='no matching drag source';document.querySelector('[data-feed-search]').dispatchEvent(new Event('input',{bubbles:true}))`);
   await b.waitFor(`!document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-host-frame-drag="${item.item_id}"]')`);
   await child.evaluate("document.querySelector('[data-feed-search]').value='';document.querySelector('[data-feed-search]').dispatchEvent(new Event('input',{bubbles:true}))");
-  await child.waitFor(`document.querySelector('[data-frame-asset-id="${item.item_id}"]')`);
+  await child.waitFor(`document.querySelector('[data-frame-asset-id="${item.item_id}"]') && t403Reads.pending === 0`);
   await child.evaluate(`document.querySelector('[data-frame-asset-id="${item.item_id}"]').scrollIntoView({block:'center'})`); await sourceHandle();
   await child.evaluate(`(() => {const row=document.querySelector('[data-frame-asset-id="${item.item_id}"]'),list=row.closest('.mw-stage-tree');list.scrollTop=row.getBoundingClientRect().top-list.getBoundingClientRect().top<list.clientHeight/2?list.scrollHeight:0;})()`);
   await b.waitFor(`!document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-host-frame-drag="${item.item_id}"]')`);

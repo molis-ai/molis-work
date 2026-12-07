@@ -141,20 +141,7 @@ export function pageRefresh(context: RefreshContext) {
       if (res.ok) { text = res.text; break; }
     }
     if (text === null) throw new Error(globalThis.t.text("goals.page-refresh.update-failed"));
-    let parsed = new DOMParser().parseFromString(text, "text/html");
-    if (!parsed.querySelector("#molis-work-data")) {
-      let embedded = parsed.querySelector('iframe[data-plugin-frame="goals"]')?.getAttribute("srcdoc") ?? null;
-      if (!embedded) {
-        const script = parsed.querySelector('[data-work-surface="goals"] > script[data-plugin-document]')?.textContent;
-        if (script) {
-          try {
-            const decoded = JSON.parse(script) as unknown;
-            if (typeof decoded === "string") embedded = decoded;
-          } catch { /* unreadable embedded plugin document keeps outer parsed DOM */ }
-        }
-      }
-      if (embedded) parsed = new DOMParser().parseFromString(embedded, "text/html");
-    }
+    const parsed = new DOMParser().parseFromString(text, "text/html");
     return { parsed, collectionPath };
   };
 

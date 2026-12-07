@@ -1,6 +1,7 @@
 import { serveShellEvents } from "./attention-http.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { actionPermission } from "./permission-host.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
@@ -284,6 +285,18 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
       invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
       context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo) },
       bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
+      allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
+        if (callingProjectId !== options.projectId) return false;
+        const permits = actionPermission(() => localHost.permissions?.service);
+        return permits(
+          { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: options.projectId, audience: "plugin",
+            principal: { kind: "plugin", plugin_uuid: callingPluginUuid }, permissions: [] },
+          action,
+          { provider_id: owner.entry.manifest.plugin_uuid, kind: "plugin", plugin_id: owner.entry.manifest.plugin_uuid,
+            plugin_install_id: owner.install_id, title: owner.entry.manifest.name,
+            ...(owner.scope === "home" ? {} : { project_id: options.projectId }) },
+        );
+      },
       owner: async key => {
         const state = await ensureProjectPlugins(pluginPorts);
         const entry = stageEntryFor(state, key);

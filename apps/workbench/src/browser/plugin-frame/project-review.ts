@@ -22,10 +22,10 @@ function isOwnAction(action: unknown, pluginId: string): action is { capability_
 
 /**
  * Trusted Host mediation for a plugin's own project-approval decisions (`C-08`):
- * - Only runs while the frame is live, visible, and backed by a fresh user activation.
+ * - Only runs while the frame is live, visible, actively focused (`document.activeElement === frame`), and backed by a fresh user activation.
  * - Restricts `action.provider_id` strictly to `pluginId` (never another plugin or platform provider).
- * - Holds the server-issued `reference` opaquely on the parent side; the child receives only an opaque `reference_token`.
- * - Verifies `plugin-page-check` before submitting `/api/project-approvals/decide`.
+ * - Holds the server-issued `reference` opaquely on the parent side; the child receives only a single-use opaque `reference_token`.
+ * - Verifies `plugin-page-check` before submitting `/api/project-approvals/{request,decide}`.
  */
 export function pageProjectReview(
   port: MessagePort,
@@ -37,7 +37,7 @@ export function pageProjectReview(
   route: (path: string) => string,
   visible: () => boolean,
 ) {
-  const references = new Map<string, { reference: unknown; issuedAt: number }>();
+  const references = new Map<string, { reference: unknown }>();
   scope.own(() => references.clear());
   const reply = (id: number, result: UiPageFragmentResponse) => {
     if (scope.alive) port.postMessage({ type: "project-review-result", id, result } satisfies FrameDown);
@@ -45,16 +45,14 @@ export function pageProjectReview(
   const fail = (id: number, message: string, status = 0) => {
     if (scope.alive) port.postMessage({ type: "project-review-result", id, error: message, status } satisfies FrameDown);
   };
-  const isLiveVisible = () => scope.alive && root.isConnected && !frame.hidden && visible();
+  const isLiveFocused = () =>
+    scope.alive && root.isConnected && !frame.hidden && visible()
+    && document.activeElement === frame && Boolean(navigator.userActivation?.isActive);
 
   return async (message: ReviewMessage): Promise<void> => {
     const id = message.id;
     if (!Number.isSafeInteger(id) || id <= 0) return;
-    if (!isLiveVisible()) {
-      fail(id, "Forbidden", 403);
-      return;
-    }
-    if (message.type === "project-review-request" && !navigator.userActivation?.isActive) {
+    if (!isLiveFocused()) {
       fail(id, "Forbidden", 403);
       return;
     }
@@ -63,6 +61,10 @@ export function pageProjectReview(
         body: {}, scope, headers: { "x-molis-plugin-page": pageId },
       });
       scope.assertCurrent();
+      if (!isLiveFocused()) {
+        fail(id, "Forbidden", 403);
+        return;
+      }
       if (message.type === "project-review-request") {
         if (!isOwnAction(message.action, pluginId) || typeof message.request_id !== "string" || !message.request_id || message.request_id.length > 256
           || !message.draft || typeof message.draft !== "object" || Array.isArray(message.draft)) {
@@ -79,7 +81,7 @@ export function pageProjectReview(
         const parsed = await readResponse(response);
         if (parsed.ok && parsed.body && typeof parsed.body === "object" && "reference" in parsed.body) {
           const token = crypto.randomUUID();
-          references.set(token, { reference: (parsed.body as { reference: unknown }).reference, issuedAt: Date.now() });
+          references.set(token, { reference: (parsed.body as { reference: unknown }).reference });
           if (references.size > 64) {
             const oldest = references.keys().next().value;
             if (oldest !== undefined) references.delete(oldest);
@@ -98,10 +100,6 @@ export function pageProjectReview(
         fail(id, "Invalid review decision", 400);
         return;
       }
-      if (!navigator.userActivation?.isActive && Date.now() - held.issuedAt > 15_000) {
-        fail(id, "Forbidden", 403);
-        return;
-      }
       const response = await molisWorkRequest<Response>(route("/api/project-approvals/decide"), {
         method: "POST",
         as: "response",
@@ -109,7 +107,9 @@ export function pageProjectReview(
         body: { reference: held.reference, choice_id: message.choice_id, request_key: message.request_key },
       });
       scope.assertCurrent();
-      reply(id, await readResponse(response));
+      const decided = await readResponse(response);
+      if (decided.ok) references.delete(message.reference_token);
+      reply(id, decided);
     } catch (error) {
       if (!scope.alive) return;
       const err = error as { message?: string; status?: number };

@@ -908,7 +908,12 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   }
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
-    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected) {
+    const active = document.activeElement;
+    // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, assistant, side panel) when a deferred frame finishes mounting.
+    const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
+      || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
+        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], [data-assistant-island], [data-side-panel]"));
+    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell) {
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }

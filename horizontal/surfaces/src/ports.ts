@@ -93,7 +93,7 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
   subject: SurfaceSubjectReader;
   attention(): readonly AttentionSurfaceEntry[];
   relations(candidates: readonly PlacedObject[]): readonly SurfaceRelation[];
-  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string }): void;
+  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
 }
 
 export interface SurfaceCorrectPorts extends SurfaceCallPorts {

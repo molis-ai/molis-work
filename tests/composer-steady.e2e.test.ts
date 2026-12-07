@@ -202,21 +202,18 @@ test("VUX-16: the discussion's send stays at the composer's corner when the stat
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]')");
-  // Scheme C: the side opens from its switch and picks a view from the side-ear list (handled by click()).
+  // BLIND-25: project discussion docks natively inside the right rail (no legacy IM iframe).
   await click("[data-side-tab=\"discussion\"]");
-  const im = "document.querySelector('[data-side-body=\"discussion\"] iframe')?.contentDocument";
-  await waitFor(`${im}?.querySelector('[data-name-form] input')`, 30_000);
-  await evaluate(`(() => { const form = ${im}.querySelector('[data-name-form]'); form.querySelector('input').value = '读者'; form.requestSubmit(); })()`);
-  await waitFor(`${im}?.querySelector('[data-conversations]')?.hidden === false && ${im}.querySelector('#im-group-input')`, 30_000);
-  await waitFor(`${im}?.querySelector('[data-composer="group"] .im-send')?.getBoundingClientRect().width > 0 && ${im}.querySelector('#im-group-input')?.getBoundingClientRect().height > 0`);
-  await evaluate(`${im}.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))`);
+  await waitFor("document.querySelector('[data-side-body=\"discussion\"] [data-discussion-dock-form]')?.checkVisibility()", 30_000);
+  await waitFor("document.querySelector('[data-discussion-dock-send]')?.getBoundingClientRect().width > 0 && document.querySelector('[data-discussion-dock-input]')?.getBoundingClientRect().height > 0");
+  await evaluate("document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))");
   type Place = { send: number[]; field: number[]; form: number[]; outside: boolean };
-  const place = () => evaluate<Place>(`(() => { const doc = ${im}, form = doc.querySelector('[data-composer="group"]'), box = (node) => { const b = node.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); };
-    const f = form.getBoundingClientRect(), s = doc.querySelector('[data-composer="group"] .im-send').getBoundingClientRect();
-    return { send: box(doc.querySelector('[data-composer="group"] .im-send')), field: box(doc.querySelector('#im-group-input')), form: box(form), outside: s.right > f.right + 0.5 || s.bottom > f.bottom + 0.5 }; })()`);
+  const place = () => evaluate<Place>(`(() => { const form = document.querySelector('[data-discussion-dock-form]'), box = (node) => { const b = node.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); };
+    const f = form.getBoundingClientRect(), s = form.querySelector('[data-discussion-dock-send]').getBoundingClientRect();
+    return { send: box(form.querySelector('[data-discussion-dock-send]')), field: box(form.querySelector('[data-discussion-dock-input]')), form: box(form), outside: s.right > f.right + 0.5 || s.bottom > f.bottom + 0.5 }; })()`);
   const quiet = await place();
   // The status line speaks beside the send; the send does not move for it.
-  await evaluate(`(() => { const status = ${im}.querySelector('[data-compose-status="group"]'); status.textContent = '这条消息还没有发出去，网络恢复后会再试一次'; status.classList.add('is-error'); })()`);
+  await evaluate(`(() => { const status = document.querySelector('[data-discussion-dock-status]'); status.textContent = '这条消息还没有发出去，网络恢复后会再试一次'; status.classList.add('is-error'); })()`);
   const spoken = await place();
   assert.deepEqual([spoken.send, spoken.field, spoken.outside], [quiet.send, quiet.field, false], "a long status beside it does not move the field or the send, or push the send out");
 });

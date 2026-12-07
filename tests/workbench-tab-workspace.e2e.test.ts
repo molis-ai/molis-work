@@ -1,7 +1,7 @@
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { seedDemoGoals } from "./fixtures/demo-seed.js";
+import { randomUUID } from "node:crypto";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
@@ -167,7 +167,11 @@ test("RAC-2687 the real cross-project placement card opens the associated Goal's
   const target = await createProject(browser.web, "PR2 destination");
   await addProjectPlugin(browser.web, target.project_id, "goals");
 
-  await seedDemoGoals(target.database_path, target.project_id);
+  const { goal: targetGoal } = await browser.web.post<{ goal: { goal_id: string } }>(
+    `/projects/${target.project_id}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`,
+    { title: "CORE destination goal", outcome: "Cross-project placement target", idempotency_key: randomUUID() },
+  );
+  const targetGoalId = targetGoal.goal_id;
   const pages = openPagesStore(homeDirectory, projectId!);
   const page = pages.create({ title: "跨项目输入", body: { type: "doc", content: [] } });
   pages.close();
@@ -184,8 +188,8 @@ test("RAC-2687 the real cross-project placement card opens the associated Goal's
   await click('#pr2-placement-slot .placement-bar');
   await waitFor("Boolean(document.querySelector('.placement-panel [data-placement-action=attach]'))");
   await click('.placement-panel [data-placement-action=attach]');
-  await waitFor(`Boolean(document.querySelector('dialog.placement-dialog input[name=target][value="${target.project_id}|goal|CORE"]'))`);
-  await click(`dialog.placement-dialog input[name=target][value="${target.project_id}|goal|CORE"]`);
+  await waitFor(`Boolean(document.querySelector('dialog.placement-dialog input[name=target][value="${target.project_id}|goal|${targetGoalId}"]'))`);
+  await click(`dialog.placement-dialog input[name=target][value="${target.project_id}|goal|${targetGoalId}"]`);
   await click('dialog.placement-dialog [data-placement-confirm]');
   await waitFor("[...document.querySelectorAll('.placement-toast button')].some(b=>b.textContent==='打开 Goal')");
   await navigate(() => evaluate("[...document.querySelectorAll('.placement-toast button')].find(b=>b.textContent==='打开 Goal').click()"));
@@ -193,6 +197,6 @@ test("RAC-2687 the real cross-project placement card opens the associated Goal's
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.hidden===false");
   const saved = await evaluate<string>(`localStorage.getItem('molis-work-tab-workspace:'+${JSON.stringify(target.project_id)})`);
-  assert.ok(JSON.parse(saved).panes.some((pane: { tabs: Array<{ itemId?: string; view?: string }> }) => pane.tabs.some(tab => tab.itemId === "CORE" && tab.view === "work")));
+  assert.ok(JSON.parse(saved).panes.some((pane: { tabs: Array<{ itemId?: string; view?: string }> }) => pane.tabs.some(tab => tab.itemId === targetGoalId && tab.view === "work")));
   assert.doesNotMatch(saved, /"goalView"|"feedTask"/);
 });

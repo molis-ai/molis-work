@@ -24,7 +24,7 @@ export function createPositionViews(host: PositionHost) {
   const visible = (root: HTMLElement) => root.isConnected && !root.ownerDocument.hidden && !root.closest("[hidden]")
     && (!root.ownerDocument.defaultView?.frameElement || !root.ownerDocument.defaultView.frameElement.closest("[hidden]"));
   const mounts = new Set<ReturnType<typeof mount>>();
-  let discussionObjects: ReturnType<typeof mountDiscussionObjects> | undefined;
+  const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
   function mount(root: HTMLElement, read: ReadPosition, options: PositionOptions) {
     const { source, group = 0 } = options, doc = root.ownerDocument;
     const onShow = () => root.isConnected && visible(options.visibilityRoot ?? root);
@@ -103,11 +103,13 @@ export function createPositionViews(host: PositionHost) {
     if (!options.batched) mounts.add(entry);
     return entry;
   }
-  function discussion(frame: HTMLIFrameElement, api: Parameters<typeof mountDiscussionObjects>[1]) {
-    discussionObjects?.clear();
-    discussionObjects = mountDiscussionObjects(frame, api, mount, visible);
-    return discussionObjects.bridge;
+  function discussion(container: HTMLElement, api: Parameters<typeof mountDiscussionObjects>[1]) {
+    const previous = discussionObjects.get(container);
+    previous?.clear();
+    const mounted = mountDiscussionObjects(container, api, mount, visible);
+    discussionObjects.set(container, mounted);
+    return mounted.bridge;
   }
-  const invalidate = () => { for (const entry of mounts) entry.invalidate(); discussionObjects?.invalidate(); };
+  const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
   return { mount, invalidate, discussion };
 }

@@ -467,7 +467,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   const select = await chooseEnglishInSettings(t, b);
   for (const locale of ["en", "zh"] as const) {
     if (locale === "zh") await select("zh");
-    await b.waitFor(`document.documentElement.lang === '${locale === "en" ? "en" : "zh-CN"}'`, 25000);
+    await b.waitFor(`document.documentElement?.lang === '${locale === "en" ? "en" : "zh-CN"}'`, 25000);
     await openCapabilities(locale === "en" ? "Edit" : "修改");
     // B27-AC01: a switch's name is its row's action title and stays exactly as declared; the switch role carries whether it is on.
     assert.deepEqual(await b.evaluate(effects), before.map(([checked], i) => [checked, (locale === "en" ? ["Read", "Edit"] : ["读取", "修改"])[i], titles[i]]));
@@ -487,7 +487,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[2]), "新建数据表"]);
   assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create@1/u);
   await select("en");
-  await b.waitFor(`document.documentElement.lang === 'en' && !!document.getElementById(${JSON.stringify(detail)})`, 25000);
+  await b.waitFor(`document.documentElement?.lang === 'en' && !!document.getElementById(${JSON.stringify(detail)})`, 25000);
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[3]), "Create data table"]);
   assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create@1/u, "the same declaration stays open");
   await go(library + "&q=" + encodeURIComponent("新建数据表"));

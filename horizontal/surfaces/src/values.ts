@@ -95,7 +95,10 @@ export async function readSurfaceValues(candidates: readonly ValueCandidate[], p
     } else if ("error" in result && actionErrorKind(result.error) === "forbidden") {
       for (const subject of input.subjects) answers.set(subjectKey(subject), { denied: true });
     } else {
-      ports.diagnostic?.("values_unavailable", { provider_id: action.provider.provider_id, ref: viewRef(action) });
+      const reason = "error" in result
+        ? (typeof (result.error as { code?: unknown })?.code === "string" ? String((result.error as { code: string }).code) : result.error instanceof Error ? result.error.name : "error")
+        : `invalid:${presentationValuesProblems(input, result.value).slice(0, 3).join(",")}`;
+      ports.diagnostic?.("values_unavailable", { provider_id: action.provider.provider_id, ref: viewRef(action), reason });
     }
   });
   return answers;

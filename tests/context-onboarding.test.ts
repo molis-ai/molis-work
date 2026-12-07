@@ -414,8 +414,10 @@ test('empty project is real, idempotent, and has no implicit root Goal',async t=
   const result=await adoptContextJourney(dir,id,{title:'从空白开始',blank:true},{...pagesPorts(dir)});assert.equal(result.phase,'complete');
   assert.equal(readProjectArrival(dir).projects[result.project_id]?.description??null,null,'a blank start has no introduction to show');
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.equal(catalog.listProjects()[0]!.display_name,'从空白开始');});
-  // There is no goal command in the new flow; inspect the actual project database.
-  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(join(dir,'projects',result.project_id,'molis-work.db'));try{const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();assert.ok(table);assert.equal((db.prepare('SELECT COUNT(*) AS n FROM goals').get() as {n:number}).n,0);}finally{db.close();}
+  // There is no goal command in the new flow; inspect the actual project database and Goals' partition store (Batch 113-4).
+  const {existsSync}=await import('node:fs');
+  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(join(dir,'projects',result.project_id,'molis-work.db'));try{const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();assert.equal(table,undefined,'project database no longer owns a goals table');}finally{db.close();}
+  assert.equal(existsSync(join(dir,'projects',result.project_id,'plugins','1bb0edb2-133e-4ec8-a8aa-f6461b1ba891','plugin.db')),false,'blank project creates no implicit Goals partition store or root Goal');
 });
 
 test('failed source read retains input and retry stages exactly one immutable snapshot',async t=>{

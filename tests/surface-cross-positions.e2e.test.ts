@@ -17,7 +17,6 @@ import { openLook } from "./fixtures/attention-ways.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
-const imFrame = '[data-side-body="discussion"] iframe';
 const visible = (selector: string) => '!!document.querySelector(' + JSON.stringify(selector) + ')?.checkVisibility()';
 const quoted = (value: string) => JSON.stringify(value);
 
@@ -241,50 +240,47 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
   const { goal } = await b.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title, outcome: "Same object's actual outcome", idempotency_key: randomUUID() });
   await b.waitFor("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]')");
-  // Scheme C: the side opens from its switch and picks a view from the side-ear list (handled by click()).
-  // The discussion is a same-origin frame: its controls are pressed with the frame fixture's click, which measures the target again
-  // right before pressing (a name chip still loading its live data can move between a measure and a press).
-  const im = await pluginFrameBrowser(t, b, undefined, undefined, imFrame);
+  // BLIND-25: project discussion renders natively inside the right-rail dock ([data-discussion-dock]).
   await b.click('[data-side-tab="discussion"]');
-  const frame = `document.querySelector(${quoted(imFrame)})`, doc = `${frame}?.contentDocument`, query = (selector: string) => `${doc}?.querySelector(${quoted(selector)})`;
-  const identity = query("[data-name-form]");
-  await b.waitFor(`${identity}?.querySelector('input')`, 25_000);
-  await b.evaluate(`(() => { const form = ${identity}; form.querySelector('input').value = 'Discussion tester'; form.requestSubmit(); })()`);
-  const composer = '[data-composer="group"]';
-  await im.click(composer + ' [data-im-add-object]');
-  await b.waitFor(`${query('[data-dialog] input[type="search"]')}?.matches(':focus')`);
+  const dock = '[data-discussion-dock]', query = (selector: string) => `document.querySelector(${quoted(selector)})`;
+  await b.waitFor(`!${query('[data-discussion-dock-name-gate]')}.hidden && ${query('[data-discussion-dock-name-form] input')}`, 25_000);
+  await b.evaluate(`(() => { const form = ${query('[data-discussion-dock-name-form]')}; form.querySelector('input').value = 'Discussion tester'; form.requestSubmit(); })()`);
+  await b.waitFor(`${query('[data-discussion-dock-name-gate]')}.hidden`, 15_000);
+  const composer = dock + ' [data-discussion-dock-form]';
+  await b.click(composer + ' [data-im-add-object]');
+  await b.waitFor(`${query('[data-discussion-object-query]')}?.matches(':focus')`);
   await b.command("Input.insertText", { text: title }, b.sessionId);
-  await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(title)})`);
-  await im.click('[data-im-object-choices] button');
-  assert.equal(await b.evaluate(`${query('#im-group-input')}.value`), "");
+  await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(title)})`, 20_000);
+  await b.click('[data-im-object-choices] button');
+  assert.equal(await b.evaluate(`${query('[data-discussion-dock-input]')}.value`), "");
   assert.match(await b.evaluate<string>(`${query(composer + ' [data-im-draft-objects]')}.textContent`), new RegExp(title, "u"));
-  await im.click(composer + ' [type="submit"]');
-  const card = '[data-im-object-part="message"] [data-home-subject-id="' + goal.goal_id + '"]';
+  await b.click(composer + ' [type="submit"]');
+  const card = dock + ' [data-im-object-part="message"] [data-home-subject-id="' + goal.goal_id + '"]';
   await b.waitFor(`${query(card)}?.innerText.includes(${quoted(title)})`, 20_000);
   assert.equal(await b.evaluate(`${query(composer + ' [data-im-draft-objects]')}.textContent`), "");
   await b.evaluate(`${query(card)}.scrollIntoView({block:'center'})`);
   const message = await b.evaluate<string>(`${query(card)}.closest('[data-message]').dataset.message`);
-  const quote = '[data-message="' + message + '"] [data-action="quote"]';
-  const hover = await b.evaluate<{ x: number; y: number }>(`(() => { const outer = ${frame}.getBoundingClientRect(), row = ${query(card)}.closest('[data-message]').getBoundingClientRect();
-    return { x: outer.left + row.x + row.width / 2, y: outer.top + row.y + row.height / 2 }; })()`);
+  const quote = dock + ' [data-message="' + message + '"] [data-action="quote"]';
+  const hover = await b.evaluate<{ x: number; y: number }>(`(() => { const row = ${query(card)}.closest('[data-message]').getBoundingClientRect();
+    return { x: row.x + row.width / 2, y: row.y + row.height / 2 }; })()`);
   await b.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...hover }, b.sessionId);
   await b.waitFor(`getComputedStyle(${query(quote)}.parentElement).pointerEvents !== 'none'`);
-  await im.click(quote);
-  await b.waitFor(`${query('#im-group-input')}?.matches(':focus') && !${query('[data-quote="group"]')}.hidden`);
+  await b.click(quote);
+  await b.waitFor(`${query('[data-discussion-dock-input]')}?.matches(':focus') && !${query('[data-discussion-dock-quote]')}.hidden`);
   await b.command("Input.insertText", { text: "Discuss this reference" }, b.sessionId);
-  await im.click(composer + ' [type="submit"]');
-  const quotedObject = '[data-im-object-part="quote"] [data-home-subject-id="' + goal.goal_id + '"]';
+  await b.click(composer + ' [type="submit"]');
+  const quotedObject = dock + ' [data-im-object-part="quote"] [data-home-subject-id="' + goal.goal_id + '"]';
   await b.waitFor(`${query(quotedObject)}?.innerText.includes(${quoted(title)})`, 15_000);
   const menu = quotedObject + " .mw-presentation__more summary", chip = quotedObject + " .mw-presentation--chip";
   const choose = async (label: string) => {
     await b.evaluate(`${query(menu)}.scrollIntoView({block: "center"})`);
-    await im.click(menu);
+    await b.click(menu);
     const options = quotedObject + ' [role="menuitem"]';
-    await b.evaluate(`[...${doc}.querySelectorAll(${quoted(options)})].find(item => item.textContent.trim() === ${quoted(label)}).dataset.testPreference = ""`);
-    await im.click("[data-test-preference]");
+    await b.evaluate(`[...document.querySelectorAll(${quoted(options)})].find(item => item.textContent.trim() === ${quoted(label)}).dataset.testPreference = ""`);
+    await b.click("[data-test-preference]");
   };
   const quoteId = await b.evaluate<string>(`${query(quotedObject)}.closest('[data-message]').dataset.message`);
-  const reveal = (id: string) => b.evaluate(`${query('[data-message="' + id + '"]')}.scrollIntoView({block: "center"})`);
+  const reveal = (id: string) => b.evaluate(`${query(dock + ' [data-message="' + id + '"]')}.scrollIntoView({block: "center"})`);
   await choose("改成名字片");
   await b.waitFor(`!!${query(chip)}`);
   await reveal(message);
@@ -305,7 +301,7 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   await choose("恢复默认显示");
   try { await b.waitFor(`!!${query(quotedObject + " .mw-presentation--card")}`, 4000); }
   catch (cause) {
-    const state = await b.evaluate(`({ focus: ${doc}.activeElement?.outerHTML.slice(0, 200), row: ${query(quotedObject)}?.innerText, toast: document.querySelector('[data-toast]').textContent })`);
+    const state = await b.evaluate(`({ focus: document.activeElement?.outerHTML.slice(0, 200), row: ${query(quotedObject)}?.innerText, toast: document.querySelector('[data-toast]').textContent })`);
     throw new Error(JSON.stringify({ decisions: [...decisions.values()], state }), { cause });
   }
   await reveal(message);
@@ -318,17 +314,17 @@ test("IUI-02 IUI-03 IUI-06 IUI-21 IUI-26: discussion picks and quotes a Goal and
   const pageTitle = "Live Pages reference for the browser", pageBody = "Private body appears only in the original editor";
   const { document } = await b.web.post<{ document: { id: string } }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages",
     { title: pageTitle, markdown: pageBody });
-  await im.click(composer + ' [data-im-add-object]');
-  await b.waitFor(`${query('[data-dialog] input[type="search"]')}?.matches(':focus')`);
+  await b.click(composer + ' [data-im-add-object]');
+  await b.waitFor(`${query('[data-discussion-object-query]')}?.matches(':focus')`);
   await b.command("Input.insertText", { text: pageTitle }, b.sessionId);
   await b.waitFor(`${query('[data-im-object-choices] button')}?.textContent.includes(${quoted(pageTitle)})`);
-  await im.click('[data-im-object-choices] button');
-  await im.click(composer + ' [type="submit"]');
-  const pageChip = '[data-im-object-part="message"] [data-home-subject-id="' + document.id + '"]';
+  await b.click('[data-im-object-choices] button');
+  await b.click(composer + ' [type="submit"]');
+  const pageChip = dock + ' [data-im-object-part="message"] [data-home-subject-id="' + document.id + '"]';
   await b.waitFor(`${query(pageChip)}?.innerText.includes(${quoted(pageTitle)})`, 15_000);
   assert.doesNotMatch(await b.evaluate<string>(`${query(pageChip)}.innerText`), new RegExp(pageBody, "u"));
   assert.equal(await b.evaluate(`${query(pageChip)}.querySelectorAll("[data-presentation-action]").length`), 6);
-  await im.click(pageChip + ' [data-presentation-action$=":open"]');
+  await b.click(pageChip + ' [data-presentation-action$=":open"]');
   await b.waitFor(`[...document.querySelectorAll('[data-tab-id]')].some(tab => tab.dataset.itemId === ${quoted(document.id)})`);
 });
 

@@ -336,7 +336,7 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   await browser.evaluate(`document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 20 }))`);
   await browser.waitFor("document.querySelector('[data-tab-menu-action=to-side]')?.checkVisibility()", 10_000);
   await browser.click("[data-tab-menu-action=to-side]");
-  await browser.waitFor(`document.querySelector('#side-panel iframe[data-pane-owner="side"]')?.contentDocument?.readyState === 'complete'`, 20_000);
+  await browser.waitFor(`(() => { const frame = document.querySelector('#side-panel iframe[data-pane-owner="side"]'); return frame?.contentDocument?.readyState === 'complete' && frame.contentWindow?.location?.href !== 'about:blank' && frame.contentWindow?.location?.origin === location.origin; })()`, 20_000);
   /** Runs in the side pane frame's own document (a world of its own there, so the message's source is that pane's window). */
   const inPane = async (expression: string) => {
     const object = await browser.command<{ result: { objectId?: string } }>("Runtime.evaluate", { expression: `document.querySelector('#side-panel iframe[data-pane-owner="side"]')` }, browser.sessionId);

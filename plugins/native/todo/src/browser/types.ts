@@ -5,7 +5,7 @@ export type { UiClientTranslate as Translate } from "@molis-ai/molis-work-contra
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type TodoClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh">;
+  "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh" | "onOpenRecord">;
 
 /** One request to the Todo routes; `path` is relative to the current plugin, or is a full `/api/…` path. */
 export type TodoRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;

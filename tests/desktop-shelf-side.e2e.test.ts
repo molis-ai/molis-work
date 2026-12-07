@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { markNativeWindow } from "./fixtures/native-window.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // W2'-3 (specs/context-program §21.6, specs/context-program/side-shelf.md §6): the desktop's Shelf entries after Shelf moved into the side panel.
 // The page runs the shell's real bootstrap (`NATIVE_DESKTOP_BOOTSTRAP_SCRIPT`, inlined in every page) against a stand-in Tauri
@@ -54,6 +55,7 @@ test("ONB-22: a late Shelf settings reply cannot rebind an older desktop shortcu
     change: { set: { ...hotkeys, toggle: { ...hotkeys.toggle, key_code: initialCode } } } });
   await command("Page.addScriptToEvaluateOnNewDocument", { source: BRIDGE }, sessionId);
   await markNativeWindow(command, sessionId);
+  const shelfSettings = await pluginFrameBrowser(t, b, "shelf:settings");
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
   const calls = "window.__invokes.filter(e=>e.command==='shelf_sync_device_preferences')";
   const boundCode = calls + ".at(-1)?.args.settings?.hotkeys.toggle.key_code";
@@ -63,7 +65,7 @@ test("ONB-22: a late Shelf settings reply cannot rebind an older desktop shortcu
   await waitFor("document.querySelector(" + JSON.stringify(entry) + ")");
   await click(entry);
   const reset = "[data-shelf-hotkey-slot=toggle] [data-shelf-hotkey-reset]";
-  await waitFor("document.querySelector(" + JSON.stringify(reset) + ")?.hidden===false");
+  await shelfSettings.waitFor("document.querySelector(" + JSON.stringify(reset) + ")?.hidden===false", 20_000);
   // Only delay delivery to the settings page. Its request has already committed when the scene writes B.
   await evaluate(`(() => {
     const fetch = window.fetch;
@@ -75,7 +77,7 @@ test("ONB-22: a late Shelf settings reply cannot rebind an older desktop shortcu
       return response;
     };
   })()`);
-  await click(reset);
+  await shelfSettings.click(reset);
   await waitFor("typeof window.releaseFirstSave==='function'");
   const {values: [current]} = await web.post<{values: {revision: string; value: Keys}[]}>(api + "/preferences/read", { keys: [key] });
   assert.ok(current);

@@ -117,7 +117,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   const ruleSwitch = part("default-switch"), ruleError = part("rule-error"), ruleStatus = part("rule-status");
   const reviewsDisclosure = part("reviews-disclosure"), reviewsBody = part("reviews-body");
   const ui = globalThis.t.text, text = (key, args) => ui("workbench.authorization." + key, args);
-  const who = value => value === "local:person" ? ui("workbench.common.label") : value;
+  const who = value => (value === "local:person" || value === "web-user") ? ui("workbench.common.label") : value;
   const word = value => typeof value === "string" ? value : globalThis.say.text(value);
   const titleOf = item => item.title_text ? word(item.title_text) : item.title;
   const lower = value => String(value || "").toLocaleLowerCase();
@@ -505,7 +505,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       for (const item of history.rows) {
         const li = el("li", "up-review-row");
         const main = el("div", "up-review-main");
-        main.append(el("strong", "", item.title), el("span", "up-grant-hint", [projectLabelOf(item.project_id), item.decision, who(item.person), date(item.at)].filter(Boolean).join(" · ")));
+        main.append(el("strong", "", item.title), el("span", "up-grant-hint", [projectLabelOf(item.project_id), item.decision, item.source || who(item.person), date(item.at)].filter(Boolean).join(" · ")));
         li.append(main);
         ul.append(li);
       }
@@ -631,7 +631,7 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-reviews-disclosure{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
 .up-reviews-summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:var(--type-control-size,13px);color:var(--muted);list-style:none}
 .up-reviews-summary::-webkit-details-marker{display:none}
-.up-reviews-summary svg{width:14px;height:14px;transition:transform var(--motion-fast) var(--ease-out)}
+.up-reviews-summary svg{width:14px;height:14px;transition:transform var(--dur-hover) var(--ease-out)}
 .up-reviews-disclosure[open] .up-reviews-summary svg{transform:rotate(90deg)}
 .up-reviews-body{margin-top:10px}
 .up-reviews-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--paper)}

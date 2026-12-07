@@ -174,13 +174,31 @@ test("VUX-18 UIC-15: an added file has its own row while it is read, keeps its f
   assert.equal(await sendDisabled(), false, "with every row read, the Send can go");
 
   // A new row grows in and the rows above make room; one let go of while it is read stays gone when its late answer arrives.
-  const grew = await evaluate<{ grows: boolean; aside: boolean }>(`(() => {
+  const grew = await evaluate<{ grows: boolean; aside: boolean; before: number; top: number; settled: number }>(`(async () => {
+    const box = shotChip.closest('.mw-composer__box');
+    const previous = box.getAnimations({ subtree: true }).filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime));
+    await Promise.allSettled(previous.map(animation => animation.finished));
+    const before = shotChip.getBoundingClientRect().top;
     const data = new DataTransfer(); data.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'late.png', { type: 'image/png' }));
-    document.querySelector('[data-assistant-composer] .mw-composer__box').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
-    const row = [...document.querySelectorAll(${JSON.stringify(ROWS)})].at(-1), easing = (node) => node.getAnimations().some((a) => a.id === 'mw-reflow');
-    return { grows: easing(row), aside: easing(shotChip) };
+    box.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+    const row = [...document.querySelectorAll(${JSON.stringify(ROWS)})].at(-1);
+    const easing = (node) => node.getAnimations().some((a) => a.id === 'mw-reflow');
+    const chipAnims = shotChip.getAnimations().filter((a) => a.id === 'mw-reflow');
+    const boxAnims = shotChip.parentElement.getAnimations().filter((a) => a.id === 'mw-reflow-box');
+    const top = shotChip.getBoundingClientRect().top;
+    [...boxAnims, ...chipAnims].forEach((a) => a.finish());
+    return {
+      grows: easing(row),
+      aside: chipAnims.length > 0 || boxAnims.length > 0,
+      before,
+      top,
+      settled: shotChip.getBoundingClientRect().top,
+    };
   })()`);
-  assert.deepEqual(grew, { grows: true, aside: true }, "a new row grows in and its neighbours move aside");
+  assert.equal(grew.grows, true, "a new row grows in: " + JSON.stringify(grew));
+  assert.equal(grew.aside, true, "its neighbours ease aside: " + JSON.stringify(grew));
+  assert.ok(Math.abs(grew.top - grew.before) < 2, "it starts where it was seen, so it does not jump: " + JSON.stringify(grew));
+  assert.ok(grew.settled < grew.before - 20, "and ends higher to make room: " + JSON.stringify(grew));
   await waitFor("uploads.names().includes('late.png')");
   const late = (await chips()).find((chip) => chip.text.includes("late.png"))!;
   assert.equal(late.state, "is-reading");

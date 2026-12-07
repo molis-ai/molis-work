@@ -12,7 +12,7 @@ import { WebSocket, type RawData } from "ws";
 
 
 import { createServer } from "node:http";
-import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
@@ -379,8 +379,9 @@ async function catalogFixture() {
       actor_id: "test-user",
       binding_scope: "session",
     });
-    // Goals and Feed actions honor the project's enabled plugins; these journeys use both, so the project has them.
-    for (const plugin_id of ["goals", "feed"]) if (!catalog.listProjectPlugins(created.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test-user" });
+    // Goals, Feed and Inbox actions honor the project's enabled plugins; these journeys use them, so the project enables and consents to them.
+    for (const plugin_id of ["goals", "feed", "inbox"]) if (!catalog.listProjectPlugins(created.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test-user" });
+    await recordShippedEnabledConsentAtHome(homeDirectory, created.project_id, catalog.listProjectPlugins(created.project_id));
     const project = catalog.getProject(created.project_id);
     return { homeDirectory, project };
   } finally {
@@ -691,21 +692,21 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /class="[^"]*plugin-rail immersive-plugin-strip"/);
     assert.match(desktop, /data-tab-workspace/);
     assert.match(desktop, /data-tab-panes/);
-    assert.match(desktop, /data-goal-canvas-shell[\s\S]*data-goal-frame-surface|data-tab-workspace[\s\S]*data-goal-frame-surface/);
-    assert.match(desktop, /data-goal-canvas-shell[^>]*data-board-view="list"/);
-    assert.match(desktop, /data-goal-stage-chrome[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
-    assert.match(desktop, /data-board-view-tab="list"[^>]*aria-label="列表"[^>]*>\s*<svg/);
-    assert.match(desktop, /data-board-view-tab="canvas"[^>]*aria-label="画布"[^>]*>\s*<svg/);
-    assert.match(desktop, /data-board-view-tab="kanban"[^>]*aria-label="看板"[^>]*>\s*<svg/);
-    assert.match(desktop, /href="#icon-rows"/);
-    assert.match(desktop, /href="#icon-network"/);
-    assert.match(desktop, /href="#icon-columns"/);
+    assert.match(goalsDoc, /data-goal-canvas-shell[\s\S]*data-goal-frame-surface/);
+    assert.match(goalsDoc, /data-goal-canvas-shell[^>]*data-board-view="list"/);
+    assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
+    assert.match(goalsDoc, /data-board-view-tab="list"[^>]*aria-label="列表"[^>]*>\s*<svg/);
+    assert.match(goalsDoc, /data-board-view-tab="canvas"[^>]*aria-label="画布"[^>]*>\s*<svg/);
+    assert.match(goalsDoc, /data-board-view-tab="kanban"[^>]*aria-label="看板"[^>]*>\s*<svg/);
+    assert.match(goalsDoc, /href="#icon-rows"/);
+    assert.match(goalsDoc, /href="#icon-network"/);
+    assert.match(goalsDoc, /href="#icon-columns"/);
     // Each view also carries its name; CSS shows it only for the view you are in (plugin-e2e-review §5.1), the icon stays first.
-    assert.match(desktop, /data-board-view-tab="list"[^>]*>\s*<svg[\s\S]*?<span class="goal-board-switch-label">列表<\/span><\/button>/);
+    assert.match(goalsDoc, /data-board-view-tab="list"[^>]*>\s*<svg[\s\S]*?<span class="goal-board-switch-label">列表<\/span><\/button>/);
     assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /\.goal-board-switch \{[^}]*right: 20px/);
-    assert.match(desktop, /data-goal-stage-list/);
+    assert.match(goalsDoc, /data-goal-stage-list/);
     assert.doesNotMatch(desktop.slice(0, desktop.indexOf("<style>")), /class="navigator-view-switch"/);
-    assert.match(desktop, /data-goal-frame-surface/);
+    assert.match(goalsDoc, /data-goal-frame-surface/);
     assert.doesNotMatch(desktop, /data-task-frame-surface|data-plugin-id="task"|openTaskForGoal/);
     assert.match(CLIENT_SCRIPT, /openWorkbenchSurface/);
     assert.match(desktop, /data-container-tabs/);
@@ -716,19 +717,18 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(CLIENT_SCRIPT, /navigationVersion: desktopNavigationStateVersion/);
     assert.match(CLIENT_SCRIPT, /const setDesktopWorkSurface = \(surface, persist = true, restoreScroll = true, intent = "open"\) =>/);
     assert.match(CLIENT_SCRIPT, /surfaceScroll: \{ \.\.\.desktopSurfaceScroll, \[activeDesktopSurface\]:/);
-    assert.match(GOALS_PAGE_SOURCE, /setWorkSurface\("goals", false, false\)/);
     assert.doesNotMatch(desktop, /pluginForSurface/, "a surface is its plugin's id; nothing turns one into the other (T-114)");
     assert.match(CLIENT_SCRIPT, /directoryPanelFor/);
     assert.match(CLIENT_SCRIPT, /let desktopDirectoryOrigin = null/);
     assert.match(CLIENT_SCRIPT, /ui\?\.navigationVersion === desktopNavigationStateVersion/);
     assert.match(CLIENT_SCRIPT, /setDesktopDirectory\(restoredDirectory, false, false\)/);
-    assert.match(GOALS_PAGE_SOURCE, /const directGoalRequested = .*localPathname\(\)/);
+    assert.match(GOALS_PAGE_SOURCE, /const directGoalRequested = root\.dataset\.directGoal === "true"/);
     assert.match(desktop, /data-directory-back/);
     assert.doesNotMatch(desktop, /class="desktop-project-context"/);
     assert.doesNotMatch(desktop, /class="project-decisions/);
-    assert.match(desktop, /data-goal-event-document/);
-    assert.match(desktop, /data-current-summary/);
-    assert.match(desktop, /data-event-timeline/);
+    assert.match(goalsDoc, /data-goal-event-document/);
+    assert.match(goalsDoc, /data-current-summary/);
+    assert.match(goalsDoc, /data-event-timeline/);
     assert.match(desktop, /data-global-search-dialog/);
   } finally {
     store.close();
@@ -1381,7 +1381,12 @@ test("the workbench client no longer carries the removed Feed start chain", () =
 test("Inbox Message save and promote survives a Web restart without duplicating its Goal", async () => {
   const fixture = await catalogFixture();
   const inboxCatalog = await openMolisWorkProjectCatalog({ homeDirectory: fixture.homeDirectory });
-  try { inboxCatalog.addProjectPlugin({ project_id: fixture.project.project_id, plugin_id: "inbox", actor_id: "test-user" }); }
+  try {
+    if (!inboxCatalog.listProjectPlugins(fixture.project.project_id).includes("inbox")) {
+      inboxCatalog.addProjectPlugin({ project_id: fixture.project.project_id, plugin_id: "inbox", actor_id: "test-user" });
+    }
+    await recordShippedEnabledConsentAtHome(fixture.homeDirectory, fixture.project.project_id, inboxCatalog.listProjectPlugins(fixture.project.project_id));
+  }
   finally { inboxCatalog.close(); }
   const itemId = "inbox-restart-test";
   addProjectFeedItem(fixture.project, itemId, { openInbox: true });

@@ -374,23 +374,13 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
   const separate = await write(f, other, "project", `${kind} 另一会话记忆保持独立`);
   const long = [await write(f, null, "project", `${kind} 长期项目记忆保留出处`), await write(f, null, "personal", `${kind} 长期个人记忆保留依据`)];
   const selected = new Set(original.map(one => one.memory_id)), base = protectedBase(target), models = f.requests.length;
-  const facts = () => inspectMemoryForgetting(f.home).decisions.filter(one => one.memories.some(ref => selected.has(ref.memory_id)));
+  const facts = () => inspectMemoryForgetting(fs.realpathSync(f.home)).decisions.filter(one => one.memories.some(ref => selected.has(ref.memory_id)));
   for (const item of original) assert.ok((await f.web.get<MemoryHistoryResponse>(base + `/items/${item.memory_id}/history`)).revisions.length,
     "the original records have real ledger history before clear");
   const j = await browserFor(t, f, registerChrome);
   if (kind === "coding") await openCoding(j, target); else await openAssistant(j, target.project, target);
   const deliveries = () => j.requests.filter(one => new URL(one.path, "http://local").pathname === base + "/clear" && one.method === "POST");
-  const openClear = async () => {
-    await j.page.click(active + " [data-memory-clear]"); await j.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-    assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /长期记忆.*无法撤销/);
-    assert.equal(deliveries().length, 0);
-  };
-  await openClear();
-  await j.page.click("dialog.memory-confirm button:not([data-memory-confirm-yes])"); await j.page.wait("!document.querySelector('dialog.memory-confirm')"); await ready(j.page);
-  assert.equal(deliveries().length, 0, "cancelling submits no apply and accepts no forgetting fact"); assert.deepEqual(facts(), []);
-  for (const item of original) assert.ok((await pageFor(f, target, item.scope as Scope)).items.some(one => one.memory_id === item.memory_id));
-
-  await openClear();
+  // D-16 (13aa21e745): [data-memory-clear] dispatches directly without a redundant confirmation modal.
   const sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home); let reached = false;
   // The real independent-facts directory sync succeeds, then its acknowledgement is lost. No SDK reply is stubbed.
   const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
@@ -402,7 +392,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
   });
   syncBuiltinESMExports();
   try {
-    await j.page.click("[data-memory-confirm-yes]");
+    await j.page.click(active + " [data-memory-clear]");
     await j.page.wait(`document.querySelector('${active} [data-memory-retry]') && !document.querySelector('${active} [data-memory-error]').hidden && document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('这次操作还没完成')`);
     assert.equal(reached, true, "the original Host call hit this Home's actual directory sync");
     assert.equal(deliveries().length, 1); assert.equal(typeof deliveries()[0]!.body?.operation_id, "string");
@@ -608,10 +598,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} real Run leav
   const only = await f.web.get<{ items: MemoryManagementItem[]; candidates: MemoryCandidate[] | null }>(base + "/overview?scope=project");
   assert.equal(only.items.length, 0); assert.deepEqual(only.candidates?.map(one => one.candidate_id), [toolCandidate]);
   const long = (await pageFor(f, null, "project")).items.find(one => one.memory_id === original!.memory_id)!; assert.ok(long);
-  await j.page.click(active + " [data-memory-clear]"); await j.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  assert.equal(j.requests.filter(one => one.path === base + "/clear" && one.method === "POST").length, 0);
-  assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /候选记忆.*无法撤销/);
-  await j.page.click("[data-memory-confirm-yes]");
+  await j.page.click(active + " [data-memory-clear]");
   await j.page.wait(`document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('本会话清理已完成')`); await ready(j.page);
   const result = await lastReply<MemorySessionClearResult>(j, base + "/clear"); assert.equal(result.status, 200); assert.equal(result.value.complete, true);
   assert.deepEqual(result.value.items, [{ kind: "memory-candidate", candidate_id: toolCandidate, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);

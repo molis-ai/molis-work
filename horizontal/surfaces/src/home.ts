@@ -92,7 +92,10 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
         return;
       }
     }
-    read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view) });
+    const reason = "error" in result
+      ? (typeof (result.error as { code?: unknown })?.code === "string" ? String((result.error as { code: string }).code) : result.error instanceof Error ? result.error.name : "error")
+      : `invalid:${presentationOverviewProblems(job.declaration, result.value).slice(0, 3).join(",") || "summary"}`;
+    read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view), reason });
   });
   return overviews;
 }

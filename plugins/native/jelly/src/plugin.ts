@@ -21,19 +21,19 @@ export function createJellyPlugin(): PluginDefinition {
       const readOnly = () => {
         throw new ActionError("actions.execution_failed", "Jelly 的读取不写入");
       };
-      const roll = async (check: () => void) => {
+      const roll = async (check: () => void, nowMs = Date.now()) => {
         const changed = await database.transaction(
           async () => check(),
           transaction => {
             // Only membership can change as the clock advances; the facts themselves did not change.
             const ids = () => transaction.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'event' ORDER BY row_id`).map(row => row.row_id);
             const before = ids();
-            rollJellySeriesOverview(transaction);
+            rollJellySeriesOverview(transaction, nowMs);
             const after = ids();
             return before.length !== after.length || before.some((id, index) => id !== after[index]);
           },
         );
-        armJellyWindow(database, due, true);
+        armJellyWindow(database, due, true, nowMs);
         if (changed) ui.invalidate({ topics: ["overview"] });
       };
       if (
@@ -67,7 +67,8 @@ export function createJellyPlugin(): PluginDefinition {
         actions: createJellyActionHandlers(stores, ui),
         onDue: async (entry, delivery) => {
           if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) {
-            await roll(delivery.beforeEffect);
+            const deliveredAt = entry.delivered_at ? Date.parse(entry.delivered_at) : Number.NaN;
+            await roll(delivery.beforeEffect, Number.isFinite(deliveredAt) ? deliveredAt : Date.now());
             return {};
           }
           return jellyDue({ get: database.get.bind(database), run: readOnly }, entry.entry_key, entry.due_at);

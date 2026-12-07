@@ -24,6 +24,8 @@ for (const service of ["asana", "gmail", "notion"]) test(`ASC-08 ASC-20 ASC-35: 
   const state = new URL(started.authorization_url).searchParams.get("state")!;
   const readSecret = (ref: string) => runWithMolisWorkHome(home.home, () => createFileSecretStore().get(ref));
   assert.ok(readSecret(`connector-authorization:${request.authorization_id}:presentation`));
+  // Flush the debounced observation batch before cancel so the work-record keys are deterministically present and proven untouched.
+  home.host.observation?.layer.flush();
   await cancel(home, request.authorization_id);
   assert.equal((await status(home, request.authorization_id)).status, "cancelled");
   assert.equal(readSecret(`connector-authorization:${request.authorization_id}:presentation`), null);

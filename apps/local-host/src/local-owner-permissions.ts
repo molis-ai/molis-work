@@ -2,14 +2,21 @@ import { ACCOUNT_PROVIDER_ID, ACCOUNT_PERMISSIONS } from "@molis-ai/molis-work-s
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CHARACTER_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-characters";
-import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./home-actions.js";
-import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_PROVIDER_ID } from "./connector-account-actions.js";
-import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
-import { connectorRecordActions } from "./connector-record-actions.js";
-import { WEB_SEARCH_MANAGE, webSearchActions } from "./web-search-actions.js";
+import {
+  CONNECTOR_ACCOUNT_PERMISSIONS,
+  CONNECTOR_MANAGEMENT_READ,
+  CONNECTOR_MANAGEMENT_WRITE,
+  CONNECTOR_PROVIDER_ID,
+  CONNECTOR_RECORDS_READ,
+  HOME_ACTION_PERMISSIONS,
+  HOME_PROVIDER_ID,
+  PLUGIN_INSTALL_PERMISSIONS,
+  PLUGIN_INSTALL_PROVIDER_ID,
+  WEB_SEARCH_MANAGE,
+  WEB_SEARCH_QUERY,
+} from "./local-provider-permissions.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
-import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";
 import { ASSISTANT_RULES_PROVIDER, ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "./assistant/assistant-rule-actions.js";
 import { assistantThreadActions } from "./assistant/assistant-thread-actions.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -61,7 +68,7 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [HOME_PROVIDER_ID, HOME_ACTION_PERMISSIONS],
     [ACCOUNT_PROVIDER_ID, ACCOUNT_PERMISSIONS],
     [APPEARANCE_PROVIDER_ID, [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION]],
-    [CONNECTOR_PROVIDER_ID, [...CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, ...connectorRecordActions.read.action.permissions, ...webSearchActions.query.action.permissions, WEB_SEARCH_MANAGE, KIT_READ_PERMISSION]],
+    [CONNECTOR_PROVIDER_ID, [...CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION, WEB_SEARCH_QUERY, WEB_SEARCH_MANAGE, KIT_READ_PERMISSION]],
     [PLUGIN_CONSENT_PROVIDER_ID, PLUGIN_CONSENT_PERMISSIONS],
     // Importing Skills is installing the package the import makes: the same provider, the person's own (batch 08, 08-8).
     // Writing a Skill of one's own is the same: the package of own Skills is installed here (batch 41).
@@ -120,26 +127,8 @@ export function localOwnerPermissionsOver(providerId: string, asked: readonly st
 /**
  * Every permission the person may carry on a call bound for them: the cap a route narrows further. Holding one here reaches no
  * Host-registered action by itself; which provider it is held over is `localOwnerPermissionsOver`'s to say.
- *
- * Hydrated lazily on first read so importing a module in the `home-actions` / `connector-*` cycle before this file finishes
- * never triggers a TDZ `ReferenceError` on circular provider constants.
  */
-const localOwnerPermissionsBacking: string[] = [];
-let localOwnerPermissionsHydrated = false;
-function hydrateLocalOwnerPermissions(): readonly string[] {
-  if (!localOwnerPermissionsHydrated) {
-    localOwnerPermissionsHydrated = true;
-    providers ??= ownerProviders();
-    localOwnerPermissionsBacking.push(...new Set([
-      ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION,
-      ...[...providers].flatMap(([provider, held]) => provider === MATERIALS_PROVIDER_ID ? [] : held),
-    ]));
-  }
-  return localOwnerPermissionsBacking;
-}
-export const LOCAL_OWNER_PERMISSIONS: readonly string[] = new Proxy(localOwnerPermissionsBacking, {
-  get(target, property, receiver) { hydrateLocalOwnerPermissions(); return Reflect.get(target, property, receiver); },
-  has(target, property) { hydrateLocalOwnerPermissions(); return Reflect.has(target, property); },
-  ownKeys(target) { hydrateLocalOwnerPermissions(); return Reflect.ownKeys(target); },
-  getOwnPropertyDescriptor(target, property) { hydrateLocalOwnerPermissions(); return Reflect.getOwnPropertyDescriptor(target, property); },
-});
+export const LOCAL_OWNER_PERMISSIONS: readonly string[] = [...new Set([
+  ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION,
+  ...[...ownerProviders()].flatMap(([provider, held]) => provider === MATERIALS_PROVIDER_ID ? [] : held),
+])];

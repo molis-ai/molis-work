@@ -18,8 +18,8 @@ export type ManagedConnectorView = (ConnectorConnectionView & { revision: string
 
 const managementErrors = defineErrorCodes("connector.management", { authorization_unknown: "not_found" });
 
-export const CONNECTOR_MANAGEMENT_READ = "connectors:management:read";
-export const CONNECTOR_MANAGEMENT_WRITE = "connectors:management:write";
+import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./local-provider-permissions.js";
+export { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE };
 const serviceFilter = { type: "object", properties: { service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } } };
 const authorizationInput = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] };
 const output = { type: "object" };

@@ -1,4 +1,5 @@
-import { CONNECTOR_PROVIDER_ID, type ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { type ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_PROVIDER_ID } from "./local-provider-permissions.js";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { connectorAccountControl } from "./connector-oauth-targets.js";
 import type { ActionClient, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -42,7 +43,7 @@ export const connectorAccountActions = {
       required: ["connection_id", "service_id", "login"] },
   } } as ActionDefinition<{ connection_id: string }, ConnectorAccount>,
 };
-export const CONNECTOR_ACCOUNT_PERMISSIONS = ["connectors:account:read"];
+export { CONNECTOR_ACCOUNT_PERMISSIONS };
 
 const accountErrors = defineErrorCodes("connector.account", {
   unknown: "invalid", disconnected: "invalid", needs_auth: "invalid", configuration: "invalid", unavailable: "invalid",

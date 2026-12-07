@@ -224,9 +224,13 @@ test("S-27 assistantConnectionCheckers authorize and read use O(1) discoverOne w
 
   let discoverCalls = 0, inspectActionsCalls = 0;
   const origDiscover = ActionService.prototype.discover;
+  const origDiscoverAsync = ActionService.prototype.discoverAsync;
   const origInspectActions = LocalHost.prototype.inspectActions;
   t.mock.method(ActionService.prototype, "discover", function (this: ActionService, ...args: Parameters<ActionService["discover"]>) {
     discoverCalls++; return origDiscover.apply(this, args);
+  });
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<ActionService["discoverAsync"]>) {
+    discoverCalls++; return origDiscoverAsync.apply(this, args);
   });
   t.mock.method(LocalHost.prototype, "inspectActions", function (this: LocalHost<unknown>, ...args: Parameters<LocalHost<unknown>["inspectActions"]>) {
     inspectActionsCalls++; return origInspectActions.apply(this, args);

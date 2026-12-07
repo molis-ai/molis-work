@@ -32,7 +32,7 @@ export type LocalWebEntry = Pick<ActionCallContext, "original_file"> & { readonl
 export function localPersonCaller(reference: LocalHostProjectReference | undefined, permissions: readonly string[], signal?: AbortSignal,
   originalFile?: ActionCallContext["original_file"]): ActionCallContext {
   const locale = activeLocale();
-  return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions, signal,
+  return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal,
     ...(locale ? { locale } : {}), ...(originalFile ? { original_file: originalFile } : {}),
     ...(inLanguagePreview() ? { allowed_effects: READ_ONLY_EFFECTS } : {}) };
 }

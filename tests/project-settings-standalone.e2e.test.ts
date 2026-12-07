@@ -276,7 +276,8 @@ test("work planning is in neither project settings nor the Goal list (batch 41-2
   assert.equal((await fetch(origin + prefix + "/settings/planning")).status, 404);
 });
 
-test("project settings preserve edits on failed saves and retain guidance and approval rule changes", { timeout: 60_000 }, async t => {
+// Walks guidance + rules save/failure/reload cycles over the full demo workbench: ~32 s on Mac, ~64 s on Linux CI.
+test("project settings preserve edits on failed saves and retain guidance and approval rule changes", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
   const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor, reloadPage, goals } = browser;

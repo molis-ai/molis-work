@@ -378,7 +378,8 @@ test("SSC-23 A3 N4 the delete dialog opens the choice again under a new key afte
 
 // Global settings open over the named project's workbench (specs/artifact-positioning S6): moving between categories,
 // into the planning editor and out again stays on that page, and closing settings is back at the work.
-test("global settings retain project context through sections, planning cancel and return", {timeout:60_000}, async t=>{
+// Two full workbench + Goals iframe loops (browser + desktop): ~38 s on Mac, ~75 s on Linux CI.
+test("global settings retain project context through sections, planning cancel and return", {timeout:120_000}, async t=>{
   const b=await openGoalBrowser(t,true);if(!b)return;
   const {origin,projectId,sessionId,command,evaluate,click,openGoalFrame,navigate,waitFor,goals}=b;
   const shown=(selector:string)=>waitFor(`!!document.querySelector('[data-work-surface=settings] ${selector}')`,15_000);

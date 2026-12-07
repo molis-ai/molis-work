@@ -140,7 +140,10 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   };
 
   let grants = [], dirGrants = [], policy = null, selectedNarrow = null, removed = new Set();
-  let generation = 0, detailGeneration = 0, saving = false, reviewsLoaded = false;
+  let generation = 0, detailGeneration = 0, reviewsGeneration = 0, saving = false, reviewsLoaded = false;
+  const dirText = (key, args) => ui("workbench.settings-local-directories." + key, args);
+  const dirWhen = value => value ? ui("common.generated.formatted", { value: { kind: "date", at: value, style: "datetime-with-seconds" } }) : "";
+  const DIR_BY = { person: dirText("page"), agent: "Agent", workflow: dirText("workflow"), mcp: dirText("external-client-mcp"), background: dirText("background-scheduled-task") };
 
   const query = () => {
     const params = new URLSearchParams();
@@ -276,26 +279,56 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       const tpl = root.querySelector("template[data-authorization-group-template]");
       const section = tpl.content.firstElementChild.cloneNode(true);
       section.dataset.authorizationGroup = grp;
+      if (grp === "folders") {
+        section.classList.add("local-directory-settings");
+        section.dataset.localDirectorySettings = "";
+      }
       const heading = section.querySelector("h2");
-      if (heading) heading.textContent = text(titleKey);
+      if (heading) heading.textContent = grp === "folders" ? dirText("local-folders") : text(titleKey);
       const card = section.querySelector("div");
       if (card) card.classList.add("up-perm-card");
       for (const item of rows) {
-        const rowEl = el("div", "up-grant authorization-row");
+        const isDir = item.kind === "directory-grant";
+        const rowEl = el("div", isDir ? "up-grant authorization-row local-directory-grant" : "up-grant authorization-row");
         rowEl.dataset.authorizationRow = identity(item);
+        if (isDir) rowEl.dataset.grantId = item.id;
         if (item.status === "revoked") rowEl.setAttribute("data-revoked", "");
         if (item.uninstalled) rowEl.setAttribute("data-away", "");
         const tile = el("span", "up-grant-tile");
         tile.append(iconSvg(groupIconOf(grp)));
         const copy = el("span", "up-grant-copy");
-        const strong = el("strong", "", item.title);
-        if (item.uninstalled) strong.append(el("em", "up-away-tag", text("gone-tag")));
         const originKind = originKindOf(item);
         const originLabel = text("origin-" + originKind);
-        const hintEl = el("span", "up-grant-hint", item.status === "revoked" ? text("revoked") : item.hint);
-        const originInline = el("span", "up-origin-inline", " · " + originLabel);
-        hintEl.append(originInline);
-        copy.append(strong, hintEl);
+        if (isDir) {
+          const g = item.raw;
+          copy.append(el("code", "local-directory-root", g.root));
+          const changed = g.directory_status === "changed";
+          copy.append(el("p", changed ? "settings-form-error" : "up-grant-hint", changed
+            ? dirText("no-longer-valid-original-folder-could-not-be") : dirText("folder-verified")));
+          const scopeLine = (g.project_id ? dirText("project-named", { name: g.project_name }) : (g.every_space ? dirText("every-space") : dirText("personal-space")))
+            + (g.granted_at ? " · " + dirText("allowed-at", { at: dirWhen(g.granted_at) }) : "");
+          const hintEl = el("span", "up-grant-hint", scopeLine);
+          hintEl.append(el("span", "up-origin-inline", " · " + originLabel));
+          copy.append(hintEl);
+          copy.append(el("p", "up-grant-hint", g.read_count
+            ? dirText("reads-n", { n: g.read_count }) + (g.last_read_at ? " · " + dirText("last-at", { at: dirWhen(g.last_read_at) }) : "")
+            : dirText("not-read-yet")));
+          if (Array.isArray(g.reads) && g.reads.length) {
+            const details = el("details", "local-directory-reads");
+            details.append(el("summary", "", dirText("recent-reads")));
+            const reads = el("ul", "settings-list");
+            for (const read of g.reads) reads.append(el("li", "", dirWhen(read.at) + " · " + (DIR_BY[read.origin] || read.origin) + " · " + read.outcome));
+            details.append(reads);
+            copy.append(details);
+          }
+        } else {
+          const strong = el("strong", "", item.title);
+          if (item.uninstalled) strong.append(el("em", "up-away-tag", text("gone-tag")));
+          const hintEl = el("span", "up-grant-hint", item.status === "revoked" ? text("revoked") : item.hint);
+          const originInline = el("span", "up-origin-inline", " · " + originLabel);
+          hintEl.append(originInline);
+          copy.append(strong, hintEl);
+        }
         const originPill = el("span", "up-origin", originLabel);
         originPill.dataset.origin = originKind;
         const actions = el("div", "up-grant-actions");
@@ -304,8 +337,9 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
           actions.append(narrowBtn);
         }
         if (item.status !== "revoked" && item.changes.includes("revoke")) {
-          const actLabel = grp === "deny" ? text("unblock") : text("revoke");
+          const actLabel = grp === "deny" ? text("unblock") : isDir ? dirText("withdraw") : text("revoke");
           const actBtn = button(actLabel, () => { void revokeRow(item, actBtn); }, "secondary", "sm");
+          if (isDir) actBtn.setAttribute("aria-label", dirText("withdraw-named", { path: item.title }));
           actBtn.dataset.authorizationRevoke = "";
           actions.append(actBtn);
         }
@@ -495,9 +529,12 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   });
 
   async function loadReviews() {
+    const rgen = ++reviewsGeneration;
+    busy(reviewsBody, true);
     reviewsBody.replaceChildren(muted(text("loading")));
     try {
       const history = await request(query(), "/reviews");
+      if (rgen !== reviewsGeneration || !root.isConnected) return;
       reviewsLoaded = true;
       reviewsBody.replaceChildren();
       if (!history.rows?.length) { reviewsBody.append(muted(text("review-empty"))); return; }
@@ -512,10 +549,13 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       reviewsBody.append(ul);
       if (history.omitted) reviewsBody.append(muted(text("review-omitted", { count: history.omitted })));
     } catch (failure) {
+      if (rgen !== reviewsGeneration || !root.isConnected) return;
       reviewsBody.replaceChildren();
       const err = el("p", "settings-form-error", "", { role: "alert" });
       problem(err, failure);
       reviewsBody.append(err);
+    } finally {
+      if (rgen === reviewsGeneration) busy(reviewsBody, false);
     }
   }
 
@@ -529,6 +569,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     banner.hidden = true;
     busy(list, true);
     reviewsLoaded = false;
+    if (reviewsDisclosure?.open) void loadReviews();
     try {
       const params = query();
       if (owner.value) params.set("owner", owner.value);
@@ -558,7 +599,6 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       syncScopeUi();
       paintList();
       paintRules();
-      if (reviewsDisclosure?.open) void loadReviews();
     } finally {
       if (next === generation) busy(list, false);
     }
@@ -609,9 +649,13 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-grant:last-of-type{border-bottom:0}
 .up-grant[data-revoked]{opacity:.6}
 .up-grant-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
-.up-grant-copy{flex:1 1 200px;min-width:0;display:grid;gap:2px}
+.up-grant-copy{flex:1 1 200px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
 .up-grant-copy strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink);overflow-wrap:anywhere}
 .up-grant-hint{font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted);overflow-wrap:anywhere}
+.local-directory-settings .local-directory-root{overflow-wrap:anywhere;white-space:break-spaces}
+.local-directory-grant .up-grant-copy p{margin:0}
+.local-directory-reads{margin-top:4px;font-size:var(--type-note-size,12px);color:var(--muted)}
+.local-directory-reads summary{cursor:pointer}
 .up-away-tag{margin-inline-start:6px;padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-style:normal;font-size:var(--type-note-size,12px);font-weight:400}
 .up-origin{flex:none;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-size:var(--type-note-size,12px);white-space:nowrap}
 .up-origin-inline{display:none}

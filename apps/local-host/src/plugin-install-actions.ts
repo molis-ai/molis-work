@@ -1,7 +1,7 @@
 import { ActionError, bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_INSTALL_WRITE, PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-export { PLUGIN_INSTALL_PROVIDER_ID };
+import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
+export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -17,9 +17,7 @@ import type { SkillImportService } from "./skill-import.js";
 // or a plugin can neither start an install nor confirm one. The package is verified at the preview
 // and not trusted again after it: confirming takes only a preview the Host made for this person in this project.
 
-export const PLUGIN_INSTALL_READ = "plugin-install:read";
-export { PLUGIN_INSTALL_WRITE };
-export const PLUGIN_INSTALL_PERMISSIONS = [PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE];
+/** Plugin install permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 
 const metadata = { audiences: ["user"], subject_kinds: [] } as const;
 const text = { type: "string" } as const;

@@ -1,4 +1,4 @@
-import { draftReferenceActions, DRAFT_REFERENCE_PERMISSION, type DraftReferences } from "./contextual/draft-references.js";
+import { draftReferenceActions, type DraftReferences } from "./contextual/draft-references.js";
 import { resolveActionSubject, canonicalJsonText, compareCodeUnits, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { homeOfferActions, createHomeOfferHandlers, type HomeActionOffer } from "./home-offer-actions.js";
 import { callerDirectory, prepareSubjectOffers } from "./contextual/contextual-service.js";
@@ -13,7 +13,8 @@ import { ruleFunctionAction, ruleFunctionKey, ruleFunctionReference, type Functi
 import { withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 
-export const HOME_PROVIDER_ID = "system.home";
+import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
+export { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID };
 
 type HomeSubject = ActionSubject;
 interface HomeSubjectContext extends HomeSubject { content: string; revision: string; reader: ActionReference }
@@ -100,7 +101,7 @@ export const homeActions = {
   }, resultSchema, [...homeDockScene.permissions], homeDockScene, { cost: "metered" }),
   recommendations: define<Record<string, never>, HomeRecommendations>("home.recommendations.read", 1, "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
 };
-export const HOME_ACTION_PERMISSIONS = ["home:read", "home:write", "model:invoke", "functions:invoke", DRAFT_REFERENCE_PERMISSION] as const;
+/** All Home provider permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;
 
 const sameRule = (left: ActionSceneBinding | null, right: ActionSceneBinding) => !!left?.enabled && left.binding_id === right.binding_id

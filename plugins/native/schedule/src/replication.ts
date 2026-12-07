@@ -122,6 +122,6 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
 }
 
 export const scheduleTracking: PluginSyncCollectionDefinition["tracking"] = [
-   {table:"schedule_conversation_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}]},
+   {table:"schedule_conversation_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}],updateAny:[{changed:[...TASK_COLUMNS]}]},
    {table:"schedule_conversation_turns",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}]},
 ];

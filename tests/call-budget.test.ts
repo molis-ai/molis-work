@@ -76,10 +76,22 @@ async function callMeter(t: TestContext) {
     const directory = discover.apply(this, args);
     return counts ? rows("actionDirectoryRows", directory) : directory;
   });
+  const discoverAsync = ActionService.prototype.discoverAsync;
+  t.mock.method(ActionService.prototype, "discoverAsync", async function (this: typeof ActionService.prototype, ...args: Parameters<typeof discoverAsync>) {
+    count("discover");
+    const directory = await discoverAsync.apply(this, args);
+    return counts ? rows("actionDirectoryRows", directory) : directory;
+  });
   const scenes = ActionService.prototype.discoverScenes;
   t.mock.method(ActionService.prototype, "discoverScenes", function (this: typeof ActionService.prototype, ...args: Parameters<typeof scenes>) {
     count("discoverScenes");
     const directory = scenes.apply(this, args);
+    return counts ? rows("sceneDirectoryRows", directory) : directory;
+  });
+  const scenesAsync = ActionService.prototype.discoverScenesAsync;
+  t.mock.method(ActionService.prototype, "discoverScenesAsync", async function (this: typeof ActionService.prototype, ...args: Parameters<typeof scenesAsync>) {
+    count("discoverScenes");
+    const directory = await scenesAsync.apply(this, args);
     return counts ? rows("sceneDirectoryRows", directory) : directory;
   });
   const membership = MolisWorkProjectCatalog.prototype.projectPluginMembership;

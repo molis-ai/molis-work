@@ -485,10 +485,23 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const directory = judgment && scene.definition.recommendation_source === "subject-offers" ? await this.discoverAsync(context) : undefined;
     const fn = judgment ? (directory ? actionDirectoryLookup(directory)(judgment) : await this.discoverForProviderCheckAsync(context, judgment)) : undefined;
     const mismatch = judgment ? actionSceneMismatch(scene.definition, fn, judgment, directory, scene.provider) : undefined;
-    const [configuration_availability, availability] = await Promise.all([
-      tryNonBlockingCall(scene.configurationAvailability, [context], { requireSynchronous: true }) ?? scene.configurationAvailability(context),
-      tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true }) ?? scene.availability(context),
-    ]);
+    const configPending = tryNonBlockingCall(scene.configurationAvailability, [context], { requireSynchronous: true });
+    let configuration_availability: ActionAvailability;
+    let availability: ActionAvailability;
+    try {
+      const ownPending = tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true });
+      const results = await Promise.allSettled([
+        configPending ?? Promise.resolve().then(() => scene.configurationAvailability(context)),
+        ownPending ?? Promise.resolve().then(() => scene.availability(context)),
+      ]);
+      if (results[0].status === "rejected") throw results[0].reason;
+      if (results[1].status === "rejected") throw results[1].reason;
+      configuration_availability = results[0].value;
+      availability = results[1].value;
+    } catch (error) {
+      if (configPending) await Promise.allSettled([configPending]);
+      throw error;
+    }
     return {
       definition: scene.definition,
       provider: scene.provider,
@@ -1079,13 +1092,29 @@ function projectScenes(context: ActionCallContext, declared: readonly { scene: R
 }
 
 async function projectScenesAsync(context: ActionCallContext, declared: readonly { scene: RegisteredScene; metadata: Pick<ActionSceneView, "definition" | "provider"> }[], directory: readonly ActionView[] = []) {
-  const rows = await Promise.all(declared.map(async ({ scene, metadata }) => {
-    const [configuration_availability, availability] = await Promise.all([
-      tryNonBlockingCall(scene.configurationAvailability, [context], { requireSynchronous: true }) ?? scene.configurationAvailability(context),
-      tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true }) ?? scene.availability(context),
-    ]);
-    return { scene, view: { ...metadata, configuration_availability, availability } };
+  const settled = await Promise.allSettled(declared.map(async ({ scene, metadata }) => {
+    const configPending = tryNonBlockingCall(scene.configurationAvailability, [context], { requireSynchronous: true });
+    let configResult: PromiseSettledResult<ActionAvailability>;
+    let ownResult: PromiseSettledResult<ActionAvailability>;
+    try {
+      const ownPending = tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true });
+      [configResult, ownResult] = await Promise.allSettled([
+        configPending ?? Promise.resolve().then(() => scene.configurationAvailability(context)),
+        ownPending ?? Promise.resolve().then(() => scene.availability(context)),
+      ]);
+    } catch (error) {
+      if (configPending) await Promise.allSettled([configPending]);
+      throw error;
+    }
+    if (configResult.status === "rejected") throw configResult.reason;
+    if (ownResult.status === "rejected") throw ownResult.reason;
+    return { scene, view: { ...metadata, configuration_availability: configResult.value, availability: ownResult.value } };
   }));
+  const rows: Array<{ scene: RegisteredScene; view: Omit<ActionSceneView, "compatible" | "mismatch"> }> = [];
+  for (const entry of settled) {
+    if (entry.status === "rejected") throw entry.reason;
+    rows.push(entry.value);
+  }
   return (judgment?: ActionReference, fn?: ActionView): ActionSceneView[] => rows.map(({ scene, view }) => {
     const mismatch = judgment ? actionSceneMismatch(scene.definition, fn, judgment, directory, scene.provider) : undefined;
     return { ...view, compatible: !mismatch, ...(mismatch ? { mismatch } : {}) };

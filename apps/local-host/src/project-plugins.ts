@@ -23,7 +23,7 @@ import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./revi
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
 import { closeStandaloneExtensionHost } from "./extension-host/home-extension-host.js";
-import { homelessInstallDatabase } from "./plugin-install-records.js";
+import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf } from "./plugin-install-records.js";
 import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { existingPartitionPluginHost, partitionPluginHostFor, PartitionPeers, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -287,9 +287,19 @@ export function declarePartitionPlugins(home: string): void {
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
   const builtins = projectPluginEntries(ports.homeDirectory);
   const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
-  const all = [...builtins, ...projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid))];
+  const fixtures = projectFixtureEntries(ports.homeDirectory);
+  const duplicateFixture = fixtures.find(entry => builtinIds.has(entry.definition.manifest.plugin_uuid));
+  if (duplicateFixture) {
+    return { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid),
+      error: `夹具插件 ${duplicateFixture.definition.manifest.plugin_uuid} 与内置插件重名` };
+  }
+  const all = [...builtins, ...fixtures];
   const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) {
+    if (isPartitionConnection(ports.store.db) || partitionHomeOf(ports.store.db) !== undefined) {
+      record.error = "项目插件按分区运行，需要 Home 目录";
+      return record;
+    }
     return openStandalonePartitionPlugins(ports);
   }
   const home = ports.homeDirectory, partitionId = ports.projectId;
@@ -330,7 +340,7 @@ const standaloneTeardowns = new WeakMap<LocalProjectDatabase, Map<string, () => 
  */
 async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
   const scopeKey = ports.store.path;
-  const builtins = projectPluginEntries(undefined, scopeKey);
+  const builtins = standaloneProjectPluginEntries(scopeKey);
   const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
   const rootDirectory = path.dirname(scopeKey);
   const installDb = homelessInstallDatabase(ports.store.db);
@@ -434,7 +444,8 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
 
 /** The definitions a partition may run, in any of its instances: the build's and the Host's fixtures, looked up by plugin id. */
 function partitionSources(ports: ProjectPluginPorts): (pluginId: string) => PluginPlatformEntry | undefined {
-  return pluginId => [...projectPluginEntries(ports.homeDirectory, ports.homeDirectory ? undefined : ports.store.path), ...projectFixtureEntries(ports.homeDirectory)].find(entry => entry.definition.manifest.plugin_uuid === pluginId);
+  return pluginId => [...(ports.homeDirectory ? projectPluginEntries(ports.homeDirectory) : standaloneProjectPluginEntries(ports.store.path)), ...projectFixtureEntries(ports.homeDirectory)]
+    .find(entry => entry.definition.manifest.plugin_uuid === pluginId);
 }
 
 /** Whether the instance's Runtime holds this installation (its lifecycle is the instance's to recover), not a start refused before installing. */
@@ -495,8 +506,14 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */
-function projectPluginEntries(homeDirectory?: string, standaloneScopeKey?: string): PluginPlatformEntry[] {
+function projectPluginEntries(homeDirectory?: string): PluginPlatformEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry, homeDirectory, standaloneScopeKey),
+    ...registeredNativePlugin(entry, homeDirectory),
+  }));
+}
+
+function standaloneProjectPluginEntries(standaloneScopeKey: string): PluginPlatformEntry[] {
+  return projectRuntimeDeclarations().map(entry => ({
+    ...registeredNativePlugin(entry, undefined, standaloneScopeKey),
   }));
 }

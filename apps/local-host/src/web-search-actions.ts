@@ -3,8 +3,8 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { WEB_SEARCH_QUERY_MAX_CHARS, type WebSearchQueryResponse, type WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { runWebSearch, setWebSearchDefault, webSearchSettings } from "./connector-web-search.js";
 
-export const WEB_SEARCH_QUERY = "web_search:query";
-export const WEB_SEARCH_MANAGE = "web_search:manage";
+import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
+export { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY };
 
 const source = { type: "object", properties: { source_id: { type: "string" }, kind: { enum: ["builtin", "connection", "service"] }, service_id: { type: "string" },
   title: { type: "string" }, account_label: { type: ["string", "null"] }, state: { enum: ["ready", "needs_attention", "not_connected"] }, is_default: { type: "boolean" } },

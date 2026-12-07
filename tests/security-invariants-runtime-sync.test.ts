@@ -48,7 +48,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
 
 test('S-136 PCSYNC-25 independent SDK owner binds current identity, sends exact attachment bytes and never echoes remote content', async t => {
   const a = await fixture(t), b = await fixture(t), binding = (await a.bind())!, target = (await b.bind())!;
-  assert.equal(binding.plugin_id, a.manifest.plugin_uuid); assert.equal(binding.collection.id, 'notes');
+  assert.equal(binding.plugin_uuid, a.manifest.plugin_uuid); assert.equal(binding.collection.id, 'notes');
   assert.equal(binding.available(), true);
   const bytes = Buffer.from([0, 255, 128, 13, 10]); a.sample.edit('note-1', { text: '完整正文', attachment: bytes.toString('base64') });
   const mutation = binding.replica.next()!, encoded = binding.content!.encode(mutation.key, mutation.value);

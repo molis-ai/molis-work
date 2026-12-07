@@ -61,11 +61,12 @@ test("rejected reminder registration/cancellation roll back atomically and pendi
   assert.equal(createLocalFeedApplication(store.db, undefined, f.project.project_id).snapshot(f.project.project_id).sources.filter(source => source.source_id.startsWith("plugin-notifications:")).length, 0);
   store.db.exec("DROP TRIGGER refuse_delivery");
   // Once the transient failure clears, Schedule's reconcile job drains the pending notification once without losing it.
+  const pendingCount = () => (sdb.prepare("SELECT COUNT(*) AS n FROM schedule_pending_notifications").get() as { n: number }).n;
   const deadline = Date.now() + 8_000;
-  while ((await f.inbox()).length === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+  while (((await f.inbox()).length === 0 || pendingCount() > 0) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal((await f.inbox()).length, 1);
   assert.equal(getScheduleReminder(sdb, reminder.reminderId), null);
-  assert.equal((sdb.prepare("SELECT COUNT(*) AS n FROM schedule_pending_notifications").get() as { n: number }).n, 0, "pending intent cleared after delivery");
+  assert.equal(pendingCount(), 0, "pending intent cleared after delivery");
   await f.tick(at); assert.equal((await f.inbox()).length, 1);
 });
 

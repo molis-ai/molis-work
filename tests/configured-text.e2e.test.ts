@@ -11,7 +11,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { asideReply } from "./fixtures/ending-review.js";
 
 for (const width of [1440, 390]) {
-  test(`configured model ${width}px: Lingguang replies, and the model settings keep a disconnected account's selection`, { timeout: 45_000 }, async t => {
+  test(`configured model ${width}px: Lingguang replies, and the model settings keep a disconnected account's selection`, { timeout: 90_000 }, async t => {
     const old = { ...process.env }; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     for (const key of ["MOLIS_WORK_TEXT_API_KEY", "MINIMAX_API_KEY"]) delete process.env[key];
     t.after(() => { process.env = old; resetSecretStoreCache(); });

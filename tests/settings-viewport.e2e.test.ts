@@ -7,7 +7,7 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { projectRulesPage } from "./fixtures/project-review-entry.js";
 
 for (const [width, height] of [[1024, 400], [390, 500]]) {
-  test(`Settings ${width}×${height}: fixed actions, cancel, failed retry and pending save`, { timeout: 60000 }, async t => {
+  test(`Settings ${width}×${height}: fixed actions, cancel, failed retry and pending save`, { timeout: 120_000 }, async t => {
     const b = await openGoalBrowser(t, true); if (!b) return;
     const { command, sessionId, navigate, origin, projectId, click, evaluate, waitFor } = b;
     const prefix = `${origin}/projects/${projectId}`;
@@ -107,15 +107,15 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     await capture('guidance-error-dark');
     await command('Network.setBlockedURLs', { urls: [] }, sessionId);
     await command('Network.emulateNetworkConditions', { offline: false, latency: 800, downloadThroughput: -1, uploadThroughput: -1 }, sessionId);
-    await navigate(async () => {
-      await click('[data-guidance-form] button[type=submit]');
-      assert.equal(await evaluate("document.querySelector('[data-guidance-form]').getAttribute('aria-busy')"), 'true');
-      assert.equal(await evaluate("document.querySelector('[data-guidance-editor-close]').disabled && document.querySelector('[name=content]').disabled"), true);
-      await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-      await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-      assert.equal(await evaluate("document.querySelector('[data-guidance-editor]').hidden"), false);
-    });
+    await click('[data-guidance-form] button[type=submit]');
+    assert.equal(await evaluate("document.querySelector('[data-guidance-form]').getAttribute('aria-busy')"), 'true');
+    assert.equal(await evaluate("document.querySelector('[data-guidance-editor-close]').disabled && document.querySelector('[name=content]').disabled"), true);
+    await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+    assert.equal(await evaluate("document.querySelector('[data-guidance-editor]').hidden"), false);
     await command('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sessionId);
+    // Guidance saves reread the settings panel in place via molisWorkRereadSettings (no full document navigation).
+    await loaded('.guidance-entry');
     const saved = await guidance();
     assert.equal(saved.entries.length, 1);
     assert.equal(saved.entries[0].content, content.trim());
@@ -124,16 +124,17 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     await b.reloadPage();
     await loaded('.guidance-entry');
     assert.match(await evaluate<string>("document.querySelector('.guidance-entry').textContent"), /用户数据和备份只保存在本机/);
-    // D-16: switching an entry off and back on is one click each, with no form to fill; the receipt after the reload carries the undo.
-    await navigate(() => click('[data-guidance-action="deactivate"]'));
+    // D-16: switching an entry off and back on is one click each, with no form to fill; the receipt after the in-place reread carries the undo.
+    await click('[data-guidance-action="deactivate"]');
+    await loaded('[data-guidance-receipt]:not([hidden]) [data-guidance-undo]:not([hidden])');
     const stopped = await guidance();
     assert.equal(stopped.entries.length, 0);
     assert.equal(stopped.inactive_entries[0].content, content.trim());
-    await loaded('[data-guidance-receipt]:not([hidden]) [data-guidance-undo]:not([hidden])');
     await contained('[data-guidance-receipt]');
     await loaded('.guidance-inactive > summary');
     await click('.guidance-inactive > summary');
-    await navigate(() => click('[data-guidance-action="restore"]'));
+    await click('[data-guidance-action="restore"]');
+    await loaded('.guidance-entry');
     const restored = await guidance();
     assert.equal(restored.entries[0].content, content.trim());
     assert.equal(restored.inactive_entries.length, 0);

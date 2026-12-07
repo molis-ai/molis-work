@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
-import {openGoalBrowser} from './fixtures/goal-browser.js';
+import {platformChanged} from '@molis-ai/molis-work-app-local-host';
+import {openGoalBrowser, sharedGoalChrome} from './fixtures/goal-browser.js';
+import {shouldSaveReviewScreenshots} from './fixtures/review-evidence.js';
+
+const chrome = sharedGoalChrome();
 import {seedBoard} from './fixtures/goal-application.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -14,8 +18,8 @@ test('T6 HTTP status and cursor pages after Runtime value authorization changes'
   assert.deepEqual(result.pagesAfterRevocation, [100,65]);
 });
 
-test('T6 settings keeps an expanded history across the five-second poll and rejects a late partition page', {timeout:60000}, async t => {
-  const browser = await openGoalBrowser(t, 'empty', seedBoard);
+test('T6 settings keeps an expanded history across a shell sync refresh event and rejects a late partition page', {timeout:60000}, async t => {
+  const browser = await openGoalBrowser(t, 'empty', seedBoard, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.command('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
     const original = window.fetch.bind(window);
@@ -40,6 +44,7 @@ test('T6 settings keeps an expanded history across the five-second poll and reje
   await browser.navigate(() => browser.command('Page.navigate', {url:browser.origin+'/settings/sync'}, browser.sessionId));
   await browser.waitFor("!!document.querySelector('[data-sync-conflicts] select')");
   await browser.evaluate("window.input=document.querySelector('[data-collection]');document.querySelector('[data-sync-history] details').open=true;window.initialPoll=window.polls");
+  platformChanged(browser.homeDirectory, 'sync');
   await browser.waitFor('window.polls>window.initialPoll');
   assert.equal(await browser.evaluate("window.input===document.querySelector('[data-collection]') && document.querySelector('[data-sync-history] details').open"), true);
   await browser.evaluate("const s=document.querySelector('[data-sync-conflicts] select');s.value='a';s.dispatchEvent(new Event('change'));s.value='b';s.dispatchEvent(new Event('change'))");
@@ -59,7 +64,7 @@ test('T6 settings keeps an expanded history across the five-second poll and reje
 });
 
 test('PCSYNC-27 sync progress distinguishes unfinished work from a past successful connection',{timeout:60000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window),selection={plugin_uuid:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes'};
     window.syncProgress={selected:1,pending:2,conflicts:1,waiting:1,failures:1,unavailable:1,complete:false};
@@ -75,13 +80,13 @@ test('PCSYNC-27 sync progress distinguishes unfinished work from a past successf
   const text=await b.evaluate<string>("document.querySelector('[data-sync-status]').textContent");
   for(const label of ['同步还没完成','待上传 2','冲突 1','等待关联资产 1','需要处理的资产 1','不可用集合 1','上次完成'])assert.ok(text.includes(label),label);
   assert.equal(await b.evaluate("document.querySelector('[data-sync-status]').dataset.syncComplete"),'false');
-  await mkdir('.impeccable/qa/review',{recursive:true});
+  if(shouldSaveReviewScreenshots())await mkdir('.impeccable/qa/review',{recursive:true});
   for(const width of [1440,1024,390])for(const theme of ['light','dark']){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false},b.sessionId);
     await b.evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}));document.querySelector('[data-sync-settings]').scrollIntoView({block:'start'})`);
     await b.waitFor(`document.documentElement.dataset.resolvedTheme===${JSON.stringify(theme)}`);
     assert.equal(await b.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
-    const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/sync-progress-'+width+'-'+theme+'.png',Buffer.from(shot.data,'base64'));
+    if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/sync-progress-'+width+'-'+theme+'.png',Buffer.from(shot.data,'base64'));}
   }
   await b.evaluate("window.syncRow=document.querySelector('[data-sync-fields] input');document.querySelector('[data-sync-history] details').open=true;document.querySelector('[data-sync-reload]').click()");
   await b.waitFor("!document.querySelector('[data-sync-reload]').disabled");
@@ -97,22 +102,22 @@ test('PCSYNC-27 sync progress distinguishes unfinished work from a past successf
 });
 
 test('sync settings: local space stays off and narrow layout remains usable',{timeout:60000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
   await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('本地空间')");
   assert.equal(await b.evaluate("document.querySelector('[data-sync-form]').hidden"),true);
   assert.equal(await b.evaluate("document.querySelector('[data-sync-tools]').hidden"),true,'local space exposes no cloud trash controls');
-  await mkdir('.impeccable/qa/review',{recursive:true});
+  if(shouldSaveReviewScreenshots())await mkdir('.impeccable/qa/review',{recursive:true});
   for(const width of [1440,390]){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);
     assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
-    const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);
-    await writeFile('.impeccable/qa/review/personal-sync-'+width+'.png',Buffer.from(shot.data,'base64'));
+    if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);
+    await writeFile('.impeccable/qa/review/personal-sync-'+width+'.png',Buffer.from(shot.data,'base64'));}
   }
 });
 
 test('sync settings: failed save retains selection and retry saves it',{timeout:60000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);
     const selection={plugin_uuid:'94020ba8-1177-4976-a21a-f2ee58b702e2',collection_id:'documents'};
@@ -151,18 +156,18 @@ test('sync settings: failed save retains selection and retry saves it',{timeout:
   await b.waitFor('window.savedSyncPolicy?.selections.length===1');
   assert.equal(await b.evaluate("document.querySelector('[data-sync-error]').hidden"),true);
   await b.click('[data-sync-run]');await b.waitFor('window.syncRuns===1');
-  await mkdir('.impeccable/qa/review',{recursive:true});
+  if(shouldSaveReviewScreenshots())await mkdir('.impeccable/qa/review',{recursive:true});
   for(const [width,theme] of [[1440,'light'],[390,'dark']] as const){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false},b.sessionId);
     await b.evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}));document.querySelector('[data-sync-settings]').scrollIntoView({block:'start'})`);
     assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
-    const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);
-    await writeFile('.impeccable/qa/review/plugin-sync-'+width+'.png',Buffer.from(shot.data,'base64'));
+    if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);
+    await writeFile('.impeccable/qa/review/plugin-sync-'+width+'.png',Buffer.from(shot.data,'base64'));}
   }
 });
 
 test('waiting linked assets offers retry, not destructive conflict choices',{timeout:60000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);let waiting=true;
     const selection={plugin_uuid:'94020ba8-1177-4976-a21a-f2ee58b702e2',collection_id:'documents'};
@@ -175,20 +180,20 @@ test('waiting linked assets offers retry, not destructive conflict choices',{tim
   await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
   await b.waitFor("document.querySelector('[data-sync-conflicts] h2')?.textContent.startsWith('文档与文件夹 · 对象 ')");
   assert.equal(await b.evaluate("[...document.querySelectorAll('[data-sync-conflicts] button')].map(b=>b.textContent).join(',')"),'重试同步');
-  await mkdir('.impeccable/qa/review',{recursive:true});
+  if(shouldSaveReviewScreenshots())await mkdir('.impeccable/qa/review',{recursive:true});
   for(const [width,theme] of [[1440,'light'],[390,'dark']] as const){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);
     await b.evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}))`);
     await b.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
     assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
-    const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);
-    await writeFile('.impeccable/qa/review/linked-sync-'+width+'.png',Buffer.from(shot.data,'base64'));
+    if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);
+    await writeFile('.impeccable/qa/review/linked-sync-'+width+'.png',Buffer.from(shot.data,'base64'));}
   }
   await b.click('[data-sync-conflicts] button');await b.waitFor("document.querySelector('[data-sync-conflicts]').children.length===0");
 });
 
 test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progress, item retry, retained recovery and confirmed trash controls',{timeout:60000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=fetch.bind(window),selection={plugin_uuid:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes'};let conflict=true,failed=true,trash=true;
     const image=color=>{const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;const context=canvas.getContext('2d');context.fillStyle=color;context.fillRect(0,0,1,1);const data=canvas.toDataURL().split(',')[1];return{id:'image1',mime_type:'image/png',byte_length:atob(data).length,data_base64:data};};
@@ -222,8 +227,8 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
   assert.equal(await b.evaluate("document.querySelector('[data-sync-dialog][open] del')?.textContent.trim()"),'− local only');
   assert.equal(await b.evaluate("document.querySelector('[data-sync-dialog][open] ins')?.textContent.trim()"),'+ cloud only');
   await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] table img')].filter(img=>img.complete&&img.naturalWidth===1).length===2");
-  await mkdir('.impeccable/qa/review',{recursive:true});
-  for(const width of [1440,390]){await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/personal-sync-compare-'+width+'.png',Buffer.from(shot.data,'base64'));}
+  if(shouldSaveReviewScreenshots())await mkdir('.impeccable/qa/review',{recursive:true});
+  for(const width of [1440,390]){await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/personal-sync-compare-'+width+'.png',Buffer.from(shot.data,'base64'));}}
   await b.click('[data-sync-dialog][open] footer button:nth-child(2)');
   const progress="document.querySelector('[data-sync-dialog][open] [data-sync-conflict-progress]')";
   await b.waitFor(progress+"?.textContent.includes('30%')");
@@ -257,7 +262,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
 });
 
 test('PCSYNC-16 cloud history is discoverable without local history, paginated and restored with one retry identity',{timeout:90000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window),selection={plugin_uuid:'5079f23d-b962-4eb2-bc95-a97949994d1c',collection_id:'records'};
     let keyReads=0,current=8;window.historyRestores=[];window.historyPurges=[];
@@ -281,14 +286,14 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
   await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] button')].find(button=>button.textContent==='重试').click()");
   await b.waitFor("document.querySelector('[data-sync-dialog][open] code')?.textContent==='asset'");
   await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] button')].find(button=>button.textContent==='加载更多').click()");await b.waitFor("document.querySelectorAll('[data-sync-dialog][open] code').length===2");
-  await mkdir('.impeccable/qa/review',{recursive:true});
+  if(shouldSaveReviewScreenshots())await mkdir('.impeccable/qa/review',{recursive:true});
   for(const width of [1440,1024,390])for(const theme of ['light','dark']){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);
     await b.evaluate("localStorage.setItem('molis-work:theme',"+JSON.stringify(theme)+");dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:"+JSON.stringify(theme)+"}))");
     assert.equal(await b.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
     assert.equal(await b.evaluate("(()=>{const r=document.querySelector('[data-sync-dialog][open]').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()"),true);
     assert.equal(await b.evaluate("(()=>{const dialog=document.querySelector('[data-sync-dialog][open]'),outer=dialog.getBoundingClientRect();return [...dialog.querySelectorAll('button')].every(button=>{const r=button.getBoundingClientRect();return r.left>=outer.left&&r.right<=outer.right&&r.top>=outer.top&&r.bottom<=outer.bottom})})()"),true,'long identifiers must never push visible actions outside the modal');
-    const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/cloud-history-'+width+'-'+theme+'.png',Buffer.from(shot.data,'base64'));
+    if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/cloud-history-'+width+'-'+theme+'.png',Buffer.from(shot.data,'base64'));}
   }
   await b.click('[data-sync-dialog][open] .sync-row button');await b.waitFor("document.querySelectorAll('[data-sync-dialog][open]').length===2");
   await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open]')].at(-1)?.querySelector('.mw-form__body .sync-row button')");
@@ -307,7 +312,7 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
 });
 
 test('PCSYNC-20 personal project recycle UI acts on one click, reuses its operation identity on retry, and offers the undo',{timeout:60000},async t=>{
- const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+ const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch.bind(window);window.recycleCalls=[];window.fetch=async(input,init={})=>{const path=new URL(String(input),location.href).pathname;
  if(path==='/api/sync')return Response.json({available:true,policy:{spaceId:'personal-test',revision:1,selections:[]},device:{automatic:false},collections:[],unavailable:[],progress:{selected:0,pending:0,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false}});
  if(path==='/api/settings/projects/recycle')return Response.json({items:[{project_id:'p',display_name:'Project original',recycled:false}]});
@@ -326,7 +331,7 @@ test('PCSYNC-20 personal project recycle UI acts on one click, reuses its operat
 });
 
 test('PCSYNC-27 resident indicator reports conflict and offline states without showing a completed claim',{timeout:60000},async t=>{
- const b=await openGoalBrowser(t,'user',seedBoard);if(!b)return;
+ const b=await openGoalBrowser(t,'user',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch.bind(window);window.fetch=async(input,init)=>new URL(String(input),location.href).pathname==='/api/sync'?Response.json({available:true,running:false,lastSuccess:null,error:null,progress:{selected:1,pending:0,conflicts:1,waiting:0,failures:0,unavailable:0,complete:false}}):original(input,init);})();`},b.sessionId);
  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/projects/'+b.projectId},b.sessionId));
  await b.waitFor("document.querySelector('.bar-account-sync[data-sync-indicator]')?.dataset.syncPhase==='conflict'&&document.querySelector('a[data-sync-indicator]')?.dataset.syncPhase==='conflict'");
@@ -336,7 +341,7 @@ test('PCSYNC-27 resident indicator reports conflict and offline states without s
  assert.equal(await b.evaluate("[...document.querySelectorAll('[data-sync-indicator]')].some(el=>el.textContent.includes('已同步'))"),false);
 });
 test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project structure copy discloses what stays in the original',{timeout:60000},async t=>{
-  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  const b=await openGoalBrowser(t,'empty',seedBoard,undefined,undefined,undefined,{chrome});if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);
     const platformSel={plugin_uuid:'io.molis.work.module.projects',collection_id:'projects'};

@@ -622,7 +622,7 @@ test("B10-R3: switching work before the shared composer script arrives saves onl
 });
 
 test("MLN-16: a late receipt for the first send in item A preserves item B's focused draft", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t);
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
   if (!browser) return;
   const route = "/projects/" + browser.projectId + "/api/mainline/items/create";
   const createItem = async (name: string) => {

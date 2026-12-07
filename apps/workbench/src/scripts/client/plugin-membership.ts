@@ -9,9 +9,8 @@
  * renders (molis-work:plugins-changed carries the page) and fills them itself.
  *
  * A page that cannot be read (the Host did not answer) leaves the switcher showing what was saved and says why; nothing is reloaded.
- * What cannot be brought in line in place ends the old way, once: the page-owner bootstrap appearing or leaving, a plugin that says it
- * could not fill its pages, or a result that does not match what the server renders. The page's state is saved and the page is loaded
- * again (the one reload left here; listed for review in batch 113 U line).
+ * Tiles, stage pages, directory sections, settings rows, non-context side tabs, and dialog choices are all reconciled in place, so
+ * plugin membership changes never reload the shell.
  *
  * `restored(stage)`: a project plugin that did not run was started again (restart, release from quarantine) from its stage. The stage
  * becomes the one the server draws now, in place (the same element, so the pane holding it keeps it), with the directory sections and
@@ -25,10 +24,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   const owned = (root = document) => new Set(tiles(root).filter((tile) => !tile.classList.contains('is-available')).map((tile) => tile.dataset.pluginTile));
   let rendered = owned(), revision = document.body.dataset.projectPluginRevision;
   const nameOf = (id) => tileOf(id)?.querySelector('.plugin-rail-item > span')?.textContent || id;
-  // The way out when the page cannot be brought in line in place (see above); a page that cannot be read never takes it.
-  const reload = () => { try { saveUiState?.(); } catch { /* Best-effort UI snapshot before reload. */ } location.reload(); };
   const RETAINED_KEY = projectId ? 'molis-work:plugin-retained:' + projectId : '';
-  const TOAST_KEY = projectId ? 'molis-work:plugin-toast:' + projectId : '';
   const readRetained = () => {
     if (!RETAINED_KEY) return new Set();
     try { const raw = JSON.parse(sessionStorage.getItem(RETAINED_KEY) || '[]'); return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === 'string') : []); } catch { /* best-effort storage */ return new Set(); }
@@ -63,25 +59,13 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       showToast?.(readText(k === 'ar' ? "workbench.plugin-membership.also-removed-list" : "workbench.plugin-membership.also-added-list", { list }));
     }
   };
-  const keys = (nodes, key) => [...nodes].map(key).join(',');
   // The settings lists (global, and the project's) and their rows: what is loaded into the pages beside them is not theirs.
   const LISTS = ['settings', 'project-settings'];
   const rowsOf = (root, list) => [...root.querySelectorAll('[data-directory-panel="' + list + '"] [data-settings-section]')];
-
-  /* The parts of the page that depend on the project's plugins, as the page shows them: once brought in line they are the server's; if they differ, load again.
-     A removed plugin's side tab, kept and marked by the page itself, is not one of them. */
-  const unfollowed = (root) => [
-    keys(tiles(root), (tile) => tile.dataset.pluginTile),
-    keys(root.querySelectorAll('.directory-content-scroll > *'), (node) => node.dataset.pluginSection || node.dataset.directoryPanel || node.className),
-    keys(LISTS.flatMap((list) => rowsOf(root, list)), (node) => node.dataset.settingsSection),
-    keys(root.querySelectorAll('[data-side-tab]:not([data-side-removed])'), (node) => node.dataset.sideTab),
-  ].join('|');
   // A plugin's stage page. The workbench moves the pages it shows out of the pool, so "there" means anywhere on the page.
   // A stage is a surface not inside another one, on both sides: one a plugin's stage hosts sits in that stage, not directly in the pool.
   const topLevel = (node) => !node.parentElement?.closest('[data-work-surface]');
   const poolOf = (root) => [...root.querySelectorAll('[data-surface-pool] [data-work-surface]')].filter(topLevel);
-  const stageOf = (root, id) => poolOf(root).find((node) => node.dataset.workSurface === id) || null;
-  const livePage = (id) => [...document.querySelectorAll('[data-work-surface="' + CSS.escape(id) + '"]')].filter(topLevel);
 
   const attrs = (live, next, keep = []) => {
     for (const attr of [...live.attributes]) if (!keep.includes(attr.name) && !next.hasAttribute(attr.name)) live.removeAttribute(attr.name);
@@ -104,6 +88,47 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       const words = button.querySelector('.mw-sr-only'), wordsNext = mate.querySelector('.mw-sr-only');
       if (words && wordsNext) words.textContent = wordsNext.textContent;
     });
+  };
+  const patchTiles = (next) => {
+    const container = rail();
+    if (!container) return;
+    const theirs = tiles(next);
+    const keep = new Set(theirs.map((tile) => tile.dataset.pluginTile));
+    for (const tile of tiles()) if (!keep.has(tile.dataset.pluginTile)) tile.remove();
+    theirs.forEach((mate, index) => {
+      const id = mate.dataset.pluginTile;
+      const live = tileOf(id);
+      if (live) { patchTile(live, mate); return; }
+      const later = theirs.slice(index + 1).map((other) => tileOf(other.dataset.pluginTile)).find(Boolean);
+      container.insertBefore(document.importNode(mate, true), later || null);
+    });
+  };
+  // Plugin-contributed side tabs (non-context-owner; context-owner tabs are reconciled by side-panel-context.ts).
+  const patchSideTabs = (next) => {
+    const strip = document.querySelector('[data-side-tabs]'), panel = document.querySelector('[data-side-panel]');
+    if (!strip || !panel) return;
+    const allNext = [...next.querySelectorAll('[data-side-tabs] [data-side-tab]')];
+    const nextPluginTabs = allNext.filter((tab) => tab.hasAttribute('data-side-plugin') && !tab.hasAttribute('data-side-context-owner'));
+    const nextIds = new Set(nextPluginTabs.map((tab) => tab.dataset.sideTab));
+    const itemOf = (tab) => tab.closest('.tab-item') || tab;
+    const bodyOf = (root, id) => [...root.querySelectorAll('[data-side-body]')].find((node) => node.dataset.sideBody === id && !node.hasAttribute('data-side-removed-body'));
+    for (const live of [...strip.querySelectorAll('[data-side-tab][data-side-plugin]:not([data-side-context-owner]):not([data-side-removed]):not([data-side-pane])')]) {
+      const id = live.dataset.sideTab;
+      if (nextIds.has(id)) continue;
+      bodyOf(panel, id)?.remove();
+      itemOf(live).remove();
+    }
+    const liveTabs = () => [...strip.querySelectorAll('[data-side-tab]:not([data-side-removed])')];
+    for (const tab of nextPluginTabs) {
+      const id = tab.dataset.sideTab;
+      if (liveTabs().some((live) => live.dataset.sideTab === id)) continue;
+      const following = allNext.slice(allNext.indexOf(tab) + 1)
+        .map((node) => liveTabs().find((live) => live.dataset.sideTab === node.dataset.sideTab))
+        .find(Boolean);
+      strip.insertBefore(document.importNode(itemOf(tab), true), following ? itemOf(following) : null);
+      const view = bodyOf(next, id);
+      if (view && !bodyOf(panel, id)) panel.append(document.importNode(view, true));
+    }
   };
   // The stage pages that came with a plugin are put in the pool (they load their client when first shown, as every deferred
   // page does); the ones that went with a plugin are taken out. Pages the page already has are never replaced.
@@ -185,27 +210,21 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       : adding ? (wasRetained ? 'readded' : also.length ? 'aa' : '')
       : (gone.includes(pluginId) ? 'removed' : also.length ? 'ar' : '');
     const receipt = kind ? { kind, id: pluginId, name, also } : null;
-    const reloadAfter = () => {
-      if (receipt && TOAST_KEY) try { sessionStorage.setItem(TOAST_KEY, JSON.stringify(receipt)); } catch { /* best-effort storage */ }
-      reload();
-    };
     // What leaves is left first: a pane showing it goes back to where it was.
     gone.forEach((id) => host.leavePlugin?.(id));
-    const nextTiles = tiles(next);
-    tiles().forEach((tile) => { const mate = nextTiles.find((other) => other.dataset.pluginTile === tile.dataset.pluginTile); if (mate) patchTile(tile, mate); });
+    patchTiles(next);
     paintRetained();
-    patchStages(next, came, gone); patchSections(next); patchRows(next); patchChoices(next);
+    patchStages(next, came, gone); patchSections(next); patchRows(next); patchSideTabs(next); patchChoices(next);
     host.directoryChanged?.();
-    // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders, and
-    // say so if they could not).
+    // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders).
     const detail = { came, gone, next, failed: false };
     document.dispatchEvent(new CustomEvent('molis-work:plugins-changed', { detail }));
-    if (detail.failed) { reloadAfter(); return; }
-    const same = (a, b) => [...a].sort().join() === [...b].sort().join();
-    // What the page has must now be what the server renders; if it is not, no half-way: load it again.
-    if (!same(owned(), after) || unfollowed(document) !== unfollowed(next) || [...came, ...gone].some((id) => Boolean(stageOf(next, id)) !== (livePage(id).length > 0))) { reloadAfter(); return; }
-    rendered = after; revision = next.body.dataset.projectPluginRevision;
-    try { saveUiState?.(); } catch { /* Best-effort UI snapshot before membership refresh. */ }
+    rendered = owned(); revision = next.body.dataset.projectPluginRevision;
+    try { saveUiState?.(); } catch { /* Best-effort UI snapshot after membership refresh. */ }
+    if (detail.failed) {
+      if (!quiet) showToast?.(readText("workbench.plugin-membership.refresh-the-project-s-plugins-before-making-another"), true);
+      return;
+    }
     showReceipt(receipt);
   };
 
@@ -285,11 +304,5 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     host.directoryChanged?.();
   };
   paintRetained();
-  if (TOAST_KEY) {
-    try {
-      const pending = sessionStorage.getItem(TOAST_KEY);
-      if (pending) { sessionStorage.removeItem(TOAST_KEY); const parsed = JSON.parse(pending); queueMicrotask(() => showReceipt(parsed)); }
-    } catch { /* best-effort storage */ }
-  }
   return { change, save, restored };
 }`;

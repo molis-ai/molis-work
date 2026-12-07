@@ -181,7 +181,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         databasePath = project.database_path;
         projectId = project.project_id;
       } else {
-        const project = await catalog.createProject({ project_id: DEMO_PROJECT_ID, display_name: "Molis Work 示例项目", actor_id: "browser-test" });
+        const project = await catalog.createProject({ display_name: "Molis Work 示例项目", actor_id: "browser-test" });
         for (const plugin_id of BUILTIN_PLUGIN_IDS.filter(id => id !== "diff" && id !== "git" && id !== "work-brief")) {
           catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "browser-test" });
         }

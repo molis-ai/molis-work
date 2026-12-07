@@ -477,14 +477,14 @@ function numericSuffix(name: string): number {
 }
 
 function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OoxmlLimits, signal?: AbortSignal): string {
-  const readText = (path: string): string | null => {
+  const readEntryText = (path: string): string | null => {
     const entry = entries.get(path);
     if (!entry) return null;
     return readZipEntryBytes(bytes, entry, accounting, limits, signal).toString("utf8");
   };
 
   // Validate workbook or at least one worksheet exists.
-  const workbookXml = readText("xl/workbook.xml");
+  const workbookXml = readEntryText("xl/workbook.xml");
   const fallbackSheets = [...entries.keys()]
     .filter(name => /^xl\/worksheets\/[^/]+\.xml$/iu.test(name))
     .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
@@ -494,7 +494,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
 
   // Parse shared strings (if present).
   const sharedStrings: string[] = [];
-  const sharedXml = readText("xl/sharedStrings.xml");
+  const sharedXml = readEntryText("xl/sharedStrings.xml");
   if (sharedXml) {
     let inSi = false;
     let phoneticDepth = 0;
@@ -532,7 +532,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
   // Determine ordered sheet list.
   const sheets: Array<{ name: string; path: string }> = [];
   if (workbookXml) {
-    const relsXml = readText("xl/_rels/workbook.xml.rels");
+    const relsXml = readEntryText("xl/_rels/workbook.xml.rels");
     const rels = relsXml ? parseRels(relsXml, "xl/", limits, signal) : new Map<string, { target: string; type: string }>();
     scanXml(workbookXml, limits, {
       onOpen(_tag, local, attrs) {
@@ -553,7 +553,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
   const sections: string[] = [];
   for (const sheet of sheets) {
     signal?.throwIfAborted();
-    const sheetXml = readText(sheet.path);
+    const sheetXml = readEntryText(sheet.path);
     if (!sheetXml) continue;
 
     const rows: string[] = [];
@@ -676,13 +676,13 @@ function extractDrawingParagraphs(xml: string, limits: OoxmlLimits, skipSlideNum
 }
 
 function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OoxmlLimits, signal?: AbortSignal): string {
-  const readText = (path: string): string | null => {
+  const readEntryText = (path: string): string | null => {
     const entry = entries.get(path);
     if (!entry) return null;
     return readZipEntryBytes(bytes, entry, accounting, limits, signal).toString("utf8");
   };
 
-  const presentationXml = readText("ppt/presentation.xml");
+  const presentationXml = readEntryText("ppt/presentation.xml");
   const fallbackSlides = [...entries.keys()]
     .filter(name => /^ppt\/slides\/slide\d+\.xml$/iu.test(name))
     .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
@@ -692,7 +692,7 @@ function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
 
   const slidePaths: string[] = [];
   if (presentationXml) {
-    const relsXml = readText("ppt/_rels/presentation.xml.rels");
+    const relsXml = readEntryText("ppt/_rels/presentation.xml.rels");
     const rels = relsXml ? parseRels(relsXml, "ppt/", limits, signal) : new Map<string, { target: string; type: string }>();
     scanXml(presentationXml, limits, {
       onOpen(_tag, local, attrs) {
@@ -709,7 +709,7 @@ function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
   for (let idx = 0; idx < slidePaths.length; idx += 1) {
     signal?.throwIfAborted();
     const slidePath = slidePaths[idx]!;
-    const slideXml = readText(slidePath);
+    const slideXml = readEntryText(slidePath);
     if (!slideXml) continue;
 
     const lines = extractDrawingParagraphs(slideXml, limits, false, signal);
@@ -718,12 +718,12 @@ function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     const slash = slidePath.lastIndexOf("/");
     const dir = slash >= 0 ? slidePath.slice(0, slash + 1) : "";
     const file = slash >= 0 ? slidePath.slice(slash + 1) : slidePath;
-    const slideRelsXml = readText(`${dir}_rels/${file}.rels`);
+    const slideRelsXml = readEntryText(`${dir}_rels/${file}.rels`);
     if (slideRelsXml) {
       const slideRels = parseRels(slideRelsXml, dir, limits, signal);
       for (const rel of slideRels.values()) {
         if (!rel.type.endsWith("/notesSlide")) continue;
-        const notesXml = readText(rel.target);
+        const notesXml = readEntryText(rel.target);
         if (!notesXml) continue;
         const noteLines = extractDrawingParagraphs(notesXml, limits, true, signal);
         if (noteLines.length > 0) lines.push(...noteLines);

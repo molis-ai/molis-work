@@ -14,6 +14,7 @@ import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@mo
 import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
   pluginControlActions, pluginInstallActions, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { catalogFixtureBoard } from "./demo-seed.js";
 import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 
 // A project of the demo Home with a Host that installs packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
@@ -51,13 +52,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   const home = await mkdtemp(join(tmpdir(), "installed-package-host-"));
   let databasePath = join(home, "project.sqlite");
   if (options.catalog) {
-    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-    try {
-      const project = await catalog.createProject({ project_id: DEMO_PROJECT_ID, display_name: "Molis Work 示例项目", actor_id: LOCAL_PERSON_ACTOR_ID });
-      databasePath = project.database_path;
-      // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
-      await recordShippedEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));
-    } finally { catalog.close(); }
+    databasePath = await catalogFixtureBoard(home, seedDemoBoard);
   }
   const open = () => {
     const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...options.catalog ? {} : { membersWithoutCatalog: "every shipped plugin" as const } });

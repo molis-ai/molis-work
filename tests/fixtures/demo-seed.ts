@@ -27,6 +27,7 @@ import {
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { DEMO_ACTOR, finishGoalsDemoSeed, seedGoalsDemo, type GoalsDemoAct, type GoalsDemoAcceptanceRequest } from "./goals-sample-seed.js";
 
 export const DEMO_CORE_ARTIFACT_ID = "demo/core-lifecycle-record";
@@ -160,21 +161,37 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
 }
 
 /**
- * Creates a normal catalog-registered project under `DEMO_PROJECT_ID` with every shipped plugin enabled,
- * then seeds it with `seed`.
+ * Registers a normal catalog-tracked project under `DEMO_PROJECT_ID` for test fixtures,
+ * enables the requested shipped plugins, and seeds it with `seed`.
  */
-export async function catalogFixtureBoard(home: string, seed: (databasePath: string, projectId: string) => void | Promise<void> = seedDemoGoals): Promise<string> {
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-  let databasePath: string;
+export async function catalogFixtureBoard(
+  home: string,
+  seed: (databasePath: string, projectId: string) => void | Promise<void> = seedDemoGoals,
+  plugins: readonly string[] = BUILTIN_PLUGIN_IDS,
+): Promise<string> {
+  const init = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  const catalogPath = init.databasePath;
+  init.close();
+  const databasePath = join(home, "projects", DEMO_PROJECT_ID, "molis-work.db");
+  seedDemoBoard(databasePath, DEMO_PROJECT_ID);
+  const now = new Date().toISOString();
+  const db = openTestSqlite(catalogPath);
   try {
-    const project = await catalog.createProject({ project_id: DEMO_PROJECT_ID, display_name: "Molis Work 示例项目", actor_id: "fixture-board" });
+    db.prepare(
+      "INSERT OR IGNORE INTO projects (project_id, display_name, source, data_class, created_at, updated_at) VALUES (?, ?, 'created', 'user', ?, ?)",
+    ).run(DEMO_PROJECT_ID, "Molis Work 示例项目", now, now);
+  } finally {
+    db.close();
+  }
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  try {
+    const project = catalog.getProject(DEMO_PROJECT_ID);
     assert.equal(project.project_id, DEMO_PROJECT_ID);
     const listed = new Set<string>(catalog.listProjectPlugins(project.project_id));
-    for (const plugin_id of BUILTIN_PLUGIN_IDS) {
+    for (const plugin_id of plugins) {
       if (!listed.has(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "fixture-board" });
     }
     await recordShippedEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));
-    databasePath = project.database_path;
   } finally { catalog.close(); }
   for (const file of [databasePath, `${databasePath}-wal`, `${databasePath}-shm`]) await rm(file, { force: true });
   await rm(join(dirname(databasePath), "libraries"), { recursive: true, force: true });

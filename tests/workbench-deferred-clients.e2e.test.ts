@@ -200,7 +200,7 @@ test("registered clients mount on demand, retry resources and retain their origi
   browser.server.removeAllListeners("request");
   let failEditor = true, failedRequests = 0;
   browser.server.on("request", (request, response) => {
-    if (failEditor && request.url === "/assets/molis-work-pages-editor.js") {
+    if (failEditor && request.url === "/assets/molis-work-plugins/pages.js") {
       failedRequests++;
       response.writeHead(503); response.end();
     } else for (const handler of handlers) handler.call(browser.server, request, response);

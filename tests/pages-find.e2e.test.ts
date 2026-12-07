@@ -30,7 +30,7 @@ test("W5-10-PGF-02: find cycles, replaces and undoes through the bundled editor;
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/` }, b.sessionId));
   assert.equal(await b.evaluate("document.querySelector('[data-pages-stage-workspace],[data-pages=workbench]')===null"), true);
   await b.evaluate(`new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='/assets/molis-work-pages-editor.js';
+    const script=document.createElement('script');script.src='/assets/molis-work-plugins/pages.js';
     script.onload=resolve;script.onerror=()=>reject(new Error('Editor asset failed to load'));document.head.append(script);
   })`);
   await b.waitFor("typeof window.MolisWorkPagesEditor?.mount === 'function'");

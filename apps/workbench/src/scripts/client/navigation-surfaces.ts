@@ -8,22 +8,18 @@ export const CLIENT_NAVIGATION_SURFACES_SCRIPT = `
     const canonicalSurface = (surface) => (Object.hasOwn(SURFACE_ALIASES, surface) ? SURFACE_ALIASES[surface] : surface);
     const directoryPanelFor = (directory) => directory;
 
-    const scrollPaneOf = (surface) => pageFor(surface)?.scrollPane?.() || desktopWorkSurfaces.find(item => item.dataset.workSurface === surface);
+    const scrollPaneOf = (surface) => desktopWorkSurfaces.find(item => item.dataset.workSurface === surface);
 
     const setDesktopWorkSurface = (surface, persist = true, restoreScroll = true, intent = "open") => {
       if (!desktopWorkSurfaces.length) return false;
       const nextSurface = desktopWorkSurfaces.find((candidate) => candidate.dataset.workSurface === surface && candidate.isConnected)
         || [...document.querySelectorAll('[data-work-surface="' + surface + '"]')].find((candidate) => !candidate.closest("[data-surface-host]"));
-      if (!nextSurface) {
-        pageFor(surface)?.open?.();
-        return false;
-      }
+      if (!nextSurface) return false;
       const surfaceChanged = activeDesktopSurface !== surface;
       // Passive restore must not retry the current failed client, and pooled surfaces mount only once placed in a pane or cover.
       if ((!tabWorkspace || !nextSurface.closest("[data-tab-workspace-pool]")) && (intent !== "restore" || surfaceChanged || nextSurface.dataset.uiClientState !== "failed")) void deferredClients?.prepare(nextSurface);
       if (activeDesktopSurface && surfaceChanged) {
         desktopSurfaceScroll[activeDesktopSurface] = scrollPaneOf(activeDesktopSurface)?.scrollTop || 0;
-        pageFor(activeDesktopSurface)?.hidden?.();
       }
       activeDesktopSurface = surface;
       document.body.dataset.desktopSurface = surface;
@@ -39,17 +35,12 @@ export const CLIENT_NAVIGATION_SURFACES_SCRIPT = `
         if (active) item.setAttribute("aria-current", "page");
         else item.removeAttribute("aria-current");
       });
-      if (surfaceChanged) setWorkspaceMode(pageFor(surface)?.workspaceMode?.() || "focus", false, true);
+      if (surfaceChanged) setWorkspaceMode("focus", false, true);
       immersiveNavigation?.sync();
-      const label = nextSurface.dataset.workSurfaceLabel || surface;
-      pages.forEach((page) => page.scrollPane?.()?.setAttribute("aria-label", label));
       requestAnimationFrame(() => {
-        const scrollPane = pageFor(surface)?.scrollPane?.() || nextSurface;
-        scrollPane.scrollTop = restoreScroll ? Number(desktopSurfaceScroll[surface] || 0) : 0;
-        if (surfaceChanged && activeDesktopSurface === surface) pageFor(surface)?.shown?.();
+        nextSurface.scrollTop = restoreScroll ? Number(desktopSurfaceScroll[surface] || 0) : 0;
       });
       pluginWorkbench?.open(surface);
-      pages.forEach((page) => page.surfaceSet?.());
       if (persist) queueSave();
       return true;
     };
@@ -83,13 +74,7 @@ export const CLIENT_NAVIGATION_SURFACES_SCRIPT = `
        no entry presses another's button (specs/product-flow-governance §4.6.2, 口径 8). The origin is the switcher's entry for it,
        when there is one: its place in the directory decides whether the directory column opens. */
     const openSurfaceEntry = (surface, origin = null, clickEvent) => {
-      const available = desktopWorkSurfaces.some((candidate) => candidate.dataset.workSurface === surface);
-      if (!available && pageFor(surface)?.open) {
-        saveUiState();
-        pageFor(surface).open();
-        return;
-      }
-      const directory = pageFor(surface) || OWN_DIRECTORY_SURFACES.includes(surface) ? surface : "root";
+      const directory = OWN_DIRECTORY_SURFACES.includes(surface) ? surface : "root";
       const nextDirectory = directory !== "root" && document.querySelector('[data-directory-panel="' + directory + '"]')
         ? directory
         : "root";
@@ -103,7 +88,7 @@ export const CLIENT_NAVIGATION_SURFACES_SCRIPT = `
       if (matchMedia("(max-width: 760px)").matches) setMobileView(nextDirectory === "root" || surface === "home" || surface === "market" ? "document" : "tree");
     };
 
-    const listPluginSections = () => [...new Set([...pages.map((page) => page.surface), ...OWN_DIRECTORY_SURFACES.filter((id) => !Object.hasOwn(SURFACE_ALIASES, id))])];
+    const listPluginSections = () => [...new Set(OWN_DIRECTORY_SURFACES.filter((id) => !Object.hasOwn(SURFACE_ALIASES, id)))];
 
     const syncPluginDirectory = (directory) => {
       const empty = directory === "root";

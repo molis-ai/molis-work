@@ -1,9 +1,9 @@
-import { mountFrame, mountShellPageRefresh } from "./parent.js";
+import { mountFrame } from "./parent.js";
 import { startChild } from "./child.js";
 import { frameAssets } from "./frame-assets.js";
 import type { FrameConfig } from "./types.js";
 
-globalThis.molisPluginFrames = { mount: mountFrame, assets: frameAssets, pageRefresh: mountShellPageRefresh };
+globalThis.molisPluginFrames = { mount: mountFrame, assets: frameAssets };
 const parentOrigin = document.querySelector<HTMLMetaElement>('meta[name="molis-work-frame-parent"]')?.content;
 const challenge = document.querySelector<HTMLMetaElement>('meta[name="molis-work-frame-mount"]')?.content;
 if (parent !== window && parentOrigin && challenge) {

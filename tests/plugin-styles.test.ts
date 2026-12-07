@@ -47,9 +47,9 @@ test("RAC-756 a rule moves out only when every selector names the plugin's own c
 
 const packs = pluginWorkbenchPacks();
 const framed = (pack: BuiltinPluginWorkbenchPack) => Boolean(pack.stylesheet && pack.clientFactory);
-const onDemand = (pack: BuiltinPluginWorkbenchPack) => Boolean(pack.stylesheet && (pack.clientFactory || pack.pageClient));
+const onDemand = (pack: BuiltinPluginWorkbenchPack) => Boolean(pack.stylesheet && pack.clientFactory);
 
-test("RAC-757 a plugin with its own client or pageClient splits its sheet with nothing lost; other shell plugins keep theirs in the shared one", () => {
+test("RAC-757 a framed plugin with its own client splits its sheet with nothing lost; other shell plugins keep theirs in the shared one", () => {
   const shared = pluginWorkbenchStyles(packs, "beneath-shell") + pluginWorkbenchStyles(packs);
   let moved = 0;
   for (const pack of packs.filter((one) => one.stylesheet)) {
@@ -365,7 +365,7 @@ test("RAC-2850 RAC-2851 Characters carries styles inside each extracted section 
   }
 });
 
-test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand sheet linked only when Goals is enabled", async () => {
+test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame sheet linked only inside Goals' opaque srcdoc document", async () => {
   const { existsSync } = await import("node:fs");
   const { createLocalHostWorkbenchRenderer } = await import("@molis-ai/molis-work-app-local-host");
   const { desktopWorkbenchRendererPorts } = await import("@molis-ai/molis-work-app-desktop");
@@ -383,7 +383,8 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand sheet lin
   const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["schedule"] }, "tok");
   const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"] }, "tok");
   assert.doesNotMatch(withoutGoals, /data-plugin-shell-style="goals"|molis-work-plugins\/goals\.css/, "PEQ-08: projects without Goals do not link goals.css");
-  assert.match(withGoals, /<link rel="stylesheet" href="\/assets\/molis-work-plugins\/goals\.css" data-plugin-shell-style="goals">/, "PEQ-08: projects with Goals link goals.css on demand");
+  assert.doesNotMatch(withGoals, /data-plugin-shell-style="goals"/, "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "goals", "Goals")), `${link("goals")}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
 });
 
 // BL-b44-feed-home-dir-and-styles: the platform's shared style modules name no Feed class; what lists share is `mw-`, and Feed's own

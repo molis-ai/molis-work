@@ -21,7 +21,7 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     if (treePane?.dataset.desktopDirectory === "project-settings") return "project-settings";
     const surface = getSurface();
     const canonical = canonicalSurface(surface);
-    if (["home", "market"].includes(canonical) || host.pageSurfaces?.().includes(canonical)) return canonical;
+    if (["home", "market"].includes(canonical)) return canonical;
     if (canonical === "settings") return "settings";
     if (canonical === "project-settings") return "project-settings";
     if (OWN_DIRECTORY_SURFACES.includes(surface)) return canonical;

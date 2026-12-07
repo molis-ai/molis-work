@@ -1,3 +1,4 @@
+import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf } from "./dom.js";
 import {
   blockArticle, containerTabs, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock, fillBody, kindLabel, readAsset, readTransfer,
@@ -7,6 +8,8 @@ import type { GoalListItem, Route, SetWorkspaceMode, ShowToast } from "./types.j
 export interface FrameContainerHost {
   readonly showToast: ShowToast;
   readonly frameAssets: () => Promise<FrameAssetService>;
+  readonly readBlock?: (target: UiFrameBlockTarget) => Promise<string>;
+  readonly search?: string;
   readonly visible?: () => boolean;
   readonly visibleGoals: () => readonly (GoalListItem & { readonly display_status?: string; readonly goal: { readonly outcome?: string } })[];
   readonly getSurface: () => string;
@@ -61,7 +64,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   const pickQuery = picker?.querySelector<HTMLInputElement>("[data-frame-picker-search]");
   const pickerKind = picker?.querySelector<HTMLSelectElement>("[data-frame-picker-kind]");
   const pickerList = picker?.querySelector<HTMLElement>("[data-frame-picker-list]");
-  if (!tabsEl || !shell || !surfaceEl || !canvasEl || !worldEl || !picker || !pickQuery || !pickerKind || !pickerList) return noop;
+  if (!shell || !surfaceEl || !canvasEl || !worldEl || !picker || !pickQuery || !pickerKind || !pickerList) return noop;
   const storageKey = () => "molis-work-frame-container:" + (getProjectId() || "board");
   let openIds: string[] = [];
   let curTab = LIST_TAB;
@@ -109,7 +112,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   const persist = (goalId: string = curTab) => {
     if (!ready) return;
     persistGoal(goalId);
-    if (window.parent !== window && new URLSearchParams(location.search).has("workbenchPane")) return;
+    if (new URLSearchParams(host.search ?? "").has("workbenchPane")) return;
     try { localStorage.setItem(storageKey(), JSON.stringify({ openFrames: openIds, activeTab: curTab, lastBoardView: lastBoard, frames })); } catch { /* The open frames are kept for this page only. */ }
   };
   const prune = () => {
@@ -164,20 +167,17 @@ export function frameContainerClient(host: FrameContainerHost) {
     frame.blocks.forEach((block) => {
       const article = blockArticle(block, frame.expanded === block.id, host.pluginTitle);
       world.append(article);
-      if (frame.expanded === block.id) void fillBody(article, block, route, false, host.pluginTitle);
+      if (frame.expanded === block.id) void fillBody(article, block, route, false, host.pluginTitle, host.readBlock);
     });
   };
-  /** The frame surface on the page and its copies in the other split panes. */
-  const allFrameSurfaces = () => [...new Set([surfaceEl, ...document.querySelectorAll<HTMLElement>("[data-tab-panes] [data-goal-frame-surface]")])];
   const drawGoalFrames = (goalId: string) => {
-    allFrameSurfaces().forEach((el) => { if (el.dataset.frameGoal === goalId && !el.hidden) drawFrame(el, goalId); });
+    if (surfaceEl.dataset.frameGoal === goalId && !surfaceEl.hidden) drawFrame(surfaceEl, goalId);
   };
   const ensureAssets = () => {
     if (assetServiceStarted) return;
     assetServiceStarted = true;
     queueMicrotask(() => { void host.frameAssets().catch(() => { /* The explicit picker can retry the shared bridge. */ }); });
   };
-  const multiPane = () => document.querySelectorAll("[data-tab-pane]").length > 1;
   const applySurface = () => {
     const onGoal = getSurface() === "goals";
     const showFrame = onGoal && !boardTab(curTab);
@@ -186,13 +186,8 @@ export function frameContainerClient(host: FrameContainerHost) {
       receivingKey = receiving;
       receivingVersion++;
     }
-    // With several panes, each pane shows its own copy; the workspace decides which root is visible.
-    if (!multiPane()) {
-      shell.hidden = !onGoal || showFrame;
-      surfaceEl.hidden = !showFrame;
-    }
-    const tabRoot = document.querySelector<HTMLElement>("[data-tab-workspace]");
-    if (tabRoot) tabRoot.hidden = false;
+    shell.hidden = !onGoal || showFrame;
+    surfaceEl.hidden = !showFrame;
     if (onGoal && !showFrame) shell.dataset.boardView = boardTab(curTab) ? curTab : LIST_TAB;
     if (showFrame) {
       drawFrame(surfaceEl, curTab);
@@ -201,7 +196,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   };
   const renderTabs = () => {
     if (knownIds().size) prune();
-    tabsEl.hidden = true;
+    if (tabsEl) tabsEl.hidden = true;
     shell.querySelectorAll<HTMLElement>("[data-board-view-tab]").forEach((button) => {
       const current = boardTab(curTab) && button.dataset.boardViewTab === curTab;
       button.classList.toggle("is-current", current);
@@ -209,7 +204,7 @@ export function frameContainerClient(host: FrameContainerHost) {
       if (current) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    tabsEl.replaceChildren(containerTabs(curTab, openIds, goalTitle));
+    if (tabsEl) tabsEl.replaceChildren(containerTabs(curTab, openIds, goalTitle));
   };
   window.addEventListener("storage", (event) => {
     if (!event.key?.startsWith(storageKey() + ":goal:") || !event.newValue) return;
@@ -220,11 +215,10 @@ export function frameContainerClient(host: FrameContainerHost) {
       savedFrames.set(goalId, event.newValue);
       loadedFrames.add(goalId);
       const cameraOnly = previous?.expanded === incoming.expanded && JSON.stringify(previous?.blocks) === JSON.stringify(incoming.blocks);
-      allFrameSurfaces().forEach((el) => {
-        if (el.dataset.frameGoal !== goalId || el.hidden) return;
-        if (cameraOnly) setCamera(el, goalId);
-        else drawFrame(el, goalId);
-      });
+      if (surfaceEl.dataset.frameGoal === goalId && !surfaceEl.hidden) {
+        if (cameraOnly) setCamera(surfaceEl, goalId);
+        else drawFrame(surfaceEl, goalId);
+      }
     } catch { /* Another page's unreadable frame leaves this one as it is. */ }
   });
   const sync = () => {
@@ -252,8 +246,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     if (!knownIds().has(goalId)) return false;
     frameOf(goalId);
     if (!openIds.includes(goalId)) openIds.push(goalId);
-    // A pane copy (or the page's own surface beside other panes) draws its Goal without moving the page's tab.
-    if (target !== surfaceEl || multiPane()) {
+    if (target !== surfaceEl) {
       bindFrameSurface(target);
       target.dataset.frameGoal = goalId;
       drawFrame(target, goalId);
@@ -472,8 +465,8 @@ export function frameContainerClient(host: FrameContainerHost) {
     }
     // A split pane's Goals page has no item in its URL. The project-level Frame selection
     // may be a Goal open in another pane; its saved board view is the page's view.
-    const paneParams = new URLSearchParams(location.search);
-    if (window.parent !== window && paneParams.has("workbenchPane") && paneParams.get("panePlugin") === "goals" && !paneParams.has("paneItem")) curTab = lastBoard;
+    const paneParams = new URLSearchParams(host.search ?? "");
+    if (paneParams.has("workbenchPane") && paneParams.get("panePlugin") === "goals" && !paneParams.has("paneItem")) curTab = lastBoard;
     prune();
     ready = true;
     sync();
@@ -484,7 +477,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     else if (tab === KANBAN_TAB) showKanban();
     else if (tab) openFrame(tab);
   };
-  tabsEl.addEventListener("click", (event) => {
+  tabsEl?.addEventListener("click", (event) => {
     const target = elementOf(event);
     const close = target?.closest<HTMLElement>("[data-container-tab-close]");
     if (close) {
@@ -662,7 +655,7 @@ function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
       event.preventDefault();
       const article = retry.closest<HTMLElement>("[data-frame-block]");
       const block = frameOf(goalId).blocks.find((item) => item.id === article?.dataset.frameBlock);
-      if (article && block) void fillBody(article, block, route, true, host.pluginTitle);
+      if (article && block) void fillBody(article, block, route, true, host.pluginTitle, host.readBlock);
       return;
     }
     if (el.closest('[data-frame-block-body] :is(a, button, summary, input, select, textarea, [role="button"])')) return;

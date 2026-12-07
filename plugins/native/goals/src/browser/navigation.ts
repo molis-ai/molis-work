@@ -9,6 +9,8 @@ export interface NavigationHost {
   readonly applySelection: (goalId: string, resetScroll: boolean) => boolean;
   readonly loadGoalDocument: (goalId: string) => Promise<boolean | null>;
   readonly goalPageUrl: (goalId: string) => string;
+  readonly pushGoalUrl?: (url: string) => void;
+  readonly getHash?: () => string;
   readonly setWorkspaceMode: SetWorkspaceMode;
   readonly saveUiState: () => void;
   readonly localPathname: () => string;
@@ -26,7 +28,7 @@ export function navigationClient(host: NavigationHost) {
   const {
     trashView, archiveView, documentPane, getSelected,
     navigateToGoal, applySelection, loadGoalDocument,
-    goalPageUrl, setWorkspaceMode, saveUiState, localPathname,
+    goalPageUrl, pushGoalUrl, getHash, setWorkspaceMode, saveUiState, localPathname,
     openEventReaderFromHash, goalFactorFromHash,
     setGoalFactor, revealDeepLinkFromId, syncWorkFrame,
   } = host;
@@ -52,7 +54,8 @@ export function navigationClient(host: NavigationHost) {
     }
     syncWorkFrame();
     if (updateHistory) {
-      history.pushState({ goalId }, "", goalPageUrl(goalId));
+      if (pushGoalUrl) pushGoalUrl(goalPageUrl(goalId));
+      else history.pushState({ goalId }, "", goalPageUrl(goalId));
     }
     setWorkspaceMode("focus", false);
     saveUiState();
@@ -71,7 +74,7 @@ export function navigationClient(host: NavigationHost) {
     if (goalId) void selectGoal(goalId, false);
   };
   const handleGoalHashChange = () => {
-    const targetId = decodeURIComponent(location.hash.slice(1));
+    const targetId = decodeURIComponent((getHash ? getHash() : location.hash).slice(1));
     openEventReaderFromHash();
     const factor = goalFactorFromHash();
     if (factor) setGoalFactor(factor, true);

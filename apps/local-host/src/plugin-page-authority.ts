@@ -430,13 +430,15 @@ export class PluginPageAuthority {
   }
 
   /** The shared transport guard calls this before any route, including management and static resources. */
-  async bind(request: IncomingMessage, url: URL, response?: ServerResponse): Promise<(() => void) | undefined> {
+  async bind(request: IncomingMessage, url: URL, response?: ServerResponse, rootProjectId?: string): Promise<(() => void) | undefined> {
     const contextual = request.headers["x-molis-context-page"], id = contextual ?? request.headers["x-molis-plugin-page"];
     if (id === undefined) return;
     const page = typeof id === "string" ? this.pages.get(id) : undefined;
     if (!page || page.closing) throw refused();
     page.owner.assertCurrent(request);
-    const prefix = page.project_id === null ? "" : `/projects/${encodeURIComponent(page.project_id)}`;
+    const prefix = page.project_id === null || (rootProjectId !== undefined && page.project_id === rootProjectId)
+      ? ""
+      : `/projects/${encodeURIComponent(page.project_id)}`;
     if (!url.pathname.startsWith(`${prefix}/api/`)) throw refused();
     const pathname = url.pathname.slice(prefix.length);
     const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_uuid}/`;
@@ -451,6 +453,8 @@ export class PluginPageAuthority {
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;
     const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
+    const artifactVersions = request.method === "GET" && pathname === "/api/artifacts/versions"
+      && Boolean(page.activation.manifest.permissions?.some(item => item.permission === "artifacts:read"));
     // An isolated page's related Assistant works are the action `assistant.works.related` now (PG-057), through the page's action gateway.
     const objectRead = request.method === "POST" && pathname === "/api/placement/describe";
     // Only the trusted toolbar adds this header to a bound callback. The child fetch bridge drops it, and a page's
@@ -470,8 +474,8 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead) throw refused();
-    const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : route?.permission ?? undefined;
+    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions) throw refused();
+    const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : artifactVersions ? "artifacts:read" : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {
       if (this.pages.get(id as string) !== page || page.closing || !this.activations.has(page.activation)) throw refused();

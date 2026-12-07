@@ -1,4 +1,4 @@
-import { observePluginFrames } from "./plugin-frame-browser.js";
+import { observePluginFrames, pluginFrameBrowser } from "./plugin-frame-browser.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -437,8 +437,13 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     }
   }
   const reloadPage = () => navigate(() => command("Page.reload", { ignoreCache: true }, sessionId));
+  const onEvent = context
+    ? (method: string, listener: CdpListener) => { const stop = browser.on(method, listener); sharedListeners.push(stop); return stop; }
+    : browser.on.bind(browser);
+  const goals = await pluginFrameBrowser(t, { command, on: onEvent, evaluate, sessionId }, "goals");
   async function openGoalFrame(selector: string) {
-    await evaluate(`(() => {
+    await goals.clientReady();
+    await goals.evaluate(`(() => {
       const node = document.querySelector(${JSON.stringify(selector)});
       if (!node) throw new Error("Missing Goal for Frame: " + ${JSON.stringify(selector)});
       node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 1 }));
@@ -449,16 +454,26 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
    * `work` view, reached by a link that names it (`openView=work`) as placement's and the Feed's links do. Without an id it is the
    * Goal shown now (its Frame, its document, or the `/goals/<id>` page); a Goal already showing its work view stays as it is. */
   async function openGoalWork(goalId?: string) {
+    let frameState: { frameGoal: string; docGoal: string; expandedGoal: string; workVisible: boolean } | null = null;
+    if (await evaluate<boolean>(`location.protocol.startsWith("http") && Boolean(document.querySelector('iframe[data-plugin-frame="goals"]'))`)) {
+      await goals.clientReady();
+      frameState = await goals.evaluate<{ frameGoal: string; docGoal: string; expandedGoal: string; workVisible: boolean }>(`(() => {
+        const shown = [...document.querySelectorAll('[data-goal-frame-surface]')].find(surface => !surface.hidden && surface.dataset.frameGoal);
+        const workspace = document.querySelector('[data-goal-node-workspace]');
+        return {
+          frameGoal: shown?.dataset.frameGoal || '',
+          docGoal: document.querySelector('[data-goal-event-document]')?.dataset.goalView || '',
+          expandedGoal: workspace?.dataset.expandedGoal || '',
+          workVisible: Boolean(workspace?.getClientRects().length),
+        };
+      })()`);
+    }
     const target = await evaluate<string | null>(`(() => {
-      const shown = [...document.querySelectorAll('[data-goal-frame-surface]')].find(surface => !surface.hidden && surface.dataset.frameGoal);
-      const id = ${JSON.stringify(goalId ?? "")} || shown?.dataset.frameGoal || document.querySelector('[data-goal-event-document]')?.dataset.goalView
+      const state = ${JSON.stringify(frameState)};
+      const id = ${JSON.stringify(goalId ?? "")} || state?.frameGoal || state?.docGoal
         || decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)/)?.[1] ?? '');
       if (!id) throw new Error('No Goal is shown to open the work view of');
-      const workspace = document.querySelector('[data-goal-node-workspace]');
-      if (workspace?.getClientRects().length && workspace.dataset.expandedGoal === id) return null;
-      // The link keeps the Goal's own page address (/goals/<id>, or its archive or trash page when it is shown there) and that
-      // page's own parameters (the hash), so its history and address read as they do when a person follows such a link.
-      // Before any page is open (about:blank) the link goes to the Host's root, which serves the default project.
+      if (state?.workVisible && state.expandedGoal === id) return null;
       const http = location.protocol.startsWith('http');
       const own = http && location.pathname.match(/\\/goals\\/([^/]+)$/) && decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)$/)[1]) === id;
       const path = own ? location.pathname : http ? (location.pathname.match(/^\\/projects\\/[^/]+\\//)?.[0] ?? '/') + 'goals/' + encodeURIComponent(id) : '/';
@@ -466,14 +481,14 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       Object.entries({ openPlugin: 'goals', openItem: id, openView: 'work' }).forEach(([name, value]) => params.set(name, value));
       return path + '?' + params.toString() + (own ? location.hash : ''); })()`);
     if (target) await navigate(() => command("Page.navigate", { url: origin + target }, sessionId));
-    await waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
+    await goals.clientReady();
+    await goals.waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {
-    await evaluate(`(() => {
-      document.querySelector('[data-plugin-strip] [data-plugin-id="goals"]')?.click();
-      document.querySelector("[data-board-view-tab=list]")?.click();
-    })()`);
-    await waitFor("document.querySelector('[data-goal-canvas-shell]') && !document.querySelector('[data-goal-canvas-shell]').hidden && document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.getBoundingClientRect().width > 0");
+    await evaluate(`document.querySelector('[data-plugin-strip] [data-plugin-id="goals"]')?.click()`);
+    await goals.clientReady();
+    await goals.evaluate(`document.querySelector("[data-board-view-tab=list]")?.click()`);
+    await goals.waitFor("document.querySelector('[data-goal-canvas-shell]') && !document.querySelector('[data-goal-canvas-shell]').hidden && document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.getBoundingClientRect().width > 0");
   }
   /** A plugin surface whose client loads when it first opens (#150) is ready for a person to use. */
   async function surfaceReady(id: string, timeoutMs = 10_000): Promise<void> {
@@ -482,6 +497,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   }
   /** The person's side of the Host's local HTTP interface, for settings the page does not need to show (grants, projects). */
   const web = new LocalHostHttpClient({ origin, controlToken: CONTROL_TOKEN });
-  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, on: context ? (method: string, listener: CdpListener) => { const stop = browser.on(method, listener); sharedListeners.push(stop); return stop; } : browser.on.bind(browser),
-    openPage: context ? context.page.bind(context) : browser.page.bind(browser), evaluate, waitFor, click, surfaceReady, openGoalFrame, openGoalWork, reloadPage, navigate, showGoalStageList, projectId, homeDirectory: directory };
+  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, on: onEvent,
+    openPage: context ? context.page.bind(context) : browser.page.bind(browser), evaluate, waitFor, click, surfaceReady, goals, openGoalFrame, openGoalWork, reloadPage, navigate, showGoalStageList, projectId, homeDirectory: directory };
 }

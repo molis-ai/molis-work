@@ -22,6 +22,13 @@ export const PLACEMENT_SLOT_STYLES = `
     > span { flex: none; }
     b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--ink-soft); }
   }
+  .placement-linked-materials { margin-top: 18px; }
+  .placement-linked-create { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
+  .placement-linked-material { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+  .placement-linked-material small { display: block; color: var(--muted); }
+  .placement-linked-material.is-gone strong { color: var(--muted); }
+  .placement-linked-material-actions { display: inline-flex; gap: 4px; }
+  .placement-linked-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 `;
 
 /** Placement bar, panel, dialogs and completion cards (specs/archive/work-placement §4). Shared tokens only; no new visual system. */
@@ -71,13 +78,6 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}
   .placement-related-row.is-gone strong { color: var(--muted); }
   .placement-related-row .mw-status { white-space: nowrap; }
   .placement-related-actions { display: inline-flex; align-items: center; gap: 4px; }
-  .placement-linked-materials { margin-top: 18px; }
-  .placement-linked-create { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
-  .placement-linked-material { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
-  .placement-linked-material small { display: block; color: var(--muted); }
-  .placement-linked-material.is-gone strong { color: var(--muted); }
-  .placement-linked-material-actions { display: inline-flex; gap: 4px; }
-  .placement-linked-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   .placement-linked-mode { display: grid; gap: 4px; margin: 12px 0 0; padding: 0; border: 0; }
   .placement-linked-mode legend { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
   @media (max-width: 760px) {

@@ -4,7 +4,7 @@ import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { renderMaterialsStage } from "./materials-stage.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
-import { pluginSurfaceClients, deferredSurfaceClients, pluginShellStyleLinks } from "./plugin-workbench.js";
+import { pluginSurfaceClients, deferredSurfaceClients } from "./plugin-workbench.js";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
 import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -263,7 +263,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           <div class="tab-workspace-exclusive" data-tab-exclusive hidden></div>
           <div class="tab-workspace-pool" data-surface-pool hidden>
             ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id)}
-            ${page?.html ?? ""}
+            ${page?.html ? defer(page.html) : ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
             ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}
             <section class="desktop-work-surface immersive-market" data-work-surface="market" data-work-surface-label="${uiText("workbench.shell-page-renderer.plugin-market")}" hidden>${renderPluginMarket(primitives, directory)}</section>
@@ -332,7 +332,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       title,
       head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + projectedPageText(view, owners.catalogTextPacks),
       head_html: `<script>${themeBootstrapScript};${homeToolKeysScript()};${widthPreference}</script>
-  <link rel="stylesheet" href="__WORKBENCH_CSS__">${pluginShellStyleLinks(enabledPlugins)}${appearanceHead(appearance)}`,
+  <link rel="stylesheet" href="__WORKBENCH_CSS__">${appearanceHead(appearance)}`,
       body_attributes: {
         class: "immersive-workbench",
         ...Object.fromEntries(Object.entries(selection.parts?.body_attributes ?? {}).filter(([name]) => /^data-[a-z0-9-]+$/.test(name))),
@@ -342,6 +342,11 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         "data-project-plugin-revision": view.project_plugin_revision ?? null,
         "data-desktop-shell": "true",
         "data-desktop-surface": selection.initialDesktopSurface,
+        "data-page-owner": selection.page?.owner ?? null,
+        "data-page-owns-address": selection.parts?.open_stage ? "true" : null,
+        "data-page-address-item": selection.parts?.address_item?.item_id ?? null,
+        "data-page-address-title": selection.parts?.address_item?.title ?? null,
+        "data-page-address-view": selection.parts?.address_item?.view ?? null,
       },
       body_html: renderShellMainBody({
         view,

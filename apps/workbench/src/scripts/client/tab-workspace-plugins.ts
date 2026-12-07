@@ -15,8 +15,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       return document.querySelector('[data-directory-panel="' + directory + '"]') ? directory : "root";
     };
   const findTopLevelSurface = (plugin) => {
-    const page = pageClient?.(plugin);
-    if (page?.topLevel) return page.topLevel();
     // A surface held inside another plugin's stage, or a pane's copy, is not the plugin's own page.
     const candidates = [...document.querySelectorAll('[data-work-surface="' + plugin + '"]')].filter((node) => !node.closest("[data-surface-host]"));
     return candidates.find((node) => !node.hasAttribute("data-pane-clone")) || candidates[0] || null;
@@ -31,8 +29,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   const topLevelSurface = plugin => { const surface = findTopLevelSurface(plugin); host.prepareSurface?.(surface, "restore"); return surface; };
   const titleForItem = (plugin, itemId, fallback) => {
-    const page = pageClient?.(plugin);
-    if (page?.itemTitle) return page.itemTitle(itemId, fallback);
     const row = ((spec) => spec && [...document.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId))(RECORD_ROWS.find(([id]) => id === plugin));
     return row?.getAttribute("data-frame-asset-title") || row?.querySelector("strong")?.textContent?.trim() || fallback || itemId;
   };
@@ -55,7 +51,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     shellCollapse.add(plugin);
     queueMicrotask(() => shellCollapse.delete(plugin));
     selectItem(targetSurface || topLevelSurface(plugin), null, readView(ops.focused(state).id));
-    if (pageClient?.(plugin)?.showDefault?.()) return;
     collapsePluginStage(plugin);
   };
   const forgetRecord = (plugin) => {
@@ -176,7 +171,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (openInSide(plugin, itemId, title) || openItemInSide(plugin, itemId, title, from) || recall(plugin, itemId)) return;
     column = "main";
     const tab = ops.openItem(state, plugin, itemId, titleForItem(plugin, itemId, title));
-    if (view !== undefined) ops.writeView(state, ops.focused(state).id, pageClient?.(plugin)?.itemView ? pageClient(plugin).itemView(view) : view, tab.id);
+    if (view !== undefined) ops.writeView(state, ops.focused(state).id, view, tab.id);
     const current = paneSurface(ops.focused(state), plugin);
     if (current) delete current.dataset.paneKey;
     apply();

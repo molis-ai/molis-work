@@ -113,6 +113,7 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
   let active = false, parts: StagePagePresentation | undefined;
   const page = { publish(value: StagePagePresentation) {
     if (active) parts = { ...value, body_attributes: value.body_attributes ? { ...value.body_attributes } : undefined,
+      address_item: value.address_item ? { ...value.address_item } : undefined,
       bootstrap: value.bootstrap ? { id: value.bootstrap.id, value: structuredClone(value.bootstrap.value) } : undefined,
       overlays: value.overlays ? { ...value.overlays } : undefined };
   } };

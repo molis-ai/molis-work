@@ -25,17 +25,21 @@ export interface PluginBoardSpecimenPorts {
 
 /** Named shared feature stylesheets a framed plugin may declare in `workbench.frameStyleFeatures` (PEQ, 102-1). */
 export type PluginFrameStyleFeature =
+  | "artifact-embed"
   | "coding-basics"
   | "coding-companions"
   | "composer"
   | "context-toolbar"
   | "detail-reading"
+  | "document-dialogs"
+  | "focus-sections"
   | "input-receipts"
   | "interaction"
   | "keep-edits"
   | "presentation-form"
   | "settings-document"
-  | "source-ladder";
+  | "source-ladder"
+  | "tree-document";
 
 /** What the workbench shell loads for one plugin: its views, styles and browser client. */
 export interface PluginWorkbenchRegistration {
@@ -93,12 +97,6 @@ export interface PluginWorkbenchRegistration {
    * workbench sheet, where settings open inside a project.
    */
   readonly settingsStylesheet?: string;
-  /**
-   * For a plugin without a frame whose page the shell draws: its page client, a factory script `(host) => client | null` that
-   * the shell's page script calls once at start (specs/page-client-lifecycle). The shell takes every registered one from the
-   * registration list and never names a plugin; the client returns `null` when this page carries none of its page data.
-   */
-  readonly pageClient?: string;
   readonly searchRow?: PluginSearchRow;
   /**
    * The row a record is opened from on this plugin's page, where it differs from `searchRow`: ⌘/Ctrl- or middle-click on it

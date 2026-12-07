@@ -1,7 +1,7 @@
 import type { FramePack, FrameScope } from "./types.js";
 import { accountTransition } from "../account-transition.js";
 
-export type PresentationMessage = { type: "presentation"; name: "assistant-message" | "assistant-open" | "assistant-surface-changed" | "placement-result" | "placement-request" | "placement-convert"; value: unknown };
+export type PresentationMessage = { type: "presentation"; name: "assistant-message" | "assistant-open" | "assistant-surface-changed" | "placement-result" | "placement-request" | "placement-convert" | "acceptance-review-requested"; value: unknown };
 
 /** Existing declarative links and presentation requests use the same narrow channel as public UI services. */
 export function childPresentation(port: MessagePort, scope: FrameScope): void {
@@ -12,6 +12,7 @@ export function childPresentation(port: MessagePort, scope: FrameScope): void {
   scope.listen(window, "molis:placement-convert", send("placement-convert"));
   scope.listen(window, "molis:placement-result", send("placement-result"));
   scope.listen(window, "molis:placement-request", send("placement-request"));
+  scope.listen(document, "molis:acceptance-review-requested", send("acceptance-review-requested"));
   for (const name of ["input", "pointerdown"]) scope.listen(document, name, () => port.postMessage({type: "interaction"}));
   scope.listen(document, "click", event => {
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-workbench-item-plugin][data-workbench-item-id]") : null;
@@ -50,5 +51,11 @@ export function pagePresentation(scope: FrameScope, frame: HTMLIFrameElement, ro
       window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail }));
     } else if (message.name === "placement-result") window.dispatchEvent(new CustomEvent("molis:placement-result", { detail }));
     else if (message.name === "placement-request" && gesture) window.dispatchEvent(new CustomEvent("molis:placement-request", { detail }));
+    else if (message.name === "acceptance-review-requested" && gesture) {
+      const subject = detail.subject as { provider_id?: unknown; subject?: { kind?: unknown; id?: unknown } } | undefined;
+      if (subject && subject.provider_id === pack.plugin_id && typeof subject.subject?.kind === "string" && typeof subject.subject?.id === "string") {
+        document.dispatchEvent(new CustomEvent("molis:acceptance-review-requested", { detail: { subject } }));
+      }
+    }
   };
 }

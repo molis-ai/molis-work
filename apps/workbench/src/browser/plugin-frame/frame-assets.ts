@@ -1,4 +1,4 @@
-import type { UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
 import { readInputPageDocument, readOwnPageDocument } from "./view.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -190,4 +190,158 @@ export function childFrameAssets(port: MessagePort, scope: FrameScope, root: HTM
     if (message.type === "frame-asset-source" && message.handle !== handle) { handle = message.handle; last = ""; }
   });
   scope.whenVisible(() => { last = ""; layout(); return () => { cancelAnimationFrame(scheduled); handle = ""; last = ""; }; });
+}
+
+type FrameAssetsConsumerMessage = Extract<FrameUp, { type: "frame-assets-list" | "frame-assets-resolve" | "frame-assets-drag" | "frame-assets-read-block" | "frame-assets-cancel" }>;
+
+/** Trusted parent consumer bridge for container frames (picker, cross-pane drag resolution, inert block preview). */
+export function pageFrameAssetsConsumer(
+  port: MessagePort,
+  scope: FrameScope,
+  pageId: string,
+  routePrefix: (path: string) => string,
+  visible: () => boolean,
+) {
+  const tokenToElement = new Map<string, HTMLElement>();
+  const elementToToken = new WeakMap<HTMLElement, string>();
+  const active = new Map<number, AbortController>();
+  const tokenOf = (element: HTMLElement): string => {
+    let token = elementToToken.get(element);
+    if (!token) {
+      token = crypto.randomUUID();
+      elementToToken.set(element, token);
+      tokenToElement.set(token, element);
+    }
+    return token;
+  };
+  const serialize = (asset: FrameAsset): UiSerializedFrameAsset => ({
+    kind: asset.kind,
+    id: asset.id,
+    title: asset.title,
+    caption: asset.caption,
+    readingSurface: asset.readingSurface,
+    readingObject: asset.readingObject,
+    reading: asset.reading,
+    reference: asset.reference,
+    sourceId: tokenOf(asset.source),
+  });
+  const cancelAll = () => {
+    for (const controller of active.values()) controller.abort();
+    active.clear();
+    tokenToElement.clear();
+  };
+  scope.own(cancelAll);
+  return async (message: FrameAssetsConsumerMessage): Promise<void> => {
+    const id = message.id;
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    if (message.type === "frame-assets-cancel") {
+      active.get(id)?.abort();
+      active.delete(id);
+      return;
+    }
+    if (active.has(id)) return;
+    const controller = new AbortController();
+    active.set(id, controller);
+    const signal = AbortSignal.any([scope.signal, controller.signal]);
+    const send = (payload: Omit<Extract<FrameDown, { type: "frame-assets-result" }>, "type" | "id">) => {
+      if (scope.alive && !controller.signal.aborted) port.postMessage({ type: "frame-assets-result", id, ...payload } satisfies FrameDown);
+    };
+    try {
+      if (!visible()) throw new Error("View hidden");
+      await molisWorkRequest(routePrefix("/api/host/plugin-page-check"), {
+        body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId },
+      });
+      scope.assertCurrent(signal);
+      if (message.type === "frame-assets-list") {
+        const assets = await frameAssets.list(signal);
+        scope.assertCurrent(signal);
+        send({ assets: assets.map(serialize) });
+      } else if (message.type === "frame-assets-resolve") {
+        const source = typeof message.sourceId === "string" ? tokenToElement.get(message.sourceId) : undefined;
+        if (!source || !reference(message.reference)) { send({ asset: null }); return; }
+        const resolved = await frameAssets.resolve({
+          kind: "", id: message.reference.id, title: "", caption: "", readingSurface: "", readingObject: "",
+          reading: { reason: "", relation: "", next: "", status: "" }, reference: message.reference, source,
+        }, signal);
+        scope.assertCurrent(signal);
+        send({ asset: resolved ? serialize(resolved) : null });
+      } else if (message.type === "frame-assets-drag") {
+        const resolved = await frameAssets.drag(message.value, signal);
+        scope.assertCurrent(signal);
+        send({ asset: resolved ? serialize(resolved) : null });
+      } else if (message.type === "frame-assets-read-block") {
+        const target = message.target;
+        if (!target || typeof target !== "object") throw new Error("Invalid block target");
+        let html: string;
+        if (target.kind === "stage") {
+          if (!FRAME_ASSET_KIND.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
+          html = await molisWorkRequest<string>(
+            routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
+            { as: "text", scope, signal },
+          );
+        } else if (target.kind === "artifact") {
+          if (!FRAME_READING_ID.test(target.artifactId) || !FRAME_READING_ID.test(target.version)) throw new Error("Invalid block target");
+          html = await molisWorkRequest<string>(
+            routePrefix("/artifacts/" + encodeURIComponent(target.artifactId) + "/versions/" + encodeURIComponent(target.version)),
+            { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, scope, signal },
+          );
+        } else {
+          throw new Error("Invalid block target");
+        }
+        scope.assertCurrent(signal);
+        send({ html });
+      }
+    } catch (error) {
+      if (scope.alive && !controller.signal.aborted) {
+        send({ error: error instanceof Error ? error.message : "Frame asset operation failed" });
+      }
+    } finally {
+      if (active.get(id) === controller) active.delete(id);
+    }
+  };
+}
+
+export function childFrameAssetsConsumer(port: MessagePort, scope: FrameScope): UiFrameAssetConsumer {
+  let seq = 0;
+  type Answer = Extract<FrameDown, { type: "frame-assets-result" }>;
+  const pending = new Map<number, { resolve(answer: Answer): void; reject(error: Error): void; cleanup(): void }>();
+  scope.own(() => {
+    for (const entry of [...pending.values()]) {
+      entry.cleanup();
+      entry.reject(new DOMException("View closed", "AbortError"));
+    }
+    pending.clear();
+  });
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    if (event.data.type !== "frame-assets-result") return;
+    const entry = pending.get(event.data.id);
+    if (!entry) return;
+    pending.delete(event.data.id);
+    entry.cleanup();
+    if (event.data.error !== undefined) entry.reject(new Error(event.data.error));
+    else entry.resolve(event.data);
+  });
+  const call = (build: (id: number) => FrameAssetsConsumerMessage, signal?: AbortSignal) => new Promise<Answer>((resolve, reject) => {
+    if (!scope.alive) { reject(new DOMException("View closed", "AbortError")); return; }
+    if (signal?.aborted) { reject(signal.reason || new DOMException("Aborted", "AbortError")); return; }
+    const id = ++seq;
+    const onAbort = () => {
+      if (!pending.delete(id)) return;
+      port.postMessage({ type: "frame-assets-cancel", id } satisfies FrameUp);
+      reject(signal?.reason || new DOMException("Aborted", "AbortError"));
+    };
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+    pending.set(id, { resolve, reject, cleanup });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    port.postMessage(build(id));
+  });
+  return {
+    list: async (signal) => (await call(id => ({ type: "frame-assets-list", id }), signal)).assets ?? [],
+    resolve: async (asset, signal) => {
+      if (!asset.sourceId) return undefined;
+      return (await call(id => ({ type: "frame-assets-resolve", id, sourceId: asset.sourceId!, reference: asset.reference }), signal)).asset ?? undefined;
+    },
+    drag: async (value, signal) => (await call(id => ({ type: "frame-assets-drag", id, value }), signal)).asset ?? undefined,
+    readBlock: async (target: UiFrameBlockTarget, signal?: AbortSignal) => (await call(id => ({ type: "frame-assets-read-block", id, target }), signal)).html ?? "",
+  };
 }

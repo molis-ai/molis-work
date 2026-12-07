@@ -10,28 +10,28 @@ import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-applicati
 test("QEA-167 refreshing create choices preserves the unsaved draft, selected relations and text cursor without creating a Goal", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, waitFor, click, navigate, showGoalStageList, projectId } = browser;
+  const { store, origin, sessionId, command, navigate, showGoalStageList, projectId, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/RELEASE" }, sessionId));
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')");
   await showGoalStageList();
-  await click("[data-goal-stage-chrome] [data-open-create]");
-  await waitFor("document.activeElement.name === 'title'");
+  await goals.click("[data-goal-stage-chrome] [data-open-create]");
+  await goals.waitFor("document.activeElement?.name === 'title'");
   // Measure the final layout without sampling the moving bottom edge. Motion itself is covered on the component board.
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   // BL-1055: all advanced fields are inside the shared fold, including the last priority field.
-  await click("[data-create-form] [data-slot=collapsible] > summary");
-  await waitFor("document.querySelector('[data-create-form] .mw-collapsible__body [name=priority]').checkVisibility()");
+  await goals.click("[data-create-form] [data-slot=collapsible] > summary");
+  await goals.waitFor("document.querySelector('[data-create-form] .mw-collapsible__body [name=priority]')?.checkVisibility()");
   // The form sections already supply their own spacing. The fold adds no gaps or extra space below the last field group.
-  assert.equal(await evaluate(`(() => {
+  assert.equal(await goals.evaluate(`(() => {
     const fold = document.querySelector('[data-create-form] .create-more');
     const groups = [...fold.querySelectorAll('.create-more-group')].map(node => node.getBoundingClientRect());
     return groups.length > 1 && groups.every((box, i) => i === 0 || Math.abs(box.top - groups[i - 1].bottom) < 1)
       && Math.abs(fold.getBoundingClientRect().bottom - groups.at(-1).bottom) < 1;
   })()`), true);
-  await evaluate(`(() => {
+  await goals.evaluate(`(() => {
     const form = document.querySelector('[data-create-form]');
     form.elements.title.value = 'Unsaved draft';
     form.elements.outcome.value = 'Keep my input';
@@ -39,7 +39,7 @@ test("QEA-167 refreshing create choices preserves the unsaved draft, selected re
     form.querySelector('[name=dependency_goal_ids][value=INTERFACES]').checked = true;
     form.elements.parent_goal_id.dispatchEvent(new Event('change', {bubbles:true}));
     form.elements.title.focus(); form.elements.title.setSelectionRange(2, 7, 'backward');
-  })()`);
+  })()`, undefined, "person");
   const response = await fetch(origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", headers: { "content-type": "application/json", origin,
       "x-molis-work-control-token": "goals-risk-test-control-token-0123456789",
@@ -51,8 +51,8 @@ test("QEA-167 refreshing create choices preserves the unsaved draft, selected re
   assert.equal(response.status, 201, await response.text());
   const baseline = boardSnapshot(store, DEMO_PROJECT_ID);
   // The external write delivers the new option through the mounted Goals page.
-  await waitFor("document.querySelector('[data-create-form] [name=parent_goal_id] option[value=NEW-CHOICE]')");
-  assert.deepEqual(await evaluate(`(() => {
+  await goals.waitFor("document.querySelector('[data-create-form] [name=parent_goal_id] option[value=NEW-CHOICE]')");
+  assert.deepEqual(await goals.evaluate(`(() => {
     const form = document.querySelector('[data-create-form]');
     return {open: document.querySelector('[data-create-dialog]').open, title: form.elements.title.value,
       outcome: form.elements.outcome.value, parent: form.elements.parent_goal_id.value,
@@ -61,7 +61,7 @@ test("QEA-167 refreshing create choices preserves the unsaved draft, selected re
       direction: document.activeElement.selectionDirection};
   })()`), { open: true, title: "Unsaved draft", outcome: "Keep my input", parent: "V1",
     dependencies: ["INTERFACES"], focus: "title", start: 2, end: 7, direction: "backward" });
-  await click('[data-create-dialog] [data-close-create]');
+  await goals.click('[data-create-dialog] [data-close-create]');
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.deepEqual(after.goals, baseline.goals);
   assert.deepEqual(after.relations, baseline.relations);
@@ -72,7 +72,7 @@ test("QEA-167 refreshing create choices preserves the unsaved draft, selected re
 test("Goal dialogs create once after retry, cancel without writes, and trash/restore the same Goal with history", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, before, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, showGoalStageList, projectId } = browser;
+  const { store, origin, before, sessionId, command, evaluate, waitFor, navigate, reloadPage, showGoalStageList, projectId, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const dom = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
@@ -83,28 +83,29 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/RELEASE" }, sessionId));
-  await waitFor(dom("[data-open-create]"));
+  await goals.waitFor(dom("[data-open-create]"));
   await showGoalStageList();
-  await evaluate("document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.click()");
-  await waitFor(dom("[data-create-dialog]") + ".open");
-  await waitFor("document.activeElement.name === 'title'");
+  await goals.click("[data-goal-stage-chrome] [data-open-create]");
+  await goals.waitFor(dom("[data-create-dialog]") + ".open");
+  await goals.waitFor("document.activeElement?.name === 'title'");
   const values = { goal_id: goalId, title: '新建 "<safe>', priority: "67", outcome: "A recoverable result", why: "Keep user history",
     business_logic: "Create, cancel, trash, restore", acceptance_criteria: "Can be created\nCan be restored" };
-  await evaluate("(() => {const form=" + dom("[data-create-form]") + "; for(const [name,value] of Object.entries(" + JSON.stringify(values) + ")){form.elements[name].value=value;form.elements[name].dispatchEvent(new Event('input',{bubbles:true}));} return true;})()");
-  await evaluate("(() => { const form=" + dom("[data-create-form]") + "; form.elements.parent_goal_id.value='V1'; form.elements.parent_goal_id.dispatchEvent(new Event('change',{bubbles:true})); const dependency=form.querySelector('[name=dependency_goal_ids][value=INTERFACES]'); dependency.checked=true; dependency.dispatchEvent(new Event('change',{bubbles:true})); return true; })()");
+  await goals.evaluate("(() => {const form=" + dom("[data-create-form]") + "; for(const [name,value] of Object.entries(" + JSON.stringify(values) + ")){form.elements[name].value=value;form.elements[name].dispatchEvent(new Event('input',{bubbles:true}));} return true;})()");
+  await goals.evaluate("(() => { const form=" + dom("[data-create-form]") + "; form.elements.parent_goal_id.value='V1'; form.elements.parent_goal_id.dispatchEvent(new Event('change',{bubbles:true})); const dependency=form.querySelector('[name=dependency_goal_ids][value=INTERFACES]'); dependency.checked=true; dependency.dispatchEvent(new Event('change',{bubbles:true})); return true; })()");
   const parentTitle = before.goals.find(item => item.goal_id === "V1")!.title;
   const dependencyTitle = before.goals.find(item => item.goal_id === "INTERFACES")!.title;
-  assert.equal(await evaluate(dom("[data-parent-preview]") + ".textContent"), "关系预览：新目标归在「" + parentTitle + "」名下（只用于层级归类，不用等它先完成）。");
-  assert.equal(await evaluate(dom("[data-dependency-preview]") + ".textContent"), "关系预览：新目标需等待 「" + dependencyTitle + "」 完成后才能收尾（平时记进展、做准备不受影响）。");
+  assert.equal(await goals.evaluate(dom("[data-parent-preview]") + ".textContent"), "关系预览：新目标归在「" + parentTitle + "」名下（只用于层级归类，不用等它先完成）。");
+  assert.equal(await goals.evaluate(dom("[data-dependency-preview]") + ".textContent"), "关系预览：新目标需等待 「" + dependencyTitle + "」 完成后才能收尾（平时记进展、做准备不受影响）。");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals"] }, sessionId);
   const createSubmit = '[data-create-form] button[type="submit"]';
-  await click(createSubmit);
-  await waitFor("!" + dom("[data-create-error]") + ".hidden && !" + dom(createSubmit) + ".disabled");
-  assert.equal(await evaluate(dom('[data-create-form] [name="title"]') + ".value"), values.title);
+  await goals.click(createSubmit);
+  await goals.waitFor("!" + dom("[data-create-error]") + ".hidden && !" + dom(createSubmit) + ".disabled");
+  assert.equal(await goals.evaluate(dom('[data-create-form] [name="title"]') + ".value"), values.title);
   assert.deepEqual(current().goals, before.goals);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await navigate(() => click(createSubmit));
-  await waitFor(dom('[data-goal-view="' + goalId + '"]'));
+  await navigate(() => goals.click(createSubmit));
+  await goals.clientReady();
+  await goals.waitFor(dom('[data-goal-view="' + goalId + '"]'));
   assert.equal(goal().title, values.title);
   assert.equal(goal().outcome, values.outcome);
   assert.equal(goal().why, values.why);
@@ -129,27 +130,27 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
   const openTrash = '[data-goal-view="' + goalId + '"] [data-open-goal-trash]';
   const openTrashMenu = async () => {
     await browser.openGoalWork();
-    if (!await evaluate(dom(".goal-more") + ".open")) await click(".goal-more > summary");
-    await click(openTrash);
+    if (!await goals.evaluate(dom(".goal-more") + ".open")) await goals.click(".goal-more > summary");
+    await goals.click(openTrash);
   };
   await openTrashMenu();
-  await waitFor(dom("[data-goal-trash-dialog]") + ".open");
-  assert.equal(await evaluate(dom("[data-goal-trash-target-title]") + ".textContent"), values.title);
-  await click('[data-goal-trash-dialog] footer [data-close-goal-trash]');
-  assert.equal(await evaluate(dom("[data-goal-trash-dialog]") + ".open"), false);
+  await goals.waitFor(dom("[data-goal-trash-dialog]") + ".open");
+  assert.equal(await goals.evaluate(dom("[data-goal-trash-target-title]") + ".textContent"), values.title);
+  await goals.click('[data-goal-trash-dialog] footer [data-close-goal-trash]');
+  assert.equal(await goals.evaluate(dom("[data-goal-trash-dialog]") + ".open"), false);
   assert.deepEqual(goal(), saved);
   await openTrashMenu();
   const trashSubmit = "[data-goal-trash-submit]", reason = '[data-goal-trash-form] [name="reason"]';
   // BP goals trash reason optional: the reason box does not hold the submit back.
-  assert.equal(await evaluate(dom(reason) + ".required"), false);
-  await evaluate(dom(reason) + ".value='Package migration browser test'");
+  assert.equal(await goals.evaluate(dom(reason) + ".required"), false);
+  await goals.evaluate(dom(reason) + ".value='Package migration browser test'");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goalId + "/trash"] }, sessionId);
-  await click(trashSubmit);
-  await waitFor("!" + dom("[data-goal-trash-error]") + ".hidden && !" + dom(trashSubmit) + ".disabled");
-  assert.equal(await evaluate(dom(reason) + ".value"), "Package migration browser test");
+  await goals.click(trashSubmit);
+  await goals.waitFor("!" + dom("[data-goal-trash-error]") + ".hidden && !" + dom(trashSubmit) + ".disabled");
+  assert.equal(await goals.evaluate(dom(reason) + ".value"), "Package migration browser test");
   assert.deepEqual(goal(), saved);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  // The server may have saved while the browser is still waiting for its response.
+  // The server may have saved while the browser is still waiting for its response (frame fetch goes through parent shell).
   await evaluate(`{
     const original = window.fetch; window.trashRequests = 0;
     window.fetch = async (url, options) => {
@@ -162,38 +163,50 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
       return response;
     };
   }`);
-  await click(trashSubmit);
+  await goals.click(trashSubmit);
   await waitFor("window.trashResponseReady === true");
   assert.ok(goal().trashed_at, "the production endpoint has already saved the original Goal");
-  assert.equal(await evaluate("document.querySelector('[data-goal-trash-form]').getAttribute('aria-busy')"), "true");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-trash-form]').getAttribute('aria-busy')"), "true");
   // 服务接入 §10.6 ASC-40: deliberately press a disabled cancel control while the real response is held.
   const pendingCancel = '[data-goal-trash-dialog] footer [data-close-goal-trash]';
-  await evaluate(`(() => {
+  await goals.evaluate(`(() => {
     window.pendingCancelPointerDowns = 0;
     document.querySelector(${JSON.stringify(pendingCancel)}).addEventListener('pointerdown', () => { window.pendingCancelPointerDowns++; });
   })()`);
-  assert.equal(await evaluate(dom(pendingCancel) + ".disabled"), true);
-  await click(pendingCancel, { allowDisabled: true });
-  assert.equal(await evaluate("window.pendingCancelPointerDowns"), 1);
-  assert.equal(await evaluate(dom(pendingCancel) + ".disabled"), true);
+  assert.equal(await goals.evaluate(dom(pendingCancel) + ".disabled"), true);
+  const cancelPoint = await goals.evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector(${JSON.stringify(pendingCancel)}).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  const frameBox = await evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector('iframe[data-plugin-frame="goals"]').getBoundingClientRect();
+    return { x: r.x, y: r.y };
+  })()`);
+  await command("Input.dispatchMouseEvent", { type: "mousePressed", x: frameBox.x + cancelPoint.x, y: frameBox.y + cancelPoint.y, button: "left", clickCount: 1 }, sessionId);
+  await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: frameBox.x + cancelPoint.x, y: frameBox.y + cancelPoint.y, button: "left", clickCount: 1 }, sessionId);
+  assert.equal(await goals.evaluate("window.pendingCancelPointerDowns"), 1);
+  assert.equal(await goals.evaluate(dom(pendingCancel) + ".disabled"), true);
   await command('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27}, sessionId);
   await command('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27}, sessionId);
-  await evaluate("document.querySelector('[data-goal-trash-form]').requestSubmit()");
-  assert.equal(await evaluate("document.querySelector('[data-goal-trash-dialog]').open"), true);
+  await goals.evaluate("document.querySelector('[data-goal-trash-form]').requestSubmit()");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-trash-dialog]').open"), true);
   assert.equal(await evaluate("window.trashRequests"), 1, "pending submit cannot issue a second mutation");
-  assert.equal(await evaluate("document.querySelector('[data-goal-trash-target-id]').textContent"), goalId);
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-trash-target-id]').textContent"), goalId);
   await navigate(() => evaluate("window.releaseTrashResponse()"));
-  await waitFor(dom("[data-open-goal-restore]"));
+  await goals.clientReady();
+  await goals.waitFor(dom("[data-open-goal-restore]"));
   assert.ok(goal().trashed_at);
   assert.equal(goal().title, saved.title);
   assert.equal(goal().created_at, saved.created_at);
   await reloadPage();
-  await waitFor("document.querySelector('.trash-goal-panel--restore [data-open-goal-restore]')");
-  await evaluate("document.querySelector('.trash-goal-panel--restore [data-open-goal-restore]')?.click()");
-  await waitFor("document.querySelector('[data-goal-trash-dialog]')?.open === true && document.querySelector('[data-goal-trash-title]')?.textContent === '恢复目标'");
-  await evaluate(dom(reason) + ".value='Restore the same Goal'");
-  await navigate(() => click(trashSubmit));
-  await waitFor(dom('[data-goal-view="' + goalId + '"]'));
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('.trash-goal-panel--restore [data-open-goal-restore]')");
+  await goals.evaluate("document.querySelector('.trash-goal-panel--restore [data-open-goal-restore]')?.click()");
+  await goals.waitFor("document.querySelector('[data-goal-trash-dialog]')?.open === true && document.querySelector('[data-goal-trash-title]')?.textContent === '恢复目标'");
+  await goals.evaluate(dom(reason) + ".value='Restore the same Goal'");
+  await navigate(() => goals.click(trashSubmit));
+  await goals.clientReady();
+  await goals.waitFor(dom('[data-goal-view="' + goalId + '"]'));
   assert.equal(goal().trashed_at, null);
   assert.equal(goal().goal_id, saved.goal_id);
   assert.equal(goal().created_at, saved.created_at);
@@ -215,37 +228,39 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
 test("RAC-2700 the new-Goal title box caps at 120 characters, not 120 UTF-16 units, and a 121st character is stopped", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, waitFor, click, navigate, showGoalStageList, projectId } = browser;
+  const { store, origin, sessionId, command, waitFor, navigate, showGoalStageList, projectId, goals } = browser;
   const prefix = `/projects/${projectId}`;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/RELEASE" }, sessionId));
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')");
   await showGoalStageList();
   const openCreate = async () => {
-    await click("[data-goal-stage-chrome] [data-open-create]");
-    await waitFor("document.activeElement.name === 'title'");
+    await goals.click("[data-goal-stage-chrome] [data-open-create]");
+    await goals.waitFor("document.activeElement?.name === 'title'");
   };
-  const titleState = () => evaluate<{ chars: number; units: number; value: string }>(
+  const titleState = () => goals.evaluate<{ chars: number; units: number; value: string }>(
     "(() => { const v = document.querySelector('[data-create-form]').elements.title.value; return { chars: [...v].length, units: v.length, value: v }; })()");
   // RAC-2808: persistence precedes the create response's own navigation. Finish that page before returning to RELEASE.
   const assertGoalPage = async (goalId: string, title: string) => {
     const url = origin + prefix + "/goals/" + encodeURIComponent(goalId);
     const titleSelector = `[data-frame-goal="${goalId}"] [data-frame-goal-title]`;
-    await waitFor(`location.href === ${JSON.stringify(url)} && (() => {
+    await waitFor(`location.href === ${JSON.stringify(url)}`);
+    await goals.clientReady();
+    await goals.waitFor(`(() => {
       const title = document.querySelector(${JSON.stringify(titleSelector)});
       return title?.getClientRects().length > 0 && getComputedStyle(title).visibility === 'visible';
     })()`);
     const { frameTree } = await command<{ frameTree: { frame: { url: string; parentId?: string } } }>("Page.getFrameTree", {}, sessionId);
     assert.equal(frameTree.frame.parentId, undefined, "the selected Goal is in the main frame");
     assert.equal(frameTree.frame.url, url);
-    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(titleSelector)}).textContent`), title);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[role="alert"], [data-create-error]'))
+    assert.equal(await goals.evaluate(`document.querySelector(${JSON.stringify(titleSelector)}).textContent`), title);
+    assert.deepEqual(await goals.evaluate(`Array.from(document.querySelectorAll('[role="alert"], [data-create-error]'))
       .filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' && node.textContent.trim())
       .map(node => node.textContent.trim())`), [], "the created or returned Goal page has no visible error");
   };
   const submitGoal = async (title: string) => {
     // Register the existing navigation wait before the real submit, including the third title case.
-    await navigate(() => click("[data-create-submit]"));
+    await navigate(() => goals.click("[data-create-submit]"));
     const goal = boardSnapshot(store, DEMO_PROJECT_ID).goals.find((item: { title: string }) => item.title === title);
     assert.ok(goal, "the submitted title is persisted by the Goal owner");
     assert.equal(goal.title, title);
@@ -257,30 +272,30 @@ test("RAC-2700 the new-Goal title box caps at 120 characters, not 120 UTF-16 uni
     await navigate(async () => { reply = await command<{ errorText?: string }>("Page.navigate", { url: origin + prefix + "/goals/RELEASE" }, sessionId); });
     assert.equal(reply?.errorText, undefined, "return navigation has no protocol error");
     await assertGoalPage("RELEASE", releaseTitle);
-    await waitFor("document.querySelector('[data-goal-canvas-shell]')");
+    await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')");
     await showGoalStageList();
-    await waitFor(`(() => { const button = document.querySelector('[data-goal-stage-chrome] [data-open-create]');
+    await goals.waitFor(`(() => { const button = document.querySelector('[data-goal-stage-chrome] [data-open-create]');
       return button?.getClientRects().length > 0 && !button.disabled && !button.closest('[inert]'); })()`);
   };
   await openCreate();
-  await command("Input.insertText", { text: "😀".repeat(120) }, sessionId);
+  await goals.frameCommand("Input.insertText", { text: "😀".repeat(120) });
   assert.deepEqual(await titleState(), { chars: 120, units: 240, value: "😀".repeat(120) }, "120 two-unit characters fit whole");
-  await command("Input.insertText", { text: "😀" }, sessionId);
+  await goals.frameCommand("Input.insertText", { text: "😀" });
   assert.equal((await titleState()).chars, 120, "a 121st character is stopped");
   await submitGoal("😀".repeat(120));
   await backToBoard();
   await openCreate();
-  await command("Input.insertText", { text: "a".repeat(120) }, sessionId);
+  await goals.frameCommand("Input.insertText", { text: "a".repeat(120) });
   assert.deepEqual(await titleState(), { chars: 120, units: 120, value: "a".repeat(120) }, "120 plain characters fit");
-  await command("Input.insertText", { text: "a" }, sessionId);
+  await goals.frameCommand("Input.insertText", { text: "a" });
   assert.equal((await titleState()).chars, 120, "a 121st plain character is stopped");
   await submitGoal("a".repeat(120));
   await backToBoard();
   // The mixed case: neither a units slice nor a plain code-point slice leaves half of a two-unit character behind.
   await openCreate();
-  await command("Input.insertText", { text: "😀".repeat(119) + "a" }, sessionId);
+  await goals.frameCommand("Input.insertText", { text: "😀".repeat(119) + "a" });
   assert.deepEqual(await titleState(), { chars: 120, units: 239, value: "😀".repeat(119) + "a" }, "119 two-unit characters and one plain character fit");
-  await command("Input.insertText", { text: "😀" }, sessionId);
+  await goals.frameCommand("Input.insertText", { text: "😀" });
   const mixed = await titleState();
   assert.deepEqual({ chars: mixed.chars, units: mixed.units, value: mixed.value }, { chars: 120, units: 239, value: "😀".repeat(119) + "a" }, "the extra two-unit character is cut whole, not by units");
   assert.ok([...mixed.value].every((character) => { const point = character.codePointAt(0)!; return point < 0xD800 || point > 0xDFFF; }), "no lone surrogate is left in the value");
@@ -290,24 +305,24 @@ test("RAC-2700 the new-Goal title box caps at 120 characters, not 120 UTF-16 uni
 test("D0209 the trash dialog settles focus after the board refresh: Escape returns it, a gone trigger falls back, a reopened dialog keeps it", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { origin, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, projectId } = browser;
+  const { origin, sessionId, command, evaluate, waitFor, navigate, reloadPage, projectId, goals } = browser;
   const prefix = `/projects/${projectId}`;
   const dom = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
   const rowTrigger = (goalId: string) => `[data-goal-view="${goalId}"] [data-open-goal-trash]`;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/INTERFACES" }, sessionId));
-  await waitFor(dom(rowTrigger("INTERFACES")));
+  await goals.waitFor(dom(rowTrigger("INTERFACES")));
   // The trash entry sits in the Goal's work view. Opening that view may navigate the page, so each phase opens it before
   // installing its board read hold: a navigation after the hold would drop the hold with the old page.
   await browser.openGoalWork();
   const openTrash = async () => {
-    if (!await evaluate(dom(".goal-more") + ".open")) await click(".goal-more > summary");
-    await click(rowTrigger("INTERFACES"));
-    await waitFor(dom("[data-goal-trash-dialog]") + ".open");
+    if (!await goals.evaluate(dom(".goal-more") + ".open")) await goals.click(".goal-more > summary");
+    await goals.click(rowTrigger("INTERFACES"));
+    await goals.waitFor(dom("[data-goal-trash-dialog]") + ".open");
     // Opening the confirmation closes the menu that offered the action: an open menu would rightly make the host read
     // the workspace as mid-interaction and skip the very refresh a close settles on.
-    assert.equal(await evaluate(dom(".goal-more") + ".open"), false);
+    assert.equal(await goals.evaluate(dom(".goal-more") + ".open"), false);
   };
   const pressEscape = async () => {
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
@@ -339,7 +354,8 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   const releaseBoardRead = () => evaluate("window.boardReadReleased = true; window.releaseBoardRead()");
   const freshPhase = async () => {
     await reloadPage();
-    await waitFor(dom(rowTrigger("INTERFACES")));
+    await goals.clientReady();
+    await goals.waitFor(dom(rowTrigger("INTERFACES")));
     await browser.openGoalWork();
     await holdBoardRead();
   };
@@ -351,8 +367,8 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await pressEscape();
   await waitFor("window.boardReadArrived === true");
   await releaseBoardRead();
-  await waitFor(shownSummary);
-  await waitFor(dom("[data-goal-trash-dialog]") + ".open === false");
+  await goals.waitFor(shownSummary);
+  await goals.waitFor(dom("[data-goal-trash-dialog]") + ".open === false");
 
   // Phase 2: take the return point away while the close's refresh is held, then release and settle: the redrawn-away
   // summary falls back to the same Goal's own visible 目标要求 entry beside it — the package's way back when the
@@ -362,11 +378,11 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await openTrash();
   await pressEscape();
   await waitFor("window.boardReadArrived === true");
-  await evaluate("document.querySelector('.goal-more')?.remove()");
+  await goals.evaluate("document.querySelector('.goal-more')?.remove()");
   await releaseBoardRead();
   await waitFor("window.boardReadConsumed === true");
-  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  await waitFor(shownInfo);
+  await goals.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  await goals.waitFor(shownInfo);
 
   // Phase 3: reopening the dialog while the earlier close's refresh is still held: the stale close neither moves focus
   // out of the reopened dialog nor consumes the return point its own open just bound. Release alone proves nothing —
@@ -380,8 +396,8 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await openTrash();
   await releaseBoardRead();
   await waitFor("window.boardReadConsumed === true");
-  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  await waitFor(`${dom("[data-goal-trash-dialog]")}.open && ${dom("[data-goal-trash-dialog]")}.contains(document.activeElement)`);
-  await click('[data-goal-trash-dialog] footer [data-close-goal-trash]');
-  await waitFor(shownSummary);
+  await goals.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  await goals.waitFor(`${dom("[data-goal-trash-dialog]")}.open && ${dom("[data-goal-trash-dialog]")}.contains(document.activeElement)`);
+  await goals.click('[data-goal-trash-dialog] footer [data-close-goal-trash]');
+  await goals.waitFor(shownSummary);
 });

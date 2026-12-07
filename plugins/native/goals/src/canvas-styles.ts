@@ -1,6 +1,14 @@
 /** Goals canvas, list, kanban, and document workspace styles (owned by Goals, PEQ-08). */
 export const GOAL_CANVAS_STYLES = `
-  .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
+  .goals-stage-root { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .goal-stage-list { position: relative; inset: auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); background: var(--surface-soft); padding: 12px 12px 24px; }
+  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .document-pane { position: relative; inset: auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  @media (max-width: 760px) {
+    .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 34%) minmax(0, 1fr); }
+    .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .goal-stage-list { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+  .goals-stage-root > .goal-canvas-shell, .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
   .goal-canvas-shell [hidden] { display: none !important; }
   .goal-canvas-shell .goal-canvas-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; padding: 0; margin: 0; overflow: hidden; background: transparent; }
   .goal-canvas-shell .goal-kanban { position: absolute; inset: 0; display: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; background: var(--canvas); }

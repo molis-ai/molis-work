@@ -289,6 +289,8 @@ export interface StagePagePresentation {
   readonly title?: string;
   readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
   readonly open_stage?: boolean;
+  /** An item directly addressed by this matched page route (e.g. `/goals/:id`), opened in its owner's tab on initial load. */
+  readonly address_item?: { readonly item_id: string; readonly title?: string; readonly view?: string };
   readonly bootstrap?: { readonly id: string; readonly value: unknown };
   /** Surface ids of this same contribution, both targeting workbench.overlay. */
   readonly overlays?: { readonly before_global_search?: string; readonly after_global_search?: string };
@@ -538,6 +540,46 @@ export interface OpenRecordRequest {
   readonly reason: "search" | "restore" | "link";
 }
 
+/** A serialized asset returned across the frame boundary for container frames (no DOM elements cross the port). */
+export interface UiSerializedFrameAsset {
+  readonly kind: string;
+  readonly id: string;
+  readonly title: string;
+  readonly caption: string;
+  readonly readingSurface: string;
+  readonly readingObject: string;
+  readonly reading: { readonly reason: string; readonly relation: string; readonly next: string; readonly status: string };
+  readonly reference: UiFrameAssetReference;
+  /** Parent-side opaque producer token used with `resolve()`. */
+  readonly sourceId?: string;
+}
+
+export type UiFrameBlockTarget =
+  | { readonly kind: "stage"; readonly surface: string; readonly objectId: string }
+  | { readonly kind: "artifact"; readonly artifactId: string; readonly version: string };
+
+/** Cross-plugin frame-asset discovery and inert block reading mediated by the trusted Host shell. */
+export interface UiFrameAssetConsumer {
+  list(signal?: AbortSignal): Promise<UiSerializedFrameAsset[]>;
+  resolve(asset: UiSerializedFrameAsset, signal?: AbortSignal): Promise<UiSerializedFrameAsset | undefined>;
+  drag(value: unknown, signal?: AbortSignal): Promise<UiSerializedFrameAsset | undefined>;
+  readBlock(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<string>;
+}
+
+/** Response from a plugin's own declared `fragment` / `refresh_document` page route read through the Host shell. */
+export interface UiPageFragmentResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly text: string;
+  readonly body: unknown;
+}
+
+/** Trusted Host mediation for this plugin's own project-approval review actions (`C-08`). */
+export interface UiProjectReviewPort {
+  request(input: { readonly action: { readonly capability_id: string; readonly version: number; readonly provider_id: string }; readonly request_id: string; readonly draft: Record<string, unknown> }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
+  decide(input: { readonly reference_token: string; readonly choice_id: string; readonly request_key: string }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
+}
+
 /** The public client factory input. DOM types are supplied by browser consumers, never imported by this package. */
 export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media = Element> extends UiPageFiles<Media>, UiPageDialogs, UiPageActions {
   readonly root: Element;
@@ -574,9 +616,22 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * unavailable, whatever the reason.
    */
   packageInstall(place: Element, target: UiPackageInstallTarget, options?: { signal?: AbortSignal }): Promise<UiPackageInstallOutcome>;
-  openItem(surface: string, itemId: string, title?: string): void;
+  openItem(surface: string, itemId: string, title?: string, view?: string): void;
   openBeside(surface: string, itemId: string, title?: string): void;
   openPlugin(surface: string, view?: string, panel?: string): void;
+  setItemView?(view: string | undefined): void;
+  recordGone?(itemId: string): void;
+  recordSelected?(itemId: string, title: string): void;
+  setTitle?(title: string): void;
+  pluginTitle?(surface: string): string | undefined;
+  navigateOwn?(path: string, options?: { readonly replace?: boolean }): void;
+  replaceOwnUrl?(path: string, options?: { readonly push?: boolean }): void;
+  ownPathname?(): string;
+  ownHash?(): string;
+  onOwnUrlChange?(handler: (change: { readonly pathname: string; readonly hash: string }) => void): () => void;
+  readPageFragment?(path: string, options?: { readonly signal?: AbortSignal }): Promise<UiPageFragmentResponse>;
+  readonly frameAssets?: UiFrameAssetConsumer;
+  readonly projectReview?: UiProjectReviewPort;
   hideDirectory(): void;
   showToast(message: string, failureOrOptions?: boolean | UiShowToastOptions): void;
   /** From the owning Manifest; presentation only, never accepted as authority by the parent. */

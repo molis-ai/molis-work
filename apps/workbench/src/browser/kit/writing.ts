@@ -11,7 +11,7 @@ import { workshopMarkup } from "./workshop.js";
 export type { WritingFocus } from "./writing-context.js";
 
 // What the person does with a Skill on the 「能力包」 page (decision 70: saving takes effect): open the form (a new Skill, a change, a
-// copy, a source's newer version), write in it, ask the assistant to change it, keep known answers and try them, compare, and save
+// copy), write in it, ask the assistant to change it, keep known answers and try them, compare, and save
 // it. The page (page.ts) keeps the view and draws; this routes the page's actions and events to the parts that keep the form's
 // turns (editor-typing.ts, editor-turns.ts, skill-actions.ts).
 
@@ -98,7 +98,7 @@ export function skillWriting(page: WritingPage) {
 
   /** One of the page's actions that is the editor's; others are left to the page. */
   async function run(name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
-    if (await skill.start(name, value, origin) || await skill.inDetail(name)) return;
+    if (await skill.start(name, value, origin)) return;
     if (view.asking && name.startsWith("au-")) return fromSentence(name, value);
     if (view.workshop) return turns.run(view.workshop, name, value);
   }

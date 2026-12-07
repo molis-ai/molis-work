@@ -44,7 +44,10 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     await assert.rejects(h.client.invoke(person, ref(skillCatalogActions.readResource), { ref: skill.ref, path: "skills/meeting-notes/references/missing.md" }), { code: "skills.resource_undeclared" });
     const old = skill;
     skill = await set(skill, "manual");
-    await assert.rejects(set(old, "off"), { code: "skills.settings_conflict" });
+    // Decision 70: no single-user CAS refusal — a stale expected_revision still commits latest-wins.
+    skill = await set(old, "off");
+    assert.equal(skill.state, "off");
+    skill = await set(skill, "manual");
     assert.deepEqual(await read(skill), { ref: skill.ref, ok: false, reason: "not_named" });
     const named = [skill.ref];
     assert.equal((await roundRead(named, skill)).ok, true);
@@ -260,7 +263,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal((await kitScenes(projectB.project_id)).scenes?.some(row => row.scene === "field-notes"), false);
 
   // 2. Bind a new Skill to `"field-notes"`, try it (with consumer `"field-notes"`), and save it in Project A.
-  const save = (body: object) => post<{ skill_id: string; skill_version: number; code?: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/authored/save`, body);
+  const save = (body: object) => post<{ skill_id: string; code?: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/authored/save`, body);
   const fieldNotes = { name: "田野笔记整理", description: "整理田野笔记时用。", applies_to: "field-notes", body: "# 田野笔记\n\n按主题汇总。" };
   const trialA = await post<SkillTrial>(`/projects/${projectA.project_id}/api/skills/trial`, {
     scope: "project", fields: fieldNotes, case: { title: "一条笔记", task: "整理现场记录", expected: "回放输出：整理完毕。" },

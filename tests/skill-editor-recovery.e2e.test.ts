@@ -31,7 +31,7 @@ async function editor(t: TestContext, cover = false) {
     const [skill] = await mine();
     const read = await f.request(`${prefix}/api/skills/source`, { method: "POST", body: { ref: skill!.ref } });
     const source = await read.json() as SkillAuthoredSource;
-    return { version: source.version, body: source.body };
+    return source.body;
   };
   assert.ok(skill_id);
   // The plain Kit address: a linked item would make the settings shell read the page again on coming back (it is no cached place).
@@ -69,10 +69,10 @@ test("QEA-110 a cached Skill editor keeps typed input across settings categories
   await page.wait("!!document.querySelector('[data-sk-work]')");
   assert.equal(await page.evaluate("document.querySelector('[data-sk-work]') === window.__qeaRetained"), true, "an ordinary category switch keeps the same editor");
   assert.equal(await page.evaluate("document.querySelector('[data-au-field=body]')?.value"), local);
-  assert.deepEqual(await body(), { version: 1, body: original.body }, "nothing is written before the person saves");
+  assert.equal(await body(), original.body, "nothing is written before the person saves");
   await page.click('[data-sk-bar] [data-kit-act="sk-save"]');
   await page.wait("!document.querySelector('[data-sk-work]') && document.querySelector('[data-kit-notice]')?.innerText.includes('已保存')");
-  assert.deepEqual(await body(), { version: 2, body: local }, "saving takes effect at once");
+  assert.equal(await body(), local, "saving takes effect at once");
 });
 
 test("QEA-101 a failed Skill save keeps the typed input and its retry saves once", { timeout: 120_000 }, async t => {
@@ -92,11 +92,11 @@ test("QEA-101 a failed Skill save keeps the typed input and its retry saves once
   await page.click('[data-sk-bar] [data-kit-act="sk-save"]');
   await page.wait("document.querySelector('[data-sk-bar] .au-failure')?.innerText.includes('保存暂不可用')");
   assert.equal(await page.evaluate("document.querySelector('[data-au-field=body]')?.value"), typed, "a failed save keeps the typed text editable");
-  assert.deepEqual(await body(), { version: 1, body: original.body });
+  assert.equal(await body(), original.body);
   await page.evaluate("window.__qeaSave.fail = false");
   await page.click('[data-sk-bar] .au-failure [data-kit-act="sk-save"]');
   await page.wait("!document.querySelector('[data-sk-work]')");
-  assert.deepEqual(await body(), { version: 2, body: typed });
+  assert.equal(await body(), typed);
   assert.equal(await page.evaluate("window.__qeaSave.attempts"), 2, "the retry is the only other save");
 });
 
@@ -111,7 +111,7 @@ test("QEA-101 leaving the editor leaves what was typed and writes nothing", { ti
   await page.click('[data-kit-act="sk-close"]');
   await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('[data-kit-act=\"skill-edit\"]')");
   assert.equal(await page.evaluate("window.__qeaWrites"), 0);
-  assert.deepEqual(await body(), { version: 1, body: original.body });
+  assert.equal(await body(), original.body);
   await page.click('[data-kit-act="skill-edit"]');
   await page.wait("!!document.querySelector('[data-sk-work]')");
   assert.equal(await page.evaluate("document.querySelector('[data-au-field=body]')?.value"), original.body, "opening it again starts from the saved Skill");

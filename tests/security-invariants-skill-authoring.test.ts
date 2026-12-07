@@ -65,39 +65,43 @@ async function harness(completeText: ((prompt: unknown) => Promise<string>) | nu
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await host.close(); await rm(base, { recursive: true, force: true }); } };
 }
 
-test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decision 12-05), from this machine, readable back as written; a change is its next version and keeps the others; a taken name and an empty field are refused", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decision 12-05), from this machine, readable back as written; saving replaces latest in place, same-name Skills are allowed with distinct UUIDs, and an empty field is refused", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
     const first = await h.save({ ...fields("周报整理", { when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周" }), scope: "project" });
-    assert.deepEqual([first.plugin_id, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
+    assert.equal(first.plugin_id, SKILL_AUTHORED_PLUGIN_UUIDS.project);
     assert.ok(isAssetUuid(first.skill_id), "a new authored Skill receives a UUID");
     const [entry] = await h.mine();
     assert.ok(entry);
-    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.authored_here, (await h.source(entry)).version], ["周报整理", "auto", "assistant", true, 1]);
+    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.authored_here], ["周报整理", "auto", "assistant", true]);
     const read = await h.source(entry);
-    assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, version: read.version, scope: read.scope },
-      { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, version: 1, scope: "project" });
+    assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, scope: read.scope },
+      { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, scope: "project" });
 
     const second = await h.save({ ...fields("Meeting notes"), scope: "project" });
     assert.ok(isAssetUuid(second.skill_id));
     assert.notEqual(second.skill_id, first.skill_id);
 
-    // The person switches the first off; a change to it keeps that choice and is version 2.
-    const off = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "off", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
+    // The person switches the first off; saving a change keeps that choice and replaces the body in place (versionless, decision 70).
+    const off = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "off" }) as SkillCatalogEntry;
     assert.equal(off.state, "off");
     const changed = await h.save({ ...fields("周报整理", { body: "改过的做法。" }), scope: "project", skill_id: first.skill_id });
-    assert.equal(changed.skill_version, 2);
+    assert.equal(changed.skill_id, first.skill_id);
     const after = await h.mine();
-    assert.deepEqual((await Promise.all(after.map(async skill => [skill.ref.skill_id, (await h.source(skill)).version, skill.state]))).sort(), [[second.skill_id, 1, "auto"], [first.skill_id, 2, "off"]].sort());
+    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.state]).sort(), [[second.skill_id, "auto"], [first.skill_id, "off"]].sort());
     assert.equal((await h.source(after.find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。");
     assert.equal((await h.installed()).length, 1, "one package holds the scope's own Skills");
 
-    await assert.rejects(h.save({ ...fields("Meeting notes"), scope: "project" }), refused("skills.authored_name_taken", "name"));
-    await assert.rejects(h.save({ ...fields("Meeting notes"), scope: "project", skill_id: first.skill_id }), refused("skills.authored_name_taken", "name"));
+    // Decision 70: same-name Skills are allowed and identified by unique UUID.
+    const sameName = await h.save({ ...fields("Meeting notes", { body: "另一份同名技能做法。" }), scope: "project" });
+    assert.ok(isAssetUuid(sameName.skill_id));
+    assert.notEqual(sameName.skill_id, second.skill_id);
+    assert.equal((await h.mine()).filter(skill => skill.name === "Meeting notes").length, 2, "two distinct Skills can share the same display name");
+
     await assert.rejects(h.save({ ...fields("空的", { body: "  \n " }), scope: "project" }), refused("skills.authored_invalid", "body"));
     await assert.rejects(h.save({ ...fields("太长", { body: Array.from({ length: SKILL_LIMITS.bodyLines + 1 }, () => "x").join("\n") }), scope: "project" }), refused("skills.authored_invalid", "body"));
     await assert.rejects(h.save({ ...fields("没有的"), scope: "project", skill_id: "nope" }), refused("skills.authored_unknown"));
-    assert.deepEqual((await Promise.all((await h.mine()).map(async skill => (await h.source(skill)).version))).sort(), [1, 2], "a refused save leaves the package as it was");
+    assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。", "a refused save leaves the package as it was");
   } finally { await h.close(); }
 });
 
@@ -133,7 +137,7 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     const fresh = (await h.mine()).find(skill => skill.ref.skill_id === rebuilt.skill_id)!;
     assert.equal(fresh.ref.install_id, old.ref.install_id, "the other Skill kept the original installation in place");
     assert.notEqual(fresh.ref.skill_id, old.ref.skill_id);
-    assert.equal((await h.source(fresh)).version, 1);
+    assert.equal("version" in (await h.source(fresh)), false);
     assert.equal(fresh.recent_uses, undefined);
     assert.deepEqual(uses.uses(old.ref.install_id, old.ref.skill_id).map(use => use.ref), [old.ref]);
     // A save that names the removed Skill is refused: it is gone, and the same name made a new Skill instead.

@@ -22,8 +22,6 @@ export const runTrial = (project: string, w: Workshop, known: SkillCaseFields) =
   call<SkillTrial>(project, "trial", { scope: w.scope, ...(w.skill_id ? { skill_id: w.skill_id } : w.kind === "copy" && w.source ? { source: w.source } : {}), fields: sentFields(w.fields), case: known });
 export const revise = (project: string, w: Workshop, instruction: string) => call<SkillFieldsProposal>(project, "revise", { scope: w.scope, fields: sentFields(w.fields), instruction });
 export const readSourceFields = (project: string, scope: SkillScope, of: { ref: SkillRef } | { skill_id: string }) => call<SkillSourceFields>(project, "sources/read", { scope, ...of });
-export const dismissSource = (project: string, scope: SkillScope, skillId: string, sourceVersion: number) =>
-  call<object>(project, "lineage/dismiss", { scope, skill_id: skillId, source_version: sourceVersion });
 /** Saving signs and installs the person's own package, so it is the install service's (as removing a Skill is). */
 export const saveSkill = (project: string, input: SkillAuthoredSaveRequest) =>
   page.molisWorkRequest<SkillAuthoredSaveResult>(`/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/save`, { body: input });
@@ -52,7 +50,7 @@ export interface Workshop {
   skill_id?: string;
   /** What the form is compared and tried beside: the Skill in effect now, or the Skill a copy comes from. */
   live?: SkillAuthoredFields;
-  /** A copy's source, or the source's newer version being brought in: recorded with the save. */
+  /** A copy's source: recorded with the save. */
   source?: SkillSourceRef;
   /** The fields as opened: what is typed since is not saved yet. */
   opened: Fields;

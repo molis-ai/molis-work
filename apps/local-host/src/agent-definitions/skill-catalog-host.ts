@@ -105,7 +105,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
       const title = pluginNameWords(manifest, reader ? directoryWordResolver(reader, locale) : undefined).name;
       for (const declaration of manifest.methods) {
-        const method = bodies.find(value => value.skill_id === declaration.skill_id && value.version === declaration.version);
+        const method = bodies.find(value => value.skill_id === declaration.skill_id);
         const body = method?.body;
         let available = availability;
         if (available.available && body === undefined) available = { available: false, reason: "resource_invalid" };

@@ -18,7 +18,7 @@ export function entryRow(entry: KitEntry, sub: string, current: boolean): string
 
 export function entryHeader(entry: KitEntry): string {
   const code = entry.kind === "tool" && entry.ref.tool !== entry.name ? ` <code class="kit-code">${esc(entry.ref.tool)}</code>` : "";
-  const version = !entry.version || entry.kind === "tool" ? "" : `<span class="kit-dot">·</span><span>${esc(entry.version.label)}</span>`;
+  const version = !entry.version || !entry.version.label || entry.kind === "tool" ? "" : `<span class="kit-dot">·</span><span>${esc(entry.version.label)}</span>`;
   return `<header><span class="kit-kind">${icon(KIND_GLYPH[entry.kind])}${esc(readText(KIND_WORD[entry.kind]))}</span><h3 tabindex="-1">${esc(entry.name)}${code}</h3>${entry.description ? `<p>${esc(entry.description)}</p>` : ""}
     <p class="kit-source">${icon("package")}<span>${esc(sourceTitle(entry))}</span>${version}<span class="kit-dot">·</span>${badge(readText(entry.scope === "home" ? "workbench.account-tenants.personal-space" : "workbench.kit.project"), entry.scope === "home" ? "info" : "neutral")}</p></header>`;
 }
@@ -39,7 +39,7 @@ export function whereBlock(entry: KitEntry, empty = "workbench.kit.unused"): str
 }
 
 function versionBlock(entry: KitEntry): string {
-  if (!entry.version) return "";
+  if (!entry.version || !entry.version.label) return "";
   const change = entry.version?.change;
   const line = !change ? "" : change.kind === "default_updated"
     ? readText("workbench.kit.default-updated-detail", { base: change.base_version, latest: change.default_version })
@@ -145,7 +145,7 @@ function usesByEntry(entry: KitEntry): string {
   return rows.length ? note(rows.map(caller => `${sceneWord(caller)} · ${readText("workbench.kit.recent-uses", { n: uses![caller]! })}`).join("　")) : "";
 }
 
-/** What the kit keeps of a Skill beside 08's block: its usage counted (and by which entry), where it applies, its version. */
+/** What the kit keeps of a Skill beside 08's block: its usage counted (and by which entry) and where it applies. */
 export function skillOuter(entry: KitEntry): string {
-  return `<section class="kit-outer" aria-label="${esc(readText("workbench.kit.extras"))}"><h4>${esc(readText("workbench.kit.extras"))}</h4>${usageBlock(entry, false)}${usesByEntry(entry)}${entry.where.length ? whereBlock(entry) : ""}${versionBlock(entry)}</section>`;
+  return `<section class="kit-outer" aria-label="${esc(readText("workbench.kit.extras"))}"><h4>${esc(readText("workbench.kit.extras"))}</h4>${usageBlock(entry, false)}${usesByEntry(entry)}${entry.where.length ? whereBlock(entry) : ""}</section>`;
 }

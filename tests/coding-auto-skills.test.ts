@@ -41,8 +41,8 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
     const offCoding = catalogSkill("off-coding", "coding", "off body");
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use([codingAuto, bothAuto, codingManual, assistantAuto, offCoding]),
       resource: () => new Uint8Array() });
-    for (const skill of [codingAuto, bothAuto, assistantAuto]) definitions.skills.set("project-a", "notes-install", skill.ref.skill_id, "auto", 0, "person");
-    definitions.skills.set("project-a", "notes-install", "coding-manual", "manual", 0, "person");
+    for (const skill of [codingAuto, bothAuto, assistantAuto]) definitions.skills.set("project-a", "notes-install", skill.ref.skill_id, "auto", "person");
+    definitions.skills.set("project-a", "notes-install", "coding-manual", "manual", "person");
     const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
     const ids = (skills: readonly SkillCatalogEntry[]) => skills.map(skill => skill.ref.skill_id);
 

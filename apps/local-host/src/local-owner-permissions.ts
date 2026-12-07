@@ -120,7 +120,26 @@ export function localOwnerPermissionsOver(providerId: string, asked: readonly st
 /**
  * Every permission the person may carry on a call bound for them: the cap a route narrows further. Holding one here reaches no
  * Host-registered action by itself; which provider it is held over is `localOwnerPermissionsOver`'s to say.
+ *
+ * Hydrated lazily on first read so importing a module in the `home-actions` / `connector-*` cycle before this file finishes
+ * never triggers a TDZ `ReferenceError` on circular provider constants.
  */
-export const LOCAL_OWNER_PERMISSIONS: readonly string[] = [...new Set([
-  ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION, ...[...ownerProviders()].flatMap(([provider, held]) => provider === MATERIALS_PROVIDER_ID ? [] : held),
-])];
+const localOwnerPermissionsBacking: string[] = [];
+let localOwnerPermissionsHydrated = false;
+function hydrateLocalOwnerPermissions(): readonly string[] {
+  if (!localOwnerPermissionsHydrated) {
+    localOwnerPermissionsHydrated = true;
+    providers ??= ownerProviders();
+    localOwnerPermissionsBacking.push(...new Set([
+      ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION,
+      ...[...providers].flatMap(([provider, held]) => provider === MATERIALS_PROVIDER_ID ? [] : held),
+    ]));
+  }
+  return localOwnerPermissionsBacking;
+}
+export const LOCAL_OWNER_PERMISSIONS: readonly string[] = new Proxy(localOwnerPermissionsBacking, {
+  get(target, property, receiver) { hydrateLocalOwnerPermissions(); return Reflect.get(target, property, receiver); },
+  has(target, property) { hydrateLocalOwnerPermissions(); return Reflect.has(target, property); },
+  ownKeys(target) { hydrateLocalOwnerPermissions(); return Reflect.ownKeys(target); },
+  getOwnPropertyDescriptor(target, property) { hydrateLocalOwnerPermissions(); return Reflect.getOwnPropertyDescriptor(target, property); },
+});

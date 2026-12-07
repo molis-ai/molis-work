@@ -59,6 +59,7 @@ async function withCrashedCoding(run: (api: {
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const installed = runtime.install({ definition: registerHostCode(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(runtime.start(installed.install_id), /Plugin entrypoint 启动失败/);
+    repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });
     await run({ base: `/projects/${projectId}`, projectId, root, request, repository, installId: installed.install_id });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));

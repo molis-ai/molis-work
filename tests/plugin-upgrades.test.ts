@@ -119,6 +119,7 @@ test("a bundled plugin's earlier install moves to the build when the project sta
     const currentDefinition = createCodingPlugin();
     const olderDefinition: PluginDefinition = {
       ...currentDefinition,
+      execution: "sandbox",
       manifest: { ...currentDefinition.manifest, name: "An earlier build" },
     };
     const oldRuntime = new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation });
@@ -162,6 +163,7 @@ test("a bundled plugin's earlier install moves to the build when the project sta
       const currentDefinition = createCodingPlugin();
       const earlierDefinition: PluginDefinition = {
         ...currentDefinition,
+        execution: "sandbox",
         manifest: { ...currentDefinition.manifest, name: "An earlier build" },
       };
       assert.notEqual(pluginManifestDigest(earlierDefinition.manifest), pluginManifestDigest(currentDefinition.manifest));

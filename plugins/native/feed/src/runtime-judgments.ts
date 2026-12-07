@@ -40,10 +40,32 @@ export interface RuntimeItemStaging {
 
 export function createRuntimeItemStaging(feed: () => FeedApplication, projectId: string): RuntimeItemStaging {
   const staged = new AsyncLocalStorage<ReadonlyMap<string, FeedItemRecord>>();
+  // ExtensionHost MessagePort scene callbacks lose AsyncLocalStorage context; serialize per item_id and track the active staged item
+  // for the duration of `run` so only the active capture judgment's callbacks read its retained bodies.
+  const itemLocks = new Map<string, Promise<void>>();
+  const activeByItem = new Map<string, FeedItemRecord>();
   return {
-    run: (item, body) => staged.run(new Map([[item.item_id, item]]), body),
+    run: async (item, body) => {
+      for (;;) {
+        const prior = itemLocks.get(item.item_id);
+        if (!prior) break;
+        await prior;
+      }
+      let release!: () => void;
+      const lock = new Promise<void>(resolve => { release = resolve; });
+      itemLocks.set(item.item_id, lock);
+      activeByItem.set(item.item_id, item);
+      try {
+        return await staged.run(new Map([[item.item_id, item]]), body);
+      } finally {
+        if (activeByItem.get(item.item_id) === item) activeByItem.delete(item.item_id);
+        if (itemLocks.get(item.item_id) === lock) itemLocks.delete(item.item_id);
+        release();
+      }
+    },
     resolve: itemId => {
-      const fresh = feed().getItem(projectId, itemId), item = staged.getStore()?.get(itemId);
+      const fresh = feed().getItem(projectId, itemId);
+      const item = staged.getStore()?.get(itemId) ?? activeByItem.get(itemId);
       if (!item) throw new ActionError("actions.subject_unavailable", "这次判断没有读取过这条消息的原文");
       return item.revision === fresh.revision ? item : fresh;
     },

@@ -78,9 +78,10 @@ test("native event providers project original Feed, Inbox and source state", asy
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
   const { seedDemoGoals } = await import("./fixtures/demo-seed.js");
   const { createEvidenceContentStore, runWithMolisWorkHome } = await import("@molis-ai/molis-work-storage");
+  const { partitionDatabasePath } = await import("@molis-ai/molis-work-module-projects");
   const home = await mkdtemp(join(tmpdir(), "native-home-events-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const databasePath = join(home, "project.db"); await seedDemoGoals(databasePath, caller.project_id!);
+  const databasePath = partitionDatabasePath(home, caller.project_id!); await seedDemoGoals(databasePath, caller.project_id!);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: caller.project_id! });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const owner = { ...caller, permissions: ["home:read", "feed:read", "evidence:read", "inbox:read", "goals:read"] };

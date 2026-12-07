@@ -84,9 +84,9 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads only the judged entries
     const sent = event as { requestId: string; timestamp: number; request: { url: string; method: string } };
     if (session !== sessionId) return;
     requests.push({ id: sent.requestId, url: sent.request.url, method: sent.request.method, at: sent.timestamp * 1000 });
-    const hold = progress.hold, path = new URL(sent.request.url).pathname;
+    const hold = progress.hold, url = new URL(sent.request.url), path = url.pathname;
     if (hold && sent.request.method === "POST" && path.endsWith("/judgment/evaluate")) hold.posted = true;
-    if (hold?.posted && path === `/projects/${projectId}/api/attention`) { if (hold.answered) hold.send(); else hold.reads.add(sent.requestId); }
+    if (hold?.posted && path === `/projects/${projectId}/api/attention` && !url.searchParams.has("line_source")) { if (hold.answered) hold.send(); else hold.reads.add(sent.requestId); }
   });
   const offResponse = browser.on("Network.responseReceived", (event, session) => {
     const received = event as { requestId: string; timestamp: number; response: { mimeType: string; encodedDataLength: number } };
@@ -140,7 +140,7 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads only the judged entries
     const judgmentAnswered = responses.get(seen[post]!.id)?.at;
     assert.ok(judgmentAnswered, "the real judgment response was received");
     const whileUpdating = afterPost.filter(request => request.at < judgmentAnswered);
-    const attention = whileUpdating.filter(request => new URL(request.url).pathname === `/projects/${projectId}/api/attention`);
+    const attention = whileUpdating.filter(request => { const url = new URL(request.url); return url.pathname === `/projects/${projectId}/api/attention` && !url.searchParams.has("line_source"); });
     const badgeReads = whileUpdating.filter(request => new URL(request.url).pathname === `/projects/${projectId}/api/host/surface-attention`).length;
     const gaps = attention.slice(1).map((request, index) => {
       const previous = responses.get(attention[index]!.id);

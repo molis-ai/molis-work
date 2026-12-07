@@ -49,14 +49,14 @@ test("ISSUE-48 ISSUE-51 current text and screenshots produce a review, then Save
 });
 
 test("ISSUE-49 failure, continued editing, cancellation and version conflicts preserve the person's changes", { timeout: 120_000 }, async t => {
-  const behavior: Parameters<typeof issueModel>[2] = { replyText: "无法整理" };
+  const behavior: Parameters<typeof issueModel>[2] = { unusable: true };
   const s = await setup(t, behavior); if (!s) return;
   const { v, issue } = s;
   await v.press(editor + " [name=description]"); await v.type("；我的补充");
   await v.press("[data-issue-redo]"); await v.until("$('[data-issue-flag]').textContent.includes('修改已保留')", 20_000);
   const text = await v.ask<string>("$('[data-issue-editor] [name=description]').value");
   assert.equal((await v.read(issue.id)).version, 1);
-  behavior.replyText = undefined; behavior.title = "整理期间继续输入";
+  behavior.unusable = false; behavior.title = "整理期间继续输入";
   let finish!: () => void; behavior.firstReply = new Promise<void>(resolve => { finish = resolve; }); t.after(() => finish());
   await v.press("[data-issue-redo]"); await v.until("$('[data-issue-redo]').disabled");
   await v.press(editor + " [name=description]"); await v.type("；继续输入"); finish();

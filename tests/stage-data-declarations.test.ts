@@ -3,6 +3,7 @@
 // permissions and knows no plugin by name: the page, and `GET /api/stage/<plugin>` that redraws the stage in place. Schedule is the
 // first plugin drawn this way.
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -237,11 +238,20 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
   const caller: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(reference), actions = bindActionClient(client, () => caller);
   await actions.invoke(goalsActions.create, { goal_id: "COLLECTION", title: "Collection owner", outcome: "Keep the selected document separate", idempotency_key: "collection-goal" });
-  const events = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalEvents);
-  const timeline = events.listLatestTimeline;
+  const originalPrepare = DatabaseSync.prototype.prepare;
   let timelines = 0;
-  t.mock.method(Object.getPrototypeOf(events), "listLatestTimeline", function(this: typeof events, ...args: Parameters<typeof timeline>) {
-    timelines++; return timeline.apply(this, args);
+  // Goals runs inside the ExtensionHost (113-5 ②); spy on Host-side timeline-page queries (limit > 1, excluding cursor-only limit=1 / report / intent queries).
+  t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string, ...rest: unknown[]) {
+    const stmt = (originalPrepare as (...args: unknown[]) => unknown).call(this, sql, ...rest) as { all?: (...params: unknown[]) => unknown };
+    if (/SELECT\s+\*,\s*rowid\s+AS\s+stored_row\s+FROM\s+goal_work_events\s+WHERE\s+goal_id\s*=\s*\?(?:\s+AND\s+journal_seq\s*<\s*\?)?\s+ORDER\s+BY\s+journal_seq\s+DESC\b/i.test(sql) && typeof stmt?.all === "function") {
+      const origAll = stmt.all.bind(stmt);
+      stmt.all = (...params: unknown[]) => {
+        const limit = params.at(-1);
+        if (typeof limit === "number" && limit > 1) timelines++;
+        return origAll(...params);
+      };
+    }
+    return stmt;
   });
   const full = await actions.invoke(goalsActions.stage, { goal_id: "COLLECTION" });
   assert.equal(full.selected?.goal_id, "COLLECTION", "the default retains the existing document consumer");

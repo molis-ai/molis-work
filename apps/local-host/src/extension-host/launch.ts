@@ -56,10 +56,10 @@ const within = (path: string, root: string) => {
  * and one that is or holds a temporary directory, where every program leaves its scratch files. A root inside a temporary
  * directory stays allowed: that is where a Home made for a test or a preview keeps its plugin packages.
  */
-export function assertCodeRoots(roots: readonly string[], forbidden: { readonly home: string; readonly allowedInHome: readonly string[] }): string[] {
+export function assertCodeRoots(roots: readonly string[], forbidden: { readonly home?: string; readonly allowedInHome?: readonly string[] }): string[] {
   const real = (path: string) => { try { return realpathSync(path); } catch { return normalize(path); } };
-  const home = real(forbidden.home);
-  const allowed = forbidden.allowedInHome.map(real);
+  const home = forbidden.home ? real(forbidden.home) : undefined;
+  const allowed = (forbidden.allowedInHome ?? []).map(real);
   const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(real);
   const temporary = [...new Set([tmpdir(), "/tmp"].map(real))];
   return roots.map(root => {
@@ -67,8 +67,8 @@ export function assertCodeRoots(roots: readonly string[], forbidden: { readonly 
     if (!isAbsolute(path)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { kind: "invalid" });
     const refusal = secrets.find(secret => within(path, secret) || within(secret, path))
       ?? temporary.find(place => within(place, path))
-      ?? (within(home, path) ? home : undefined)
-      ?? (within(path, home) && !allowed.some(place => within(path, place)) ? home : undefined);
+      ?? (home && within(home, path) ? home : undefined)
+      ?? (home && within(path, home) && !allowed.some(place => within(path, place)) ? home : undefined);
     if (refusal) throw new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { kind: "forbidden" });
     return path;
   });

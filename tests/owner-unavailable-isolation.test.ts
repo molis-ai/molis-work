@@ -68,7 +68,7 @@ test("UPG3-01 RAC-403 a refusal of anything that is not one of this Home's store
   assert.equal(storeRefusal(new ActionError("actions.execution_failed", "x", { details: { path: join("projects", "catalog.db") } })), undefined);
   assert.equal(describePluginTablesRefusal(home, "goals", null, { code: "plugin.project_database.shape_mismatch" }), undefined,
     "a plugin's tables that do not match their declaration are the plugin's own matter");
-  const newer = describePluginTablesRefusal(home, "goals", null, { code: "plugin.project_database.version_mismatch", details: { recorded_version: 3, declared_version: 2 } });
+  const newer = describePluginTablesRefusal(home, "goals", null, { code: "plugin.home_database.version_mismatch", details: { recorded_version: 3, declared_version: 2 } });
   assert.equal(newer?.reason, "store_too_new");
   assert.deepEqual(newer?.block, { kind: "plugin", plugin_id: "goals" });
 });

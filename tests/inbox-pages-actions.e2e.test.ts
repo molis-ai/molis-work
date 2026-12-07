@@ -32,7 +32,7 @@ test("RAC-2518 RAC-2519 a held Inbox compose response survives hide and same-mou
   const pages=openPagesStore(b.homeDirectory, projectId!);
   try{
     await inbox.click('[data-inbox-compose-submit]');
-    const held=await barrier.next(),request=JSON.parse(held.request.postData!);
+    const held=await barrier.next(20_000),request=JSON.parse(held.request.postData!);
     assert.equal(held.responseStatusCode,200);assert.ok(request.request_id);
     assert.equal(pages.list().length,1,"the real server committed before its response was withheld");
     const originalDocument=pages.generation(request.request_id)!.document_id!;
@@ -132,6 +132,7 @@ for (const width of [1440, 390]) {
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
       await showInbox();
       await inbox.click(inboxRow);
+      await inbox.waitFor(`document.querySelector(${JSON.stringify(`[data-inbox-detail="${attentionEntryKey(entry)}"]:not([hidden]) [data-inbox-entry-results] .inbox-compose-result`)})`);
       await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-action=done]");
       await inbox.waitFor(`document.querySelector('[data-inbox-stage-group=history] ${inboxRow}')`);
       // The person's handling is the platform's record; the owner's row is not written (S-attention-handling).

@@ -6,7 +6,7 @@ import test from "node:test";
 import { DEMO_PROJECT_ID, LocalProjectDatabase} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
-import { goalsQueryOf } from "./fixtures/goal-application.js";
+import { goalsQueryOf, partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 
 // specs/archive/repository-anti-corruption W2-06: a table is read and written only by the package that creates it
 // (scripts/gates/table-owners.mjs). The host used to run SQL on four tables it does not own; these are the owners' own
@@ -24,7 +24,8 @@ async function withProject(prefix: string, run: (store: LocalProjectDatabase, di
 test("seeding the demo project makes V1 the active Goal through the Goals command, so the journal records the move", async () => {
   await withProject("owner-readers-demo-", (store) => {
     assert.equal(goalsQueryOf(store).getBoard(DEMO_PROJECT_ID)?.active_goal_id, "V1");
-    const moves = store.db.prepare("SELECT object_id, reason FROM events WHERE project_id = ? AND type = ?").all(DEMO_PROJECT_ID, `${GOALS_PLUGIN_ID}:board.active_goal_changed`) as Array<{ object_id: string; reason: string }>;
+    const goalsDb = (partitionGoalsStoreFor(store, DEMO_PROJECT_ID) ?? store).db;
+    const moves = goalsDb.prepare("SELECT object_id, reason FROM events WHERE project_id = ? AND type = ?").all(DEMO_PROJECT_ID, `${GOALS_PLUGIN_ID}:board.active_goal_changed`) as Array<{ object_id: string; reason: string }>;
     assert.deepEqual(moves.map((move) => move.object_id), ["V1"]);
     assert.ok(moves[0]!.reason.length > 0);
   });

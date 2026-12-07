@@ -11,6 +11,7 @@ import type {
 import { platformDefinition } from "./platform-definitions.js";
 import { buildEventContract, type PluginEventContract } from "./event-contract.js";
 import { pluginManifestDigest } from "./identity.js";
+import { safeVersionDetails } from "./runtime-rules.js";
 import { persistReleaseArtifact, resolveInstalledEntry, startInstallInput } from "./supervisor-releases.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
 import {
@@ -76,6 +77,8 @@ export interface PluginSupervisorState {
   code: string | null;
   /** User-safe reason. Never a raw stack or provider diagnostic. */
   message: string | null;
+  /** Safe numeric store-version mismatch fields (`found`, `expected`, `recorded_version`, `declared_version`), never paths or raw error strings. */
+  details?: Readonly<Record<string, number>>;
 }
 
 export interface PluginSupervisorReport {
@@ -538,7 +541,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         }
       } catch (error) {
         if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
-        return this.#fail(pluginId, installId, safeCode(error), safeMessage(error));
+        return this.#fail(pluginId, installId, safeCode(error), safeMessage(error), safeVersionDetails(error));
       }
     }
     return await this.#activate(pluginId);
@@ -596,7 +599,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       assertCurrent?.();
       if (enable && this.#runtime.get(enable.install_id).state === "disabled") throw error;
       if (!sameEpoch() || !enable && this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
-      return this.#fail(pluginId, installId, safeCode(error), safeMessage(error));
+      return this.#fail(pluginId, installId, safeCode(error), safeMessage(error), safeVersionDetails(error));
     }
   }
 
@@ -674,6 +677,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     installId: string | null,
     code: string,
     message: string,
+    details?: Readonly<Record<string, number>>,
   ): PluginSupervisorState {
     const state: PluginSupervisorState = {
       plugin_id: pluginId,
@@ -681,6 +685,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       install_id: installId,
       code,
       message,
+      ...(details ? { details } : {}),
     };
     this.#states.set(pluginId, state);
     return { ...state };

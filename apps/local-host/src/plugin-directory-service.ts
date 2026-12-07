@@ -1,5 +1,6 @@
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -73,9 +74,14 @@ async function sameDirectory(grant: StoredDirectoryGrant): Promise<boolean> {
   } catch { return false; }
 }
 
+function canonicalHomeKey(homeDirectory: string): string {
+  const resolved = resolve(homeDirectory);
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
 /** One grant owner per Home; neither pages nor plugin implementations can supply trusted invocation identities. */
 export function directoryForHome(homeDirectory: string): DirectoryGrantService {
-  const key = resolve(homeDirectory), existing = byHome.get(key);
+  const key = canonicalHomeKey(homeDirectory), existing = byHome.get(key);
   if (existing) return existing;
   const bindings = new Set<Binding>(), deleted = new Map<string, number>(), told = new WeakMap<object, Set<string>>();
   // Every way a grant goes away in this process moves this on; a read under way asks the store again only when it moved.

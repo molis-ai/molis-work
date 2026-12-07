@@ -204,6 +204,7 @@ export class SearchService {
   private readonly budgetMs: number;
   private readonly refreshDelayMs: number;
   private readonly inflight = new Map<string, Promise<void>>();
+  private readonly queuedSync = new Map<string, { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice | undefined; promise: Promise<void> }>();
   /** Every announced change gets the next number; a source synced from an earlier number is out of date. */
   private changeSeq = 0;
   /** `${project}|${provider}` → number of the provider's last announced change. */
@@ -213,7 +214,7 @@ export class SearchService {
   private readonly syncedSeq = new Map<string, number>();
   private readonly registrations: ProviderSequences = new Map();
   private pendingRefreshes: ProviderSequences = new Map();
-  private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly refreshTimers = new Map<string | null, ReturnType<typeof setTimeout>>();
   private readonly refreshingScopes = new Map<string | null, Promise<void>>();
   private readonly reconciled = new Map<string, number>();
   private closed = false;
@@ -316,11 +317,15 @@ export class SearchService {
   /** Project deletion: the index keeps nothing of it. */
   removeProject(projectId: string): number {
     this.pendingRefreshes.delete(projectId);
-    if (!this.pendingRefreshes.size) { clearTimeout(this.refreshTimer); this.refreshTimer = undefined; }
+    const timer = this.refreshTimers.get(projectId);
+    if (timer) { clearTimeout(timer); this.refreshTimers.delete(projectId); }
     return this.options.index.removeProject(projectId);
   }
   async close(): Promise<void> {
-    this.closed = true; clearTimeout(this.refreshTimer); this.pendingRefreshes.clear();
+    this.closed = true;
+    for (const timer of this.refreshTimers.values()) clearTimeout(timer);
+    this.refreshTimers.clear();
+    this.pendingRefreshes.clear();
     // A sync waiting on a closing project must not hold the Host's shutdown; its next write fails and is dropped.
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([Promise.allSettled([...this.inflight.values()]), new Promise<void>(resolve => { timer = setTimeout(resolve, 3_000); })]);
@@ -424,14 +429,18 @@ export class SearchService {
 
   private scheduleRefresh(providerId: string, projectId: string | null, sequence: number): void {
     setProviderSequence(this.pendingRefreshes, projectId, providerId, sequence);
-    if (this.refreshTimer) return;
-    this.refreshTimer = setTimeout(() => {
-      this.refreshTimer = undefined;
-      const pending = this.pendingRefreshes;
-      this.pendingRefreshes = new Map();
+    const existing = this.refreshTimers.get(projectId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.refreshTimers.delete(projectId);
+      const providers = this.pendingRefreshes.get(projectId);
+      if (!providers) return;
+      this.pendingRefreshes.delete(projectId);
+      const pending: ProviderSequences = new Map([[projectId, providers]]);
       void (this.options.background?.(() => this.refreshKnown(pending)) ?? this.refreshKnown(pending)).catch(error => this.options.onError?.(error, "search.refresh"));
     }, this.refreshDelayMs);
-    (this.refreshTimer as { unref?: () => void }).unref?.();
+    (timer as { unref?: () => void }).unref?.();
+    this.refreshTimers.set(projectId, timer);
   }
 
   /** Only providers already represented in the index are refreshed in the background. */
@@ -459,7 +468,24 @@ export class SearchService {
     const wanted = Math.max(notice?.sequence ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
     if (running) {
       if (!wanted || (this.syncedSeq.get(source.key) ?? 0) >= wanted) return running;
-      return running.catch(() => undefined).then(() => this.sync(source, owner, notice));
+      const queued = this.queuedSync.get(source.key);
+      if (queued) {
+        if (!queued.notice || (notice && notice.sequence > queued.notice.sequence)) {
+          queued.source = source;
+          queued.owner = owner;
+          queued.notice = notice;
+        }
+        return queued.promise;
+      }
+      const entry: { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice | undefined; promise: Promise<void> } = {
+        source, owner, notice, promise: Promise.resolve(),
+      };
+      entry.promise = running.catch(() => undefined).then(() => {
+        if (this.queuedSync.get(source.key) === entry) this.queuedSync.delete(source.key);
+        return this.sync(entry.source, entry.owner, entry.notice);
+      });
+      this.queuedSync.set(source.key, entry);
+      return entry.promise;
     }
     const task = this.runSync(source, owner).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
       if (this.inflight.get(source.key) === task) this.inflight.delete(source.key);

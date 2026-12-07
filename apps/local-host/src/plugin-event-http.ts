@@ -11,7 +11,25 @@ export function isPluginEventManagementPath(pathname: string): boolean {
 export async function handlePluginEventHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   input: { events: PluginEventBus; eventsFor?(pluginId: string): PluginEventBus | undefined; projectId: string; actorId: string }): Promise<void> {
   if (url.pathname === "/api/plugins/runtime/events" && request.method === "GET") {
-    sendLocalWebJson(response, 200, { pending: input.events.recoveries(input.projectId), history: input.events.recoveryHistory(input.projectId) });
+    const pending = input.events.recoveries(input.projectId).map(view => {
+      const owner = input.eventsFor?.(view.cursor.subscriber_plugin_id);
+      const owned = owner && owner !== input.events
+        ? owner.recoveries(input.projectId).find(row =>
+            row.cursor.subscriber_plugin_id === view.cursor.subscriber_plugin_id
+            && row.cursor.subscriber_install_id === view.cursor.subscriber_install_id
+            && row.cursor.subscriber_generation === view.cursor.subscriber_generation
+            && row.cursor.source_plugin_id === view.cursor.source_plugin_id
+            && row.cursor.event_type_id === view.cursor.event_type_id
+            && row.cursor.type_version === view.cursor.type_version) ?? view
+        : view;
+      if (owned.source_name !== owned.cursor.source_plugin_id) return owned;
+      const sourceOwner = input.eventsFor?.(owned.cursor.source_plugin_id);
+      const sourceRow = sourceOwner && sourceOwner !== owner
+        ? sourceOwner.recoveries(input.projectId).find(row => row.cursor.source_plugin_id === owned.cursor.source_plugin_id)
+        : undefined;
+      return sourceRow && sourceRow.source_name !== owned.cursor.source_plugin_id ? { ...owned, source_name: sourceRow.source_name } : owned;
+    });
+    sendLocalWebJson(response, 200, { pending, history: input.events.recoveryHistory(input.projectId) });
     return;
   }
   if (url.pathname !== "/api/plugins/runtime/events/recover" || request.method !== "POST") {

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -34,8 +35,19 @@ function digestOf(file: string) {
   return stat.isFile() ? createHash("sha256").update(readFileSync(file)).digest("hex") : "directory";
 }
 const digests = (repository: string, files: readonly string[]) => new Map(files.map(file => [file, digestOf(path.join(repository, file))]));
+function hostEsbuildBinary(): string | undefined {
+  if (process.env.ESBUILD_BINARY_PATH) return process.env.ESBUILD_BINARY_PATH;
+  const req = createRequire(import.meta.url);
+  const pkg = `@esbuild/${process.platform}-${process.arch}`;
+  const bin = process.platform === "win32" ? "esbuild.exe" : "bin/esbuild";
+  try {
+    return createRequire(req.resolve("esbuild")).resolve(`${pkg}/${bin}`);
+  } catch { return undefined; }
+}
+const ESBUILD_BINARY_PATH = hostEsbuildBinary();
 function run(repository: string, command: string, args: readonly string[]) {
-  const result = spawnSync(command, args, { cwd: repository, encoding: "utf8", timeout: 240_000, env: { ...process.env, CI: process.env.CI ?? "" } });
+  const result = spawnSync(command, args, { cwd: repository, encoding: "utf8", timeout: 240_000,
+    env: { ...process.env, CI: process.env.CI ?? "", ...(ESBUILD_BINARY_PATH ? { ESBUILD_BINARY_PATH } : {}) } });
   assert.equal(result.status, 0, `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }

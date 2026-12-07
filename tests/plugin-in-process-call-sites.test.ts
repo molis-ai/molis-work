@@ -15,6 +15,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /** How a production site says what it admits: nothing, the one plugin the development directory loaded, the Host's fixtures, or what the platform was given. */
 type Admission = "none" | "loaded-plugin" | "fixtures" | "given";
 const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
+  "apps/local-host/src/installed-plugin-host.ts": ["none"],
   "apps/local-host/src/plugin-development.ts": ["loaded-plugin"],
   "apps/local-host/src/project-plugins.ts": ["fixtures"],
   "apps/local-host/src/plugin-platform.ts": ["given"],

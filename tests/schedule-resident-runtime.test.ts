@@ -71,6 +71,11 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
     assert.deepEqual((await items()).map(item => item.summary).sort(), ["Gateway automatic reminder", "Persisted automatic reminder"]);
     const scheduleStorage = openScheduleDatabase(home, project.project_id);
     try {
+      await waitAutomatic(() => {
+        const reminders = createOwnScheduleJobs(scheduleStorage.db).list();
+        return reminders.length === 2 && reminders.every(job => !job.enabled)
+          && runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0;
+      });
       const reminders = createOwnScheduleJobs(scheduleStorage.db).list();
       assert.equal(reminders.length, 2);
       assert.ok(reminders.every(job => !job.enabled));

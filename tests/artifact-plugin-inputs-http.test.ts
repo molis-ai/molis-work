@@ -75,14 +75,14 @@ test("a plugin with a declared library input is offered a report's version, read
     content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: `## 报告 ${version}` } } }).artifact;
   const first = register(1), second = register(2);
   const probeRows = (rows: ReturnType<typeof artifactPluginInputs>) => rows.filter(row => row.plugin_id === PROBE).map(row => [row.port, row.source]);
-  assert.deepEqual(probeRows(artifactPluginInputs(platform, first)), [["report", "none"]], "the detail offers the probe's input, reading nothing yet");
-  assert.deepEqual(probeRows(bindArtifactPluginInput(platform, first, { plugin_id: PROBE, port: "report", restore: false }, "web-user", DEMO_PROJECT_ID)), [["report", "this"]]);
+  assert.deepEqual(probeRows(artifactPluginInputs([platform], first)), [["report", "none"]], "the detail offers the probe's input, reading nothing yet");
+  assert.deepEqual(probeRows(bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "report", restore: false }, "web-user", DEMO_PROJECT_ID)), [["report", "this"]]);
   assert.deepEqual(platform.wiring.view().plugins.find(plugin => plugin.plugin_id === PROBE)!.ports.find(port => port.port === "report")!.artifact,
     { artifact_id: first.artifact_id, version: 1 }, "the port reads exactly this version");
-  assert.deepEqual(probeRows(artifactPluginInputs(platform, second)), [["report", "another-version"]], "the newer version is not picked up by itself");
-  assert.deepEqual(probeRows(bindArtifactPluginInput(platform, second, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "another-version"]],
+  assert.deepEqual(probeRows(artifactPluginInputs([platform], second)), [["report", "another-version"]], "the newer version is not picked up by itself");
+  assert.deepEqual(probeRows(bindArtifactPluginInput([platform], second, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "another-version"]],
     "a page out of date does not put back a port that reads another version");
-  assert.deepEqual(probeRows(bindArtifactPluginInput(platform, first, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "none"]],
+  assert.deepEqual(probeRows(bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "none"]],
     "putting back leaves the port with its former source");
-  assert.throws(() => bindArtifactPluginInput(platform, first, { plugin_id: PROBE, port: "missing", restore: false }, "web-user", DEMO_PROJECT_ID), { code: "actions.input_invalid" });
+  assert.throws(() => bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "missing", restore: false }, "web-user", DEMO_PROJECT_ID), { code: "actions.input_invalid" });
 });

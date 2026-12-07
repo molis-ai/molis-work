@@ -10,7 +10,7 @@ import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, openHomePluginStore, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restores an older Coding install (quarantined=${quarantined}) at the Host's version`, async () => {
@@ -32,23 +32,23 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const projectId = (await created.json()).project.project_id;
     assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
     // The Home's one install table (batch 109-3): the project's own library keeps no installation.
-    db = openTestSqlite(homeSqlitePath(root, "plugin-runtime"));
+    db = openHomePluginStore(root).db;
     const repository = new SqlitePluginRuntimeRepository(db);
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
     const oldRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const currentDiff = createDiffPlugin();
-    const diff = { ...currentDiff, manifest: { ...currentDiff.manifest, version: "1.3.1" } };
+    const diff = { ...currentDiff, manifest: { ...currentDiff.manifest } };
     const diffInstall = oldRuntime.install({ definition: registerHostCode(diff), deployment: "local", grants: ["artifact:read"] }).install;
     // A persisted install from before the port spelling was corrected. The old
     // spelling is no longer admitted for new installs by the current parser.
     const legacyDiff = JSON.parse(JSON.stringify(diff.manifest).replaceAll("git-changeset", "git_changeset"));
-    delete legacyDiff.upgrade_compatibility;
-    repository.save({ ...diffInstall, manifest_digest: pluginManifestDigest(legacyDiff) });
+    repository.save({ ...diffInstall, manifest_digest: pluginManifestDigest(legacyDiff), execution: "sandbox" });
     const current = createCodingPlugin();
-    const old = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); }, manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };
+    const old = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); }, manifest: { ...current.manifest, name: "Coding (earlier build)" } };
     const installed = oldRuntime.install({ definition: registerHostCode(old), deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(oldRuntime.start(installed.install_id), /Plugin entrypoint 启动失败/);
     if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), /已隔离/);
+    repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });
     const base = `/projects/${projectId}`;
     // The project's running instance keeps the plugin's lifecycle (batch 109); the Home's install row keeps its durable fields.
     const lifecycle = (installId: string) => existingPartitionPluginHost(root)?.platform("4195638c-0ef3-4d89-9f95-e97baad5e8c8", projectId)?.installRecords.get(installId);

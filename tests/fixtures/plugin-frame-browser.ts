@@ -74,43 +74,107 @@ export async function pluginFrameInitScript(t: TestContext, browser: Browser & {
   await prepare(browser.sessionId);
 }
 
-/** Operate the real child execution context through DevTools; never pierce it through the owner's DOM. */
-export async function pluginFrameBrowser(t: TestContext, browser: Browser, surface?: string, ownerFrame?: string, frameSelector?: string) {
+type SessionContextTracker = {
+  readonly contexts: Map<string, Map<string, { id: number; origin: string }>>;
+  readonly attachedSessions: Set<string>;
+  readonly pendingEnables: Set<Promise<void>>;
+  readonly ready: Promise<void>;
+  refs: number;
+  dispose(): void;
+};
+
+// Share one CDP execution-context tracker per page session so a second `pluginFrameBrowser` (e.g. opened after
+// `openGoalBrowser`'s own Goals tracker already enabled Target.setAutoAttach & Runtime.enable) sees frames that
+// already mounted before it was called.
+const sessionTrackers = new Map<string, SessionContextTracker>();
+
+function acquireSessionTracker(t: TestContext, browser: Browser): SessionContextTracker {
+  const existing = sessionTrackers.get(browser.sessionId);
+  if (existing) {
+    existing.refs += 1;
+    t.after(() => {
+      existing.refs -= 1;
+      if (existing.refs <= 0 && sessionTrackers.get(browser.sessionId) === existing) {
+        sessionTrackers.delete(browser.sessionId);
+        existing.dispose();
+      }
+    });
+    return existing;
+  }
   // Keep live default contexts keyed by (frameId, session) and evict destroyed/detached contexts so a fast OOPIF srcdoc
   // target is never clobbered by a late pre-swap about:blank executionContextCreated from the parent renderer process.
   const contexts = new Map<string, Map<string, { id: number; origin: string }>>();
-  t.after(browser.on("Runtime.executionContextCreated", (params, session) => {
-    const context = params.context as Context;
-    const frameId = context.auxData?.frameId;
-    if (!context.auxData?.isDefault || !frameId || !session) return;
-    let bySession = contexts.get(frameId);
-    if (!bySession) { bySession = new Map(); contexts.set(frameId, bySession); }
-    bySession.set(session, { id: context.id, origin: context.origin ?? "" });
-  }));
-  t.after(browser.on("Runtime.executionContextDestroyed", (params, session) => {
-    const id = params.executionContextId as number | undefined;
-    if (!session || id === undefined) return;
-    for (const [frameId, bySession] of contexts) {
-      if (bySession.get(session)?.id === id) {
-        bySession.delete(session);
-        if (!bySession.size) contexts.delete(frameId);
-      }
-    }
-  }));
+  const attachedSessions = new Set<string>();
+  const pendingEnables = new Set<Promise<void>>();
+  const trackEnable = (session: string) => {
+    const task = browser.command("Runtime.enable", {}, session).then(() => {}, () => {}).finally(() => { pendingEnables.delete(task); });
+    pendingEnables.add(task);
+  };
   const clearSession = (session: string | undefined) => {
     if (!session) return;
+    attachedSessions.delete(session);
     for (const [frameId, bySession] of contexts) {
       if (bySession.delete(session) && !bySession.size) contexts.delete(frameId);
     }
   };
-  t.after(browser.on("Runtime.executionContextsCleared", (_params, session) => clearSession(session)));
-  t.after(browser.on("Target.detachedFromTarget", params => clearSession(typeof params.sessionId === "string" ? params.sessionId : undefined)));
-  t.after(browser.on("Target.attachedToTarget", params => {
-    const info = params.targetInfo as { type?: string };
-    if (info.type === "iframe") void browser.command("Runtime.enable", {}, String(params.sessionId)).catch(() => {});
-  }));
-  await browser.command("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, browser.sessionId);
-  await browser.command("Runtime.enable", {}, browser.sessionId);
+  const stops = [
+    browser.on("Runtime.executionContextCreated", (params, session) => {
+      const context = params.context as Context;
+      const frameId = context.auxData?.frameId;
+      if (!context.auxData?.isDefault || !frameId || !session) return;
+      let bySession = contexts.get(frameId);
+      if (!bySession) { bySession = new Map(); contexts.set(frameId, bySession); }
+      bySession.set(session, { id: context.id, origin: context.origin ?? "" });
+    }),
+    browser.on("Runtime.executionContextDestroyed", (params, session) => {
+      const id = params.executionContextId as number | undefined;
+      if (!session || id === undefined) return;
+      for (const [frameId, bySession] of contexts) {
+        if (bySession.get(session)?.id === id) {
+          bySession.delete(session);
+          if (!bySession.size) contexts.delete(frameId);
+        }
+      }
+    }),
+    browser.on("Runtime.executionContextsCleared", (_params, session) => clearSession(session)),
+    browser.on("Target.detachedFromTarget", params => clearSession(typeof params.sessionId === "string" ? params.sessionId : undefined)),
+    browser.on("Target.attachedToTarget", params => {
+      const info = params.targetInfo as { type?: string };
+      if (info.type === "iframe" && typeof params.sessionId === "string") {
+        attachedSessions.add(params.sessionId);
+        trackEnable(params.sessionId);
+      }
+    }),
+  ];
+  const dispose = () => { for (const stop of stops) stop(); };
+  const ready = (async () => {
+    await browser.command("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, browser.sessionId);
+    await browser.command("Runtime.enable", {}, browser.sessionId);
+    if (pendingEnables.size > 0) await Promise.all([...pendingEnables]);
+  })();
+  const tracker: SessionContextTracker = { contexts, attachedSessions, pendingEnables, ready, refs: 1, dispose };
+  sessionTrackers.set(browser.sessionId, tracker);
+  ready.catch(() => {
+    if (sessionTrackers.get(browser.sessionId) === tracker) {
+      sessionTrackers.delete(browser.sessionId);
+      dispose();
+    }
+  });
+  t.after(() => {
+    tracker.refs -= 1;
+    if (tracker.refs <= 0 && sessionTrackers.get(browser.sessionId) === tracker) {
+      sessionTrackers.delete(browser.sessionId);
+      dispose();
+    }
+  });
+  return tracker;
+}
+
+/** Operate the real child execution context through DevTools; never pierce it through the owner's DOM. */
+export async function pluginFrameBrowser(t: TestContext, browser: Browser, surface?: string, ownerFrame?: string, frameSelector?: string) {
+  const tracker = acquireSessionTracker(t, browser);
+  await tracker.ready;
+  const { contexts } = tracker;
   const selector = frameSelector ?? (surface ? `iframe[data-plugin-frame=${JSON.stringify(surface)}]` : "iframe[data-plugin-frame]");
   // A side view or split pane has a trusted owner document around its opaque plugin frame. Only that owner is
   // reached through the parent's DOM; all plugin inspection still runs in its own DevTools execution context.
@@ -139,12 +203,26 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
     const { node } = await browser.command<{ node: { frameId?: string } }>("DOM.describeNode", { objectId: object.result.objectId }, browser.sessionId);
     await browser.command("Runtime.releaseObject", { objectId: object.result.objectId }, browser.sessionId);
     assert.ok(node.frameId, "frame owner must identify a real child");
-    const bySession = contexts.get(node.frameId);
-    const entries = bySession ? [...bySession.entries()] : [];
-    const chosen = entries.find(([session, entry]) => session !== browser.sessionId && (entry.origin === "null" || entry.origin === ""))
-      ?? entries.find(([session]) => session !== browser.sessionId)
-      ?? entries.at(-1);
-    const current = chosen ? { id: chosen[1].id, session: chosen[0] } : undefined;
+    if (tracker.pendingEnables.size > 0) await Promise.all([...tracker.pendingEnables]);
+    const pick = () => {
+      const bySession = contexts.get(node.frameId!);
+      const entries = bySession ? [...bySession.entries()] : [];
+      const chosen = entries.find(([session, entry]) => session !== browser.sessionId && (entry.origin === "null" || entry.origin === ""))
+        ?? entries.find(([session]) => session !== browser.sessionId)
+        ?? entries.at(-1);
+      return chosen ? { id: chosen[1].id, session: chosen[0] } : undefined;
+    };
+    let current = pick();
+    if (!current) {
+      // Fallback: if Runtime was already enabled before our listeners attached (e.g. a caller enabled Runtime externally),
+      // toggling disable->enable forces Chrome to re-emit Runtime.executionContextCreated for every live frame.
+      for (const session of [browser.sessionId, ...tracker.attachedSessions]) {
+        await browser.command("Runtime.disable", {}, session).catch(() => {});
+        await browser.command("Runtime.enable", {}, session).catch(() => {});
+      }
+      if (tracker.pendingEnables.size > 0) await Promise.all([...tracker.pendingEnables]);
+      current = pick();
+    }
     assert.ok(current, `Missing child execution context: ${node.frameId}`);
     await followPageMotion(current.session);
     return { ...current, frameId: node.frameId };

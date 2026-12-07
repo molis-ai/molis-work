@@ -54,7 +54,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
     assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), [`${pluginId}.result`]);
     assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "com.example.note");
-    assert.deepEqual(validated.state_machines, sampleManifest.state_machines);
+    assert.deepEqual(
+      validated.state_machines,
+      sampleManifest.state_machines.map((machine: Record<string, unknown>) => ({ ...machine, machine_id: `${pluginId}.result` })),
+    );
     assert.equal(validated.state_machines[0].machine_id, `${pluginId}.result`);
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
     const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");
@@ -370,7 +373,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({ pack: pack.ok, owner: pack.value.owner, before, skin: skin.ok ? true : skin.problems, locale: environment.locale.tag, title, none }));`],
     { cwd: repositorySample, encoding: "utf8" });
     assert.equal(texts.status, 0, texts.stderr);
-    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: pluginId, before: "ui.text_no_context", skin: true, locale: "zh",
+    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: sampleManifest.plugin_uuid, before: "ui.text_no_context", skin: true, locale: "zh",
       title: "已保存的结果：2", none: { code: "ui.text_no_context", key: true } });
     // The SDK's `/ui` goes into a browser page: bundled for the browser it reaches no Node built-in module.
     const forBrowser = await build({ stdin: { contents: 'export * from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: repositorySample, loader: "js" },

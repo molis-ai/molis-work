@@ -61,7 +61,9 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const home = { ...await serveTestHost(null, { home: directory, host }), host };
   closeHome = home.close;
   const project = await home.createProject("Original search authority");
-  const permissions = defaultOpen ? [] : ["form:read"];
+  // When `defaultOpen` is true, entries/reader are NOT explicitly granted on line 137: they are open solely via the space switch (`client:use`, BLIND-14),
+  // whereas permission-free reversible system actions cannot be toggled off individually (User 12-06 §5.6).
+  const permissions = ["form:read"];
   const entries = defineSearchEntriesAction("fixture.search.entries", 1, [{ kind: "authority_note", title: "Note", surface: "fixture" },
     { kind: "unrelated_note", title: "Other kind", surface: "fixture" }], "HTTP notes", permissions);
   const reader = defineSubjectContextAction("fixture.search.reader", 1, "authority_note", "Read note", permissions);
@@ -92,7 +94,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const address = owner.address(); assert.ok(address && typeof address === "object");
   const ownerUrl = `http://127.0.0.1:${address.port}/entries`;
   const dispose = home.host.actionRegistry(project.reference).registerProvider({ provider: {
-    provider_id: providerId, plugin_id: providerId, title: "HTTP owner", kind: defaultOpen ? "system" : "plugin", project_id: project.project_id,
+    provider_id: providerId, plugin_id: providerId, title: "HTTP owner", kind: "plugin", project_id: project.project_id,
   }, availability: caller => {
     const running = (caller as Partial<ActionExecutionContext>).current_action;
     // Observe the real query handler, not MCP's earlier catalog request or the owner's background refresh.
@@ -144,7 +146,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const addReader = async () => {
     const next = defineSubjectContextAction("fixture.search.new-reader", 1, "authority_note", "Another original reader", permissions);
     disposers.push(home.host.actionRegistry(project.reference).registerProvider({ provider: {
-      provider_id: providerId, plugin_id: providerId, title: "HTTP owner", kind: defaultOpen ? "system" : "plugin",
+      provider_id: providerId, plugin_id: providerId, title: "HTTP owner", kind: "plugin",
     }, definitions: [next], handlers: [{ ...next, handle: (_caller, value) => subjectContext({
       subject: { kind: "authority_note", id: String(value.subject_id) }, revision: "1", title: "An owner's note", content: marker,
     }) }] }));
@@ -204,8 +206,8 @@ for (const target of ["entries", "reader"] as const) for (const regrant of [fals
       });
       assert.equal((await f.ownerQuery()).hits.length, 1, "ACA005-01: the owner's indexed note was not deleted");
       assert.equal(hits(await f.ask()).length, regrant ? 1 : 0, "a fresh request uses only its new current authorization");
-      const grants = await f.home.web.get<{ grants: { capability_id: string; enabled: boolean }[] }>(`/api/settings/mcp/actions?client_id=${f.clientId}&project_id=${f.project.project_id}`);
-      assert.ok(grants.grants.some(grant => grant.capability_id === f.peer.capability_id && grant.enabled), "the peer keeps the same permissions");
+      const access = await f.home.web.get<{ entries: { capability_id: string; status: string }[] }>(`/api/settings/mcp/actions?client_id=${f.clientId}&project_id=${f.project.project_id}`);
+      assert.ok(access.entries.some(entry => entry.capability_id === f.peer.capability_id && entry.status === "enabled"), "the peer keeps the same permissions");
       noDisclosure(result);
     });
 }

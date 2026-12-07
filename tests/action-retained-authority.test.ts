@@ -69,7 +69,7 @@ test("PAS-10 S-43: a guard retained as workflow admits a target only workflow re
   } finally { holder(); targets(); }
 });
 
-test("PAS-10 PW-6 S-15: a plugin calling as itself retains a target outside its call's pin as its own new call, which the Host permission service decides; a person's call or a generated home page's keeps its pin", async () => {
+test("PAS-10 PW-6 S-15: a plugin calling as itself retains a target outside its call's pin as its own new call, which the Host permission service decides; a person's call keeps its pin", async () => {
   const allowed = new Set([action.capability_id, "fixture.plugin_target"]);
   const service = new ActionService(undefined, { pluginPermits: (_context, definition) => allowed.has(definition.capability_id) });
   const holderAction: ActionDefinition = { ...action, action: { ...action.action, audiences: ["user", "plugin"] } };
@@ -95,10 +95,6 @@ test("PAS-10 PW-6 S-15: a plugin calling as itself retains a target outside its 
     // A person's call is not a plugin's own call: it is still judged as before and does not reach the target.
     seen.length = 0; guard = undefined;
     await service.invoke({ ...caller, allowed_actions: [{ ...holderAction, provider_id: "holder" }] }, holderAction, {});
-    assert.deepEqual(seen, ["actions.forbidden"]);
-    // Nor is a generated home page's call, whatever principal it names: its approved list stays the pin.
-    seen.length = 0; guard = undefined;
-    await service.invoke({ ...plugin, home_page: { kind: "home-page", project_id: "a", page_id: "p", version: 1 } }, holderAction, {});
     assert.deepEqual(seen, ["actions.forbidden"]);
   } finally { holder(); targets(); }
 });

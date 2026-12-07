@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
+import { registration as workBriefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -797,4 +802,295 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   assert.deepEqual((await history()).map(head => head.version), Array.from({ length: latest.version!.version }, (_, i) => latest.version!.version - i), "every version past 60 stays");
   const mutation = a.withReplica(replica => replica.next());
   assert.ok(mutation, "replica.next() serializes a brief past 40 sentences");
+});
+
+test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a title, a sentence or a reason builds no element and runs nothing", { timeout: 60_000 }, async t => {
+  const { f, here, call, caller } = await fixture(t);
+  const mark = (name: string) => `<img src=x onerror="window.__wb_ran='${name}'"><script>window.__wb_ran='${name}'</script>`;
+  const escapedMark = (name: string) => escapeHtml(mark(name));
+  const supplier = (await call<{ risk: RiskRecord }>(riskActions.create, {
+    title: `延期 ${mark("title")}`,
+    statement: mark("statement"),
+    impact: "high",
+    likelihood: "medium",
+  })).risk;
+  const cite = { kind: "risk", id: supplier.risk_id };
+  const saved = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(),
+    title: `简报 ${mark("brief")}`,
+    draft: {
+      claims: [{ text: `交付有风险 ${mark("claim")}`, cites: [cite] }],
+      attention: [{ subject: cite, why: `要决定 ${mark("why")}` }],
+      next: [{ text: `起草 ${mark("next")}`, why: mark("next-why"), act: { kind: "assistant" } }],
+    },
+  }, { ...caller, audience: "agent" });
+  const claimId = saved.version!.claims[0]!.claim_id;
+
+  // 1. Mount the real Work Brief client bundle in node:vm against the real work-brief actions and open the cite popover.
+  let bodyHtml = "";
+  const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
+  const slotCalls: Array<{ slot_id: string; subjects: unknown[] }> = [];
+  const makeStub = () => ({
+    textContent: "",
+    innerHTML: "",
+    className: "",
+    setAttribute() {},
+    remove() {},
+  });
+  const bodyNode = {
+    scrollTop: 0,
+    get innerHTML() { return bodyHtml; },
+    set innerHTML(next: string) { bodyHtml = next; },
+    contains: () => true,
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => {
+      if (selector !== "[data-wb-slot]") return [];
+      const slots: Array<{ dataset: Record<string, string> }> = [];
+      for (const m of bodyHtml.matchAll(/data-wb-slot="([^"]+)"\s+data-kind="([^"]*)"\s+data-id="([^"]*)"/gu)) {
+        slots.push({ dataset: { wbSlot: m[1]!, kind: m[2]!, id: m[3]! } });
+      }
+      return slots;
+    },
+    addEventListener(type: string, fn: (event: unknown) => void) { (bodyListeners.get(type) ?? bodyListeners.set(type, []).get(type)!).push(fn); },
+  };
+  const rootNode = {
+    querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
+    appendChild() {},
+  };
+  const actionMap = new Map([
+    ["work-brief.briefs.get", workBriefActions.get],
+    ["work-brief.versions.list", workBriefActions.versions],
+  ]);
+  const stop = new AbortController();
+  const cleanups: Array<() => void> = [];
+  t.after(() => { stop.abort(); for (const c of cleanups) c(); });
+  const wbWin = Object.assign(new EventTarget(), { __wb_ran: undefined as unknown });
+  const wbDoc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    activeElement: null,
+    querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
+    createElement: () => makeStub(),
+  });
+  class FakeHtmlElement {}
+  const wbCtx = vm.createContext({
+    window: wbWin,
+    document: wbDoc,
+    HTMLElement: FakeHtmlElement,
+    CustomEvent,
+    Event,
+    CSS: { escape: (v: string) => v },
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "work-brief", "risk"), wbCtx);
+  const wbHost = {
+    root: rootNode,
+    projectTitle: () => "简报项目",
+    mountPluginClient: () => ({
+      signal: stop.signal,
+      listen: (target: { addEventListener(t: string, fn: (e: unknown) => void): void }, type: string, fn: (e: unknown) => void) => {
+        target.addEventListener(type, fn);
+        return () => {};
+      },
+      own: (fn: () => void) => { cleanups.push(fn); },
+    }),
+    onRefresh: () => () => {},
+    invokeAction: async (actionRef: { capability_id: string }, input: unknown) => {
+      const def = actionMap.get(actionRef.capability_id);
+      assert.ok(def, `unexpected action ${actionRef.capability_id}`);
+      return call(def, input);
+    },
+    readRefusal: () => null,
+    view: {
+      surfaceSlot: (_el: unknown, spec: { slot_id: string; subjects: unknown[] }) => {
+        slotCalls.push(spec);
+        return { dispose() {} };
+      },
+    },
+  };
+  const clientFactory = workBriefRegistration.workbench!.clientFactory!;
+  (vm.runInContext(`(${clientFactory})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  const waitUntil = async (ready: () => boolean, label: string, inspect: () => string) => {
+    for (let i = 0; i < 200; i++) {
+      if (ready()) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail(`timed out waiting for ${label}; html=${inspect().slice(0, 600)}`);
+  };
+  await waitUntil(() => bodyHtml.includes("wb-claims"), "Work Brief initial load", () => bodyHtml);
+
+  // Open the footnote citation popover so the Risk owner's title renders inside .wb-pop as well.
+  const citeKey = `cite:${claimId}:0`;
+  const fakeCiteBtn = {
+    dataset: { wbAct: "pop", wbValue: citeKey },
+    disabled: false,
+    matches: () => false,
+    getAttribute: () => null,
+    closest: (selector: string) => selector === "[data-wb-act]" ? fakeCiteBtn : null,
+  };
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: fakeCiteBtn, preventDefault() {} });
+  await waitUntil(() => bodyHtml.includes("wb-pop"), "Work Brief citation popover", () => bodyHtml);
+
+  // Every markup string across brief title, sentence, citation owner title, attention reason, next step & reason renders strictly as escaped text.
+  assert.doesNotMatch(bodyHtml, /<img\b|<script\b/iu, "Work Brief page must create zero <img> or <script> elements from plugin/draft content");
+  for (const name of ["brief", "claim", "title", "why", "next", "next-why"]) {
+    assert.ok(bodyHtml.includes(escapedMark(name)), `escaped markup for '${name}' must be shown literally as text`);
+  }
+  assert.equal(wbWin.__wb_ran, undefined, "no script ran in the Work Brief frame");
+  assert.ok(slotCalls.length > 0, "other plugins' objects stay confined to shell slots");
+
+  // 2. Verify the project's Home lede renderer (shipped molisWorkHomeView.mountHome) escapes the lede sentence identically.
+  const homeResp = await f.request(`/projects/${encodeURIComponent(here.project_id)}/api/host/surface-home`, { method: "POST", body: {} });
+  assert.equal(homeResp.status, 200, await homeResp.clone().text());
+  const homeDisplay = await homeResp.json() as Record<string, unknown>;
+  const bundleResp = await f.request("/assets/molis-work-workbench.js");
+  assert.equal(bundleResp.status, 200);
+  const bundleText = await bundleResp.text();
+  const afterReq = bundleText.slice(UI_REQUEST_CLIENT_SCRIPT.length);
+  const homeViewEnd = afterReq.indexOf('\n"use strict";', 1);
+  assert.ok(homeViewEnd > 0, "molisWorkHomeView script boundary found in workbench bundle");
+  const homeBundle = afterReq.slice(0, homeViewEnd);
+  assert.match(homeBundle, /^"use strict";var molisWorkHomeView=/u);
+
+  let groupsHtml = "";
+  const homeLocation = {
+    origin: "http://127.0.0.1",
+    pathname: `/projects/${here.project_id}/`,
+    search: "",
+    hash: "",
+    href: `http://127.0.0.1/projects/${here.project_id}/`,
+  };
+  const homeWin = Object.assign(new EventTarget(), {
+    __wb_ran: undefined as unknown,
+    frameElement: null,
+    location: homeLocation,
+    history: { replaceState() {}, pushState() {} },
+    scrollTo() {},
+  });
+  const homeDoc: Record<string, unknown> = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    hidden: false,
+    activeElement: null,
+    location: homeLocation,
+    defaultView: homeWin,
+    querySelector: () => null,
+    createElement: (tag?: string) => {
+      if (tag === "template") {
+        return {
+          get innerHTML() { return groupsHtml; },
+          set innerHTML(next: string) { groupsHtml = next; },
+          content: { querySelectorAll: () => [], children: [] },
+        };
+      }
+      return makeHomeNode();
+    },
+  });
+  const makeHomeNode = (isGroups = false) => {
+    const node = Object.assign(new EventTarget(), {
+      ownerDocument: homeDoc,
+      isConnected: true,
+      hidden: false,
+      open: false,
+      textContent: "",
+      dataset: {} as Record<string, string>,
+      children: [] as unknown[],
+      firstElementChild: null,
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      get innerHTML() { return isGroups ? groupsHtml : ""; },
+      set innerHTML(next: string) { if (isGroups) groupsHtml = next; },
+      getAttribute: () => null,
+      setAttribute() {},
+      removeAttribute() {},
+      hasAttribute: () => false,
+      closest: () => null,
+      contains: () => false,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      insertBefore() {},
+      replaceChildren() {},
+      appendChild() {},
+      remove() {},
+      focus() {},
+      close() { this.open = false; },
+    });
+    return node;
+  };
+  homeDoc.body = makeHomeNode();
+  const groupsEl = makeHomeNode(true), statusEl = makeHomeNode(), marginEl = makeHomeNode(), versionEl = makeHomeNode(), peekEl = makeHomeNode(), peekContentEl = makeHomeNode();
+  peekEl.querySelector = ((sel: string) => sel === "[data-home-peek-content]" ? peekContentEl : null) as never;
+  const homeRoot = makeHomeNode();
+  homeRoot.querySelector = ((sel: string) => ({
+    "[data-home-groups]": groupsEl,
+    "[data-home-status]": statusEl,
+    "[data-home-margin]": marginEl,
+    "[data-home-version]": versionEl,
+    "[data-home-peek]": peekEl,
+  })[sel] ?? null) as never;
+  class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
+  const homeCtx = vm.createContext({
+    window: homeWin,
+    document: homeDoc,
+    location: homeLocation,
+    history: homeWin.history,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    HTMLElement: FakeHtmlElement,
+    Element: FakeHtmlElement,
+    Node: FakeHtmlElement,
+    MutationObserver: FakeObserver,
+    ResizeObserver: FakeObserver,
+    IntersectionObserver: FakeObserver,
+    CustomEvent,
+    Event,
+    AbortController,
+    AbortSignal,
+    DOMException,
+    URL,
+    URLSearchParams,
+    TextDecoder,
+    TextEncoder,
+    FormData,
+    Headers,
+    molisWorkSubscribeShellEvents: () => ({ close() {} }),
+    CSS: { escape: (v: string) => v },
+    requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
+    cancelAnimationFrame: clearTimeout,
+    queueMicrotask,
+    structuredClone,
+    performance,
+    navigator: { onLine: true },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "work-brief", "risk"), homeCtx);
+  vm.runInContext(homeBundle, homeCtx);
+  const homeView = vm.runInContext("molisWorkHomeView", homeCtx) as { mountHome(h: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose?(): void } };
+  const mountedHome = homeView.mountHome({
+    root: homeRoot,
+    read: async () => homeDisplay,
+    navigationFrom: () => () => false,
+    market() {},
+    picker() {},
+    write() {},
+    settingsHref: (s: string) => "/settings/" + s,
+    offers: () => ({ clear() {}, mount() {} }),
+    projectKey: here.project_id,
+    translate: vm.runInContext("t.text", homeCtx) as (k: string) => string,
+    receipt() {},
+    changed() {},
+    offerApi: async () => ({}),
+    routePrefix: `/projects/${here.project_id}`,
+    headers: () => ({}),
+    words: async () => {},
+  });
+  t.after(() => mountedHome.dispose?.());
+  await mountedHome.sync();
+  await waitUntil(() => groupsHtml.includes(`data-home-lede="${WORK_BRIEF_PLUGIN_ID}"`), "project home lede render", () => groupsHtml);
+  assert.ok(groupsHtml.includes(`data-home-lede="${WORK_BRIEF_PLUGIN_ID}"`), "project home renders Work Brief's lede");
+  assert.ok(groupsHtml.includes(escapedMark("claim")), "project home lede renders claim markup strictly as escaped text");
+  assert.doesNotMatch(groupsHtml, /<img\b|<script\b/iu, "project home renders zero <img> or <script> elements from draft or plugin content");
+  assert.equal(homeWin.__wb_ran, undefined, "nothing ran in the shell either");
 });

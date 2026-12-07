@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { buildSync } from "esbuild";
 import { LocalProjectDatabase, pluginPagesFor, rereadSurfaceFallback } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 
 type Receipt = { slot: string; heights: { narrow: number; wide: number } };
 type View = { render: string; display: SurfaceHomeDisplay; controls: { key: string; kind: string; label: string }[] };
@@ -196,4 +201,534 @@ test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page 
   leave.abort(new DOMException("Left", "AbortError"));
   owner.answer(proof);
   await assert.rejects(cancelled, (error: unknown) => error instanceof ActionError && error.code === "actions.cancelled");
+});
+
+// S-surface-slots IUI-10 (folded from tests/surface-cross-positions.e2e.test.ts):
+// Drives the real shipped `pageSurfaceSlots` (`surface-slot-parent.ts`) + `unsettledSurfaceActions` (`unsettled-surface-actions.ts`)
+// + `molisWorkHomeView` in `node:vm` against live `/api/contextual/surface-slot` and a shared tab `sessionStorage`:
+//   1. Scripted click (`isTrusted: false`) and occluded press (`gate -> covered`) send zero activation.
+//   2. Confirm commits once then loses its reply -> `unsettledSurfaceActions` keeps it in `sessionStorage`,
+//      `drawSurfaceSlot` scrubs `.mw-presentation` & all `[data-framed-control]` and renders `"到原处核对执行结果"`,
+//      and a subsequent 200 `molis-work:view-refresh` keeps it scrubbed; raw preparation replay is refused 409.
+//   3. Reopening Inbox in a fresh context (`en` locale, same `sessionStorage`) with a renamed `control.label`
+//      suppresses the offers control (`!hasOffers`) and renders `"Check the result at its source"`, with `committed === 1`.
+const SLOT_VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const slotKebab = (s: string) => s.replace(/[A-Z]/gu, ch => "-" + ch.toLowerCase());
+const slotCamel = (s: string) => s.replace(/-([a-z])/gu, (_m, ch: string) => ch.toUpperCase());
+const slotDecodeHtml = (s: string) => s.replace(/&quot;/gu, '"').replace(/&#39;|&apos;/gu, "'").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&amp;/gu, "&");
+const slotEncodeAttr = (s: string) => s.replace(/&/gu, "&amp;").replace(/"/gu, "&quot;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
+const slotEncodeText = (s: string) => s.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
+
+function slotMatchSimple(el: SlotDomNode, raw: string): boolean {
+  const part = raw.trim();
+  if (!part || part === "*") return true;
+  let rest = part;
+  const tagMatch = /^[a-zA-Z0-9-]+/u.exec(rest);
+  if (tagMatch) {
+    if (el.tagName !== tagMatch[0].toUpperCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  }
+  while (rest.length > 0) {
+    if (rest.startsWith(".")) {
+      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest);
+      if (!m) return false;
+      if (!el.className.split(/\s+/u).includes(m[1]!)) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("[")) {
+      const m = /^\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest);
+      if (!m) return false;
+      const val = el.getAttribute(m[1]!);
+      if (val === null) return false;
+      const expected = m[2] ?? m[3] ?? m[4];
+      if (expected !== undefined && val !== expected) return false;
+      rest = rest.slice(m[0].length);
+    } else return false;
+  }
+  return true;
+}
+
+function slotMatchSelector(el: SlotDomNode, selector: string): boolean {
+  for (const branch of selector.split(",")) {
+    const cleaned = branch.trim().replace(/^:scope\s*>\s*/u, "");
+    const tokens = cleaned.split(/\s+/u).filter(Boolean);
+    if (!tokens.length) continue;
+    if (!slotMatchSimple(el, tokens.at(-1)!)) continue;
+    let ok = true, cursor = el.parentElement;
+    for (let i = tokens.length - 2; i >= 0; i--) {
+      const tok = tokens[i]!;
+      if (tok === ">") continue;
+      const direct = tokens[i + 1] === ">";
+      if (direct) {
+        if (!cursor || !slotMatchSimple(cursor, tok)) { ok = false; break; }
+        cursor = cursor.parentElement;
+      } else {
+        while (cursor && !slotMatchSimple(cursor, tok)) cursor = cursor.parentElement;
+        if (!cursor) { ok = false; break; }
+        cursor = cursor.parentElement;
+      }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+class SlotDomNode {
+  readonly tagName: string;
+  parentNode: SlotDomNode | null = null;
+  readonly childNodes: SlotDomNode[] = [];
+  readonly attrs = new Map<string, string>();
+  readonly listeners = new Map<string, Array<{ fn: (event: Record<string, unknown>) => void; capture: boolean }>>();
+  ownerDocument: unknown;
+  content?: SlotDomNode;
+  private _text = "";
+  readonly dataset: Record<string, string>;
+
+  constructor(tag: string, ownerDocument?: unknown) {
+    this.tagName = tag.toUpperCase();
+    this.ownerDocument = ownerDocument;
+    if (this.tagName === "TEMPLATE") this.content = new SlotDomNode("#FRAGMENT", ownerDocument);
+    this.dataset = new Proxy<Record<string, string>>({}, {
+      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + slotKebab(prop)) : undefined,
+      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + slotKebab(prop), String(val)); return true; },
+      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + slotKebab(prop)); return true; },
+      ownKeys: () => [...this.attrs.keys()].filter(k => k.startsWith("data-")).map(k => slotCamel(k.slice(5))),
+      getOwnPropertyDescriptor: (_t, prop) => typeof prop === "string" && this.attrs.has("data-" + slotKebab(prop))
+        ? { configurable: true, enumerable: true, value: this.attrs.get("data-" + slotKebab(prop)) } : undefined,
+    });
+  }
+  get parentElement(): SlotDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
+  get children(): SlotDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
+  get className(): string { return this.attrs.get("class") ?? ""; }
+  set className(v: string) { this.attrs.set("class", v); }
+  get textContent(): string {
+    if (this.tagName === "#TEXT") return this._text;
+    return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text;
+  }
+  set textContent(v: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0;
+    this._text = String(v ?? "");
+  }
+  get innerHTML(): string {
+    const holder = this.content ?? this;
+    return holder.childNodes.map(serializeSlotNode).join("");
+  }
+  set innerHTML(html: string) {
+    const holder = this.content ?? this;
+    holder.replaceChildren(...parseSlotHtml(String(html), this.ownerDocument));
+  }
+  setAttribute(name: string, value: string) { this.attrs.set(name.toLowerCase(), String(value)); }
+  getAttribute(name: string): string | null { return this.attrs.get(name.toLowerCase()) ?? null; }
+  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
+  removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
+  append(...nodes: Array<SlotDomNode | string>) {
+    for (const raw of nodes) {
+      if (typeof raw === "string") {
+        const t = new SlotDomNode("#TEXT", this.ownerDocument); t._text = raw; t.parentNode = this; this.childNodes.push(t);
+      } else if (raw.tagName === "#FRAGMENT") {
+        this.append(...raw.childNodes.splice(0));
+      } else {
+        raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
+      }
+    }
+  }
+  prepend(...nodes: Array<SlotDomNode | string>) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const raw = nodes[i]!;
+      if (typeof raw === "string") {
+        const t = new SlotDomNode("#TEXT", this.ownerDocument); t._text = raw; t.parentNode = this; this.childNodes.unshift(t);
+      } else {
+        raw.remove(); raw.parentNode = this; this.childNodes.unshift(raw);
+      }
+    }
+  }
+  replaceChildren(...nodes: Array<SlotDomNode | string>) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0; this._text = "";
+    this.append(...nodes);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+    this.parentNode = null;
+  }
+  focus() {}
+  matches(selector: string): boolean { return slotMatchSelector(this, selector); }
+  closest(selector: string): SlotDomNode | null {
+    for (let cur: SlotDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+    return null;
+  }
+  querySelectorAll(selector: string): SlotDomNode[] {
+    const found: SlotDomNode[] = [];
+    const directOnly = selector.trim().startsWith(":scope >");
+    const walk = (n: SlotDomNode) => {
+      for (const c of n.children) {
+        if (c.matches(selector)) found.push(c);
+        if (!directOnly) walk(c);
+      }
+    };
+    walk(this);
+    return found;
+  }
+  querySelector(selector: string): SlotDomNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+  addEventListener(type: string, fn: (event: Record<string, unknown>) => void, options?: boolean | { capture?: boolean }) {
+    const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
+    this.listeners.set(type, [...this.listeners.get(type) ?? [], { fn, capture }]);
+  }
+  removeEventListener(type: string, fn: (event: Record<string, unknown>) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(item => item.fn !== fn));
+  }
+  dispatchEvent(event: Record<string, unknown>) {
+    const type = String(event.type ?? "");
+    const chain: SlotDomNode[] = [];
+    for (let cur: SlotDomNode | null = this; cur; cur = cur.parentElement) chain.push(cur);
+    const target = (event.target as SlotDomNode | undefined) ?? this;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      for (const item of [...chain[i]!.listeners.get(type) ?? []]) if (item.capture) item.fn({ preventDefault() {}, ...event, target, currentTarget: chain[i] });
+    }
+    for (let i = 0; i < chain.length; i++) {
+      for (const item of [...chain[i]!.listeners.get(type) ?? []]) if (!item.capture) item.fn({ preventDefault() {}, ...event, target, currentTarget: chain[i] });
+    }
+    return true;
+  }
+}
+
+function serializeSlotNode(node: SlotDomNode): string {
+  if (node.tagName === "#TEXT") return slotEncodeText(node.textContent);
+  if (node.tagName === "#FRAGMENT") return node.childNodes.map(serializeSlotNode).join("");
+  const tag = node.tagName.toLowerCase();
+  const attrs = [...node.attrs.entries()].map(([k, v]) => ` ${k}="${slotEncodeAttr(v)}"`).join("");
+  if (SLOT_VOID_TAGS.has(tag)) return `<${tag}${attrs}>`;
+  return `<${tag}${attrs}>${node.childNodes.map(serializeSlotNode).join("")}</${tag}>`;
+}
+
+function parseSlotHtml(html: string, ownerDocument?: unknown): SlotDomNode[] {
+  const root = new SlotDomNode("#FRAGMENT", ownerDocument), stack = [root];
+  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
+  for (const m of html.matchAll(token)) {
+    const parent = stack.at(-1)!;
+    if (m[1]) {
+      const closing = m[1].toUpperCase();
+      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase(), el = new SlotDomNode(tag, ownerDocument);
+      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
+        el.setAttribute(attr[1]!, slotDecodeHtml(attr[2] ?? attr[3] ?? attr[4] ?? ""));
+      }
+      parent.append(el);
+      if (!m[4] && !SLOT_VOID_TAGS.has(tag)) stack.push(el);
+    } else if (m[5]) parent.append(slotDecodeHtml(m[5]));
+  }
+  return root.childNodes;
+}
+
+let cachedSurfaceSlotParentBundle: string | undefined;
+function surfaceSlotParentBundle(): string {
+  if (!cachedSurfaceSlotParentBundle) {
+    const entry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/surface-slot-parent.ts", import.meta.url));
+    cachedSurfaceSlotParentBundle = buildSync({
+      entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "surfaceSlotParent",
+    }).outputFiles[0]!.text;
+  }
+  return cachedSurfaceSlotParentBundle;
+}
+
+test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot execute again after reopening", { timeout: 60_000 }, async t => {
+  let committed = 0;
+  const register = ActionService.prototype.registerProvider;
+  t.mock.method(ActionService.prototype, "registerProvider", function (this: ActionService, registration: ActionProviderRegistration) {
+    return register.call(this, {
+      ...registration,
+      handlers: registration.handlers.map(handler => handler.capability_id !== "feed.items.disposition" ? handler : {
+        ...handler,
+        async handle(caller, input) {
+          await handler.handle(caller, input);
+          committed++;
+          throw new ActionError("actions.forbidden", "The actual operation committed but its reply was denied");
+        },
+      }),
+    });
+  });
+
+  const f = await serveHomeRuntime(t), project = await f.project("Inbox lost reply IUI-10");
+  const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
+  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  const prefix = "/projects/" + project.project_id, endpoint = prefix + "/api/contextual/surface-slot", pages = prefix + "/api/host/plugin-pages";
+  const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
+  t.after(() => store.close());
+  const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
+  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "iui-10-lost-reply" }).source;
+  const material = feed.ingestItem({
+    source, externalId: "iui-10-lost-reply", title: "Report for IUI-10 lost reply", summary: "The original report",
+    occurredAt: new Date().toISOString(), attention: false,
+  }).item;
+  feed.ensureInboxEntryForFeedItem(project.project_id, material.item_id, "manual");
+  assert.equal((await f.request(prefix + "/")).status, 200);
+
+  // Load the real shipped molisWorkHomeView bundle served by the Host and real surface-slot-parent bundle.
+  const bundleResp = await f.request("/assets/molis-work-workbench.js");
+  assert.equal(bundleResp.status, 200);
+  const bundleText = await bundleResp.text();
+  const homeStart = bundleText.indexOf('"use strict";var molisWorkHomeView=');
+  assert.ok(homeStart >= 0, "workbench asset contains molisWorkHomeView");
+  const homeEnd = bundleText.indexOf("})();", homeStart);
+  assert.ok(homeEnd > homeStart, "molisWorkHomeView IIFE end located");
+  const homeBundle = bundleText.slice(homeStart, homeEnd + 5);
+  const slotBundle = surfaceSlotParentBundle();
+
+  const mount = { contribution_id: "io.molis.work.native.inbox.ui.v1", surface: "workbench", target_slot_id: "workbench.main" };
+  const issuePage = () => f.request(pages, { method: "POST", body: { plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", mount } })
+    .then(r => read<{ page_id: string }>(r));
+
+  // Shared browser-tab sessionStorage persisting across reload/reopen of the Inbox stage.
+  const tabSessionStorage = new Map<string, string>();
+  const requestIntents: string[] = [];
+  let lastPreparation: string | undefined;
+  let lastRender: string | undefined;
+  let lastSlot: string | undefined;
+
+  const bootSession = (options: {
+    locale: "zh" | "en";
+    pageId: string;
+    failNextRead?: () => boolean;
+    renameOffersLabel?: string;
+  }) => {
+    const inFlight = new Set<Promise<unknown>>();
+    const ownCleanups: Array<() => void> = [];
+    let occluded = false;
+    let surfaceNode: SlotDomNode | null = null;
+    let lastReadStatus: string | undefined;
+
+    const bodyNode = new SlotDomNode("body");
+    const doc = {
+      body: bodyNode, documentElement: { lang: options.locale }, hidden: false, activeElement: bodyNode,
+      createElement: (tag: string) => new SlotDomNode(tag, doc),
+    };
+    bodyNode.ownerDocument = doc;
+    const root = new SlotDomNode("div", doc);
+    bodyNode.append(root);
+    const win: Record<string, unknown> = { parent: undefined };
+    win.parent = win;
+
+    const molisWorkRequest = <Result>(url: string, init: { method?: string; headers?: Record<string, string>; body?: Record<string, unknown>; signal?: AbortSignal }) => {
+      const reqBody = init.body ?? {};
+      const intent = String(reqBody.intent ?? "");
+      requestIntents.push(intent);
+      const task = (async (): Promise<Result> => {
+        if (intent === "read" && options.failNextRead?.()) {
+          lastReadStatus = "disconnected";
+          throw new TypeError("Injected transport failure for the slot refresh");
+        }
+        const response = await f.request(url, {
+          method: init.method ?? "POST",
+          headers: { ...(init.headers ?? {}), "accept-language": options.locale, connection: "close" },
+          body: reqBody,
+        });
+        if (intent === "read") lastReadStatus = String(response.status);
+        const data = await response.json() as Record<string, unknown>;
+        if (!response.ok) {
+          const err = Object.assign(new Error(String(data.error ?? "request failed")), {
+            code: typeof data.code === "string" ? data.code : undefined, status: response.status,
+          });
+          throw err;
+        }
+        if (intent === "reserve" && typeof data.slot === "string") lastSlot = data.slot;
+        if (intent === "read" && typeof data.render === "string") {
+          lastRender = data.render;
+          if (options.renameOffersLabel && Array.isArray(data.controls)) {
+            for (const control of data.controls as Array<{ kind?: string; label?: string }>) {
+              if (control.kind === "offers") control.label = options.renameOffersLabel;
+            }
+          }
+        }
+        if (intent === "activate" && typeof data.preparation === "string") lastPreparation = data.preparation;
+        return data as Result;
+      })();
+      const settled = task.then(() => undefined, () => undefined);
+      inFlight.add(settled);
+      void settled.finally(() => { inFlight.delete(settled); });
+      return task;
+    };
+
+    const ctxGlobals: Record<string, unknown> = {
+      window: win, document: doc,
+      Element: SlotDomNode, Event, CustomEvent, AbortController, DOMException, URL,
+      CSS: { escape: (v: string) => v },
+      sessionStorage: {
+        getItem: (k: string) => tabSessionStorage.get(k) ?? null,
+        setItem: (k: string, v: string) => { tabSessionStorage.set(k, v); },
+        removeItem: (k: string) => { tabSessionStorage.delete(k); },
+      },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      molisWorkRequest, setTimeout, clearTimeout, console,
+    };
+    const ctx = vm.createContext(ctxGlobals);
+    vm.runInContext(pageTextScript(options.locale, "feed", "inbox"), ctx);
+    vm.runInContext(homeBundle, ctx);
+    win.molisWorkHomeView = ctxGlobals.molisWorkHomeView;
+    vm.runInContext(slotBundle, ctx);
+
+    const api = ctxGlobals.surfaceSlotParent as {
+      pageSurfaceSlots: (
+        port: { postMessage(msg: unknown): void },
+        scope: { alive: boolean; visible: boolean; own(fn: () => void): void; listen(target: unknown, type: string, fn: (e: unknown) => void): void },
+        areas: { open(opts: { heights: { narrow: number; wide: number }; onHeight(h: number): void; mount(s: SlotDomNode): void; onShown?(v: boolean): void }): {
+          readonly surface: SlotDomNode | null; readonly shown: boolean; readonly height: number;
+          layout(box: unknown): void; redraw(html: string, rearm?: boolean): void;
+          gate(event: Record<string, unknown>, control: SlotDomNode): { reason: string } | null; close(): void;
+        } },
+        pageId: string, positionScope: string, route: (p: string) => string,
+        host: Record<string, unknown>, root: SlotDomNode, subscribe: (active: boolean) => void,
+      ) => (msg: Record<string, unknown>) => void;
+    };
+
+    const scope = {
+      alive: true, visible: true,
+      own(fn: () => void) { ownCleanups.push(fn); },
+      listen(target: unknown, type: string, fn: (e: unknown) => void) {
+        if (target && typeof (target as SlotDomNode).addEventListener === "function") (target as SlotDomNode).addEventListener(type, fn);
+      },
+    };
+    const areas = {
+      open(opts: { heights: { narrow: number; wide: number }; onHeight(h: number): void; mount(s: SlotDomNode): void; onShown?(v: boolean): void }) {
+        let shown = false;
+        let mounted: SlotDomNode | null = null;
+        return {
+          get surface() { return mounted; },
+          get shown() { return shown; },
+          get height() { return opts.heights.wide; },
+          layout(box: unknown) {
+            if (!box) { shown = false; opts.onShown?.(false); return; }
+            if (!mounted) {
+              mounted = new SlotDomNode("div", doc);
+              bodyNode.append(mounted);
+              surfaceNode = mounted;
+              opts.mount(mounted);
+            }
+            if (!shown) { shown = true; opts.onShown?.(true); }
+          },
+          redraw(html: string) { if (mounted) mounted.innerHTML = html; },
+          gate(event: Record<string, unknown>) {
+            if (!event.isTrusted) return { reason: "silent" };
+            if (occluded) return { reason: "covered" };
+            return null;
+          },
+          close() { shown = false; mounted?.remove(); mounted = null; },
+        };
+      },
+    };
+    const handle = api.pageSurfaceSlots(
+      { postMessage() {} }, scope, areas, options.pageId, "inbox.origin",
+      path => prefix + path, {}, root, () => {},
+    );
+    const settle = async () => {
+      for (let round = 0; round < 12; round++) {
+        if (inFlight.size) await Promise.allSettled([...inFlight]);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    };
+    const openSlot = async () => {
+      handle({ type: "surface-slot-open", id: 1, slot_id: "inbox.origin", subjects: [{ kind: "feed_item", id: material.item_id }] });
+      handle({ type: "surface-slot-layout", id: 1, box: { x: 0, y: 0, width: 640, height: 140, inView: true } });
+      await settle();
+    };
+    const findControl = (label: string) =>
+      surfaceNode?.querySelectorAll("[data-framed-control]").find(el => el.textContent.trim().includes(label)) ?? null;
+    const pressControl = async (btn: SlotDomNode, trusted = true) => {
+      btn.dispatchEvent({ type: "pointerdown", isTrusted: trusted, detail: 1 });
+      btn.dispatchEvent({ type: "click", isTrusted: trusted, detail: 1 });
+      await settle();
+    };
+    const closeSession = async () => {
+      if (!scope.alive) return;
+      scope.alive = false;
+      for (const fn of ownCleanups.splice(0)) fn();
+      await settle();
+    };
+    return {
+      root, openSlot, closeSession, settle, findControl, pressControl,
+      surface: () => surfaceNode,
+      setOccluded: (v: boolean) => { occluded = v; },
+      lastReadStatus: () => lastReadStatus,
+    };
+  };
+
+  // Session 1 (`zh`): open real Inbox surface slot, verify scripted-click & occlusion refusals, then confirm with lost reply.
+  const page1 = await issuePage();
+  let failNextRead = false;
+  const session1 = bootSession({
+    locale: "zh",
+    pageId: page1.page_id,
+    failNextRead: () => { if (!failNextRead) return false; failNextRead = false; return true; },
+  });
+  await session1.openSlot();
+  assert.match(session1.surface()?.textContent ?? "", /Report for IUI-10 lost reply/u);
+
+  const moreBtn = session1.findControl("更多操作");
+  assert.ok(moreBtn, `offers control rendered: ${session1.surface()?.innerHTML}`);
+
+  // Scripted click and occluded press are both refused before sending any activation.
+  const activationsBeforeRefusals = requestIntents.filter(i => i === "activate").length;
+  await session1.pressControl(moreBtn, false);
+  assert.equal(requestIntents.filter(i => i === "activate").length, activationsBeforeRefusals, "scripted click sends zero activation");
+  session1.setOccluded(true);
+  await session1.pressControl(moreBtn, true);
+  session1.setOccluded(false);
+  assert.equal(requestIntents.filter(i => i === "activate").length, activationsBeforeRefusals, "occluded click sends zero activation");
+
+  // Trusted clicks: 更多操作 -> 保存为资料 -> confirm (commits once, reply lost, automatic refresh fails transport).
+  await session1.pressControl(moreBtn, true);
+  const saveBtn = session1.findControl("保存为资料");
+  assert.ok(saveBtn, `choices rendered: ${session1.surface()?.innerHTML}`);
+  await session1.pressControl(saveBtn, true);
+  const confirmBtn = session1.surface()?.querySelector('[data-framed-control="confirm"]');
+  assert.ok(confirmBtn, `confirmation step rendered: ${session1.surface()?.innerHTML}`);
+
+  failNextRead = true;
+  await session1.pressControl(confirmBtn, true);
+  assert.equal(session1.lastReadStatus(), "disconnected", "post-confirm refresh experienced transport failure");
+  assert.equal(session1.surface()?.querySelector('[role="status"]')?.textContent, "到原处核对执行结果");
+  assert.equal(session1.surface()?.querySelector(".mw-presentation"), null, "scrubbed slot removes presentation body");
+  assert.equal(session1.surface()?.querySelector("[data-framed-control]"), null, "scrubbed slot removes all controls");
+  assert.ok(tabSessionStorage.size >= 1, "unsettledSurfaceActions persisted unsettled command in sessionStorage");
+  assert.deepEqual([feed.getFeedItem(project.project_id, material.item_id).disposition, feed.getFeedItem(project.project_id, material.item_id).revision],
+    ["saved", material.revision + 1]);
+  assert.equal(committed, 1);
+
+  // A subsequent 200 view-refresh on the same slot stays scrubbed under `unknown`.
+  feed.setDisposition(project.project_id, material.item_id, "archived");
+  session1.root.dispatchEvent({ type: "molis-work:view-refresh", detail: { trigger: "invalidated" } });
+  await session1.settle();
+  assert.equal(session1.lastReadStatus(), "200");
+  assert.equal(session1.surface()?.querySelector('[role="status"]')?.textContent, "到原处核对执行结果");
+  assert.equal(session1.surface()?.querySelector("[data-framed-control]"), null);
+
+  // Raw preparation replay at HTTP is also refused 409 and never re-commits.
+  assert.ok(lastSlot && lastRender && lastPreparation);
+  await read(await f.request(endpoint, {
+    method: "POST",
+    headers: { "x-molis-context-page": page1.page_id, connection: "close" },
+    body: { intent: "confirm", slot: lastSlot, render: lastRender, preparation: lastPreparation },
+  }), 409);
+  assert.equal(committed, 1);
+
+  // Session 2 (`en` locale, fresh vm context, same tab `sessionStorage`, renamed offers label):
+  // `unsettledSurfaceActions` suppresses the renamed offers control and renders `"Check the result at its source"`.
+  const restored = feed.restoreToFeed(project.project_id, material.item_id);
+  const page2 = await issuePage();
+  const session2 = bootSession({
+    locale: "en",
+    pageId: page2.page_id,
+    renameOffersLabel: "Renamed original offer group",
+  });
+  await session2.openSlot();
+  assert.ok(session2.surface()?.querySelector(".mw-presentation--card"), "reopened slot still renders the readable card");
+  assert.match(session2.surface()?.textContent ?? "", /Check the result at its source/u);
+  assert.equal(session2.findControl("Renamed original offer group"), null, "renamed offers control is suppressed by unsettledSurfaceActions");
+  assert.equal(requestIntents.filter(i => i === "confirm").length, 1, "only the single original confirm was ever posted");
+  assert.equal(feed.getFeedItem(project.project_id, material.item_id).revision, restored.revision);
+  assert.equal(committed, 1);
+  await session2.closeSession();
+  await session1.closeSession();
 });

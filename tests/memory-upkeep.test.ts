@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { MemoryService, purgeProjectMemories, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { isMemoryDisabledReason, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
+import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, tidyPairs } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { serveTestHost } from "./fixtures/test-home.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
   const extraction = scriptedMemoryExtraction();
@@ -954,4 +958,162 @@ test("113-6 ③ B8 the tidy answer keeps what came: one malformed pair is left o
   assert.deepEqual(tidyPairs({ value: "整理结果：\n```json\n" + raw.slice(0, raw.indexOf("被截断")) }),
     { duplicates: [["a", "b"], ["c", "d"]], conflicts: [{ a: "x", b: "y", why: "一个说表格一个说要点" }] }, "a cut-off answer keeps every complete pair");
   assert.equal(tidyPairs({ value: "没有发现重复或冲突" }), null, "an answer with neither list tidies nothing and is asked again next time");
+});
+
+const sortedMemories = async (client: BoundActionClient, scope: "personal" | "project"): Promise<MemoryManagementItem[]> =>
+  (await client.invoke(memoryActions.page, { scope })).items.sort((a, b) => a.memory_id.localeCompare(b.memory_id));
+
+function assertImportedEntries(imported: MemoryManagementItem[], pack: MemoryExportPackage): void {
+  assert.equal(imported.length, pack.entries.length);
+  for (const entry of pack.entries) {
+    const item = imported.find(one => one.text === entry.text);
+    assert.ok(item);
+    assert.equal(item.scope, "project");
+    assert.equal(item.kind, entry.kind);
+    assert.equal(item.source, "imported");
+    assert.equal(item.basis, entry.basis, "import keeps the original basis rather than inventing evidence");
+    assert.equal(item.approved_by, null, "import does not invent a person or policy approval");
+    assert.deepEqual(item.evidence, []);
+    assert.match(item.origin, /导入/u);
+    assert.ok(item.origin.endsWith(entry.origin));
+    assert.deepEqual(item.classification, entry.classification);
+    assert.equal(item.expires_at, entry.expires_at);
+    assert.deepEqual(item.applies, entry.applies);
+    assert.equal(item.state, "active");
+    assert.equal(item.version, 1);
+  }
+}
+
+async function seedRoundtripMemories(t: Parameters<typeof serveHomeRuntime>[0]) {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("当前记忆包的目标项目");
+  const client = bindActionClient(f.host.actionClient(project.reference), () => runtimePerson(MEMORY_PERMISSIONS, project.project_id));
+  const expiry = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  for (const request of [
+    { text: "交付说明先列结论和可核对依据", kind: "preference" as const,
+      classification: { scenes: ["assistant", "common"], lifecycle: "long-term" as const }, expires_at: null },
+    { text: "本轮周报提交前复核引用的出处", kind: "convention" as const, applies: { task: "提交本轮周报时" },
+      classification: { scenes: ["coding"], lifecycle: "short-term" as const }, expires_at: expiry },
+  ]) assert.equal((await client.invoke(memoryActions.write, { scope: "personal", ...request })).outcome, "written");
+  await client.invoke(memoryActions.write, { scope: "project", text: "目标项目的原有约定必须保留", kind: "convention" });
+  const source = await sortedMemories(client, "personal");
+  const before = await sortedMemories(client, "project");
+  const exported = await f.request("/api/memory/export", { method: "POST", body: { scope: "personal" } });
+  assert.equal(exported.status, 200);
+  const { package: pack } = await exported.json() as { package: MemoryExportPackage };
+  assert.equal(pack.format, "molis.memory");
+  assert.equal(pack.version, 1);
+  assert.equal(pack.scope, "personal");
+  assert.equal(pack.entries.length, source.length);
+  for (const item of source) {
+    const entry = pack.entries.find(one => one.text === item.text);
+    assert.ok(entry);
+    assert.deepEqual(entry.classification, item.classification);
+    assert.equal(entry.kind, item.kind);
+    assert.equal(entry.expires_at, item.expires_at);
+    assert.deepEqual(entry.applies, item.applies);
+    assert.equal(entry.basis, item.basis);
+    assert.equal(entry.source, item.source);
+    assert.equal(entry.origin, item.origin);
+  }
+  assert.equal(pack.entries.find(one => one.expires_at !== null)?.expires_at, expiry, "exported package retains the absolute deadline");
+  return { f, project, client, pack, source, before };
+}
+
+test("MEM-PAGE-03 personal-to-project /api/memory/import roundtrip skips repeat without changing originals or history", { timeout: 60_000 }, async t => {
+  const { f, project, client, pack, source, before } = await seedRoundtripMemories(t);
+  const importPath = `/projects/${project.project_id}/api/memory/import`;
+
+  const firstResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: randomUUID() } });
+  assert.equal(firstResp.status, 200);
+  assert.deepEqual(await firstResp.json(), { written: 2, skipped: 0, refused: 0 });
+  const first = await sortedMemories(client, "project");
+  const imported = first.filter(one => !before.some(old => old.memory_id === one.memory_id));
+  assertImportedEntries(imported, pack);
+  assert.deepEqual(first.filter(one => before.some(old => old.memory_id === one.memory_id)), before);
+  const changes = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
+  const histories = await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id })));
+
+  // Second distinct import decision skips repeats without modifying project entries, personal originals, changes or history.
+  const repeatResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: randomUUID() } });
+  assert.equal(repeatResp.status, 200);
+  assert.deepEqual(await repeatResp.json(), { written: 0, skipped: 2, refused: 0 });
+  assert.deepEqual(await sortedMemories(client, "project"), first, "a second import does not replace or bump existing entries");
+  assert.deepEqual(await sortedMemories(client, "personal"), source, "export and import leave personal originals unchanged");
+  assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changes);
+  assert.deepEqual(await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id }))), histories);
+});
+
+test("MEM-PAGE-03 damaged package writes nothing and committed /api/memory/import retries idempotently across Home reopen", { timeout: 60_000 }, async t => {
+  const { f, project, client, pack, source, before } = await seedRoundtripMemories(t);
+  const importPath = `/projects/${project.project_id}/api/memory/import`;
+
+  // Damaged package: refused whole with zero writes to project, personal, or change log.
+  const damaged = { ...pack, entries: [...pack.entries.map(one => ({ ...one, text: one.text + "（损坏包不得写入）" })), { ...pack.entries[0], text: "" }] };
+  const changesBefore = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
+  const badResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: damaged, operation_id: randomUUID() } });
+  assert.equal(badResp.status, 400);
+  const badBody = await badResp.json() as { error?: string };
+  assert.match(String(badBody.error ?? ""), /没有写入任何一条/u);
+  assert.deepEqual(await sortedMemories(client, "project"), before);
+  assert.deepEqual(await sortedMemories(client, "personal"), source);
+  assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changesBefore);
+
+  // Committed-but-lost reply: Host commits, HTTP transport reports failure, retrying same operation_id with fresh HTTP idempotency key succeeds without duplicates.
+  const originalImport = MemoryService.prototype.importScope;
+  const outcomes: MemoryImportResult[] = [];
+  const operations: Array<string | undefined> = [];
+  let loseReply = true;
+  t.mock.method(MemoryService.prototype, "importScope", async function(this: MemoryService, ...args: Parameters<MemoryService["importScope"]>) {
+    const result = await originalImport.apply(this, args);
+    outcomes.push(structuredClone(result));
+    operations.push(args[0].operation_id);
+    if (loseReply) { loseReply = false; throw new Error("Committed import response unavailable"); }
+    return result;
+  });
+
+  const opId = randomUUID();
+  const lostResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: opId } });
+  assert.ok(lostResp.status >= 400, `lost reply must fail HTTP response (${lostResp.status})`);
+  assert.deepEqual(outcomes, [{ written: 2, skipped: 0, refused: 0 }], "the fault follows the real complete submission");
+  const committed = await sortedMemories(client, "project");
+  const imported = committed.filter(one => !before.some(old => old.memory_id === one.memory_id));
+  assert.equal(imported.length, 2, "the real Host committed even though the HTTP caller received a failure");
+  const changes = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
+  const histories = await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id })));
+
+  // Retry with the exact same operation_id and package (f.request sends a fresh x-molis-work-idempotency-key).
+  const retryResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: opId } });
+  assert.equal(retryResp.status, 200);
+  assert.deepEqual(await retryResp.json(), { written: 2, skipped: 0, refused: 0 });
+  assert.deepEqual(outcomes, [{ written: 2, skipped: 0, refused: 0 }, { written: 2, skipped: 0, refused: 0 }]);
+  assert.deepEqual(operations, [opId, opId]);
+  assert.deepEqual(await sortedMemories(client, "project"), committed);
+  assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changes);
+  assert.deepEqual(await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id }))), histories);
+  assertImportedEntries(imported, pack);
+
+  // Close Host and reopen the same Home: committed items, personal originals, changes and histories all survive cleanly.
+  await f.host.close();
+  const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
+  let served: Awaited<ReturnType<typeof serveTestHost>> | undefined;
+  try {
+    served = await serveTestHost(null, { home: f.home, host: reopened });
+    const read = bindActionClient(reopened.actionClient(project.reference), () => runtimePerson(MEMORY_PERMISSIONS, project.project_id));
+    assert.deepEqual(await sortedMemories(read, "project"), committed);
+    assert.deepEqual(await sortedMemories(read, "personal"), source);
+    assert.deepEqual(await read.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changes);
+    assert.deepEqual(await Promise.all(imported.map(one => read.invoke(memoryActions.history, { memory_id: one.memory_id }))), histories);
+    const reopenedRetry = await fetch(`${served.origin}${importPath}`, {
+      method: "POST",
+      headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID() },
+      body: JSON.stringify({ scope: "project", package: pack, operation_id: opId }),
+    });
+    assert.equal(reopenedRetry.status, 200);
+    assert.deepEqual(await reopenedRetry.json(), { written: 2, skipped: 0, refused: 0 });
+    assert.deepEqual(await sortedMemories(read, "project"), committed, "retrying the same operation_id after Home reopen stays idempotent");
+  } finally {
+    await served?.close();
+    await reopened.close();
+  }
 });

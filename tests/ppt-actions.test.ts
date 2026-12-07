@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import vm from "node:vm";
+import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
@@ -332,4 +335,267 @@ test("113-6 PPT pages include tied timestamps beyond the first page after its la
   assert.deepEqual(rest.items.map(row => row.id), expected.slice(first.items.length));
   assert.equal(rest.next_cursor, null);
   await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid" });
+});
+
+test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not resurrect the moved presentation", async t => {
+  const f = await fixture(t);
+  const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
+  const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
+
+  // Lightweight DOM tree parsed from the real PPT workbench markup so PPT_CLIENT_FACTORY_SCRIPT runs directly in node:vm.
+  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+  const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
+  const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+  const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  class FakeEl extends EventTarget {
+    readonly tagName: string;
+    readonly attrs = new Map<string, string>();
+    readonly childNodes: FakeEl[] = [];
+    parentNode: FakeEl | null = null;
+    value = "";
+    disabled = false;
+    open = false;
+    scrollTop = 0;
+    offsetWidth = 0;
+    type = "";
+    title = "";
+    private _text = "";
+    readonly style: Record<string, string> = {};
+    readonly dataset: Record<string, string | undefined>;
+    readonly classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): boolean; contains(c: string): boolean };
+    constructor(tag: string) {
+      super();
+      this.tagName = tag.toUpperCase();
+      this.dataset = new Proxy({} as Record<string, string | undefined>, {
+        get: (_, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
+        set: (_, prop, val) => { if (typeof prop === "string") { if (val === undefined) this.attrs.delete("data-" + toKebab(prop)); else this.attrs.set("data-" + toKebab(prop), String(val)); } return true; },
+        deleteProperty: (_, prop) => typeof prop === "string" ? this.attrs.delete("data-" + toKebab(prop)) : true,
+        has: (_, prop) => typeof prop === "string" && this.attrs.has("data-" + toKebab(prop)),
+      });
+      const classes = () => new Set((this.attrs.get("class") ?? "").split(/\s+/u).filter(Boolean));
+      const writeClasses = (set: Set<string>) => { if (set.size) this.attrs.set("class", [...set].join(" ")); else this.attrs.delete("class"); };
+      this.classList = {
+        add: (...names) => { const s = classes(); for (const n of names) if (n) s.add(n); writeClasses(s); },
+        remove: (...names) => { const s = classes(); for (const n of names) s.delete(n); writeClasses(s); },
+        toggle: (name, force) => { const s = classes(); const next = force ?? !s.has(name); if (next) s.add(name); else s.delete(name); writeClasses(s); return next; },
+        contains: name => classes().has(name),
+      };
+    }
+    get hidden() { return this.attrs.has("hidden"); }
+    set hidden(v: boolean) { if (v) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
+    get className() { return this.attrs.get("class") ?? ""; }
+    set className(v: string) { if (v) this.attrs.set("class", v); else this.attrs.delete("class"); }
+    get textContent(): string { return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text; }
+    set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    get innerHTML() { return this._text; }
+    set innerHTML(markup: string) { this.childNodes.length = 0; this._text = ""; for (const node of parseHtml(markup)) this.appendChild(node); }
+    get children() { return Object.assign([...this.childNodes], { item: (i: number) => this.childNodes[i] ?? null }); }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); if (name === "value") this.value = String(value); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    toggleAttribute(name: string, force?: boolean) { const next = force ?? !this.attrs.has(name); if (next) this.attrs.set(name, ""); else this.attrs.delete(name); return next; }
+    appendChild(child: FakeEl) { if (child.parentNode) child.remove(); child.parentNode = this; this.childNodes.push(child); return child; }
+    append(...nodes: Array<FakeEl | string>) { for (const n of nodes) { if (typeof n === "string") this._text += n; else this.appendChild(n); } }
+    replaceChildren(...nodes: Array<FakeEl | string>) { for (const c of this.childNodes) c.parentNode = null; this.childNodes.length = 0; this._text = ""; this.append(...nodes); }
+    remove() { if (!this.parentNode) return; const idx = this.parentNode.childNodes.indexOf(this); if (idx >= 0) this.parentNode.childNodes.splice(idx, 1); this.parentNode = null; }
+    focus() {}
+    scrollIntoView() {}
+    matches(selector: string): boolean {
+      return selector.split(",").map(s => s.trim()).filter(Boolean).some(part => {
+        const tokens = part.split(/\s+/u);
+        if (!matchSimple(this, tokens.at(-1)!)) return false;
+        let cur = this.parentNode;
+        for (let i = tokens.length - 2; i >= 0; i--) {
+          while (cur && !matchSimple(cur, tokens[i]!)) cur = cur.parentNode;
+          if (!cur) return false;
+          cur = cur.parentNode;
+        }
+        return true;
+      });
+    }
+    closest(selector: string): FakeEl | null { let cur: FakeEl | null = this; while (cur) { if (cur.matches(selector)) return cur; cur = cur.parentNode; } return null; }
+    querySelectorAll(selector: string): FakeEl[] {
+      const found: FakeEl[] = [];
+      const walk = (node: FakeEl) => { for (const child of node.childNodes) { if (child.matches(selector)) found.push(child); walk(child); } };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): FakeEl | null { return this.querySelectorAll(selector)[0] ?? null; }
+    override dispatchEvent(event: Event): boolean {
+      let cur: FakeEl | null = this;
+      Object.defineProperty(event, "target", { value: this, configurable: true });
+      while (cur) { EventTarget.prototype.dispatchEvent.call(cur, event); if (!event.bubbles) break; cur = cur.parentNode; }
+      return !event.defaultPrevented;
+    }
+  }
+  function matchSimple(el: FakeEl, sel: string): boolean {
+    let rest = sel;
+    const tag = /^[a-zA-Z0-9-]+/u.exec(rest);
+    if (tag) { if (el.tagName !== tag[0].toUpperCase()) return false; rest = rest.slice(tag[0].length); }
+    while (rest.length) {
+      if (rest.startsWith(".")) {
+        const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
+        if (!el.classList.contains(m[1]!)) return false;
+        rest = rest.slice(m[0].length);
+      } else if (rest.startsWith("[")) {
+        const m = /^\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest)!;
+        const val = el.attrs.get(m[1]!);
+        const expected = m[2] ?? m[3] ?? m[4];
+        if (val === undefined) return false;
+        if (expected !== undefined && val !== expected) return false;
+        rest = rest.slice(m[0].length);
+      } else break;
+    }
+    return true;
+  }
+  function parseHtml(markup: string): FakeEl[] {
+    const roots: FakeEl[] = [], stack: FakeEl[] = [];
+    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/gu;
+    for (const match of markup.matchAll(tokenRe)) {
+      if (match[4] !== undefined) {
+        const top = stack.at(-1);
+        if (top && !top.childNodes.length && match[4]) top.textContent = decode(match[4]);
+        continue;
+      }
+      const closing = match[1] === "/", tag = match[2]!.toLowerCase(), attrStr = match[3] ?? "";
+      if (closing) { while (stack.length && stack.at(-1)!.tagName !== tag.toUpperCase()) stack.pop(); stack.pop(); continue; }
+      const el = new FakeEl(tag);
+      for (const a of attrStr.matchAll(/([a-zA-Z0-9:_-]+)(?:="([^"]*)"|='([^']*)')?/gu)) {
+        const val = a[2] !== undefined ? decode(a[2]) : a[3] !== undefined ? decode(a[3]) : "";
+        el.setAttribute(a[1]!, val);
+        if (a[1] === "disabled") el.disabled = true;
+      }
+      const parent = stack.at(-1);
+      if (parent) parent.appendChild(el); else roots.push(el);
+      if (!VOID.has(tag) && !attrStr.trimEnd().endsWith("/")) stack.push(el);
+    }
+    return roots;
+  }
+  void toCamel;
+
+  const html = pptUiContribution.render({
+    contribution_id: pptUiContribution.descriptor.contribution_id,
+    surface: "workbench",
+    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
+  });
+  const docRoot = new FakeEl("div");
+  docRoot.innerHTML = html;
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    querySelector: (s: string) => docRoot.querySelector(s),
+    querySelectorAll: (s: string) => docRoot.querySelectorAll(s),
+    createElement: (tag: string) => new FakeEl(tag),
+  });
+  const win = new EventTarget();
+  const stop = new AbortController();
+  const cleanups: Array<() => void> = [];
+  t.after(() => { stop.abort(); for (const c of cleanups) c(); });
+  let deliverRefresh: ((event: RefreshEvent) => Promise<void> | void) | undefined;
+  let heldSave = false;
+  const saveEntered = Promise.withResolvers<void>();
+  const releaseSave = Promise.withResolvers<void>();
+  t.after(() => releaseSave.resolve());
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+
+  const molisWorkRequest = async (url: string, init?: { method?: string; body?: unknown }) => {
+    const parsed = new URL(url, "http://plugin.invalid");
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? {});
+    const parts = parsed.pathname.replace(/^\/ppt\/?/u, "").split("/").filter(Boolean);
+    if (method === "GET" && parts.length === 0) {
+      return f.bound.invoke(actions.list, {
+        ...(parsed.searchParams.get("page_size") ? { page_size: Number(parsed.searchParams.get("page_size")) } : {}),
+        ...(parsed.searchParams.get("cursor") ? { cursor: parsed.searchParams.get("cursor")! } : {}),
+      });
+    }
+    if (method === "GET" && parts.length === 1) {
+      return f.bound.invoke(actions.get, { id: decodeURIComponent(parts[0]!) });
+    }
+    if (method === "POST" && parts.length === 1) {
+      const id = decodeURIComponent(parts[0]!);
+      const { project_id: _projectId, ...patch } = body as Record<string, unknown>;
+      const response = await f.bound.invoke(actions.update, { id, ...patch });
+      if (id === deckA.id && !heldSave) {
+        heldSave = true;
+        saveEntered.resolve();
+        await releaseSave.promise;
+      }
+      return response;
+    }
+    throw new Error(`Unhandled PPT request ${method} ${parsed.pathname}`);
+  };
+
+  const ctx = vm.createContext({
+    document: doc,
+    window: win,
+    HTMLElement: FakeEl,
+    Element: FakeEl,
+    CustomEvent,
+    Event,
+    AbortController,
+    AbortSignal,
+    URL,
+    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  const host = {
+    pluginId: PPT_PLUGIN_ID,
+    projectId: () => f.ref.project_id,
+    pluginRoute: (path: string) => path,
+    scope: { signal: stop.signal, own: (fn: () => void) => { cleanups.push(fn); } },
+    onRefresh: (fn: (event: RefreshEvent) => Promise<void> | void) => { deliverRefresh = fn; return () => { deliverRefresh = undefined; }; },
+    actionAvailability: async () => ({ available: false, reason: "no model" }),
+    download: async () => {},
+    confirmBox: async () => true,
+  };
+  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  const waitUntil = async (predicate: () => boolean, label: string) => {
+    for (let i = 0; i < 100; i++) {
+      if (predicate()) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    }
+    const note = docRoot.querySelector("[data-ppt-note]")?.textContent ?? "";
+    assert.ok(predicate(), `${label} (note=${JSON.stringify(note)})`);
+  };
+
+  await waitUntil(() => docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`) !== null, "deck A is listed");
+  const rowA = docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!;
+  rowA.dispatchEvent(new Event("click", { bubbles: true }));
+  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
+  await waitUntil(() => titleInput.value === "演示 A", "deck A opened in editor");
+
+  // Type a title edit and flush the autosave debounce timer so POST /ppt/<deckA> commits and its reply waits in flight.
+  titleInput.value = "移走前标题";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
+  await saveEntered.promise;
+
+  // Placement move removes deck A from this partition while the earlier autosave reply is still in flight.
+  const subject = { kind: "presentation", id: deckA.id };
+  const carried = await f.bound.invoke(actions.placementExport, { subject });
+  await f.bound.invoke(actions.placementRemove, { subject, revision: carried.revision });
+  // Direct late write to the moved deck is refused by the server and never resurrects it.
+  await assert.rejects(f.bound.invoke(actions.update, { id: deckA.id, title: "迟到保存" }), { code: "ppt.not_found" });
+
+  // Refresh observes deck A removed; then the delayed autosave response finally resolves.
+  const refreshing = deliverRefresh!({ trigger: "invalidated", target: { topics: ["self"], subjects: [subject] }, signal: new AbortController().signal });
+  await waitUntil(() => docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`) === null, "deck A removed from list");
+  releaseSave.resolve();
+  await refreshing;
+  await waitUntil(() => docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden === true, "editor closes after moved deck's delayed save settles");
+
+  assert.equal(docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`), null, "delayed autosave reply never resurrects moved deck A");
+  assert.deepEqual((await f.bound.invoke(actions.list, {})).items.map(row => row.id), [deckB.id]);
+
+  // Selecting deck B afterwards loads cleanly.
+  const rowB = docRoot.querySelector(`[data-ppt-id="${deckB.id}"]`);
+  assert.ok(rowB, "deck B remains listed");
+  rowB.dispatchEvent(new Event("click", { bubbles: true }));
+  await waitUntil(() => titleInput.value === "演示 B", "deck B opened cleanly");
 });

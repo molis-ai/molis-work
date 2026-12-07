@@ -1,13 +1,19 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult, type IssueNamed } from "@molis-ai/molis-work-plugin-issues";
 
 import { ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-app-local-host";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { issueModel } from "./fixtures/issue-model.js";
 
 /** C6 的存储层：记录进目录库，密钥在服务连接里，记录只带连接的引用。 */
 
@@ -295,4 +301,82 @@ test("SLIM-11: ModelProviderStore unifies openai-images, gemini-images, typesafe
     assert.equal(serialized.includes("sk-image-secret-value"), false, "C-02: image secret must not appear in store records or health");
     assert.equal(serialized.includes("sk-typesafe-secret-value"), false, "C-02: typesafe secret must not appear in store records or health");
   } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});
+
+// Minimal valid 1x1 PNG data URL accepted by Issue image validation and vision intake.
+const TINY_PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability states and Issue uses the saved declaration", { timeout: 60_000 }, async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "model-vision-")));
+  const { requests, namings } = await issueModel(t, home);
+  let baseUrl = "";
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const provider = catalog.models.get("issue-fixture")!;
+    baseUrl = provider.base_url;
+    catalog.models.upsert({ ...provider, models: provider.models.map(({ vision: _vision, ...model }) => model) });
+  });
+  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
+  await f.personal(["issues"]);
+  const issuesApi = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/${ISSUES_PLUGIN_ID}`;
+
+  // Decision 51 ③: only "cannot read images" holds the screenshot back; unmarked sends it and tells the model to say so if it cannot see.
+  const states = ["", "false", "true", ""] as const;
+  let issues = 0;
+  for (const [index, value] of states.entries()) {
+    const last = index === states.length - 1;
+    const modelPayload: Record<string, unknown> = {
+      model_id: "fixture",
+      enabled: true,
+      ...(value === "" ? {} : { vision: value === "true" }),
+    };
+    const save = await f.request("/api/settings/models/issue-fixture", {
+      method: "POST",
+      body: {
+        display_name: index === 0 ? "只修改供应商名称" : "Issue 本机测试",
+        base_url: baseUrl,
+        api_format: "anthropic-messages",
+        enabled: true,
+        models: [modelPayload],
+      },
+    });
+    assert.equal(save.status, 200, await save.clone().text());
+    const saved = await (await f.request("/api/settings/models")).json() as { providers: Array<{ provider_id: string; models: ModelRecord[] }> };
+    const model = saved.providers.find(p => p.provider_id === "issue-fixture")!.models[0]!;
+    assert.equal(model.vision, value === "" ? undefined : value === "true");
+    assert.equal(Object.hasOwn(model, "vision"), value !== "", "saving an unrelated field must not turn an absent declaration into false");
+    if (last) break; // The last change clears a previously saved true declaration.
+
+    const draftId = randomUUID();
+    const prep = await f.request(`${issuesApi}/prepare`, {
+      method: "POST",
+      body: { draft_id: draftId, description: "", images: [{ name: "shot.png", data_url: TINY_PNG_DATA_URL }] },
+    });
+    assert.equal(prep.status, 200, await prep.clone().text());
+    const previousCalls = requests.length, previousNamings = namings.length;
+    const namedResp = await f.request(`${issuesApi}/name-draft`, { method: "POST", body: { draft_id: draftId } });
+    assert.equal(namedResp.status, 200, await namedResp.clone().text());
+    const named = await namedResp.json() as IssueNamed;
+
+    if (value !== "false") {
+      assert.equal(named.status, "saved");
+      issues++;
+      assert.equal(namings.length, previousNamings + 1);
+      assert.match(namings.at(-1)!, /"type":"image"/u, "the screenshot goes with the naming call unless the model is marked as not reading images");
+      assert.equal(namings.at(-1)!.includes("看不到图片内容就直接说看不到"), value === "", "only an unmarked model is told to say when it cannot see");
+      const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;
+      assert.equal(list.items.length, issues);
+      const read = await (await f.request(`${issuesApi}/read?id=${encodeURIComponent(named.issue.id)}`)).json() as Issue;
+      assert.equal(read.images.length, 1);
+    } else {
+      assert.equal(named.status, "needs_input");
+      assert.match(named.question, /截图没有发给模型/u);
+      assert.equal(namings.length, previousNamings, "model is not asked when marked vision:false with image-only input");
+      assert.equal(requests.length, previousCalls);
+      const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;
+      assert.equal(list.items.length, issues, "nothing is saved when screenshot cannot be sent");
+      const cancelled = await f.request(`${issuesApi}/cancel-capture`, { method: "POST", body: { draft_id: draftId } });
+      assert.equal(cancelled.status, 200);
+      assert.deepEqual(await cancelled.json(), { saved_id: null });
+    }
+  }
 });

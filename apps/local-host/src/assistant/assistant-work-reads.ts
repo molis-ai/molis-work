@@ -123,10 +123,21 @@ export class AssistantWorkReads {
     return Promise.all(relations.slice(-40).map(async relation => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
       const lookup = findSubjectReader(views, relation.object.kind);
-      if (!actions || lookup.found !== "one") return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
-      const reader = lookup.view;
-      try {
-        const context = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
+      if (!actions || (lookup.found !== "one" && lookup.found !== "ambiguous")) return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
+      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+      const matched: ActionSubjectContext[] = [];
+      let allMissing = true;
+      for (const reader of candidates) {
+        try {
+          const item = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
+          if (item.subject.kind === relation.object.kind && item.subject.id === relation.object.id) matched.push(item);
+        } catch (error) {
+          const code = (error as { code?: string }).code ?? "";
+          if (!/not_found|missing|deleted/.test(code)) allMissing = false;
+        }
+      }
+      if (matched.length === 1) {
+        const context = matched[0]!;
         if (belongsElsewhere(work, context)) {
           const moved = await whereNow(work, actions, relation.object);
           return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
@@ -135,16 +146,14 @@ export class AssistantWorkReads {
         if (context.title) this.link.rememberTitle(relation.object, context.title);
         return { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
           ...(context.open ? { open: context.open } : {}) };
-      } catch (error) {
-        const code = (error as { code?: string }).code ?? "";
-        if (/not_found|missing|deleted/.test(code)) {
-          // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
-          const moved = await whereNow(work, actions, relation.object);
-          if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-          return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
-        }
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
       }
+      if (matched.length === 0 && allMissing) {
+        // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
+        const moved = await whereNow(work, actions, relation.object);
+        if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
+        return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
+      }
+      return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));
   }
 

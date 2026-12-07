@@ -180,7 +180,8 @@ export interface PluginManifest {
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;
   kind: PluginKind;
-  publisher: {
+  /** Optional display-only author label (SLIM-08 / Decision 70: identity is `plugin_uuid` alone). */
+  publisher?: {
     publisher_id: string;
   };
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */

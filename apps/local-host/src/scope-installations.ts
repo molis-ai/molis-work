@@ -209,7 +209,7 @@ export async function keptUninstalled(source: ProjectPluginHost, reference: Loca
 /** The install record supplies the identity and publisher shown in the kit. */
 export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
   return { kind: "plugin", plugin_id: record.plugin_id, title, install_id: record.install_id,
-    publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id };
+    publisher_label: manifest?.publisher?.publisher_id ?? record.publisher_id };
 }
 
 // An installation that does not run here (the Home row of a plugin that runs in the partitions) has no live Manifest; it is named by the declaration it was installed with, which the build

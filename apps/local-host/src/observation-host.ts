@@ -147,12 +147,26 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
           lookup = findSubjectReader(views, resolvedKind);
         }
       }
-      if (lookup.found !== "one") return "unverified";
-      const { context } = await resolveActionSubject(client, nested, { kind: resolvedKind, id: subject.id });
-      // The owner reader returns its current revision. A recorded version that is not that revision
-      // can no longer be checked through this reader; never report the current object as the old version.
-      if (subject.version !== undefined && String(context.revision) !== String(subject.version)) return "unverified";
-      return "resolved";
+      if (lookup.found !== "one" && lookup.found !== "ambiguous") return "unverified";
+      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+      const resolvedContexts: Array<{ revision: string }> = [];
+      let allMissing = true;
+      for (const view of candidates) {
+        try {
+          const { context } = await resolveActionSubject(client, nested, { kind: resolvedKind, id: subject.id }, views, { provider_id: view.provider.provider_id });
+          resolvedContexts.push(context);
+        } catch (error) {
+          if (!/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) allMissing = false;
+        }
+      }
+      if (resolvedContexts.length === 1) {
+        const context = resolvedContexts[0]!;
+        // The owner reader returns its current revision. A recorded version that is not that revision
+        // can no longer be checked through this reader; never report the current object as the old version.
+        if (subject.version !== undefined && String(context.revision) !== String(subject.version)) return "unverified";
+        return "resolved";
+      }
+      return resolvedContexts.length === 0 && allMissing ? "missing" : "unverified";
     } catch (error) {
       if (/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) return "missing";
       return "unverified";

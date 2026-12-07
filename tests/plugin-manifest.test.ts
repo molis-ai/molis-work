@@ -314,4 +314,11 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
     );
   }
   for (const plugin_uuid of ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "294ae82b-b3fe-8dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_uuid }).plugin_uuid, plugin_uuid);
+  // SLIM-08 / Decision 70: manifest.publisher is optional display-only metadata; identity is plugin_uuid alone.
+  const { publisher: _omitted, ...withoutPublisher } = manifest;
+  assert.equal(parsePluginManifest(withoutPublisher).publisher, undefined);
+  assert.throws(
+    () => parsePluginManifest({ ...withoutPublisher, publisher: { publisher_id: "  " } }),
+    (error: unknown) => (error as { code?: string }).code === "plugin.manifest_invalid",
+  );
 });

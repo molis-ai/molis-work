@@ -37,15 +37,25 @@ export type SubjectRead = { state: "ok"; context: ActionSubjectContext; owner_pl
 /** One object as its owner reads it for this caller now. A refusal or a missing reader is `unreadable`; an owner's "not found" is `gone`. */
 async function readBriefSubject(directory: BriefDirectory, views: readonly ActionView[], subject: ActionSubject): Promise<SubjectRead> {
   const lookup = findSubjectReader(views, subject.kind);
-  if (lookup.found !== "one") return { state: "unreadable" };
-  try {
-    const context = await directory.invoke<ActionSubjectContext>(exact(lookup.view), { subject_id: subject.id });
-    if (!isRecord(context) || !isRecord(context.subject) || context.subject.kind !== subject.kind || context.subject.id !== subject.id) return { state: "unreadable" };
-    return { state: "ok", context, owner_plugin_id: ownerOf(lookup.view) };
-  } catch (error) {
-    if (!(error instanceof ActionError)) throw error;
-    return { state: actionErrorKind(error) === "not_found" ? "gone" : "unreadable" };
+  if (lookup.found !== "one" && lookup.found !== "ambiguous") return { state: "unreadable" };
+  const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+  const matched: Array<{ context: ActionSubjectContext; owner_plugin_id: string }> = [];
+  let allGone = true;
+  for (const view of candidates) {
+    try {
+      const context = await directory.invoke<ActionSubjectContext>(exact(view), { subject_id: subject.id });
+      if (isRecord(context) && isRecord(context.subject) && context.subject.kind === subject.kind && context.subject.id === subject.id) {
+        matched.push({ context, owner_plugin_id: ownerOf(view) });
+      } else {
+        allGone = false;
+      }
+    } catch (error) {
+      if (!(error instanceof ActionError)) throw error;
+      if (actionErrorKind(error) !== "not_found") allGone = false;
+    }
   }
+  if (matched.length === 1) return { state: "ok", ...matched[0]! };
+  return { state: matched.length === 0 && allGone ? "gone" : "unreadable" };
 }
 
 /** Reads each distinct object once. */

@@ -120,7 +120,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, install_id: record.install_id },
-          pack: { plugin_id: record.plugin_id, title, publisher_label: manifest.publisher.publisher_id,
+          pack: { plugin_id: record.plugin_id, title, publisher_label: manifest.publisher?.publisher_id ?? "",
             ...(authoredHere ? { authored_here: true } : {}), scope }, ...(authoredAt && method ? { authoredAt } : {}),
           assertCurrent: assertInstallation });
       }

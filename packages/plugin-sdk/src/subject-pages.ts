@@ -1,6 +1,6 @@
 import {
   ActionError, findSubjectReader, subjectContext, type ActionCallContext, type ActionClient, type ActionReference,
-  type ActionSubject, type ActionSubjectContext, type ActionView,
+  type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCaller, pageCursor } from "./page-cursor.js";
@@ -23,9 +23,21 @@ export function subjectContextPage(input: Parameters<typeof subjectContext>[0], 
  * Protocol discovery confers no authority; invocation keeps the original caller and exact provider. A caller that already discovered
  * its directory in this request passes it, so the reader is found without discovering again.
  */
-export async function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[]): Promise<{ context: ActionSubjectContext; reader: ActionReference }> {
-  const lookup = findSubjectReader(directory ?? await client.discover(caller), subject.kind);
-  if (lookup.found === "ambiguous") throw new ActionError("actions.subject_ambiguous", "有多个能力提供此对象上下文，不能任意选择提供方");
+export async function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[], owner?: SubjectReaderOwnerFilter): Promise<{ context: ActionSubjectContext; reader: ActionReference }> {
+  const lookup = findSubjectReader(directory ?? await client.discover(caller), subject.kind, owner);
+  if (lookup.found === "ambiguous") {
+    throw new ActionError("actions.subject_ambiguous", "有多个能力提供此对象上下文，请指定提供方", {
+      details: {
+        candidates: lookup.views.map(view => ({
+          ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
+          provider_id: view.provider.provider_id,
+          name: view.provider.title,
+          official: view.provider.official === true,
+          ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+        })),
+      },
+    });
+  }
   if (lookup.found !== "one") {
     const state = lookup.found === "unavailable" ? lookup.view.availability : undefined;
     throw new ActionError(state && !state.available ? state.code : "actions.subject_unavailable", state && !state.available ? state.reason : "此对象尚未提供可读取的上下文");

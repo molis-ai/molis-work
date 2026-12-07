@@ -50,12 +50,21 @@ type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { declare?(view:
 interface CapabilityArgs { capability_id: string; version: number; provider_id: string; input?: unknown; beside: string[] }
 
 const describe = (view: ActionView, direct = false) => {
+  const identity = {
+    capability_id: view.capability_id,
+    version: view.version,
+    provider_id: view.provider.provider_id,
+    ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
+    provider: view.provider.title,
+    official: view.provider.official === true,
+    ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+    title: view.action.title,
+  };
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
-  if (!view.availability.available) return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
-    title: view.action.title, available: false, reason: view.availability.reason };
+  if (!view.availability.available) return { ...identity, available: false, reason: view.availability.reason };
   const effect = view.action.effect;
-  return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
-    title: view.action.title, effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
+  return { ...identity,
+    effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
     use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
 };
 
@@ -127,15 +136,25 @@ const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string): Page<ActionView> {
   const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
   const terms = query.split(/\s+/).filter(Boolean);
-  const request = lookupPage(args), size = pageSize(request.page_size, 8);
+  const request = lookupPage(args);
+  const paged = request.page_size !== undefined || request.cursor != null;
   const cursor = pageCursor(["boolean", "integer", "text"], reader, ["capabilities", query]);
-  const matches = views.filter(view => view.action.audiences.includes("agent")).map(view => {
+  const scored = views.filter(view => view.action.audiences.includes("agent")).map(view => {
     const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
-    const hay = `${head} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
-    const score = terms.filter(term => hay.includes(term)).length * 10 + terms.filter(term => head.includes(term)).length * 5;
-    return { view, available: view.availability.available, score, key: offeredKey(view) };
-  }).filter(row => !terms.length || row.score > 0).sort(compareCapabilityRank);
+    const hay = `${head} ${view.provider.summary ?? ""} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
+    const matched = terms.filter(term => hay.includes(term)).length;
+    const score = matched * 10 + terms.filter(term => head.includes(term)).length * 5;
+    return { view, available: view.availability.available, matched, score, key: offeredKey(view) };
+  }).filter(row => !terms.length || row.score > 0);
+  const allMatched = terms.length > 1 ? scored.filter(row => row.matched === terms.length) : [];
+  const matches = (allMatched.length ? allMatched : scored).sort(compareCapabilityRank);
 
+  // SLIM-08 / Decision 70: return all matching candidates by default so same-name plugins/capabilities are never hidden behind an arbitrary 8-item cut;
+  // callers that explicitly pass page_size or cursor still get deterministic cursor pagination.
+  if (!paged) {
+    return { items: matches.map(row => row.view), total: matches.length, next_cursor: null };
+  }
+  const size = pageSize(request.page_size, 8);
   const position = cursor.decode(request.cursor, () => new ActionError("actions.input_invalid", "This cursor is invalid for this search. Start with the first page."));
   const start = position ? matches.findIndex(row => compareCapabilityRank(row, { available: position[0], score: position[1], key: position[2] }) > 0) : 0;
   const page = start < 0 ? [] : matches.slice(start, start + size);
@@ -432,10 +451,46 @@ export function prologueActionGateway(
   const executors: Record<string, ToolRunner> = {
     [GATEWAY_TOOLS.find]: guarded(async args => {
       const page = findCapabilityPage(await gateway.client.discover(), args, reader);
-      for (const view of page.items) { known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view); }
-      return JSON.stringify({ found: page.total, shown: page.items.length, next_cursor: page.next_cursor,
-        capabilities: page.items.map(view => describe(view, mayRunDirect(view, gateway.client.direct?.(view)))),
-        ...(page.total === 0 ? { note: "Nothing matches; try the provider's name or a shorter word from the capability directory." } : {}) });
+      const capabilities: ReturnType<typeof describe>[] = [];
+      const candidates = new Map<string, {
+        plugin_uuid?: string;
+        provider_id: string;
+        name: string;
+        official: boolean;
+        summary?: string;
+        capabilities: Array<{ capability_id: string; version: number; title: string; available: boolean }>;
+      }>();
+      for (const view of page.items) {
+        known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
+        const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
+        capabilities.push(item);
+        let group = candidates.get(view.provider.provider_id);
+        if (!group) {
+          group = {
+            ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
+            provider_id: view.provider.provider_id,
+            name: view.provider.title,
+            official: view.provider.official === true,
+            ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+            capabilities: [],
+          };
+          candidates.set(view.provider.provider_id, group);
+        }
+        group.capabilities.push({
+          capability_id: view.capability_id,
+          version: view.version,
+          title: view.action.title,
+          available: view.availability.available,
+        });
+      }
+      return JSON.stringify({
+        found: page.total,
+        shown: page.items.length,
+        next_cursor: page.next_cursor,
+        candidates: [...candidates.values()],
+        capabilities,
+        ...(page.total === 0 ? { note: "Nothing matches; try the provider's name or a shorter word from the capability directory." } : {}),
+      });
     }),
     [GATEWAY_TOOLS.read]: guarded(async (args, execution) => {
       const parsed = parseCapability(args);

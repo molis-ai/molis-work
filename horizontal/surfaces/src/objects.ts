@@ -64,17 +64,18 @@ function objectRoutes(read: ComposeRead) {
   const { plugins, views } = read;
   const routes = new Map<string, ObjectRoute>();
   const values = views.filter(view => view.availability.available && isPresentationValuesReader(view));
-  return (kind: string): ObjectRoute => {
-    const existing = routes.get(kind);
+  return (kind: string, ownerPluginId?: string): ObjectRoute => {
+    const cacheKey = `${kind}\0${ownerPluginId ?? ""}`;
+    const existing = routes.get(cacheKey);
     if (existing) return existing;
-    const reader = findSubjectReader(views, kind);
+    const reader = findSubjectReader(views, kind, ownerPluginId ? { plugin_id: ownerPluginId } : undefined);
     const view = reader.found === "one" || reader.found === "unavailable" ? reader.view : undefined;
     const plugin = view ? plugins.find(plugin => ownsView(plugin, view) && plugin.scope === view.action.scope) : undefined;
     const object = reader.found === "one" && plugin?.state === "running" && !plugin.home?.unavailable ? plugin.presentation?.objects.find(entry => entry.kind === kind) : undefined;
     const ownedValues = object && plugin ? values.filter(action => ownsView(plugin, action) && action.action.scope === view?.action.scope
       && action.action.subject_kinds.includes(kind)) : [];
     const route = { reader, plugin, object, values: ownedValues.length === 1 ? ownedValues[0] : undefined };
-    routes.set(kind, route);
+    routes.set(cacheKey, route);
     return route;
   };
 }
@@ -97,7 +98,12 @@ function pickCandidates(read: ComposeRead, sources: readonly ObjectSource[], rou
     for (const owner of new Set(facts.map(entry => entry.owner_plugin_id))) {
       if (disabledOwners.has(owner)) countDisabled(owner);
     }
-    const route = routeFor(subject.kind);
+    const offerOwners = new Set<string>();
+    for (const source of offers) {
+      if (source.kind === "attention") offerOwners.add(source.entry.owner_plugin_id);
+      else if (source.kind === "overview" || source.kind === "outline") offerOwners.add(source.plugin.plugin_id);
+    }
+    const route = routeFor(subject.kind, offerOwners.size === 1 ? [...offerOwners][0] : undefined);
     const { reader } = route;
     const view = reader.found === "one" || reader.found === "unavailable" ? reader.view : undefined;
     const fallback = view || !requested ? [] : plugins.filter(plugin => views.some(action => ownsView(plugin, action)

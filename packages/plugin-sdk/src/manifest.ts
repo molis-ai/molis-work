@@ -49,10 +49,10 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
  */
 export function parsePluginManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
-  const publisher = record(manifest.publisher, "publisher");
+  const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
-    || !text(manifest.name) || !text(publisher.publisher_id)
+    || !text(manifest.name) || (publisher !== undefined && !text(publisher.publisher_id))
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
     throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称或类型不合法");
   }
@@ -161,7 +161,7 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const read = readManifestRefreshFields(manifest) as PluginManifest;
   // Unknown sync keys were ignored by validation and are not carried into the effective manifest either.
   const effective = read.sync ? { ...read, sync: knownPluginSyncFields(read.sync) } : read;
-  if (Object.keys(effective.publisher).length === 1) return effective;
+  if (!effective.publisher || Object.keys(effective.publisher).length === 1) return effective;
   return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id } };
 }
 

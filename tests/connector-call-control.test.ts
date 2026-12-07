@@ -10,7 +10,7 @@ import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
@@ -25,7 +25,7 @@ const refused = /cancel|abort|withdrawn|ended|stopped|forbidden|取消|已结束
 const profile = () => Response.json({ historyId: "1001", emailAddress: "account@example.test", messagesTotal: 0, threadsTotal: 0 });
 const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });
 
-async function gmailRuntime(t: TestContext, transport: typeof fetch) {
+async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   let stop = async () => {};
   t.after(() => stop());
   const home = resolveMolisWorkHome(), fixture = await openTestHome(t);
@@ -42,11 +42,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
     return bound;
   });
   const project = await fixture.createProject("Controlled Gmail", ["feed"]), reference = project.reference;
-  const localFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    return url.hostname === "gmail.googleapis.com" || url.hostname === "oauth2.googleapis.com" ? transport(input, init) : localFetch(input, init);
-  });
+  oauthNetwork(t, (url, init) => transport(url, init));
   const projectRuntime = await fixture.host.withProject(reference, value => value);
   const registry = fixture.host.actionRegistry(reference);
   const client = { ...fixture.host.actionClient(reference), ...fixture.host.syncActionClient(reference) };

@@ -9,7 +9,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import { isInstalledPackage } from "./installed-release.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { installedStageSurface } from "./installed-stage-section.js";
@@ -44,7 +44,7 @@ export interface HomeDirectoryEntry {
 /** Locate the reader's own stage, or the actual stage of its registered dual native owner. */
 export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entry: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
   if (!open) return undefined;
-  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && !isInstalledPackage(entry.record)
+  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && !hasStoredPackage(entry.record)
     && item.plugin.plugin_id === entry.plugin.plugin_id);
   const route = stage?.route;
   if (!stage || !route || stage.record.state !== "running") return undefined;
@@ -135,35 +135,35 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
-    const sandbox = isInstalledPackage(record);
+    const packaged = hasStoredPackage(record);
     const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id
-      && !sandbox);
+      && !packaged);
     // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
     // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
-    const fixture = !builtin && !sandbox && !HOST_CODE_OWNERS.ids.has(id) && project
+    const fixture = !builtin && !packaged && !HOST_CODE_OWNERS.ids.has(id) && project
       ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
     const stage = builtin ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
     const key = stage?.project_plugin_id ?? id;
-    if (!stage && !sandbox) return [];
+    if (!stage && !packaged) return [];
     const wanted = membership.shown.has(key);
     // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
     // WBR-23), so what is left of it here is that Home row while nothing of it runs in this partition, drawn as the card that adds it back.
     const removed = !!builtin?.project_runtime && !wanted && membership.removed.has(key) && record.state !== "running";
-    if (builtin && !wanted && !removed || !builtin && !fixture && !sandbox) return [];
+    if (builtin && !wanted && !removed || !builtin && !fixture && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
-    const platform = sandbox ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
+    const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const active = record.state === "running" && activation?.status === "running" && activation.install_id === record.install_id && !!exact;
-    const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? {}, stage).owner : undefined;
-    const route = active && exact ? sandbox
+    const owner = active && stage && !packaged ? runtimeStageOwner(project ?? {}, stage).owner : undefined;
+    const route = active && exact ? packaged
       ? projectPackageRoute(record, exact, installed)
       : owner && owner.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
       : undefined;
     const forms = formsFor(record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
-      : record.state !== "disabled" || !sandbox ? undefined
+      : record.state !== "disabled" || !packaged ? undefined
         : installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
     const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && !removed;
     const installation = installedStageIdentity(scope, record);

@@ -3,7 +3,7 @@ import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryWordResolver } from "../ui-text-provider.js";
-import { isInstalledPackage } from "../installed-release.js";
+import { hasStoredPackage } from "../installed-release.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
@@ -87,13 +87,13 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       if (availability.available && missing) availability = { available: false, reason: "requires_unmet", detail: missing.reason };
       const registered = definitions.installation(record.plugin_id, record.install_id);
       let bodies = registered?.methods ?? [];
-      const sandboxed = isInstalledPackage(record);
+      const storedPackage = hasStoredPackage(record);
       // The scope's own Skills are the package under its reserved UUID, whoever made it (decision 70: the UUID is the identity); who may
       // change one is the permission service's answer at the editor (`asset:edit:skill:<id>`).
       const authoredHere = record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope];
       let authoredAt: string | undefined;
-      let reader = sandboxed ? null : readLocalePacks();
-      if (sandboxed) {
+      let reader = storedPackage ? null : readLocalePacks();
+      if (storedPackage) {
         try {
           const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
           if (authoredHere) authoredAt = publishedAt;
@@ -115,8 +115,8 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         if (available.available && nativeSkill(body ?? "", (declaration.resources ?? []).map(resource => ({ path: resource.path, binary: !/^(text\/|application\/(json|xml)|image\/svg)/.test(resource.media_type) })))) available = { available: false, reason: "native_only" };
         const display = skillDisplayWords(declaration, reader, locale);
         // The person's own Skills are in use as soon as they are saved (user decision 12-05, 「保存就打开」): on until the person turns one off.
-        const own = authoredHere && sandboxed;
-        result.push({ declaration, display, exportable: sandboxed && manifest.kind === "content", body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
+        const own = authoredHere && storedPackage;
+        result.push({ declaration, display, exportable: storedPackage && manifest.kind === "content", body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, install_id: record.install_id },

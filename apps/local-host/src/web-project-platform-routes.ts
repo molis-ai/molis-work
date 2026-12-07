@@ -17,7 +17,6 @@ import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-p
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
-import { handleInstalledPluginHttp } from "./installed-plugin-http.js";
 import { handleSideFilesHttp } from "./side-files-http.js";
 import { handleProjectWorkspaceHttp } from "./project-workspace-http.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -28,7 +27,7 @@ import { computerHolderFor } from "./computer/computer-surfaces.js";
 import { pluginOperationOf } from "@molis-ai/molis-work-service-agent-host";
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { isPluginEventManagementPath } from "./plugin-event-http.js";
-import { handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
+import { handleInstalledPluginHttp, handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./assistant/assistant-http.js";
 import { assistantWords } from "./assistant/assistant-saved-text.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";

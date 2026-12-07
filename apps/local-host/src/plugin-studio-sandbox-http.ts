@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderStudioSandboxPreviewSrcdoc } from "@molis-ai/molis-work-plugin-studio";
 import { NO_FAVICON_LINK, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codeClientRequest } from "./installed-plugin-page.js";
+import { codeClientRequest } from "./project-plugin-http.js";
 import { studioSandboxPreviewHandle } from "./plugin-studio-sandbox.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
 import { currentLocale, htmlLang } from "./web-locale.js";

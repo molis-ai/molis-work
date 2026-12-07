@@ -493,7 +493,7 @@ export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
-export { handleInstalledPluginHttp, installedPluginStages, type InstalledPluginHttpOptions } from "./installed-plugin-http.js";
+export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, installedPluginStages, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
@@ -511,7 +511,6 @@ export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
 export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
 export {
   assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_HOME_STORE,

@@ -2,7 +2,7 @@ import { bindActionHandler, type ActionCallContext, type ActionDefinition } from
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport, PluginPackageExportRequest } from "@molis-ai/molis-work-contracts/services/kit";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
-import { isInstalledPackage } from "./installed-release.js";
+import { hasStoredPackage } from "./installed-release.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { scopeInstallations } from "./scope-installations.js";
@@ -27,7 +27,7 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   const install = installations.find(row => row.record.install_id === installId);
   if (!install) throw pluginErrors.export_unavailable("没有这个安装", { reason: "package_missing" });
   const { record, manifest } = install;
-  if (!isInstalledPackage(record)) throw pluginErrors.export_unavailable("随宿主构建的内置插件没有可分发的包", { reason: "host_build" });
+  if (!hasStoredPackage(record)) throw pluginErrors.export_unavailable("随宿主构建的内置插件没有可分发的包", { reason: "host_build" });
   if (manifest?.kind !== "content") throw pluginErrors.export_unavailable("带运行代码的应用包不能导出", { reason: "not_content_package" });
   let content: string;
   try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }

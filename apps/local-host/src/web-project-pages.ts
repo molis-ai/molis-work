@@ -1,6 +1,6 @@
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { hostLog } from "./host-log.js";
-import { installedPluginStages } from "./installed-plugin-http.js";
+import { installedPluginStages } from "./project-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { matchPageRoute } from "./page-routes.js";
@@ -21,7 +21,7 @@ import type { PluginPlatform } from "./plugin-platform.js";
 import { ensureProjectPlugins, projectPluginPlatforms } from "./project-plugins.js";
 import { renderProjectRuntimeStages, stageErrorsOf, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory } from "./plugin-directory.js";
-import { isInstalledPackage } from "./installed-plugin-common.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 
 const noInstalledStages = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
@@ -58,7 +58,7 @@ async function projectSettingsRequirements(homeDirectory: string | undefined, st
 function installedPackageOn(platform: PluginPlatform, pluginId: string): boolean {
   const installId = platform.supervisor.state(pluginId)?.install_id;
   if (!installId) return false;
-  try { return isInstalledPackage(platform.runtime.get(installId)); }
+  try { return hasStoredPackage(platform.runtime.get(installId)); }
   catch { return false; }
 }
 

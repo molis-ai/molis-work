@@ -8,7 +8,7 @@ import { notRunning } from "./agent-definitions/agent-declarations.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
-import { installedLocalePacks } from "./installed-plugin-definition.js";
+import { installedLocalePacks } from "./installed-code-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
 
 /** An installId identifies one plugin UUID. Even content declaring nothing can become the newest one still running. */

@@ -6,7 +6,7 @@ import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayo
 import { actionErrorResponse, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { assertStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
-import { isInstalledPackage } from "./installed-release.js";
+import { hasStoredPackage } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import { pluginControlActions } from "./plugin-install-actions.js";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -89,7 +89,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
     requireSynchronous(transport.assert_authority_current?.());
     assertOfferCurrent();
     const now = records.get(target.installation.install_id);
-    if (!now || !isInstalledPackage(now) || now.plugin_id !== entry.plugin.plugin_id
+    if (!now || !hasStoredPackage(now) || now.plugin_id !== entry.plugin.plugin_id
       || !sameInstalledRelease(target.installation, now)) throw changed();
   };
   // The lifecycle checks disabled before its first write. After the legitimate enable it still checks this edition, which is now running.
@@ -124,7 +124,7 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
       card.assertCurrent();
       return;
     }
-    if (!now || now.plugin_id !== entry.plugin.plugin_id || isInstalledPackage(now)
+    if (!now || now.plugin_id !== entry.plugin.plugin_id || hasStoredPackage(now)
       || !sameInstalledRelease(target.installation, now)) throw changed();
     if (card.isShownMember(member)) return;
     card.assertCurrent();

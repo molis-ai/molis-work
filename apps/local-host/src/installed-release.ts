@@ -4,9 +4,9 @@
  */
 import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
-import { shippedPartByManifestId } from './plugin-registry.js';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -43,16 +43,27 @@ export interface InstalledRelease {
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest'>;
 
 /**
- * A row written for an installed package (`plugin-packages/`), as opposed to a shipped built-in plugin (whose `plugin_id` belongs to
- * `HOST_PLUGIN_IDS`) or an in-process test fixture (`execution === 'host'`). Shipped built-ins and installed packages both run in the
- * confined ExtensionHost (`execution === 'sandbox'`); only installed packages live under `plugin-packages/`.
+ * Whether an install record backs a package stored under `plugin-packages/<uuid>/<digest>/` (a non-empty `package_digest`).
+ * Both shipped built-ins and installed packages run in the same confined ExtensionHost (`execution === 'sandbox'`); only
+ * installations from a stored package carry a `package_digest` on disk.
  */
-export const isInstalledPackage = (record: { readonly execution?: string; readonly plugin_id: string }): boolean =>
-  record.execution === 'sandbox' && !shippedPartByManifestId(record.plugin_id);
+export const hasStoredPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
+  typeof record?.package_digest === 'string' && record.package_digest.length > 0;
+
+/**
+ * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
+ * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects
+ * included. A package with code that declares the Home scope is still refused (`plugin.home_scope_unavailable`).
+ */
+export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'kind' | 'runtime'> | undefined): boolean =>
+  manifest?.kind === 'content' && manifest.runtime?.scope === 'home';
+
+/** Repair input for a stored package whose kept files on disk are missing or damaged. */
+export type InstalledPackageRepair = { plugin_id: string; expected_installation: SurfaceInstallationRef; bundle?: unknown };
 
 /** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
 export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
-  isInstalledPackage(record) && record.state === 'uninstalled'
+  hasStoredPackage(record) && record.state === 'uninstalled'
     && (record.last_error_code === UNINSTALL_PENDING || (!record.retain_private_data && record.holds_owner_files === true));
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {

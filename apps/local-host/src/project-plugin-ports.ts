@@ -1,4 +1,4 @@
-import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
+import { hasStoredPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-release.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { registeredInstallationManifest } from "./ui-text-provider.js";
@@ -262,7 +262,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
           throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
-        if (expected.scope !== "project" || !record || !isInstalledPackage(record) || record.install_id !== expected.install_id
+        if (expected.scope !== "project" || !record || !hasStoredPackage(record) || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation
           || record.manifest_digest !== expected.manifest_digest)
           throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");
@@ -355,7 +355,7 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
     // A package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
     const here = installed ? new Set(installed.records().map(record => record.plugin_id)) : undefined;
-    const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && isInstalledPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
+    const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && hasStoredPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
     return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
   });
   return entries;

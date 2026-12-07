@@ -5,7 +5,6 @@ import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/s
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
-import { isInstalledPackage } from "../installed-release.js";
 import { readHomePluginInstallations } from "../home-plugin-store.js";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
@@ -190,10 +189,10 @@ export function activeSkillScenePlugins(
     const reader = live?.readLocalePacks?.() ?? registeredBuiltinText(entry.manifest);
     scenes.set(scene, { ...wordsOf(manifest, reader), scope: "home" });
   }
-  const activeThirdParty = installations
+  const activeInstallations = installations
     .filter((item): item is ActiveSceneInstallation & { manifest: PluginManifest & { memory_scene: string } } => {
       const { record, manifest, recoveryCode } = item;
-      if (!isInstalledPackage(record) || record.state !== "running" || recoveryCode) return false;
+      if (record.state !== "running" || recoveryCode) return false;
       return Boolean(manifest && isPluginSceneName(manifest.memory_scene));
     })
     .sort((left, right) =>
@@ -201,7 +200,7 @@ export function activeSkillScenePlugins(
       || (left.scope === "home" ? 0 : 1) - (right.scope === "home" ? 0 : 1)
       || left.record.plugin_id.localeCompare(right.record.plugin_id)
       || left.record.install_id.localeCompare(right.record.install_id));
-  for (const item of activeThirdParty) {
+  for (const item of activeInstallations) {
     const scene = item.manifest.memory_scene;
     if (scenes.has(scene)) continue;
     scenes.set(scene, { ...wordsOf(item.manifest, item.readLocalePacks?.() ?? null), scope: item.scope });

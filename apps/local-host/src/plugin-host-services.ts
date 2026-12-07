@@ -56,7 +56,7 @@ import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-v
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runWithPluginText } from "./web-locale.js";
-import { installedLocalePacks, isInstalledDefinition } from "./installed-plugin-definition.js";
+import { installedLocalePacks } from "./installed-code-definition.js";
 
 /** What the executor keeps of one started Plugin until it stops. */
 export interface HostSession {
@@ -195,7 +195,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
-      release: record && isInstalledDefinition(definition) ? installedPageRelease(record) : undefined,
+      release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;

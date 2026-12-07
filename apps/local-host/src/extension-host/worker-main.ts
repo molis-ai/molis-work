@@ -32,16 +32,49 @@ import { adaptFromHost } from "./worker-adapters.js";
 const start = workerData as WorkerStart;
 const mailslot = new Mailslot<ToWorker>(start.signal, start.mailslot);
 const post = (message: FromWorker) => parentPort!.postMessage(message);
-const current = new AsyncLocalStorage<string>();
+interface ActiveScope {
+  readonly token: string;
+  readonly callId: number;
+  readonly parent?: ActiveScope;
+  ended: boolean;
+}
+const current = new AsyncLocalStorage<ActiveScope>();
+const activeScope = (): ActiveScope | undefined => {
+  const leaf = current.getStore();
+  for (let node = leaf; node !== undefined; node = node.parent) {
+    if (!node.ended) return node;
+  }
+  return leaf;
+};
 
 /** One binding: the worker lives as long as the plugin's activation, and so do the functions it hands out. */
 const peer: Peer<"plugin"> = new Peer<"plugin">({
   send: post,
   next: () => mailslot.take()!,
-  scope: () => ({ token: current.getStore() ?? "", binding: "plugin" }),
+  scope: () => ({ token: activeScope()?.token ?? "", binding: "plugin" }),
   accept(call, entry) {
     if (!entry) throw new Error("The plugin function is no longer held");
-    return { fn: entry.fn, self: entry.self, binding: "plugin", run: body => current.run(call.token, body) };
+    return {
+      fn: entry.fn,
+      self: entry.self,
+      binding: "plugin",
+      run: <T>(body: () => T): T => {
+        const scope: ActiveScope = { token: call.token, callId: call.id, parent: current.getStore(), ended: false };
+        let result: T;
+        try {
+          result = current.run(scope, body);
+        } catch (error) {
+          scope.ended = true;
+          throw error;
+        }
+        if (result && (typeof result === "object" || typeof result === "function") && typeof (result as { then?: unknown }).then === "function") {
+          void Promise.resolve(result).then(() => { scope.ended = true; }, () => { scope.ended = true; });
+        } else {
+          scope.ended = true;
+        }
+        return result;
+      },
+    };
   },
   servesWhileWaiting: (call, waiting) => call.within !== undefined && waiting.includes(call.within),
   adapt: adaptFromHost,
@@ -49,23 +82,79 @@ const peer: Peer<"plugin"> = new Peer<"plugin">({
 mailslot.port.on("message", (message: ToWorker) => peer.dispatch(message));
 
 if (start.textProvider !== undefined) {
+  type ContextSnapshot = { readonly id: number; readonly locale: string | null; readonly intl: string | undefined; readonly noContext: "throw" | "default" };
   const remote = peer.receive(start.textProvider) as {
-    present(): boolean;
-    locale(): string | null;
+    context(): ContextSnapshot | null;
     intlLocale(tag: string): string | undefined;
-    noContext(): "throw" | "default";
     ownerOfPrefix(prefix: string): string | null;
     message(owner: string, key: string, locale: string): string | null;
     defaultLocale(owner: string): string | null;
     problem(problem: unknown): void;
   };
+  let cachedProviderId = 0;
+  const prefixCache = new Map<string, string>();
+  const messageCache = new Map<string, string>();
+  const defaultLocaleCache = new Map<string, string>();
+  const intlCache = new Map<string, string | undefined>();
+  const callContexts = new Map<number, ContextSnapshot | null>();
+  const syncProvider = (id: number) => {
+    if (id === cachedProviderId) return;
+    cachedProviderId = id;
+    prefixCache.clear();
+    messageCache.clear();
+    defaultLocaleCache.clear();
+    intlCache.clear();
+  };
+  const currentContext = (): ContextSnapshot | null => {
+    const scope = activeScope();
+    if (scope === undefined) return null;
+    if (callContexts.has(scope.callId)) return callContexts.get(scope.callId) ?? null;
+    const snapshot = remote.context();
+    if (snapshot) syncProvider(snapshot.id);
+    if (callContexts.size >= 64) {
+      const oldest = callContexts.keys().next().value;
+      if (oldest !== undefined) callContexts.delete(oldest);
+    }
+    callContexts.set(scope.callId, snapshot);
+    return snapshot;
+  };
   const bridged = Object.freeze({
-    locale: () => remote.locale(),
-    intlLocale: (tag: string) => remote.intlLocale(tag),
-    noContext: () => remote.noContext(),
-    ownerOfPrefix: (prefix: string) => remote.ownerOfPrefix(prefix),
-    message: (owner: string, key: string, locale: string) => remote.message(owner, key, locale),
-    defaultLocale: (owner: string) => remote.defaultLocale(owner),
+    locale: () => currentContext()?.locale ?? null,
+    intlLocale: (tag: string) => {
+      const ctx = currentContext();
+      if (!ctx) return undefined;
+      if (tag === ctx.locale) return ctx.intl;
+      if (intlCache.has(tag)) return intlCache.get(tag);
+      const value = remote.intlLocale(tag);
+      intlCache.set(tag, value);
+      return value;
+    },
+    noContext: () => currentContext()?.noContext ?? "throw",
+    ownerOfPrefix: (prefix: string) => {
+      if (!currentContext()) return null;
+      const hit = prefixCache.get(prefix);
+      if (hit !== undefined) return hit;
+      const value = remote.ownerOfPrefix(prefix);
+      if (value !== null) prefixCache.set(prefix, value);
+      return value;
+    },
+    message: (owner: string, key: string, locale: string) => {
+      if (!currentContext()) return null;
+      const cacheKey = `${owner}\u0000${locale}\u0000${key}`;
+      const hit = messageCache.get(cacheKey);
+      if (hit !== undefined) return hit;
+      const value = remote.message(owner, key, locale);
+      if (value !== null) messageCache.set(cacheKey, value);
+      return value;
+    },
+    defaultLocale: (owner: string) => {
+      if (!currentContext()) return null;
+      const hit = defaultLocaleCache.get(owner);
+      if (hit !== undefined) return hit;
+      const value = remote.defaultLocale(owner);
+      if (value !== null) defaultLocaleCache.set(owner, value);
+      return value;
+    },
     problem: (problem: unknown) => { remote.problem(problem); },
   });
   let localOverride: unknown;
@@ -74,8 +163,8 @@ if (start.textProvider !== undefined) {
     enumerable: false,
     get() {
       if (localOverride !== undefined) return localOverride;
-      if (current.getStore() === undefined) return undefined;
-      return remote.present() ? bridged : undefined;
+      if (activeScope() === undefined) return undefined;
+      return currentContext() !== null ? bridged : undefined;
     },
     set(value: unknown) { localOverride = value; },
   });

@@ -5,6 +5,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import type { PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openDueRegistry, type DueEntryOwner } from "@molis-ai/molis-work-service-scheduler";
+import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
 import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { registerPartitionDue, runningPartitionPlatformServices } from "./partition-platform-services.js";
@@ -57,6 +58,10 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
     const store = openPersonSettings(home);
     try { return run(store, caller); } finally { store.close(); }
   };
+  const lifetimeEnded = new Promise<void>(resolve => {
+    if (lifetime.aborted) resolve();
+    else lifetime.addEventListener("abort", () => resolve(), { once: true });
+  });
   return Object.freeze<PluginPersonSettingsClient>({
     get: key => use((store, caller) => store.get(caller, owner.install_id, declarations, key)),
     list: () => use((store, caller) => store.list(caller, owner.install_id)),
@@ -88,7 +93,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       const records = read(store);
       const version = (rows: typeof records) => JSON.stringify(rows.map(row => [row.key, row.revision, row.updated_at, row.value]));
       const stamp = version(records);
-      return { records, current: () => use(source => version(read(source)) === stamp) };
+      return outlivesCall({ records, current: () => use(source => version(read(source)) === stamp) }, lifetimeEnded);
     }),
     setMany: changes => use((store, caller) => {
       const records = store.setMany(caller, owner, declarations, changes);

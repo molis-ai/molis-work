@@ -615,7 +615,7 @@ test("UI text provider bridges into the ExtensionHost worker in the calling requ
 test("SEC: routed request controls keep WeakMap identity across ExtensionHost IPC, refuse copies or cross-plugin tokens, and drop handles on unload", async () => {
   const client: ActionClient = {
     discover: () => [],
-    discoverOne: () => null,
+    discoverOne: () => undefined,
     invoke: () => Promise.resolve(undefined),
   };
   const caller = {
@@ -679,9 +679,9 @@ test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves an
   const startContext: PluginStartContext = {
     plugin_id: "00000000-0000-4000-8000-000000000099",
     install_id: "install-99",
-    installation_generation: 1,
+    installation_generation: "gen-1",
     scope: { kind: "project", project_id: "project-99" },
-    services: { database: client },
+    services: { database: client } as unknown as NonNullable<PluginStartContext["services"]>,
   };
   const guarded = servicesUntilStopped(startContext, () => stopped, calls);
   const db = guarded.services!.database!;
@@ -707,5 +707,30 @@ test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves an
   // Once stopped, a refusal from the closed/revoked database is swallowed by inertAfterStop and counted instead of throwing.
   stopped = true;
   assert.equal(db.get("SELECT * FROM missing_table"), undefined);
-  assert.equal(calls.count({ install_id: "install-99", installation_generation: 1 }), 1);
+  assert.equal(calls.count({ install_id: "install-99", installation_generation: "gen-1" }), 1);
+});
+
+test("SEC: async work started inside a synchronous transaction callback inherits its live enclosing call while leaked tx handles stay refused", async () => {
+  const { client } = await database();
+  const { definition } = await load(`export default {
+    async admitAndFlush(db, afterTx) {
+      let pending;
+      let leakedTx;
+      await db.transaction(async () => {}, tx => {
+        leakedTx = tx;
+        tx.run("INSERT INTO notes (body) VALUES ('tx-parent')");
+        pending = Promise.resolve().then(() => {
+          const read = db.get("SELECT body FROM notes WHERE body = 'tx-parent'");
+          let leakedCode = "ok";
+          try { leakedTx.run("INSERT INTO notes (body) VALUES ('leaked')"); } catch (error) { leakedCode = error.code ?? error.message; }
+          return { read: read?.body ?? null, after: afterTx(), leakedCode };
+        });
+      });
+      return await pending;
+    },
+  };`);
+  const result = await definition.admitAndFlush(client, () => "parent-alive") as { read: string | null; after: string; leakedCode: string };
+  assert.equal(result.read, "tx-parent");
+  assert.equal(result.after, "parent-alive");
+  assert.equal(result.leakedCode, "extension_host.call_refused");
 });

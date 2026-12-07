@@ -75,12 +75,27 @@ interface HostUiText {
   problem?(problem: unknown): void;
 }
 const hostUiText = (): HostUiText | undefined => Reflect.get(globalThis, UI_TEXT_SYMBOL) as HostUiText | undefined;
+const providerIds = new WeakMap<HostUiText, number>();
+let nextProviderId = 0;
+const providerIdOf = (provider: HostUiText): number => {
+  let id = providerIds.get(provider);
+  if (id === undefined) providerIds.set(provider, id = ++nextProviderId);
+  return id;
+};
 /** Live Host UI text provider bridged into workers; every call runs inside the calling Host call's AsyncLocalStorage snapshot. */
 const hostUiTextBridge = {
-  present: () => hostUiText() !== undefined,
-  locale: () => hostUiText()?.locale() ?? null,
+  context: () => {
+    const provider = hostUiText();
+    if (!provider) return null;
+    const locale = provider.locale();
+    return {
+      id: providerIdOf(provider),
+      locale,
+      intl: locale !== null ? provider.intlLocale?.(locale) : undefined,
+      noContext: provider.noContext(),
+    };
+  },
   intlLocale: (tag: string) => hostUiText()?.intlLocale?.(tag),
-  noContext: () => hostUiText()?.noContext() ?? "throw",
   ownerOfPrefix: (prefix: string) => hostUiText()?.ownerOfPrefix(prefix) ?? null,
   message: (owner: string, key: string, locale: string) => hostUiText()?.message(owner, key, locale) ?? null,
   defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,

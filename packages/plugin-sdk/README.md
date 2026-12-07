@@ -194,7 +194,7 @@ Home 判断与规则编辑器使用这些 key。选择项目后，首页规则�
 
 Home 判断前会读取原对象、准备其实际可用动作，并把当前选项传给规则；不存在可推荐动作时不调用模型。结果只接受当次准备的选项，保存前重查对象、动作参数、绑定和权限。建议显示时再次校验，停用、撤权或原输入变化后保留历史、撤回建议。规则编辑器保留失效映射并说明不可用，不会因编辑其他字段而清除引用。未声明的动态按钮可继续由用户手动执行，但不会进入规则候选目录。其他旧场景的作者目录仍在迁移，不能把首页接通视为全部工作流或场景已完成。
 
-完整例子见 [Inbox 动作](../../plugins/native/inbox/src/actions.ts)；未知插件正式注册、真实写入、失效拒绝及 MCP 共用执行测试见 [home-offer-actions.test.ts](../../tests/home-offer-actions.test.ts)，浏览器真实执行见 [home-offers.e2e.test.ts](../../tests/home-offers.e2e.test.ts)。
+完整例子见 [Inbox 动作](../../plugins/native/inbox/src/actions.ts)；未知插件正式注册、真实写入、失效拒绝及 MCP 共用执行测试见 [home-offer-actions.test.ts](../../tests/home-offer-actions.test.ts)，安全拒绝测试见 [security-invariants-position-offers.test.ts](../../tests/security-invariants-position-offers.test.ts)。
 
 ## 同步接收：`readFields` / `readRow`
 
@@ -266,7 +266,7 @@ bindActionHandler(read, (input, caller) => load(input.id, caller.project_id), { 
 
 - Register `host.onRefresh(handler)` on the page port and cancel reads with the supplied signal. Call `host.invalidate(target?)` after reading your own change. Sibling pages receive the notification. Both shell-rendered pages and frames use this lifecycle. A captured embedded source can send its object kind and ID to its containing page. Each handler can run once at a time and has one merged follow-up. While hidden it holds pending work until visible. Unsubscribe, revocation and unmount abort its signal.
 
-统一输入的 `ComposerOutcome.failed.feedback: "page"` 仅用于调用页面已展示完整失败和恢复操作的场景；输入框继续保留草稿/材料并标记 unreadable，不重复错误及通用重试。普通失败、未知结果和成功受理不变。实际消费者及框桥/直接输入回归见 `tests/coding-composer-materials.e2e.test.ts`、`tests/composer.e2e.test.ts` 与 `tests/plugin-frame-input-receipt.e2e.test.ts`（QEA-65/66）。
+统一输入的 `ComposerOutcome.failed.feedback: "page"` 仅用于调用页面已展示完整失败和恢复操作的场景；输入框继续保留草稿/材料并标记 unreadable，不重复错误及通用重试。普通失败、未知结果和成功受理不变。实际消费者及框桥/直接输入回归见 `tests/composer.e2e.test.ts` 与 `tests/security-invariants-composer.test.ts`（QEA-65/66）。
 
 对象状态声明与对象正文声明分别严格校验：状态只接受项目内单对象 query 及 `molis.subject-state.v1` 的精确输入输出；混用正文输出、额外字段或错误输入仍拒绝。直接回归：`tests/subject-state-protocol.test.ts`。
 
@@ -341,7 +341,7 @@ bindActionHandler(read, (input, caller) => load(input.id, caller.project_id), { 
 
 事项、上下文和可执行动作是三种不同查询，按需求分别注册。提供事项不会自动生成上下文或写操作。Home 的 `home.events.read`、内部调用及 MCP 都使用同一目录、调用者和原始处理器；单个来源失败时只撤回该来源的事项并返回错误说明，停用或撤权后的下一次读取不会保留旧事项。
 
-验证：[home-event-actions.test.ts](../../tests/home-event-actions.test.ts) 覆盖正式 Runtime、权限、导航变化和原业务记录；[home-events.e2e.test.ts](../../tests/home-events.e2e.test.ts) 覆盖未知插件的真实事项和执行结果，并验证生产首页不再请求事项窗口。
+验证：[home-event-actions.test.ts](../../tests/home-event-actions.test.ts) 覆盖正式 Runtime、权限、导航变化和原业务记录。
 
 ### 首页判断的对象上下文
 
@@ -416,7 +416,7 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 
 `createAgentSubtaskSource` 可以消费 `wait(target, since, signal)` 返回的 `{ version, snapshot? }`。首读和版本变化可复用订阅已返回的投影。主动重读与订阅重叠时以原 owner 的当前读取为准，未变的等待版本可以只返回 `version`。投影中的 `extend_budget_available` 让同一个浮窗显示原尝试额度的加额操作，授权和修改仍由原 owner 处理。输入回执只结算编辑器读到或保存的草稿版本。命令交给传输层前若信号已取消，在本地结算并保留草稿。
 
-公共回归见 `tests/subtask-source.test.ts`、`tests/subtask-conversation.e2e.test.ts` 和 `tests/subtask-conversation-board.e2e.test.ts`。助理与 Coding 的真实接线及合后复验见[子代理需求 §12–13](../../specs/subagent-interaction/spec.md#12-第-59-批真实接线开工2026-11-16)。
+公共回归见 `tests/subtask-source.test.ts` 和 `tests/security-invariants-content-html.e2e.test.ts`。助理与 Coding 的真实接线及合后复验见[子代理需求 §12–13](../../specs/subagent-interaction/spec.md#12-第-59-批真实接线开工2026-11-16)。
 
 `ComposerHandle.ready()` 等待本次输入程序实际挂载，加载失败拒绝，后续显式调用可重试；销毁或宿主栏切换接收者拒绝挂起查询。`hold()` 在冷加载首屏也立即锁住输入，重试不会解锁；ready 不表示草稿已读完。恢复子任务先等 ready，再等首次草稿读取及权威草稿回填完成。
 

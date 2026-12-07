@@ -19,7 +19,7 @@
 
 站点的移动、移除按钮在无悬停或粗指针设备上直接显示，不依赖触摸被浏览器转换为鼠标事件或把焦点交给站点。只有支持悬停的细指针设备才在未悬停、未聚焦时隐藏；键盘聚焦仍显示，实际拖拽期间仍隐藏。沿用站点现有工具栏和编辑动作，不新增手势识别、焦点处理或保存路径。
 
-本次修复限于本包样式、本文和真实页面回归；现有 Goals / Workflows 浏览器夹具仅透传可选 Chrome 启动参数，用真实媒体状态覆盖无悬停的细指针，默认行为保持。验证宽屏与 390px 工具栏的完整命中区、触控移动后的持久顺序、横向触摸滚动不跳页，以及鼠标拖拽取消后的工具恢复；保留 `tests/hover-actions.e2e.test.ts` 的动作、等待和断言。
+本次修复限于本包样式、本文和真实页面回归；现有 Goals / Workflows 浏览器夹具仅透传可选 Chrome 启动参数，用真实媒体状态覆盖无悬停的细指针，默认行为保持。验证宽屏与 390px 工具栏的完整命中区、触控移动后的持久顺序、横向触摸滚动不跳页，以及鼠标拖拽取消后的工具恢复。
 
 触屏回归由原生 CDP `touchStart/move/end` 驱动浏览器手势识别，不在页面合成事件或写入滚动位置。横向指轨保持已观察的 95px、120px/s，点击保持 60ms；手势结束立即核对滚动、页面和焦点，再核对按钮动作的持久结果，不增加结束后的等待或重试。
 
@@ -43,7 +43,7 @@
   - 交接预览、继续及失败后的读回只更新发起时的导航与实例；切步骤或离开后，旧回执不改后来页面，不清理后来请求的等待状态，也不宣称取消已提交的业务。B可以在A等待时独立操作。
   - 已准备的交接从原`pending.output`只读展示并继续，人工修改不在恢复时被源正文替换；动作结果未知仍必须本人明确再次执行。未受理的人工草稿在失败读回后保留，提交期间不再编辑或假装撤回。实际返回的当前步骤与交接记录决定界面进度和成功提示，被判断拦下不显示交接成功。
   - AI 整理出的内容回来后不丢（决定 70）：这一步仍在等交接时，它就是这一步固定的交接，期间运行别处有变（标题、撤销标记等）也照样写在当前这一次上；另一次调用已先固定了交接、或运行已往后走时，它不再交过去，记在这一步的 `kept_handoffs` 里，运行页在交接记录下方显示供人查看。这一记与撤销标记一样不推进运行，同时进行的交接照常写下去。取消、撤权或运行被结束时仍什么都不写（C-09），运行已不在时无处可写。
-  - 已准备的交接不再次要求生成模型或判断规则可用，恢复中的进度为实际交接/执行；站点可用性和目标动作的当前授权仍照原合同核对。真实SDK生成、Pages接收后丢回执、设置停用模型再恢复的回归为`tests/workflows-pending-model.e2e.test.ts`（QEA-64），尚未生成的新实例仍需要模型。
+  - 已准备的交接不再次要求生成模型或判断规则可用，恢复中的进度为实际交接/执行；站点可用性和目标动作的当前授权仍照原合同核对。交接幂等与恢复回归见 `tests/workflows-handoff-idempotency.test.ts` 与 `tests/workflows-handoff-ownership.e2e.test.ts`，尚未生成的新实例仍需要模型。
   - 搜索和对象标签的打开请求按同一流程 ID 读取正文、标题与助理上下文；首次加载先读目录，最新打开意图优先于旧的页面记忆，无 ID 的请求返回目录。
   - 能力撤回、失权或升级使原版本不可用时，保留原引用并显示原因，不自动换成同名新能力。
   - 只有目录在交给提供方之前拒绝的调用才算没执行；其他错误按可能已执行处理。
@@ -54,10 +54,7 @@
 - 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/workflows-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，`--minify`）；`src/client.ts` 的 `WORKFLOWS_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `WorkflowsPage` 对象里（`page.ts`），各部分是拿它当第一个参数的函数：`nav.ts`（列表、流程、运行之间的切换与记住，分页读取）、`refresh.ts`（刷新通知）、`flow.ts` 与 `list.ts`（画链）、`save.ts`（保存队列、撤销、拖动与删除）、`popover.ts`、`link.ts`、`step.ts`（浮层里的交接设置与动作步骤）、`run.ts` 与 `handoff.ts`（运行视图与交接）、`dialog.ts`、`click.ts`、`pop-events.ts`、`root-events.ts`、`drag.ts`（事件）；请求只经工作台的 `molisWorkRequest`（`request.ts`，路径在 `/workflows` 之后，路由由 `host.pluginRoute` 按 Manifest 身份与当前项目给出）。
 - 界面文字用 `workflows.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。 动作目录名、结果摘要、外部拒绝原因和用户填写的内容按原值显示。改动后跑 `tests/workflows-client-bundle.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/workflows-plugin.test.ts tests/workflows-action-steps.test.ts tests/workflows-handoff-idempotency.test.ts tests/workflows-step-directory.test.ts tests/workflow-content-actions.test.ts tests/workflow-station-kinds.test.ts tests/workflows-client-bundle.test.ts tests/workflows-judgment-link.test.ts tests/workflows-stop-and-token.test.ts tests/workflows-stop-effects.test.ts tests/workflows-delegation.test.ts tests/workflows-project-deletion.test.ts tests/workflows-store.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/builtin-plugin-assembly-gate.test.ts tests/observation-workflow-steps.test.ts`
-- 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/workflows-save-ownership.e2e.test.ts tests/workflows-open-object.e2e.test.ts tests/workflows-action-steps.e2e.test.ts tests/workflows-touch-tools.e2e.test.ts tests/model-ready-surfaces.e2e.test.ts`（页面在没有模型时显示「没有模型」，模型设置页宣布第一个模型（`molis-work:model-ready`）后它要重读；这个文件每个页面一条用例）。
-- 保存与编辑导航改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/workflows-save-ownership.e2e.test.ts`（W2-18-WFSAVE-01/02：真实 HTTP/Store 回执屏障、跨流程与目录、标题/交接去抖、失败重载及明确重试、动画后过期编辑）。
 - 交接与运行导航改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/workflows-handoff-ownership.e2e.test.ts`（QEA-60～63：真实跨实例交错、Pages/Shelf实际写入后丢回执、未受理草稿与固定提交恢复、明确动作重试、判断拦下及三宽两主题）。
-- 对象打开改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/workflows-open-object.e2e.test.ts`（W2-18-WF-OPEN-01：正式搜索、已开另一条流程、对象标签/重载恢复、首次按需加载、无 ID 返回目录）。
 - 相关手册：[skills/molis-plugin-dev/host.md](../../../skills/molis-plugin-dev/host.md)、[specs/action-architecture/spec.md](../../../specs/action-architecture/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 The starting-item picker reads every page exposed by the selected content station, using the same action caller for each request.

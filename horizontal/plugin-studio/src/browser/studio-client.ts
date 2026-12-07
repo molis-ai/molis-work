@@ -11,6 +11,7 @@ import type {
 } from "./types.js";
 
 const STUDIO_PROVIDER = "system.plugin-studio";
+const t = globalThis.t;
 
 function baseOrigin(): string {
   if (typeof location !== "undefined" && location.origin && location.origin !== "null") return location.origin;

@@ -620,9 +620,9 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window, skips reminders mi
   assert.ok(registry.entries({ partition_id: project.project_id }).items.some(entry => entry.entry_key === "overview:refresh"));
   await f.host.closeProject(project.reference);
   await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
-  // Jump to day 95 09:55 UTC: day 92 is 3 days overdue (missed past RUN_MISSED_GRACE_MS -> expired, not backfilled per user 2026-12-06 §5.3),
-  // while day 95 is due now and delivered once.
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(dayAt(95) + "T09:55:00.000Z") });
+  // Jump to day 99 09:55 UTC: day 95 is 4 days overdue (missed during shutdown -> skipped, not backfilled per user 2026-12-06 §5.3),
+  // while day 99 is due now and delivered once.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(dayAt(99) + "T09:55:00.000Z") });
   try {
     await assembly.services.timer.fire();
     assert.deepEqual(registry.entries({ partition_id: project.project_id }).items.filter(row => row.source === "overview").map(row => row.entry_key), ["event:" + keys[1]]);

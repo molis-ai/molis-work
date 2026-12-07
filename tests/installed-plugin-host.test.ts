@@ -222,7 +222,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
     assert.equal(await client.invoke(caller, action('read'), null), 'empty', 'null reaches the declared contract unchanged');
     assert.deepEqual(await privateValues(), beforeRead, 'SYS-15-S1 a sandbox query never persists an unchanged private snapshot');
     assert.equal(await client.invoke(caller, action('save'), { value: 'original data' }), 'original data');
-    const at = Date.now() + 1500;
+    const at = Date.now() + 60_000;
     await client.invoke(caller, action('schedule'), new Date(at).toISOString());
     await host.close();
     assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.state), 'installed', 'normal Host close preserves enabled intent');

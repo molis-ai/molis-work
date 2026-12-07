@@ -277,13 +277,13 @@ export function pageFrameAssetsConsumer(
           if (!FRAME_ASSET_KIND.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
           html = await molisWorkRequest<string>(
             routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
-            { as: "text", scope, signal },
+            { as: "text", headers: { "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else if (target.kind === "artifact") {
           if (!FRAME_READING_ID.test(target.artifactId) || !FRAME_READING_ID.test(target.version)) throw new Error("Invalid block target");
           html = await molisWorkRequest<string>(
             routePrefix("/artifacts/" + encodeURIComponent(target.artifactId) + "/versions/" + encodeURIComponent(target.version)),
-            { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, scope, signal },
+            { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else {
           throw new Error("Invalid block target");

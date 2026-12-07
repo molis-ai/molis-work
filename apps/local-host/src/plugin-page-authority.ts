@@ -439,7 +439,12 @@ export class PluginPageAuthority {
     const prefix = page.project_id === null || (rootProjectId !== undefined && page.project_id === rootProjectId)
       ? ""
       : `/projects/${encodeURIComponent(page.project_id)}`;
-    if (!url.pathname.startsWith(`${prefix}/api/`)) throw refused();
+    const isApi = url.pathname.startsWith(`${prefix}/api/`);
+    const isArtifactFrameBlockPath = !isApi && contextual === undefined && Boolean(page.project_id)
+      && request.method === "GET"
+      && request.headers["x-molis-work-fragment"] === "frame-block"
+      && url.pathname.startsWith(`${prefix}/artifacts/`);
+    if (!isApi && !isArtifactFrameBlockPath) throw refused();
     const pathname = url.pathname.slice(prefix.length);
     const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_uuid}/`;
     const operation = pathname.startsWith(ownPrefix) ? pathname.slice(ownPrefix.length) : null;
@@ -448,13 +453,22 @@ export class PluginPageAuthority {
     if (pathname === "/api/events" || (pathname.endsWith("/invalidate") && pathname.startsWith("/api/plugins/") && !invalidate)) throw refused();
     // A toolbar callback never uses a route (the gate below lets it only its own owner choices), so its path is not matched. For any other
     // request, bad percent-encoding is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
-    const route = contextual === undefined ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
+    const route = contextual === undefined && isApi ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
     const directory = request.method === "POST" && pathname === "/api/host/directory-grants";
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;
     const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
-    const artifactVersions = request.method === "GET" && pathname === "/api/artifacts/versions"
-      && Boolean(page.activation.manifest.permissions?.some(item => item.permission === "artifacts:read"));
+    const artifactReadPermission = page.activation.manifest.permissions?.find(
+      item => item.permission === "artifacts:read" || item.permission === "artifact:read",
+    )?.permission;
+    const artifactVersions = request.method === "GET" && pathname === "/api/artifacts/versions" && Boolean(artifactReadPermission);
+    const artifactFrameBlock = isArtifactFrameBlockPath
+      && /^\/artifacts\/[^/]+\/versions\/[^/]+$/u.test(pathname)
+      && Boolean(artifactReadPermission);
+    const stageFrameBlock = contextual === undefined && Boolean(page.project_id) && request.method === "GET"
+      && /^\/api\/stage\/[a-z0-9][a-z0-9.-]*\/objects\/[^/]+$/u.test(pathname)
+      && url.searchParams.getAll("surface").length === 1
+      && url.searchParams.get("surface") === "frame-block";
     // An isolated page's related Assistant works are the action `assistant.works.related` now (PG-057), through the page's action gateway.
     const objectRead = request.method === "POST" && pathname === "/api/placement/describe";
     // Only the trusted toolbar adds this header to a bound callback. The child fetch bridge drops it, and a page's
@@ -474,8 +488,8 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions) throw refused();
-    const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : artifactVersions ? "artifacts:read" : route?.permission ?? undefined;
+    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
+    const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {
       if (this.pages.get(id as string) !== page || page.closing || !this.activations.has(page.activation)) throw refused();

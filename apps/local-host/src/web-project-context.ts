@@ -22,6 +22,7 @@ import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
 import { projectFixtureEntries } from "./home-side.js";
+import { servicePermission } from "./permission-host.js";
 
 /** A request for one project that exists and has a database, before the project's runtime is opened. */
 export interface ProjectRequestContext extends WebRequestContext {
@@ -56,7 +57,7 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */
-type ProjectPluginServices = Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations">;
+type ProjectPluginServices = Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits">;
 
 export function projectRequestContext(context: WebRequestContext, options: ResolvedWebBoardOptions): ProjectRequestContext {
   const { localHost, composition, serverOptions } = context;
@@ -154,6 +155,7 @@ export function projectPluginServices({ localHost, hostReference, options, agent
     observeContinuations: listener => agentContinuationStarts(agentHost).observeProject(options.projectId, listener),
     homeDirectory: serverOptions.homeDirectory,
     dependencyCheck: hostDependencyCheck(localHost.client(hostReference)),
+    servicePermits: servicePermission(() => localHost.permissions?.service, options.projectId),
   };
 }
 

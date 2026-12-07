@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
+import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
@@ -506,4 +513,245 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   await child.waitFor("[...document.querySelectorAll('.shelf-name')].some(row => row.textContent.includes('Company handbook D19'))");
   assert.equal(await forge(), "material.source.invalid_url", "a frame cannot replay the workbench paste");
   assert.deepEqual(paths, ["/handbook"]);
+});
+
+// Gate 1 · C-01/C-02/C-10/S-47: `readPageFragment` on a plugin's own declared `pageRoute` extracts ONLY that plugin's
+// embedded document on the parent side — never the shell's live `molis-work-page-session` proof or sibling plugin surfaces.
+test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  await pluginFrameInitScript(t, browser, `
+    const factories = {};
+    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
+      target[name] = host => { globalThis.__secHost = host; return factory(host); }; return true;
+    } });
+  `);
+  const goals = await pluginFrameBrowser(t, browser, "goals");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=goals` }, browser.sessionId));
+  await browser.surfaceReady("goals");
+  await goals.waitFor("Boolean(globalThis.__secHost?.readPageFragment)");
+
+  const liveProof = await browser.evaluate<string>("document.querySelector('meta[name=\"molis-work-page-session\"]')?.content || ''");
+  assert.ok(liveProof.length > 8, "parent shell holds a live page-session proof");
+  const siblingSurfaces = await browser.evaluate<string[]>("[...document.querySelectorAll('[data-work-surface]')].map(el => el.getAttribute('data-work-surface')).filter(id => id && id !== 'goals')");
+  assert.ok(siblingSurfaces.length > 0, "project shell embeds sibling plugin surfaces alongside Goals");
+
+  const pageRoute = `/projects/${browser.projectId}/`;
+  const result = await goals.evaluate<{ ok: boolean; status: number; text: string }>(`globalThis.__secHost.readPageFragment(${JSON.stringify(pageRoute)})`);
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 200);
+  assert.equal(result.text.includes('id="molis-work-data"'), true, "own plugin embedded document is returned");
+  assert.equal(result.text.includes("molis-work-page-session"), false, "shell session meta tag never enters child frame");
+  assert.equal(result.text.includes(liveProof), false, "live parent session proof never enters child frame");
+  for (const sibling of siblingSurfaces) {
+    assert.equal(result.text.includes(`data-work-surface="${sibling}"`), false, `sibling surface ${sibling} never enters child frame`);
+  }
+
+  const undeclared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(`/projects/${browser.projectId}/settings`)}).then(() => 'allowed', error => error.message)`);
+  assert.equal(undeclared, "View unavailable");
+});
+
+// Gate 1 · C-08/C-10/S-17/S-47: `projectReview` requires active frame focus + fresh user activation on both `request`
+// and `decide`, restricts `action.provider_id` to the calling plugin, rejects forged tokens, and consumes tokens once decided.
+test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, unfocused/no-gesture frames, forged tokens and replays", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const projectId = browser.projectId!;
+  const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const goalsApp = new GoalProjectApplication(browser.store);
+  const proposal = goalsApp.goalTreeSubmission.submitGoalTreeProposal({
+    project_id: projectId, actor_id: "security-test-planner", root_goal_id: "CORE",
+    summary: "验证 projectReview 边界", idempotency_key: "sec-project-review-proposal",
+    items: [{
+      item_id: "sec-review-child", kind: "goal", operation: "create",
+      payload: { goal_id: "sec-review-child", title: "受保护的审批子目标", outcome: "仅在获焦点并由用户点击时写入" },
+      source_refs: ["conversation://sec-review"], reason: "测试边界", confidence: 1,
+    }],
+  }).proposal;
+  const proposalDraft = {
+    proposal_id: proposal.proposal_id, reason: "", idempotency_key: "sec-review-apply-1",
+    observed_version: String(proposal.version), confirm_all_pending: true,
+  };
+  const ownAction = { capability_id: "goals.tree.decide", version: 1, provider_id: goalsUuid };
+
+  await pluginFrameInitScript(t, browser, `
+    const factories = {};
+    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
+      target[name] = host => { globalThis.__reviewHost = host; return factory(host); }; return true;
+    } });
+  `);
+  const goals = await pluginFrameBrowser(t, browser, "goals");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=goals` }, browser.sessionId));
+  await browser.surfaceReady("goals");
+  await goals.waitFor("Boolean(globalThis.__reviewHost?.projectReview)");
+  const reviewVersion = await goals.evaluate<string>(`document.querySelector('[data-goal-tree-proposal-id=${JSON.stringify(proposal.proposal_id)}]')?.dataset.reviewVersion || ''`);
+  assert.ok(reviewVersion.length > 0, "rendered proposal form exposes its reviewVersion");
+  proposalDraft.observed_version = reviewVersion;
+
+  // 1. No user activation / unfocused frame -> 403
+  const noGesture = await goals.evaluate<{ status?: number; message: string }>(`globalThis.__reviewHost.projectReview.request({ action: ${JSON.stringify(ownAction)}, request_id: 'no-gesture', draft: ${JSON.stringify(proposalDraft)} }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`);
+  assert.equal(noGesture.status, 403, "unfocused / no-gesture request is refused");
+
+  // 2. Parent shell click activates navigator.userActivation while iframe is NOT document.activeElement -> still 403
+  await browser.evaluate(`(() => {
+    const btn = document.createElement('button');
+    btn.id = '__sec_shell_focus_btn';
+    btn.textContent = 'Shell focus';
+    btn.style.cssText = 'position:fixed;bottom:8px;right:8px;z-index:99999';
+    document.body.append(btn);
+  })()`);
+  await browser.click("#__sec_shell_focus_btn");
+  assert.deepEqual(
+    await browser.evaluate("({ active: navigator.userActivation.isActive, frameFocused: document.activeElement === document.querySelector('iframe[data-plugin-frame=\"goals\"]') })"),
+    { active: true, frameFocused: false },
+    "shell holds userActivation while Goals iframe is NOT focused",
+  );
+  const unfocused = await goals.evaluate<{ status?: number; message: string }>(`globalThis.__reviewHost.projectReview.request({ action: ${JSON.stringify(ownAction)}, request_id: 'unfocused', draft: ${JSON.stringify(proposalDraft)} }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`);
+  assert.equal(unfocused.status, 403, "unfocused visible frame is refused even when shell has userActivation");
+
+  // Helper button inside Goals iframe so real CDP clicks give genuine focus + userActivation.
+  await goals.evaluate(`(() => {
+    const button = document.createElement('button');
+    button.id = '__sec_review_btn';
+    button.textContent = 'Run review check';
+    button.style.cssText = 'position:fixed;top:8px;left:8px;z-index:99999';
+    button.addEventListener('click', () => { globalThis.__secReviewPromise = globalThis.__secReviewFn(); });
+    document.body.append(button);
+  })()`);
+  const runFocused = async <T>(fnSource: string): Promise<T> => {
+    await goals.evaluate(`globalThis.__secReviewFn = async () => (${fnSource}); globalThis.__secReviewPromise = null;`);
+    await goals.click("#__sec_review_btn");
+    return await goals.evaluate<T>("globalThis.__secReviewPromise");
+  };
+
+  // 3. Cross-plugin provider_id -> 400
+  const crossPlugin = await runFocused<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.request({ action: { capability_id: 'io.molis.work.todo.delete-item', version: 1, provider_id: 'e09bb1cc-e709-492a-a1f8-b27ed89514c8' }, request_id: 'cross-plugin', draft: {} }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(crossPlugin.status, 400, "cross-plugin provider_id is refused");
+
+  // 4. Forged reference_token -> 400
+  const forged = await runFocused<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: 'forged-token-000', choice_id: 'apply', request_key: 'forged-key' }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(forged.status, 400, "forged reference_token is refused");
+
+  // 5. Focused request mints opaque reference_token (without leaking raw reference); unfocused decide is refused (403);
+  //    focused decide succeeds; replaying the consumed reference_token is refused (400).
+  const minted = await runFocused<{ ok: boolean; status: number; hasReference: boolean; token: string | null }>(
+    `globalThis.__reviewHost.projectReview.request({ action: ${JSON.stringify(ownAction)}, request_id: 'sec-review-apply-1', draft: ${JSON.stringify(proposalDraft)} }).then(res => ({ ok: res.ok, status: res.status, hasReference: Boolean(res.body && typeof res.body === 'object' && 'reference' in res.body), token: res.body?.reference_token ?? null }))`,
+  );
+  assert.equal(minted.ok, true);
+  assert.equal(minted.hasReference, false, "raw server reference never leaves parent");
+  assert.ok(minted.token, "opaque reference_token is returned");
+
+  // Click parent shell so frame loses focus while shell retains userActivation -> decide must be refused with 403
+  await browser.click("#__sec_shell_focus_btn");
+  assert.deepEqual(
+    await browser.evaluate("({ active: navigator.userActivation.isActive, frameFocused: document.activeElement === document.querySelector('iframe[data-plugin-frame=\"goals\"]') })"),
+    { active: true, frameFocused: false },
+  );
+  const unfocusedDecide = await goals.evaluate<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: ${JSON.stringify(minted.token)}, choice_id: 'apply', request_key: 'sec-review-apply-1' }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(unfocusedDecide.status, 403, "unfocused frame cannot submit decide");
+
+  // Focused decide succeeds and consumes reference_token
+  const decided = await runFocused<{ ok: boolean; status: number }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: ${JSON.stringify(minted.token)}, choice_id: 'apply', request_key: 'sec-review-apply-1' }).then(res => ({ ok: res.ok, status: res.status }))`,
+  );
+  assert.equal(decided.ok, true);
+
+  // Replaying the consumed reference_token is refused (400)
+  const replayed = await runFocused<{ status?: number; message: string }>(
+    `globalThis.__reviewHost.projectReview.decide({ reference_token: ${JSON.stringify(minted.token)}, choice_id: 'apply', request_key: 'sec-review-apply-2' }).then(() => ({ message: 'allowed' }), error => ({ status: error.status, message: error.message }))`,
+  );
+  assert.equal(replayed.status, 400, "consumed reference_token cannot be replayed");
+});
+
+// Gate 1 · C-09/C-10/C-11/S-15/S-47: `frameAssets.readBlock` carries `x-molis-plugin-page` and enforces server-side
+// `artifacts:read` manifest+grant checks and live `UnifiedPermissionService` checks on stage object blocks.
+test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const projectId = browser.projectId!;
+  await addProjectPlugin(browser.web, projectId, "feed");
+
+  // Seed one project artifact version and one Feed item.
+  installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
+  openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
+    ...pinnedArtifact("Secret frame artifact", undefined, "1"),
+    project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
+    artifact_type_id: "example.note", schema_version: 1,
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
+    content: { kind: "inline", payload: { text: "Top secret artifact body" } }, metadata: {},
+  });
+  const feed = createLocalFeedApplication(browser.store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: projectId, source_id: "sec-feed-source", kind: "rss", definition_id: "rss", sync_kind: "manual",
+    name: "Security feed", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: null, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  const feedItem = feed.ingestItem({
+    source, externalId: "sec-feed-item", title: "Feed block title",
+    summary: "Feed block summary", body: "Feed block private content", occurredAt: now, attention: false,
+  }).item;
+
+  await pluginFrameInitScript(t, browser, `
+    const factories = {};
+    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
+      target[name] = host => { globalThis.__blockHost = host; return factory(host); }; return true;
+    } });
+  `);
+
+  // 1. Cognia does NOT declare `artifacts:read`: reading an artifact block via frameAssets.readBlock is refused (403).
+  const cognia = await pluginFrameBrowser(t, browser, "cognia");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=cognia` }, browser.sessionId));
+  await browser.surfaceReady("cognia");
+  await cognia.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
+
+  const cogniaArtifactRead = await cognia.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(cogniaArtifactRead.ok, false, "plugin without artifacts:read cannot read artifact frame-block");
+
+  // 2. Goals declares `artifacts:read` and starts enabled in the project: both artifact and stage reads succeed while granted.
+  const goals = await pluginFrameBrowser(t, browser, "goals");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=goals` }, browser.sessionId));
+  await browser.surfaceReady("goals");
+  await goals.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
+
+  const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' })`);
+  assert.match(artifactHtml, /example\.note|Secret frame artifact/, "Goals with active artifacts:read reads artifact block");
+
+  const stageHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} })`);
+  assert.match(stageHtml, /Feed block/, "Goals reads Feed stage block under scope_default");
+
+  // 3. Revoke/deny `service:artifacts:read` and `action:feed.items.reader` for Goals in UnifiedPermissionService -> both refused (C-09/C-11).
+  const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
+  const permissions = browser.localHost.permissions!.service;
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(goalsUuid),
+    capability: capability.service("artifacts:read"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(goalsUuid),
+    capability: capability.action("feed.items.reader"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+
+  const revokedArtifactRead = await goals.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(revokedArtifactRead.ok, false, "revoked artifacts:read immediately blocks artifact frame-block read (C-09)");
+
+  const revokedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(revokedStageRead.ok, false, "denied feed.items.reader immediately blocks stage frame-block read (C-09/C-11)");
 });

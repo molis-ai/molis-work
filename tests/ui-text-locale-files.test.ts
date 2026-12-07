@@ -112,7 +112,7 @@ test("FSS-70 a plugin's words are strict unless its parsed Manifest is a content
   const withMarkup = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}" }) };
   for (const kind of ["app", "integration", "native"]) assert.deepEqual(codes(manifestOf({ kind }), withMarkup), ["ui.locale_markup"], kind);
   const marked = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}" }, { contentPack: true }) };
-  assert.deepEqual(codes(manifestOf(), marked), ["ui.file_unknown_field", "ui.locale_markup"], "a language file cannot claim to be one, and its words are still looked at");
+  assert.deepEqual(codes(manifestOf(), marked), ["ui.locale_markup"], "a language file cannot claim to be a content pack: its words are still checked for markup");
   assert.deepEqual(codes(manifestOf({ kind: "content" }), withMarkup), [], "the manifest of a content pack");
   assert.equal(pluginLocaleReader(manifestOf(), reader(withMarkup))!.pack("en"), null, "the running side has the same rule");
   assert.ok(pluginLocaleReader(manifestOf({ kind: "content" }), reader(withMarkup))!.pack("en"));

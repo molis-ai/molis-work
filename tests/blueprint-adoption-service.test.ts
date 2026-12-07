@@ -153,7 +153,7 @@ test("SPC-16, ONB-22/29: a new project starts with inherited settings and resume
     const deletedTarget = await running.web.web.post<ProjectDeletionResult>("/api/settings/projects/" + id + "/delete",
       { delete_confirmed: true, idempotency_key: "delete-scene-target", output_files: "keep" });
     assert.equal(deletedTarget.deletion.cleanup_state, "complete");
-    const db = new DatabaseSync(homeSqlitePath(home, "blueprints"), { readOnly: true });
+    const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     try {
       assert.equal(db.prepare("SELECT count(*) AS count FROM adoptions WHERE adoption_id=?").get(first.adoption_id)!.count, 0);
     } finally { db.close(); }
@@ -195,7 +195,7 @@ test("SPC-07, ONB-30: removing the original scene retains a setting that a secon
     assert.equal(undone.undo.steps[0]?.state, "restored", "older revisions of the same value have no claim on the new adoption");
     assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), null, "restores the person’s choice to inherit");
     const interrupted = await adopt("Write before interruption");
-    const tracking = new DatabaseSync(homeSqlitePath(home, "blueprints"), { readOnly: true });
+    const tracking = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     const undo = { adoption_id: interrupted.adoption_id, request_id: "resume-before-owner-undo" };
     try {
       const watched = tracking.prepare(`SELECT json_extract(undo_json,'$.state') AS state FROM adoption_steps
@@ -274,7 +274,7 @@ test("ONB-28/SPC-04: the Assistant keeps the setting and original receipt togeth
     }
     const original = (await invoke("read", { keys: [key] })).values[0]!;
     const request: SettingsWriteInput = { key, layer: "personal", request_id: "resume-assistant", expected_revision: original.revision, change: { set: { count: 3, unit: "days" } } };
-    const db = new DatabaseSync(homeSqlitePath(home, "assistant"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       db.exec("CREATE TRIGGER interrupt_receipt BEFORE INSERT ON assistant_settings WHEN NEW.key LIKE 'preferences/receipt/%' BEGIN SELECT RAISE(ABORT,'interrupted'); END");
       await assert.rejects(invoke("write", request));

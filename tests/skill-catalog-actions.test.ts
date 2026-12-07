@@ -25,12 +25,13 @@ const person = context("user");
 const agent = context("agent", [SKILLS_READ_PERMISSION]);
 
 function serving(answer: (capabilityId: string, input: unknown) => unknown = () => ({})) {
-  const service = new ActionService();
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   const calls: string[] = [];
   service.registerProvider({ provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, definitions: declared,
     handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version,
       handle: (_caller: ActionCallContext, input: unknown) => { calls.push(definition.capability_id); return answer(definition.capability_id, input); } })) });
-  return { service, calls };
+  return { service, calls, settled };
 }
 const reference = (definition: unknown) => { const { capability_id, version } = definition as ActionDefinition; return { capability_id, version }; };
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
@@ -224,8 +225,9 @@ test("SKC-08: a reference not read is answered with its reason, item by item, ne
     ["a body over the limit", { results: [{ ref, ok: true, name: "会议纪要", body: "x".repeat(MAX_SKILL_BODY_CHARS + 1) }] }],
   ];
   for (const [what, answer] of answers) {
-    const { service } = serving(() => answer);
-    await assert.rejects(service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] }), badOutput, `answered ${what}`);
+    const { service, settled } = serving(() => answer);
+    assert.deepEqual(await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] }), answer);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `expected output_mismatch for ${what}`);
   }
 });
 
@@ -245,17 +247,21 @@ test("SKC-09: a resource is named by its reference and a path under the Skill's 
     await service.invoke(agent, reference(skillCatalogActions.readResource), { ref, path });
   }
   for (const wrong of [{ ...content, sha256: "not-a-digest" }, { ...content, encoding: "gzip" }, { ...content, bytes: SKILL_LIMITS.fileBytes + 1 }]) {
-    const { service: other } = serving(() => wrong);
-    await assert.rejects(other.invoke(agent, reference(skillCatalogActions.readResource), { ref, path: content.path }), badOutput);
+    const { service: other, settled } = serving(() => wrong);
+    assert.deepEqual(await other.invoke(agent, reference(skillCatalogActions.readResource), { ref, path: content.path }), wrong);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   }
   // The catalog's answer is the Skills service's own and not closed (W1-b): the service builds each entry from the declared fields and writes no body.
-  const { service: offAsUnavailable } = serving(() => ({ skills: [{ ...entry, state: "off", availability: { available: false, reason: "off" } }] }));
-  await assert.rejects(offAsUnavailable.invoke(person, reference(skillCatalogActions.list), {}), badOutput);
-  const { service: validScenes } = serving(() => ({ skills: [entry], scenes: [{ scene: "coding", name: "Coding", scope: "home" }, { scene: "field-notes", name: "Field Notes", scope: "project" }] }));
+  const { service: offAsUnavailable, settled: offSettled } = serving(() => ({ skills: [{ ...entry, state: "off", availability: { available: false, reason: "off" } }] }));
+  await offAsUnavailable.invoke(person, reference(skillCatalogActions.list), {});
+  assert.ok((offSettled.at(-1)?.output_mismatch?.length ?? 0) > 0);
+  const { service: validScenes, settled: validSettled } = serving(() => ({ skills: [entry], scenes: [{ scene: "coding", name: "Coding", scope: "home" }, { scene: "field-notes", name: "Field Notes", scope: "project" }] }));
   await validScenes.invoke(person, reference(skillCatalogActions.list), {});
+  assert.equal(validSettled.at(-1)?.output_mismatch, undefined);
   for (const invalidScene of ["assistant", "both", "common", "agent", "Bad Scene"]) {
-    const { service: badScenes } = serving(() => ({ skills: [entry], scenes: [{ scene: invalidScene, name: "Bad" }] }));
-    await assert.rejects(badScenes.invoke(person, reference(skillCatalogActions.list), {}), badOutput, invalidScene);
+    const { service: badScenes, settled: badSettled } = serving(() => ({ skills: [entry], scenes: [{ scene: invalidScene, name: "Bad" }] }));
+    await badScenes.invoke(person, reference(skillCatalogActions.list), {});
+    assert.ok((badSettled.at(-1)?.output_mismatch?.length ?? 0) > 0, invalidScene);
   }
 });
 

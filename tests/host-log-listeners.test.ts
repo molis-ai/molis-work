@@ -132,7 +132,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const prompts = homeAgentDefinitions(home);
   const [owner, prompt] = prompts.registrations().flatMap(entry => entry.prompts.map(one => [entry.owner_id, one] as const)).find(([, one]) => one.kind === "instruction")!;
-  const db = new DatabaseSync(homeSqlitePath(home, "agent-definitions"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   db.exec("DROP TABLE prompt_uses"); db.close();
   const given = await captured(() => prompts.instructionForDeclaration(owner, prompt, "fixture"));
   assert.equal(given.value.body, prompt.body);

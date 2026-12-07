@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
 import { manifestAdvisories, parsePluginPackageManifest, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UI_FILE_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 
@@ -53,7 +52,7 @@ export async function packageFileReader(directory: string): Promise<(name: strin
 
 /** A declared language's file, or `null` when it is not there: the rules in `locale-packs.ts` say what that means. A link or anything else that is no plain file is still refused. */
 export async function readLocaleFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>>, name: string): Promise<Buffer | null> {
-  return readFileOrNull(read, name, UI_FILE_LIMITS.locale);
+  return readFileOrNull(read, name);
 }
 
 /** An optional file, or `null` when it is not there; a link or anything else that is no plain file is still refused. */

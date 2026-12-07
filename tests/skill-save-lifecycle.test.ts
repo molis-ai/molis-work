@@ -32,7 +32,7 @@ type HomeRuntime = Awaited<ReturnType<typeof serveHomeRuntime>>;
  * The personal Skill pack's row in the Home's one install table. A Home-scoped Skill pack is installed once, as that row, and is part of
  * every project; the Home's plugin host has no installation of it.
  */
-const personalPack = (f: HomeRuntime) => existsSync(join(f.home, "plugin-runtime", "plugin-runtime.db"))
+const personalPack = (f: HomeRuntime) => existsSync(join(f.home, "home", "home.db"))
   ? runtimeStore(f.home, db => new SqlitePluginRuntimeRepository(db).list()
     .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home && record.state !== "uninstalled"))
   : undefined;
@@ -110,7 +110,7 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
     }
     const next = { scope, ...(skillId ? { skill_id: skillId } : {}), fields: { ...fields, body: "# 这次要保存的新做法" }, lineage };
     const alter = (sql: string) => {
-      const db = openSqliteConnection(homeSqlitePath(f.home, "agent-definitions"), { fileMustExist: true });
+      const db = openSqliteConnection(homeSqlitePath(f.home, "home"), { fileMustExist: true });
       try { db.exec(sql); } finally { db.close(); }
     };
     alter(`CREATE TRIGGER qea_lineage_insert BEFORE INSERT ON skill_lineage BEGIN SELECT RAISE(ABORT, 'fixture source record refused'); END;

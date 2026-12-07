@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKBENCH_TEXT_OWNER, inspectLocaleSet, matchLocale, parseLocalePack as parsePack, parseStrictJson, platformTextOwner, pluginTextOwner, type LocalePackOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // `parseLocalePack` and `inspectLocaleSet`: FSS-46 for the language file, FSS-47's refusal of the old plural, FSS-51 and FSS-70 (specs/font-and-skin-system/spec.md §11).
@@ -28,19 +28,17 @@ test("FSS-46: a language file reads, with its optional fields", () => {
   assert.deepEqual(result.value.messages["notes.main.saved"], { plural_arg: "count", forms: { one: "{count} note", other: "{count} notes" } });
 });
 
-test("FSS-46: unknown fields, a wrong format_version, a bad tag and an oversized file are refused, with the file, the path and the next step", () => {
+test("FSS-46: a bad tag, wrong types and missing fields are refused while unknown fields, format_version and large packs are accepted (decision 70)", () => {
   const options = { file: "locales/en.json" };
-  const unknown = refused(parseLocalePack(file({ css: "body {}" }), options), "ui.file_unknown_field", "$.css");
-  assert.equal(unknown?.file, "locales/en.json");
-  assert.equal(unknown?.line, 1);
-  refused(parseLocalePack(file({ format_version: 2 })), "ui.file_format_version", "$.format_version");
+  assert.ok(parseLocalePack(file({ css: "body {}" }), options).ok);
+  assert.ok(parseLocalePack(file({ format_version: 2 })).ok);
   for (const locale of ["EN", "zh_CN", "../en", ""]) refused(parseLocalePack(file({ locale })), "ui.locale_tag", "$.locale");
   refused(parseLocalePack(file({ direction: "up" })), "ui.locale_direction");
   refused(parseLocalePack(file({ revision: 0 })), "ui.locale_revision");
   refused(parseLocalePack(file({ messages: [] })), "ui.file_wrong_type", "$.messages");
   refused(parseLocalePack(JSON.stringify({ format_version: 1, owner: OWNER, locale: "en" })), "ui.file_missing_field");
   refused(parseLocalePack("[]"), "ui.file_wrong_type", "$");
-  refused(parseLocalePack(`${file()}${" ".repeat(UI_FILE_LIMITS.locale)}`), "ui.file_too_large");
+  assert.ok(parseLocalePack(`${file()}${" ".repeat(1_200_000)}`).ok);
   assert.ok(parseLocalePack(file()).ok);
 });
 
@@ -58,14 +56,14 @@ test("FSS-47: {n|a|b} is refused by the language file, and so is a placeholder t
   refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "count", forms: { other: "{n|a|b}" } } })), "ui.locale_old_plural");
   refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "数", forms: { other: "x" } } })), "ui.locale_placeholder");
   refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { one: "x" } } })), "ui.file_missing_field");
-  refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x", some: "y" } } })), "ui.file_unknown_field");
-  refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x" }, extra: 1 } })), "ui.file_unknown_field");
+  assert.ok(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x", some: "y" } } })).ok);
+  assert.ok(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: "x" }, extra: 1 } })).ok);
 });
 
 test("W1-c2: whose file it is comes from the caller: another owner's file, and a file naming its own prefix, are refused", () => {
   refused(parseLocalePack(file({ owner: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6" })), "ui.locale_owner", "$.owner");
-  // The prefix is the Manifest's alone (`ui.locales.text_prefix`): a language file that repeats one is not in the format.
-  refused(parseLocalePack(file({ text_prefix: "notes" })), "ui.file_unknown_field", "$.text_prefix");
+  // The prefix is the Manifest's alone (`ui.locales.text_prefix`): an extra text_prefix key is ignored and cannot authorize foreign keys.
+  assert.ok(parseLocalePack(file({ text_prefix: "notes" })).ok);
   refused(parseLocalePack(file({ text_prefix: "todo" }, { "todo.a": "x" })), "ui.locale_key_owner");
   // A caller without type checks (plain JS) that leaves the owner out is told what to pass, not handed a property of undefined.
   const missing = /parseLocalePack options\.owner needs a TextOwner[\s\S]*pluginTextOwner\(manifest\)/u;
@@ -109,7 +107,7 @@ test("FSS-70: only a content pack may hold them: don't, <file> and R&D are ordin
   refused(parseLocalePack(source), "ui.locale_markup");
   // What else the file is held to does not change for it.
   refused(parseLocalePack(file({}, { "notes.a": "{n|a|b}" }), { contentPack: true }), "ui.locale_old_plural");
-  refused(parseLocalePack(file({ css: "x" }), { contentPack: true }), "ui.file_unknown_field");
+  assert.ok(parseLocalePack(file({ css: "x" }), { contentPack: true }).ok);
 });
 
 const pack = (locale: string, messages: UiLocalePack["messages"], owner = OWNER): UiLocalePack => ({ format_version: UI_FORMAT_VERSIONS.locale, owner, locale, messages });

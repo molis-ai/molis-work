@@ -93,7 +93,7 @@ export interface PptActionPorts extends PptStores {
   /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
   listPages?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
   readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
-  promote?(id: string): ReturnType<typeof promotePpt>;
+  promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promotePpt>;
 }
 const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
 /**
@@ -128,7 +128,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw pptErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id);
+    return ports.promote(id, caller);
   };
   const changedWrite = notifyingWrite(ports);
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };

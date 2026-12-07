@@ -44,18 +44,6 @@ export interface PluginDatabase extends PluginDatabaseReader {
   };
   /** Wait for current action authority, then run one synchronous transaction. Async bodies are rejected and rolled back. */
   transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T): Promise<T>;
-  /**
-   * Pin from one declared Home root row in the current project. The Host waits for the original authority and takes a structured
-   * clone of the synchronous body's data before committing. An uncloneable result rolls the transaction back.
-   */
-  transactionProjectRow?<T>(id: string, write: (transaction: PluginProjectRowTransaction) => T): Promise<T>;
-}
-
-/** The bound row in a Home library that participates in `artifacts.join`. Both capabilities expire when the synchronous body ends. */
-export interface PluginProjectRowTransaction {
-  read(): PluginSqlRow | null;
-  /** Record the newly joined artifact and increment the row revision if it is still `expectedVersion`. `changes` contains only declared extra columns. */
-  compareAndSet(expectedVersion: number, changes: Readonly<PluginSqlRow>): boolean;
 }
 
 /**
@@ -138,12 +126,10 @@ export interface PluginJournalWriter extends PluginJournalReader {
 /**
  * A plugin's own tables: the version recorded for them and the statements that create them. The library holding them is named by the
  * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an action argument or an installed script. Declared in the
- * Manifest (`databases.partition` for a library in each partition, or `databases.home` for a library in the Home), like any plugin's:
- * the Host starts no plugin with a library the Home's store registry does not hold as that plugin's own, at this baseline.
+ * Manifest (`databases.partition` for a library in each partition).
  *
- * `schema` is the one current baseline, made idempotently (`CREATE TABLE IF NOT EXISTS`). There are no upgrade steps (decision 70): a
- * library whose recorded version or shape differs from the declaration is refused and stops only this plugin. A plugin whose tables
- * change in a way its existing library cannot take is a new plugin, with a new UUID and a library of its own.
+ * `schema` is the one current baseline, made idempotently (`CREATE TABLE IF NOT EXISTS`). There are no upgrade steps (decision 70).
+ * A plugin whose tables change in a way its existing library cannot take is a new plugin, with a new UUID and a library of its own.
  */
 export interface PluginDatabaseDeclaration {
   readonly version: number;
@@ -152,27 +138,8 @@ export interface PluginDatabaseDeclaration {
   readonly write_permission: string;
 }
 
-/**
- * The one table of a plugin's own library whose rows record the 成果 version pinned from them (`services.database.transactionProjectRow` with
- * `services.artifacts.join`): the row and the version commit together or not at all. The plugin names only its own table and columns; the
- * Host joins the plugin's library and the partition's main database in one transaction itself, on the same volume, and no author chooses a path
- * or attaches a library (specs/unified-partition-plugins §7.3). The table has a single-column text key (`id_column`); `version_column` is
- * the row's revision, raised by one with each pin; `write_columns` are the only other columns a pin may change.
- */
-export interface PluginPinnedRowsDeclaration {
-  readonly table: string;
-  readonly id_column: string;
-  readonly version_column: string;
-  readonly artifact_id_column: string;
-  readonly artifact_version_column: string;
-  readonly write_columns: readonly string[];
-  /** A text column that, while set, says a publication is still under way: such a row is not pinned again until it is cleared. */
-  readonly pending_column?: string;
-}
-
-/** A plugin's own library in each partition (`databases.partition`): a library declaration, and the table its pins are recorded on, if any. */
+/** A plugin's own library in each partition (`databases.partition`). */
 export interface PartitionPluginDatabaseDeclaration extends PluginDatabaseDeclaration {
-  readonly pinned_rows?: PluginPinnedRowsDeclaration;
   /**
    * What a project's deletion confirmation says goes with this library, and where its step runs among the others. The platform removes
    * the whole file; omitted, the confirmation names the plugin.
@@ -188,23 +155,16 @@ export interface PluginPartitionDeletionDeclaration {
   readonly order?: number;
 }
 
-/** The library a Home-level instance is given (`services.database`): one file in the Home, `<home>/libraries/<plugin_uuid>.db`. */
-export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
-
 /**
- * The plugin's own tables, one declaration per scope:
- * - `home`: a library in the Home (`services.database`), `<home>/libraries/<plugin_uuid>.db`.
- * - `partition`: a library of the plugin's own in every partition it is enabled in (`services.database`),
- *   `<partition root>/libraries/<plugin_uuid>.db` (S-partition-isolation). Mutually exclusive with `home`.
+ * The plugin's own tables: a library of the plugin's own in every partition it is enabled in (`databases.partition`),
+ * `<partition root>/libraries/<plugin_uuid>.db` (S-partition-isolation).
  */
 export interface PluginManifestDatabases {
-  readonly home?: HomePluginDatabaseDeclaration;
   /**
    * A library of the plugin's own in every partition it is enabled in, the personal space as well as each project
    * (specs/unified-partition-plugins §5, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to the (plugin, partition) instance as
    * `services.database`. Each instance reaches only its own partition's file (S-partition-isolation), which the Host derives from the call's
-   * trusted partition, never from an input; deleting a partition deletes the file. A plugin that declares it
-   * does not also declare `home`, and records its pins on `pinned_rows`.
+   * trusted partition, never from an input; deleting a partition deletes the file.
    */
   readonly partition?: PartitionPluginDatabaseDeclaration;
 }

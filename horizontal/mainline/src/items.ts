@@ -365,8 +365,8 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
   if (source?.parts.next) {
     try {
       const answer = (await client.invoke(reader, source.parts.next, { subjects: [item.source] }) as WorkItemNextResult).items.find(entry => subjectKey(entry.subject) === subjectKey(item.source!));
-      // A start that names another provider's action is not the source's own: it is left out, never run.
-      if (answer?.next && answer.next.start && answer.next.start.action.provider_id !== source.provider_id) {
+      // A start that names another provider's action (or omits provider_id) is not the source's own: it is left out, never run.
+      if (answer?.next && answer.next.start && answer.next.start.action?.provider_id !== source.provider_id) {
         throw mainlineErrors.owner_answer_invalid("下一步只能开始来源自己的动作", undefined, {
           key: "workbench.mainline.error.next-owner-only",
         });

@@ -2083,7 +2083,8 @@ test("RAC-342: in the real assembly a second goals.*@v stands beside Goals under
       [GOALS_PLUGIN_ID, REPLACEMENT].sort(), "the project's directory shows both of its providers, in provider-id order, and not another project's");
     await assert.rejects(host.actionClient(project).invoke(caller, { capability_id: read.capability_id, version: read.version }, {}), { code: "actions.provider_ambiguous" }, "an unnamed call picks no one");
     assert.deepEqual(ran, [], "the ambiguous call ran no handler");
-    await assert.rejects(host.actionClient(project).invoke(caller, { capability_id: read.capability_id, version: read.version, provider_id: GOALS_PLUGIN_ID }, {}), { code: "actions.output_invalid" });
+    // Which provider's handler ran is the answer; query outputs are handed over as-is (decision 70).
+    assert.deepEqual(await host.actionClient(project).invoke(caller, { capability_id: read.capability_id, version: read.version, provider_id: GOALS_PLUGIN_ID }, {}), {});
     assert.deepEqual(ran, [GOALS_PLUGIN_ID], "a call naming its provider runs that provider's handler only");
   } finally { await host.close(); }
 });

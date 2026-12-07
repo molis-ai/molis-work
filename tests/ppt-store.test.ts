@@ -14,7 +14,6 @@ import { openPptStore as openPptSyncStore } from "./fixtures/plugin-sync-stores.
 // W5-01-PPT-STORE-01: the unique declaration is the library in each partition (U2), and the narrow SQL port reads and writes through one store.
 test("W5-01-PPT-STORE-01: one PPT declaration and one SQL port under the partition's library", async t => {
   assert.equal(pptManifest.databases?.partition, PPT_DATABASE);
-  assert.equal(pptManifest.databases?.home, undefined);
   const home = await mkdtemp(join(tmpdir(), "ppt-store-"));
   const store = openPptStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });

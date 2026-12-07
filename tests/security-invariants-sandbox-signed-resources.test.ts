@@ -224,10 +224,9 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }], "the same UUID still reads its own library");
   const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
-  // Nor does a package get a library in the Home: its preview refuses a `databases.home` declaration, so one never installs to run nowhere
-  // (user 2026-11-29).
-  const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { manifest.databases = { home: { ...manifest.databases!.partition! } }; });
-  await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
+  // Nor does a package get a library in the Home (`SLIM-05` deleted `databases.home`): raw manifests declaring `databases.home` are refused.
+  const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { (manifest as unknown as Record<string, unknown>).databases = { home: { ...manifest.databases!.partition! } }; });
+  await assert.rejects(r.install(homeLibrary), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.manifest_invalid"].includes(error.code ?? ""));
   assert.equal(existsSync(libraryUnder(r.h.home, idFor("homelib"))), false, "a refused Home library leaves no file");
   // DDL that reaches outside its own file is refused at preview, before any record of the package exists: the preview's Manifest parse
   // reads the DDL, so the package never gets as far as a library.

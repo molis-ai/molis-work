@@ -10,9 +10,9 @@ import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openBaselineHomeSqlite, withHomeDatabase, type openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, withHomeDatabase, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
+import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import { AssistantObservedStates } from "./assistant-observed-states.js";
@@ -23,59 +23,13 @@ import { eachListener } from "../host-log.js";
 import { attentionChanged } from "../attention-changes.js";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
-type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
-export const ASSISTANT_STORE_NAME = "assistant";
+export const ASSISTANT_STORE_NAME = "home";
 
-/**
- * The Assistant's own facts: its works, the rounds the person started in them, and each Send's outcome. Conversation
- * content and run state stay in the Prologue session; business results stay with their owners. One current schema
- * (repository-anti-corruption §4.1), the relations the Assistant keeps in the context ledger included.
- * The current executor is `{ kind: "plugin", plugin_id, ... }`; other stored versions are refused, never translated on read.
- */
-export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE assistant_works (
-  work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL
-);
-CREATE INDEX assistant_works_by_actor ON assistant_works(actor_id, archived, updated_at);
-CREATE TABLE assistant_rounds (
-  work_id TEXT NOT NULL, run_id TEXT NOT NULL, position INTEGER NOT NULL, body TEXT NOT NULL,
-  PRIMARY KEY(work_id, run_id)
-);
-CREATE TABLE assistant_cards (
-  card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
-);
-CREATE INDEX assistant_cards_by_work ON assistant_cards(work_id, created_at);
-CREATE TABLE assistant_settings (
-  actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(actor_id, key)
-);
-CREATE TABLE assistant_notices (
-  notice_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT, kind TEXT NOT NULL, state TEXT NOT NULL,
-  dedupe TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(actor_id, dedupe)
-);
-CREATE INDEX assistant_notices_open ON assistant_notices(actor_id, state, created_at);
-CREATE TABLE assistant_followups (
-  followup_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
-);
-CREATE TABLE assistant_undos (
-  undo_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
-);
-CREATE TABLE assistant_usage (
-  run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cached INTEGER NOT NULL
-);
-CREATE INDEX assistant_usage_by_day ON assistant_usage(actor_id, ended_at);
-CREATE TABLE assistant_unsettled (
-  change_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL
-);
-CREATE TABLE assistant_observed (
-  actor_id TEXT NOT NULL, work_id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(actor_id, work_id)
-);
-CREATE TABLE assistant_requests (
-  actor_id TEXT NOT NULL, request_id TEXT NOT NULL, work_id TEXT, state TEXT NOT NULL, result TEXT, created_at TEXT NOT NULL,
-  PRIMARY KEY(actor_id, request_id)
-);
-${CONTEXT_LEDGER_SCHEMA}` };
+import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-table-schemas.js";
+
+export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
@@ -551,7 +505,7 @@ export function assistantStoreFor(home: string): SharedAssistantStore {
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= new AssistantStore(openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE), undefined, () => activePermissionService(home));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home)));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

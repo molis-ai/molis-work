@@ -8761,7 +8761,6 @@
     "common.error.outcome-unknown": "暂时不确定这次操作有没有完成，请先刷新核对，系统不会自动重做。",
     "common.error.method-not-allowed": "这个入口不支持当前的请求方式。",
     "common.error.endpoint-not-found": "找不到对应的功能入口，刷新页面后再试一次。",
-    "common.error.stream-overflow": "返回的进度信息超过上限，已停止接收。",
     "common.error.service-stopping": "工作台正在关闭，稍后再重新连接。",
     "common.error.browser-no-page": "侧栏浏览器还没有打开页面。",
     "common.error.browser-file-too-large": "选择的文件超过了 64 MB 上限，精简后再试一次。",

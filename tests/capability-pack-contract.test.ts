@@ -27,12 +27,13 @@ const reference = (definition: ActionDefinition) => ({ capability_id: definition
 
 /** One provider answering every definition with `answer`, and the calls that reached it. */
 function serving(definitions: ActionDefinition[], answer: () => unknown) {
-  const service = new ActionService();
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   const calls: unknown[] = [];
   service.registerProvider({ provider: { provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记", kind: "system" }, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: definition.version,
       handle: (_caller: ActionCallContext, input: unknown) => { calls.push(input); return answer(); } })) });
-  return { service, calls };
+  return { service, calls, settled };
 }
 
 const ref: SkillSelection = {
@@ -91,7 +92,7 @@ test("CPK-12: a reporter is one query found by its two types: the person's at le
 test("XD-01 CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, each kind with its own fields", async () => {
   const reporter = defineKitReportAction("notes.kit.report", 1, "笔记的能力包条目", ["notes:read"]);
   let answer: unknown = { entries };
-  const { service, calls } = serving([reporter], () => answer);
+  const { service, calls, settled } = serving([reporter], () => answer);
   assert.deepEqual(await service.invoke(person, reference(reporter), {}), { entries });
   answer = { entries: [], packs: [{ source: PACK_SOURCE, description: "", status: "uninstalled" }] };
   await service.invoke(person, reference(reporter), {});
@@ -120,12 +121,15 @@ test("XD-01 CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, e
   ];
   for (const [what, entry] of refused) {
     answer = { entries: [entry] };
-    await assert.rejects(service.invoke(person, reference(reporter), {}), code("actions.output_invalid"), `accepted ${what}`);
+    assert.deepEqual(await service.invoke(person, reference(reporter), {}), answer);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `expected output_mismatch for ${what}`);
   }
   answer = { entries: Array.from({ length: 2001 }, (_, n) => ({ ...prompt, entry_id: `p-${n}`, where: n ? [] : Array.from({ length: 21 }, (_, i) => String(i)) })) };
   assert.deepEqual(await service.invoke(person, reference(reporter), {}), answer);
+  assert.equal(settled.at(-1)?.output_mismatch, undefined);
   answer = { entries: [], packs: [{ source: PACK_SOURCE, description: "", status: "paused" }] };
-  await assert.rejects(service.invoke(person, reference(reporter), {}), code("actions.output_invalid"), "accepted a pack status nobody defined");
+  assert.deepEqual(await service.invoke(person, reference(reporter), {}), answer);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, "expected output_mismatch for a pack status nobody defined");
 });
 
 test("CPK-09: kit.catalog.list is the person's alone, reads only, and gathers concurrently", async () => {
@@ -155,7 +159,7 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
   const pack: KitPack = { pack_id: "plugin:inst-1", kind: "plugin", name: "笔记", description: "", source: gathered.source as KitPack["source"], state: { kind: "active" },
     roles: [{ role: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c/writer", prompts: [gathered.key] }], skills: [], mcp: [], tools: [], export: { package: false, prompt_overrides: true, references: true } };
   let answer: unknown;
-  const { service } = serving([list], () => answer);
+  const { service, settled } = serving([list], () => answer);
   const states = [{ kind: "uninstalled" }, { kind: "disabled" }, { kind: "unknown", issues: [0] }, { kind: "attention", items: [{ entry: gathered.key, reason: "connection_missing" }] }, { kind: "active" }];
   for (const state of states) {
     answer = { packs: [{ ...pack, state }], entries: [gathered], issues: [{ provider_id: "2842c721-7008-4965-be0d-c046d600aea7", title: "邮件", message: "超时" }] };
@@ -173,13 +177,15 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
   ];
   for (const [what, bad] of refused) {
     answer = { packs: [bad], entries: [gathered], issues: [] };
-    await assert.rejects(service.invoke(person, reference(list), {}), code("actions.output_invalid"), `accepted ${what}`);
+    assert.deepEqual(await service.invoke(person, reference(list), {}), answer);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `expected output_mismatch for ${what}`);
   }
   // A gathered entry carries its stamp: no key, source, reporter or pack, and it is out of contract.
   for (const key of ["key", "source", "reporter", "pack"]) {
     const { [key]: _dropped, ...unstamped } = gathered as Json;
     answer = { packs: [], entries: [unstamped], issues: [] };
-    await assert.rejects(service.invoke(person, reference(list), {}), code("actions.output_invalid"), `accepted an entry without ${key}`);
+    assert.deepEqual(await service.invoke(person, reference(list), {}), answer);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `expected output_mismatch for an entry without ${key}`);
   }
 });
 

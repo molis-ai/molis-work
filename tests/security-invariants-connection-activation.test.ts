@@ -34,7 +34,7 @@ function oauth(serviceId: string, context: Record<string, string>, connectionId 
 function snapshot(home: string, id: string) {
   const connection = withConnectorConnections(home, store => ({ row: store.require(id), origin: store.targetOrigin(id),
     binding: store.binding(pluginSlotScope("tenant-activation"), "be15d07c-406a-4ccf-b13d-9a9a8aea97cc", "account")?.connection_id ?? null }));
-  const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   let protocol;
   try { protocol = new ConnectorProtocolStore(db).get(id); } finally { db.close(); }
   const secrets = runWithMolisWorkHome(home, () => {

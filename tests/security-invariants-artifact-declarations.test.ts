@@ -8,7 +8,7 @@ import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/mo
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
-import { createPluginRuntimeReleaseArtifact, pluginManifestDigest, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -36,8 +36,8 @@ function plugin(id: string, build: string, types: string[], kinds: string[] = []
       ...kinds.length ? { links: kinds.map(kind => ({ kind, role: "output" as const })) } : {} } },
   async start() { return { kind: "app", views: [], actions: previews.map(preview => ({ ...preview, async handle() { return { media_type: "text/plain", text: "" }; } })) }; } } as PluginDefinition;
 }
-/** The entry a project's start list gives: the definition, and the release row that keeps its Manifest on disk. */
-const entry = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+/** The entry a project's start list gives: the definition (its Manifest is persisted in `plugin_runtime_installs.manifest_json`). */
+const entry = (definition: PluginDefinition) => ({ definition });
 
 /** A project of a Home with the real platform, and version stores that ask it before they write. */
 function project(t: TestContext, home: string, existing?: { file: string; projectId: string }) {
@@ -153,10 +153,6 @@ for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore c
   let starts = 0;
   const start = definition.start;
   definition.start = async context => { starts += 1; return start(context); };
-  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(r.p.store.db));
-  releases.save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}"));
-  // Another release declares the forbidden type; the target still has v1, so v2 must not authorize it.
-  releases.save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note", "example.secret"]).manifest, "export {}"));
   const install = r.p.install(definition).install;
   if (disabled) { await r.p.runtime.start(install.install_id); await r.p.runtime.stop(install.install_id); }
   const startsBeforeRestore = starts;
@@ -195,18 +191,19 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
 
 test("RAC-416-R2 S-81 production restore refuses a missing exact release and an unreadable installation table without writes", async t => {
   const r = await restoreTarget(t), definition = plugin(PRODUCER, "1.0.0", ["example.note"]);
-  r.p.install(definition); // A real persisted install with no corresponding captured release.
-  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(r.p.store.db)).save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note"]).manifest, "export {}"));
+  const install = r.p.install(definition).install;
+  // Simulate a persisted install whose stored manifest_json was wiped (unreadable declaration).
+  installDatabaseFor(r.p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(install.install_id);
   const before = r.state(), asset = r.asset(PRODUCER, "example.note", "unreadable-release");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), { ...undeclared, message: /Manifest|查不到/ });
   assert.deepEqual(r.state(), before);
-  // Break and restore the real install table (the Home's, batch 109) in the isolated test Home; the restore's new connection must observe the refusal.
-  installDatabaseFor(r.p.store.db).exec("ALTER TABLE plugin_runtime_installs RENAME TO unavailable_test_installs");
+  // Corrupt a row in the Home's install table; the restore's new connection must observe the refusal without writing.
+  installDatabaseFor(r.p.store.db).prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-install", "{not-json");
   try {
     await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "unreadable-installs")] }, r.home),
       { ...undeclared, message: /查不到/ });
     assert.deepEqual(r.state(), before);
-  } finally { installDatabaseFor(r.p.store.db).exec("ALTER TABLE unavailable_test_installs RENAME TO plugin_runtime_installs"); }
+  } finally { installDatabaseFor(r.p.store.db).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-install"); }
 });
 
 test("RAC-417-R1 S-82 a missing catalog project's library does not make ownership uncertain: the Home's install table answers, and the last cleanup releases the rule", async t => {
@@ -418,7 +415,6 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   pa.supervisor.revoke(PRODUCER);
   // A second owner of the name, put into B by a Runtime that was not asked (a record from before the rule, or a hand-made one).
   const y = plugin(OTHER, "1.0.0", ["example.note"]);
-  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(pb.store.db)).save(createPluginRuntimeReleaseArtifact(y.manifest, "export {}"));
   new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: y, deployment: "local", grants: [] });
   const state = await pa.supervisor.enable(PRODUCER);
   assert.equal(state.status, "failed", "the enable is refused");
@@ -428,7 +424,8 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
   const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: z, deployment: "local", grants: [] });
+  const zInstall = new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: z, deployment: "local", grants: [] }).install;
+  installDatabaseFor(pb.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(zInstall.install_id);
   assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 221c15dc-3acb-43a4-991e-a4a17e83a154 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });
@@ -468,6 +465,7 @@ test("RAC-417 S-82 development installations start again after a restart over th
 test("RAC-417 S-82 a development installation stands in only by the content its record is at", { timeout: 180_000 }, async t => {
   const home = bareHome(t), p = project(t, home);
   await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
+  installDatabaseFor(p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE json_extract(record_json, '$.plugin_id') = ?").run(PRODUCER);
   const owners = (version: string) => declarationOwnersFor(home, { db: installDatabaseFor(p.store.db), scope: { kind: "project", project_id: p.projectId } },
     id => id === PRODUCER ? plugin(PRODUCER, version, ["example.note"]).manifest : undefined)(plugin(OTHER, "1.0.0", ["example.other"]).manifest);
   assert.deepEqual(owners("1.0.0").filter(owner => owner.plugin_id === PRODUCER).map(owner => owner.plugin_id), [PRODUCER], "the running Manifest of the record's content holds its names");
@@ -477,6 +475,7 @@ test("RAC-417 S-82 a development installation stands in only by the content its 
 test("RAC-417 S-82 a development installation in another project that cannot be read still refuses, never passes", { timeout: 180_000 }, async t => {
   const { pa, pb } = await twoProjects(t);
   await pb.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
+  installDatabaseFor(pb.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE json_extract(record_json, '$.plugin_id') = ?").run(PRODUCER);
   assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.other"])), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "only the project that runs it can say what it declares");
 });
 

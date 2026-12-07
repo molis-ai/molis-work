@@ -24,8 +24,15 @@ test("ISSUE-01 a plugin ledger this version cannot read shows the card in the pe
     prepareHome: async home => {
       const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
       try { catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "issues", actor_id: "browser-test" }); } finally { catalog.close(); }
-      ledger = join(home, "plugin-runtime", "plugin-runtime.db"); mkdirSync(dirname(ledger), { recursive: true });
-      const db = new DatabaseSync(ledger); db.exec("PRAGMA user_version=9"); db.close();
+      const { personalStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+      ledger = join(home, "home", "home.db"); mkdirSync(dirname(ledger), { recursive: true });
+      const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+      const db = new DatabaseSync(ledger);
+      try {
+        db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      } finally { db.close(); }
+      releaseHeldHomeSqlite(home);
     },
   });
   if (!browser) return;

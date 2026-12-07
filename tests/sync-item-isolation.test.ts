@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
-import {createSqliteReplica,initializeReplica,replicaSchemaSql,queueReplicaChange,ensureStorageSpace,personalStorageSpace,openBaselineHomeSqlite} from '@molis-ai/molis-work-storage';
+import {bindDatabaseSpace,createSqliteReplica,initializeReplica,replicaSchemaSql,queueReplicaChange,ensureStorageSpace,personalStorageSpace,openBaselineHomeSqlite} from '@molis-ai/molis-work-storage';
 import {ActionError} from '@molis-ai/molis-work-plugin-sdk';
 import type {SyncEvent,SyncMutation} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
@@ -54,10 +54,16 @@ test('PCSYNC-14 a newer head retires a deferred download rather than reviving st
  assert.equal(f.client.status().collections[0]!.failures.length,1);f.events.push({operationId:'a:2',key:'broken',base:1,revision:2,value:'current'});f.setUnavailable(false);await f.client.run();
  assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken')?.value,'current');assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.replica.next(),null);
 });
-test('PCSYNC-12 deferred-replay schema refuses a newer v3 sync library intact',t=>{
+test('PCSYNC-12 SLIM-05: PersonalSync opens a higher user_version sync library idempotently and refuses foreign space (C-11) intact',t=>{
  const home=mkdtempSync(join(tmpdir(),'molis-sync-v3-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
- const db=openBaselineHomeSqlite(home,'sync',{version:3,schema:SYNC_STORE_BASELINE.schema});db.close();const file=join(home,'sync','sync.db'),before=readFileSync(file);
- assert.throws(()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){throw new Error('Must not authenticate');}},fetch:async()=>{throw new Error('Must not connect');}}),{code:'storage.schema_version_mismatch'});assert.deepEqual(readFileSync(file),before);
+ const db=openBaselineHomeSqlite(home,'sync',{version:3,schema:SYNC_STORE_BASELINE.schema});db.close();
+ const ok=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){throw new Error('Must not authenticate');}},fetch:async()=>{throw new Error('Must not connect');}});
+ ok.close();
+ const file=join(home,'sync','sync.db');
+ const fsSync=new DatabaseSync(file);fsSync.exec("DELETE FROM molis_storage_space");bindDatabaseSpace(fsSync,personalStorageSpace('https://auth.example.test','work','bob'));fsSync.exec("PRAGMA wal_checkpoint(TRUNCATE)");fsSync.close();
+ const before=readFileSync(file);
+ assert.throws(()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',registrations:[],authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){throw new Error('Must not authenticate');}},fetch:async()=>{throw new Error('Must not connect');}}),/SPACE_OWNERSHIP_MISMATCH/u);
+ assert.deepEqual(readFileSync(file),before);
 });
 
 

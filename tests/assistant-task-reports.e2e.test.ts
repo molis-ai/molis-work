@@ -68,7 +68,7 @@ test("RRC-01 RRC-02 WRB-01 WRB-02 WRB-04: two generations ending together in a p
   assert.match(otherReport.rounds[0]!.turns?.find(turn => turn.kind === "user")?.text ?? "", /^（Molis 转告）后台任务「城市夜景」已经办完/u, "its own round, told as one always was");
 
   // Each task told once, by its own notice (kept by the task's key; the page's list hides those of the conversation in front).
-  const kept = new DatabaseSync(join(homeDirectory, "assistant", "assistant.db"), { readOnly: true });
+  const kept = new DatabaseSync(join(homeDirectory, "home", "home.db"), { readOnly: true });
   try {
     const told = kept.prepare("SELECT work_id FROM assistant_notices WHERE dedupe LIKE 'task-report-%' ORDER BY work_id").all().map(row => String(row.work_id));
     assert.deepEqual(told, [main, main, otherMain].sort());

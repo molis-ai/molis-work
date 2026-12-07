@@ -138,22 +138,16 @@ export function uninstallRefusal(current: PluginInstanceRecord, options: { retai
  */
 export type DeclarationOwners = (manifest: PluginManifest, installId?: string) => readonly DeclarationOwner[];
 
-/** The old edition is checked before its record is saved and again while it is starting. */
-export interface PresentationRestoration {
-  beforeCommit(): void;
-  assertRestored(): void;
-}
-
-/** The Host's complete, scope-local action declarations. It can recognize its own exact failed-switch restoration. */
-export type PresentationAdmission = (manifest: PluginManifest, rollback: boolean) => PresentationRestoration | undefined;
+/** The Host's complete, scope-local action declarations for admission of presentation declarations. */
+export type PresentationAdmission = (manifest: PluginManifest) => void;
 
 export function assertPresentationAdmitted(manifest: PluginManifest, admit: PresentationAdmission | undefined,
-  { retained, rollback = false }: { retained?: PluginInstanceRecord | null; rollback?: boolean } = {}): PresentationRestoration | undefined {
+  { retained }: { retained?: PluginInstanceRecord | null } = {}): void {
   if (manifest.presentation === undefined) return;
   if (!admit) throw pluginErrors.declaration_invalid("这个宿主核对不了完整的呈现动作目录");
   if (retained && retained.state !== "uninstalled" && retained.plugin_id === manifest.plugin_uuid
     && retained.manifest_digest === pluginManifestDigest(manifest)) return;
-  return admit(manifest, rollback);
+  admit(manifest);
 }
 
 /** A start is an enable, so it rechecks the artifact names it will serve (S-82); a recovery passes no owners and keeps what it held. */
@@ -267,10 +261,8 @@ export function assertInstalledDatabasesUnchanged(current: PluginInstanceRecord,
   if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
     throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
   }
-  for (const scope of ["home", "partition"] as const) {
-    const old = previous.databases?.[scope], next = target.databases?.[scope];
-    if (old && !(next && sameDatabase(old, next))) {
-      throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");
-    }
+  const old = previous.databases?.partition, next = target.databases?.partition;
+  if (old && !(next && sameDatabase(old, next))) {
+    throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");
   }
 }

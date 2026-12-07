@@ -47,14 +47,19 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // 113-4 ② item 9: the steps of the Home's blocks come from the owners' `forgetProject` in the Host's list, adding `context-onboarding`;
     // the `observation` block's two steps (work records, then their evaluation) run last of all (`WORK_RECORDS_PRIORITY`).
     // Batch 113 P3a removes `task-grants`: a task reads by the space's default, so there is no grant ledger to clear (D-23).
+    // Wave A2 (`SLIM-05`) + Wave B3a (`SLIM-09`): `outbound-mcp`, `functions`, `characters`, `blueprints`, and `external-sessions`
+    // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
     assert.deepEqual(owners.map(owner => owner.id), [
-      "goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "functions", "coding", "lingguang", "images",
-      "characters", "cognia", "issues", "jelly", "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "agent-sessions", "search", "observation", "evaluation",
+      "goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
+      "cognia", "issues", "jelly", "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "outbound-mcp", "plugin-originals", "conversation-attachments",
+      "functions", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
       "项目里的目标、关系、进展与治理记录", "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "Feed 订阅来源、消息与捕捉规则", "工作流程及其运行记录", "Inbox 的下一步规则配置与处理记录", "这里的待办与修改记录", "定时任务与提醒", "这里的风险、关联与变更记录",
-      "判断规则在这个项目里的场景绑定和判断记录", "Coding 会话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
-      "这个项目的角色、默认角色与角色的执行记录", "Cognia 在这个项目里的数据", "Issue 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
+      "Coding 会话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
+      "Cognia 在这个项目里的数据", "Issue 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录",
+      "判断规则在这个项目里的场景绑定和判断记录", "这个项目的角色、默认角色与角色的执行记录", "这个项目的外部会话 AI 读取许可与归属建议",
+      "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data (the 成果库's originals are its module's, which the Host names).
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.

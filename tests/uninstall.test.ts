@@ -183,11 +183,6 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     const runtimeBackup = join(item.home, "runtime-config-backups", "codex", "before-molis-work.bak");
     await mkdir(dirname(runtimeBackup), { recursive: true });
     await writeFile(runtimeBackup, "runtime config backup\n");
-    // Jelly keeps its library in each partition since batch 108 (the personal space above); Functions keeps a Home library of its own.
-    for (const storeName of ["functions"]) {
-      await mkdir(join(item.home, storeName), { recursive: true });
-      await writeFile(join(item.home, storeName, `${storeName}.db`), "personal-store\n");
-    }
     // Images and Todo keep a library in each partition since batch 108: the personal space's go with its directory.
     for (const storeName of ["images", "todo"]) {
       await mkdir(join(item.home, "personal-space", "libraries"), { recursive: true });
@@ -197,15 +192,12 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     const discussionDatabase = join(item.home, "server", "server.sqlite");
     await mkdir(dirname(discussionDatabase), { recursive: true });
     for (const file of [discussionDatabase, `${discussionDatabase}-wal`, `${discussionDatabase}-shm`]) await writeFile(file, "discussion-store\n");
-    // C-05 (anti-corruption code audit 2026-10-15): everything else docs/system/HOME-DATA.md registers in the Home goes too —
-    // the Host's own libraries, Agent run records and their key, encrypted credentials, the side browser,
-    // caches, folder bookmarks and the person's settings in config/. Only the original lock skeleton remains.
-    const registered = ["assistant/assistant.db", "placement/placement.db", "agent-definitions/agent-definitions.db", "characters/characters.sqlite",
+    // C-05 + SLIM-05: the 4 unified Home SQLite blocks (home, observation, search, sync) and everything else HOME-DATA.md registers go on purge.
+    const registered = ["home/home.db", "observation/observation.db", "search/search.db", "sync/sync.db",
       "agent-runtime/storage.key", "agent-runtime/records/run/one.json", "security/secrets.json", "security/evidence/blobs/one", "browser/sites.json",
       "browser/profile/Cookies", "cache/research-library/one/HEAD", "directory-access/bookmarks.json",
       "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/project-arrival.json", "config/ui-locale.json",
       "config/desktop.json", "run/presence.json", "run/expired-seen.json",
-      "config/external-mcp-tools.json", "config/connector-mcp-tools.json",
       // SSC-23: the files the person left in the default output directories when projects were deleted.
       "outputs/a-deleted-project/report.md"];
     for (const file of registered) {
@@ -220,13 +212,6 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     assert.ok(plan.changes.some((change) => change.target === join(item.home, "runtime-config-backups")));
     assert.ok(plan.changes.some((change) => change.target === join(item.home, "server")), "purge 要删讨论库 server/");
     assert.ok(plan.changes.some((change) => change.target === join(item.home, "personal-space")), "purge 要删个人空间（含其中各插件的库）");
-    // Jelly keeps its library in each partition since batch 108 (the personal space above); Functions keeps a Home library of its own.
-    for (const storeName of ["functions"]) {
-      assert.ok(
-        plan.changes.some((change) => change.target === join(item.home, storeName)),
-        `purge 要删 ${storeName} 个人库`,
-      );
-    }
     await assert.rejects(
       () => item.service.confirm({
         plan_id: plan.plan_id,

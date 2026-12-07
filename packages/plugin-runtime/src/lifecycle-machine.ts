@@ -1,4 +1,4 @@
-import type { PluginInstanceRecord, PluginLifecycleState, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import { defineStateMachine, stateMachineErrors } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 
@@ -48,9 +48,9 @@ export function lifecycleGuarded(repository: PluginRuntimeRepository): PluginRun
   return {
     get: installId => repository.get(installId),
     list: () => repository.list(),
-    save(record: PluginInstanceRecord) {
+    save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       assertLifecycleStep(repository.get(record.install_id)?.state, record.state);
-      repository.save(record);
+      repository.save(record, manifest);
     },
   };
 }

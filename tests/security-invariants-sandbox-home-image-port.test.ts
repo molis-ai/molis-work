@@ -181,4 +181,5 @@ test("BL-491 RAC-2635 forgetting a plugin's image slots unbinds them all and kee
   t.after(() => rm(empty, { recursive: true, force: true }));
   forgetPluginImageBindings(empty, PLUGIN);
   assert.equal(existsSync(join(empty, "connectors")), false, "a Home that never had connectors gets none made");
+  assert.equal(existsSync(join(empty, "home")), false, "a Home that never had connectors gets no home.db made");
 });

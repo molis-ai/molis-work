@@ -7,7 +7,7 @@ import {
   type ExternalSessionSourceReason,
   type ExternalSessionSourceState,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { openBaselineHomeSqlite, rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import {
   expandHomeRelativePath,
   normalizeHomeRelativePath,
@@ -15,7 +15,7 @@ import {
   type DerivedDirectoryEvaluation,
 } from "./attribution.js";
 import type { SessionDirectoryIdentity } from "./git-files.js";
-import { EXTERNAL_SESSIONS_BASELINE, EXTERNAL_SESSIONS_STORE, clearExternalSessionsProjectRows } from "./schema.js";
+import { EXTERNAL_SESSIONS_HOME_TABLES, clearExternalSessionsProjectRows } from "./schema.js";
 import { SessionsDecisionStore } from "./store-decisions.js";
 
 export {
@@ -149,7 +149,7 @@ export class SessionsStore {
         return this.normHomeDirectory;
       }
     })();
-    this.db = openBaselineHomeSqlite(homeDirectory, EXTERNAL_SESSIONS_STORE, EXTERNAL_SESSIONS_BASELINE);
+    this.db = openHomeBlockDatabase(homeDirectory, EXTERNAL_SESSIONS_HOME_TABLES);
     this.decisions = new SessionsDecisionStore(this.db);
   }
 

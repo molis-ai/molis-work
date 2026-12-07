@@ -152,7 +152,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
 
 /** The person's own version of the plugin's `summarize` instruction, written where "Prompt 与 Character" keeps it. */
 function personsInstruction(directory: string, body: string) {
-  const db = new DatabaseSync(join(directory, "agent-definitions", "agent-definitions.db"));
+  const db = new DatabaseSync(join(directory, "home", "home.db"));
   try {
     db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
       .run(`${PLUGIN_ID}/summarize`, 1, 1, body, new Date().toISOString(), "person");

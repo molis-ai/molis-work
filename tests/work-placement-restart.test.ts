@@ -150,7 +150,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
       host.actionRegistry().registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "Replacement", kind: "system" }, definitions: [definition], handlers: [{ ...definition, handle: () => ({ key: "replacement" }) }] });
     }
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    const database = new DatabaseSync(homeSqlitePath(home, "placement"));
+    const database = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       assert.equal((database.prepare("SELECT count(*) AS count FROM context_edges").get() as { count: number }).count, 0);
       assert.equal((database.prepare("SELECT count(*) AS count FROM placement_titles").get() as { count: number }).count, 0);

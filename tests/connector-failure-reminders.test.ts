@@ -58,19 +58,19 @@ async function rig(t: TestContext) {
   const send = (path: string, method: "GET" | "POST" = "POST") => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
     caller }, () => port.request(target, dispatch(path, method)));
   const call = (): ConnectorCallObservation | undefined => {
-    const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const row = db.prepare("SELECT call_json FROM connector_observations WHERE connection_id=?").get(connection.connection_id) as { call_json: string | null } | undefined;
       return row?.call_json ? JSON.parse(row.call_json) as ConnectorCallObservation : undefined; } finally { db.close(); }
   };
   /** Move the run's start back, as if its first failure was `minutes` ago. */
   const startedAgo = (minutes: number) => {
-    const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const value = { ...call()!, failing_since: new Date(Date.now() - minutes * 60_000).toISOString() };
       db.prepare("UPDATE connector_observations SET call_json=? WHERE connection_id=?").run(JSON.stringify(value), connection.connection_id); } finally { db.close(); }
   };
   /** Move the last recorded use of the run back by `hours`, as if the run had gone quiet that long. */
   const quietFor = (hours: number) => {
-    const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const value = { ...call()!, at: new Date(Date.now() - hours * 3_600_000).toISOString() };
       db.prepare("UPDATE connector_observations SET call_json=? WHERE connection_id=?").run(JSON.stringify(value), connection.connection_id); } finally { db.close(); }
   };
@@ -208,7 +208,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   account = 503;
   for (let i = 0; i < 3; i++) await readRecords();
   assert.deepEqual([(await status()).connectivity.state, (await status()).last_call?.failure_class, notices().length], ["failed", "unavailable", 0]);
-  const db = new DatabaseSync(homeSqlitePath(home.home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home.home, "home"));
   try {
     const value = JSON.parse((db.prepare("SELECT call_json FROM connector_observations WHERE connection_id=?").get(row.connection_id) as { call_json: string }).call_json) as ConnectorCallObservation;
     db.prepare("UPDATE connector_observations SET call_json=? WHERE connection_id=?").run(JSON.stringify({ ...value, failing_since: new Date(Date.now() - 11 * 60_000).toISOString() }), row.connection_id);

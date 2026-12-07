@@ -114,14 +114,21 @@ async function listenDispatcher(
 // included, once `shelf/`), so no plugin adds a store of its own.
 // 113-5 ⑥ (D2-04): the knowledge cards' tables sit in `home/home.db` and their words in `search/search.db`; `knowledge/` is retired.
 // 113-5 K2-dir: the studio's drafts and builds sit in the personal partition (`personal-space/plugin-files/plugin-studio/`); `plugin-builder/` is retired.
-// 113-4 SLIM-05: the evidence holds ledger sits in `home/home.db`; `evidence/` and `horizontal/evidence` are retired.
+// 113-4 SLIM-05: all platform Home SQLite tables converge into the 4 unified Home blocks (`home`, `observation`, `search`, `sync`);
+// `databases.home` / `plugin-libraries/` / `libraries/` / `recovery/` are retired; every plugin keeps its library in `<partition>/libraries/<uuid>.db`.
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
   // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
-  assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "plugin-runtime", "plugin-libraries", "libraries", "plugin-packages", "assistant",
-    "placement", "agent-definitions", "agent-declarations", "connectors", "context-onboarding", "blueprints", "plugin-originals", "plugin-directories", "functions", "characters", "memory", "memory-forgetting.json", "observation", "external-sessions", "conversation-attachments", "web-search", "search", "security", "server",
-    "artifacts", "agent-runtime", "runtime-config-backups",
-    "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-files", "home", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
-    "config/project-arrival.json", "config/ui-locale.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "computer", "directory-access", "due-registry", "person-settings", "recovery", "run", "config/desktop.json"].sort());
+  assert.deepEqual(homeStores().stores.map(store => store.path).sort(), [
+    "spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials",
+    "home", "observation", "search", "sync",
+    "projects", "personal-space", "outputs", "logs", "backups", "plugin-packages",
+    "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
+    "artifacts", "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
+    "browser", "plugin-files", "cache",
+    "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
+    "config/project-arrival.json", "config/ui-locale.json",
+    "computer", "directory-access", "run", "config/desktop.json",
+  ].sort());
 });
 
 test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正删掉", async () => {
@@ -136,19 +143,9 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
       if (file === join(home, "storage-space.json")) ensureStorageSpace(home);
       else await writeFile(file, "personal-store\n");
     }
-    // The ledger of installed plugins' libraries is read at purge to name them (PG-022 P1b), so it is a real one, with a library in it.
-    const ledger = homeStores().get("plugin-libraries")!;
-    await rm(homeStores().libraryPath(home, ledger));
-    const ledgerDb = new DatabaseSync(homeStores().libraryPath(home, ledger));
-    ledgerDb.exec(ledger.library!.baseline.schema);
-    bindDatabaseSpace(ledgerDb, ensureStorageSpace(home));
-    ledgerDb.exec(`PRAGMA user_version = ${ledger.library!.baseline.version}`);
+    // Under SLIM-05, every installed plugin's library sits inside its partition (`<partition>/libraries/<uuid>.db`), purged with the partition root.
     const installedUuid = "5f0c2b1e-8d4a-4c3b-9e7f-1a2b3c4d5e6f";
-    ledgerDb.prepare("INSERT INTO plugin_home_libraries (plugin_id, version, schema_digest, created_at) VALUES (?, 1, ?, ?)")
-      .run(installedUuid, "0".repeat(64), "2026-10-24T00:00:00.000Z");
-    ledgerDb.close();
-    // An installed plugin's library sits with every other plugin library, named by its UUID, so the `libraries` store takes it along.
-    const installedLibrary = pluginLibraryFile(home, installedUuid);
+    const installedLibrary = pluginLibraryFile(join(home, "personal-space"), installedUuid);
     await mkdir(dirname(installedLibrary), { recursive: true });
     await writeFile(installedLibrary, "an installed plugin's rows\n");
     written.push(installedLibrary);
@@ -177,7 +174,7 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
         `purge 计划要包含 ${store.path}`,
       );
     }
-    assert.ok(plan.changes.some((change) => change.target === dirname(installedLibrary)), "purge 计划要包含装进来的插件的库");
+    assert.ok(plan.changes.some((change) => change.target === join(home, "personal-space")), "purge 计划要包含分区库所在的 personal-space");
     const result = await service.confirm({
       plan_id: plan.plan_id,
       decision: "confirmed",
@@ -308,7 +305,7 @@ test("再次打开库不改已有内置规则的 instructions", async () => {
     } finally {
       functions.close();
     }
-    const db = new DatabaseSync(homeSqlitePath(home, "functions"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     db.prepare("UPDATE functions SET instructions = ? WHERE function_key = ?").run("用户改过", SYSTEM_HOME_DOCK_FUNCTION_KEY);
     db.close();
     // The Host registers its scenes again on the next start; that seeds nothing over what the person changed.

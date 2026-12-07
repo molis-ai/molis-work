@@ -1,6 +1,6 @@
-import { UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiRoleSpec, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_COMPONENT_VALUES, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiRoleSpec, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
-import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
+import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { PLUGIN_ICON_NAMES } from "./icon-names.js";
 import { textRefProblems } from "./text-ref.js";
 import { tokenValueProblem, tokenValueRefs } from "./token-values.js";
@@ -37,8 +37,7 @@ function checkDefinitionRef(sink: ProblemSink, path: string, value: unknown): vo
   if (!isPositiveInteger(ref.revision)) sink.add(childPath(path, "revision"), "ui.file_value", "revision 必须是正整数", "写 1、2 这样的数");
 }
 
-function checkIdentity(sink: ProblemSink, file: Record<string, unknown>, current: number): void {
-  checkFormatVersion(sink, file, current);
+function checkIdentity(sink: ProblemSink, file: Record<string, unknown>): void {
   checkPattern(sink, "$.id", file.id, UI_FILE_PATTERNS.definition_id, "id ");
   if (!isPositiveInteger(file.revision)) sink.add("$.revision", "ui.file_value", "revision 必须是正整数", "写 1、2 这样的数");
 }
@@ -107,8 +106,11 @@ function readFontRoles(sink: ProblemSink, fontRoles: unknown, roles: ReadonlyMap
     if (!isOneOf(fontRole.name, UI_FONT_ROLE_NAMES)) sink.add(childPath(path, "name"), "ui.file_value", "字体角色不认识", `写 ${UI_FONT_ROLE_NAMES.join("、")} 之一`);
     if (named.has(fontRole.name)) sink.add(childPath(path, "name"), "ui.spec_repeated_role", `字体角色 ${String(fontRole.name)} 写了两次`, "只留一个");
     named.add(fontRole.name);
-    const declared = readObject(sink, fontRole.tokens, childPath(path, "tokens"), [], ["family", "weight", "tracking", "size", "line_height"]);
-    for (const [field, token] of Object.entries(declared ?? {})) {
+    const tokenFields = ["family", "weight", "tracking", "size", "line_height"] as const;
+    const declared = readObject(sink, fontRole.tokens, childPath(path, "tokens"), [], tokenFields);
+    for (const field of tokenFields) {
+      if (!declared || declared[field] === undefined) continue;
+      const token = declared[field];
       const tokenPath = childPath(childPath(path, "tokens"), field);
       checkPattern(sink, tokenPath, token, UI_FILE_PATTERNS.role_name, "令牌名");
       if (roles.has(token as string) || tokens.has(token as string)) sink.add(tokenPath, "ui.spec_repeated_role", `令牌 ${String(token)} 已经有别的角色在用`, "换一个名字：一个令牌只有一个来源");
@@ -165,12 +167,12 @@ function checkComponents(sink: ProblemSink, components: unknown): void {
 
 /** `resources/ui-spec.json`: every role, its type and what may vary. */
 export function parseUiSpecFile(source: string, options: UiFileOptions = {}): UiFileResult<UiSpecFile> {
-  const read = readStrictJson(source, options.file ?? "ui-spec.json", UI_FILE_LIMITS.spec);
+  const read = readStrictJson(source, options.file ?? "ui-spec.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const spec = readObject(sink, value, "$", ["format_version", "id", "revision", "baseline_skin", "baseline_font", "groups", "font_roles", "components"]);
+  const spec = readObject(sink, value, "$", ["id", "revision", "baseline_skin", "baseline_font", "groups", "font_roles", "components"], ["format_version"]);
   if (spec === null) return finishFile(sink, value);
-  checkIdentity(sink, spec, UI_FORMAT_VERSIONS.spec);
+  checkIdentity(sink, spec);
   checkDefinitionRef(sink, "$.baseline_skin", spec.baseline_skin);
   checkDefinitionRef(sink, "$.baseline_font", spec.baseline_font);
   const roles = readRoles(sink, spec.groups);
@@ -207,12 +209,12 @@ const specFontTokens = (spec: UiSpecFile): ReadonlySet<string> => new Set(spec.f
  * the baseline, where the value would silently do nothing.
  */
 export function parseSkinFile(source: string, spec: UiSpecFile, options: UiFileOptions = {}): UiFileResult<UiSkinFile> {
-  const read = readStrictJson(source, options.file ?? "skin.json", UI_FILE_LIMITS.skin);
+  const read = readStrictJson(source, options.file ?? "skin.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const skin = readObject(sink, value, "$", ["format_version", "id", "revision", "spec", "name", "recommended_font", "light", "dark", "shared", "terminal"]);
+  const skin = readObject(sink, value, "$", ["id", "revision", "spec", "name", "recommended_font", "light", "dark", "shared", "terminal"], ["format_version"]);
   if (skin === null) return finishFile(sink, value);
-  checkIdentity(sink, skin, UI_FORMAT_VERSIONS.skin);
+  checkIdentity(sink, skin);
   checkDefinitionRef(sink, "$.spec", skin.spec);
   checkDefinitionRef(sink, "$.recommended_font", skin.recommended_font);
   checkTextRef(sink, "$.name", skin.name);
@@ -284,12 +286,12 @@ function checkFontFace(sink: ProblemSink, path: string, value: unknown): void {
 
 /** A font scheme: the families, weights and tracking of each role, and the faces it brings. */
 export function parseFontScheme(source: string, options: UiFileOptions = {}): UiFileResult<UiFontSchemeFile> {
-  const read = readStrictJson(source, options.file ?? "font-scheme.json", UI_FILE_LIMITS.font);
+  const read = readStrictJson(source, options.file ?? "font-scheme.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const scheme = readObject(sink, value, "$", ["format_version", "id", "revision", "name", "roles", "faces"]);
+  const scheme = readObject(sink, value, "$", ["id", "revision", "name", "roles", "faces"], ["format_version"]);
   if (scheme === null) return finishFile(sink, value);
-  checkIdentity(sink, scheme, UI_FORMAT_VERSIONS.font);
+  checkIdentity(sink, scheme);
   checkTextRef(sink, "$.name", scheme.name);
   const faces = Array.isArray(scheme.faces) ? scheme.faces : [];
   if (!Array.isArray(scheme.faces)) sink.add("$.faces", "ui.file_wrong_type", "faces 必须是数组", "没有自带字体就写 []");
@@ -327,12 +329,11 @@ function checkResourceRow(sink: ProblemSink, path: string, value: unknown, ids: 
 
 /** `resources/registry.json`: what ships with the product, and where it is in its package. */
 export function parseResourceRegistry(source: string, options: UiFileOptions = {}): UiFileResult<UiResourceRegistry> {
-  const read = readStrictJson(source, options.file ?? "registry.json", UI_FILE_LIMITS.registry);
+  const read = readStrictJson(source, options.file ?? "registry.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const registry = readObject(sink, value, "$", ["format_version", "resources"]);
+  const registry = readObject(sink, value, "$", ["resources"], ["format_version"]);
   if (registry === null) return finishFile(sink, value);
-  checkFormatVersion(sink, registry, UI_FORMAT_VERSIONS.registry);
   if (registry.resources !== undefined && !Array.isArray(registry.resources)) sink.add("$.resources", "ui.file_wrong_type", "resources 必须是数组", "一行一个资源");
   const ids = new Set<unknown>();
   (Array.isArray(registry.resources) ? registry.resources : []).forEach((row: unknown, index) => checkResourceRow(sink, `$.resources[${index}]`, row, ids));

@@ -15,6 +15,7 @@ import {
   diagnosticId,
   executeLocalProjectsCopy,
   MolisWorkLocalHost,
+  molisWorkHostProjectReference,
   MolisWorkUninstallService,
   MolisWorkWebServiceManager,
   previewLocalProjectsCopy,
@@ -110,9 +111,10 @@ test("UPP-02 S-personal-partition-reserved every record the catalog prepares ref
 test("UPP-01 a crash in the middle of a personal space write leaves a journal that the next start replays, as for any project", { timeout: 60_000 }, async () => withHome(async home => {
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   for (const which of [PERSONAL_SPACE_PROJECT_ID, "project"] as const) {
-    const database = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => which === PERSONAL_SPACE_PROJECT_ID
-      ? catalog.getProject(PERSONAL_SPACE_PROJECT_ID).database_path
-      : (await catalog.createProject({ display_name: "A", actor_id: "local-person" })).database_path);
+    const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => which === PERSONAL_SPACE_PROJECT_ID
+      ? catalog.getProject(PERSONAL_SPACE_PROJECT_ID)
+      : await catalog.createProject({ display_name: "A", actor_id: "local-person" }));
+    const database = project.database_path;
     const crash = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { DatabaseSync } from "node:sqlite";
       const db = new DatabaseSync(process.argv[1]);
@@ -121,7 +123,12 @@ test("UPP-01 a crash in the middle of a personal space write leaves a journal th
       process.kill(process.pid, "SIGKILL");`, database], { encoding: "utf8" });
     assert.equal(crash.signal, "SIGKILL", crash.stderr);
     assert.equal(existsSync(database + "-journal"), true, `${which}: the cut-off write left its journal`);
-    await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+    const nextHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    try {
+      await nextHost.withProject(molisWorkHostProjectReference({ databasePath: database, projectId: project.project_id }), () => undefined);
+    } finally {
+      await nextHost.close();
+    }
     assert.equal(existsSync(database + "-journal"), false, `${which}: the next start replayed it`);
     const db = new DatabaseSync(database, { readOnly: true });
     try {

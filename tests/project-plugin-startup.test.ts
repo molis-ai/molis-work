@@ -87,7 +87,7 @@ function runningPlugins(state: ProjectPluginState): RunningPlugin[] {
  */
 function installRecords(store: LocalProjectDatabase): Array<{ install_id: string; state: string }> {
   const home = dirname(store.path);
-  const db = openTestSqlite(join(home, "plugin-runtime", "plugin-runtime.db"), { readonly: true });
+  const db = openTestSqlite(join(home, "home", "home.db"), { readonly: true });
   try {
     const rows = db.prepare("SELECT record_json FROM plugin_runtime_installs").all() as Array<{ record_json: string }>;
     return rows.map(row => JSON.parse(row.record_json) as { install_id: string; state: string });
@@ -97,7 +97,7 @@ function installRecords(store: LocalProjectDatabase): Array<{ install_id: string
 /** A writable connection to the Home's one install table, where a partition's installations are (batch 109). */
 const homeInstalls = new Map<string, ReturnType<typeof openTestSqlite>>();
 function installs(store: LocalProjectDatabase): ReturnType<typeof openTestSqlite> {
-  const file = join(dirname(store.path), "plugin-runtime", "plugin-runtime.db");
+  const file = join(dirname(store.path), "home", "home.db");
   let db = homeInstalls.get(file);
   if (!db) homeInstalls.set(file, db = openTestSqlite(file));
   return db;

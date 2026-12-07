@@ -3,12 +3,12 @@ import { isRecord } from "./json-value.js";
 // what the statements may create, and whether they agree with what a project's library already holds, is for the platform to check when
 // it opens the library (packages/plugin-runtime `openPluginProjectDatabase`), and whether the Home's registry holds a `home` library
 // as this plugin's own is for the Host to check when it starts the plugin. `parsePluginManifest` is the one caller.
-import { partitionDeletionProblems, pinnedRowsProblems } from "./partition-library-declarations.js";
+import { partitionDeletionProblems } from "./partition-library-declarations.js";
 
-const SCOPES = ["home", "partition"] as const;
+const SCOPES = ["partition"] as const;
 const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission"]);
-/** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
-const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
+/** A partition's own library may declare what a project's deletion says of it. */
+const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "deletion"]);
 const PARTITION_SCHEMA_LIMITS = { bytes: 256 * 1024, statements: 128 } as const;
 const SQL_NAME = String.raw`(?:Q|[A-Za-z_\u0080-\u{10FFFF}][\w$\u0080-\u{10FFFF}]*)`;
 const PARTITION_CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${SQL_NAME}\s*\(`, "iu");
@@ -18,31 +18,26 @@ export function databaseDeclarationProblems(value: unknown, permissions: Readonl
   if (value === undefined) return [];
   if (!isRecord(value)) return ["databases 必须为对象"];
   const scopes = Object.keys(value).filter(scope => !(SCOPES as readonly string[]).includes(scope));
-  if (scopes.length > 0) return [`databases 只能声明 home（Home 库）和 partition（分区独立库），不认 ${scopes.join(", ")}`];
-  const problems = SCOPES.flatMap(scope => value[scope] === undefined ? [] : declarationProblems(scope, value[scope], permissions));
-  // A library of its own in each partition is the plugin's whole store; it does not also keep one in the Home (§4.2 第 2 条).
-  if (value.partition !== undefined && value.home !== undefined) problems.push("databases.partition 与 databases.home 不能同时声明：分区独立库就是这个插件在每个分区自己的库");
-  return problems;
+  if (scopes.length > 0) return [`databases 只能声明 partition（分区独立库），不认 ${scopes.join(", ")}`];
+  return value.partition === undefined ? [] : declarationProblems(value.partition, permissions);
 }
 
-function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknown, permissions: ReadonlySet<string>): string[] {
-  const path = `databases.${scope}`;
+function declarationProblems(declaration: unknown, permissions: ReadonlySet<string>): string[] {
+  const path = "databases.partition";
   if (!isRecord(declaration)) return [`${path} 必须为对象`];
   const problems: string[] = [];
-  const fields = scope === "partition" ? PARTITION_FIELDS : DECLARATION_FIELDS;
-  const unknown = Object.keys(declaration).filter(field => !fields.has(field));
+  const unknown = Object.keys(declaration).filter(field => !PARTITION_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`${path} 不认这些字段：${unknown.join("、")}`);
   if (typeof declaration.version !== "number" || !Number.isSafeInteger(declaration.version) || declaration.version < 1) {
     problems.push(`${path}.version 必须是正整数`);
   }
   if (typeof declaration.schema !== "string" || declaration.schema.trim().length === 0) problems.push(`${path}.schema 必须写出建表语句`);
-  else if (scope === "partition") problems.push(...partitionSchemaProblems(path, declaration.schema));
+  else problems.push(...partitionSchemaProblems(path, declaration.schema));
   for (const field of ["read_permission", "write_permission"] as const) {
     const permission = declaration[field];
     if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`${path}.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);
   }
-  if (scope === "partition" && declaration.pinned_rows !== undefined) problems.push(...pinnedRowsProblems(`${path}.pinned_rows`, declaration.pinned_rows, declaration.schema));
-  if (scope === "partition") problems.push(...partitionDeletionProblems(`${path}.deletion`, declaration.deletion));
+  problems.push(...partitionDeletionProblems(`${path}.deletion`, declaration.deletion));
   return problems;
 }
 

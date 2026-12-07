@@ -1,5 +1,5 @@
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
-import { SqlitePluginEventsRepository, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository,
+import { SqlitePluginEventsRepository, SqlitePluginPrivateStorage,
   SqlitePluginRuntimeRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -129,7 +129,6 @@ test("B4: composing project repositories cannot repair a database outside its ba
     new AttentionDispositions(db);
     new SqlitePluginEventsRepository(db);
     new SqlitePluginPrivateStorage(db);
-    new SqlitePluginRuntimeReleaseArtifactRepository(db);
     const installs = new SqlitePluginRuntimeRepository(db);
     new SqlitePluginWiringRepository(db);
     assert.throws(() => installs.list(), /no such table: plugin_runtime_installs/);

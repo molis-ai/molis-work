@@ -12,17 +12,12 @@ export function pluginSyncNamespace(manifest: PluginManifest, collectionId: stri
   return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, collectionId])).digest('hex').slice(0, 28);
 }
 
-/** A collection is admitted against exactly one declared physical library; two-library plugins must name it. */
+/** A collection is admitted against the declared partition library. */
 export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginManifest {
-  const libraries = (['home', 'partition'] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []);
-  const matches = (candidate: PluginDatabaseDeclaration) => candidate.version === declaration.version && candidate.schema === declaration.schema;
-  const same = libraries.find(([, candidate]) => candidate === declaration), alike = libraries.filter(([, candidate]) => matches(candidate));
-  const database = same?.[0] ?? (alike.length === 1 ? alike[0]![0] : undefined);
-  if (!database) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
-  const collections = (manifest.sync?.collections ?? []).filter(collection => {
-    if (!collection.database && libraries.length > 1) throw new Error('SYNC_COLLECTION_LIBRARY_REQUIRED');
-    return (collection.database ?? database) === database;
-  });
+  const partition = manifest.databases?.partition;
+  const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
+  if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
+  const collections = (manifest.sync?.collections ?? []).filter(collection => (collection.database ?? 'partition') === 'partition');
   return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
 }
 
@@ -53,10 +48,10 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
 
 function pluginSyncJournalSchema(namespace: string): string {
   return replicaSchemaSql(namespace) + `
-CREATE TABLE ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
-CREATE TABLE ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
-INSERT INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
-INSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
+INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
+INSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
 }
 
 

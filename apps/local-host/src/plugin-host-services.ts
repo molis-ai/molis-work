@@ -1,5 +1,4 @@
 import { givenService } from "./plugin-declared-services.js";
-import { realpathSync } from "node:fs";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { combinePluginSyncLibraries } from './plugin-sync-library.js';
@@ -30,13 +29,9 @@ import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
-import { homeLibraryFor } from "./plugin-database-entries.js";
-import { openInstalledPluginLibrary } from "./installed-plugin-libraries.js";
+import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
-import { artifactRootStore } from "./plugin-artifact-row-library.js";
-import { withArtifactRootStore } from "./plugin-artifact-row-transaction.js";
-import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
 import { pluginScenesFor } from "./plugin-scene-service.js";
@@ -103,7 +98,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       }
     }, active: () => active, draw: draw => runWithPluginText(context, draw) });
   let disposeArtifacts = () => {};
-  let library: ReturnType<typeof openPluginDatabase> | undefined;
+  let library: OpenedPluginDatabase | undefined;
   let background: ReturnType<typeof pluginBackgroundFor>, agents: ReturnType<typeof pluginAgentsFor>;
   let withdrawAgentDefinitions: (() => void) | undefined;
   let withdrawCaller: (() => void) | undefined, withdrawPages: (() => void) | undefined;
@@ -177,7 +172,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync),
-      database: library?.client, contextLedger: library?.contextLedger, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+      database: library?.client, contextLedger: library?.contextLedger, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
       localTools: pluginLocalToolsFor(definition, context, assertActive),
@@ -265,31 +260,23 @@ export function pluginTextViews(contribution: PluginContribution, activation: Pl
 }
 
 /**
- * The plugin's library in the Home, when its Manifest declares one and the Host's start list holds the definition. It is the one service the
- * Home-level instances have (`openPluginDatabase`), opened here for the length of the run: every call asks again whether this
- * instance is still the running one and still holds the grants, so a stopped, disabled, uninstalled or revoked plugin writes
- * nothing, its own `stop` hook included.
+ * The plugin's library in its partition (`databases.partition`), opened here for the length of the run: every call asks again
+ * whether this instance is still the running one and still holds the grants, so a stopped, disabled, uninstalled or revoked
+ * plugin writes nothing, its own `stop` hook included.
  */
 function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
-  if (definition.manifest.databases?.partition) {
-    // Only the per-partition assembly starts such a plugin, one instance per (plugin, partition), each with its own partition's library
-    // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
-    const scope = options.partitionScope;
-    if (!scope || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
-      throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 在每个分区有自己的库，只能由分区装配按分区启动`);
-    }
-    const authorize = (permission: string) => {
-      assertActive();
-      context.requireGrant(permission);
-    };
-    return openPartitionPluginDatabase(scope, options.home?.directory ?? null, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined);
+  if (!definition.manifest.databases?.partition) return undefined;
+  // Only the per-partition assembly starts such a plugin, one instance per (plugin, partition), each with its own partition's library
+  // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
+  const scope = options.partitionScope;
+  if (!scope || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
+    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 在每个分区有自己的库，只能由分区装配按分区启动`);
   }
-  const library = homeLibraryFor(definition, options.databaseFor?.(definition), options.record?.(context.install_id) ?? null);
-  if (library === undefined) return undefined;
-  if (!options.home) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Home 库，但这个插件平台没有 Home`);
-  const { directory } = options.home;
-  const open = () => openPluginDatabase(directory, library.plugin_uuid, library.declaration, permission => { assertActive(); context.requireGrant(permission); }, context, definition.manifest);
-  return library.installed ? openInstalledPluginLibrary(directory, library.installed, library.declaration, open) : open();
+  const authorize = (permission: string) => {
+    assertActive();
+    context.requireGrant(permission);
+  };
+  return openPartitionPluginDatabase(scope, options.home?.directory ?? null, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined);
 }
 
 /** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the plugin's reference edges. */
@@ -334,8 +321,7 @@ interface SessionParts {
   readonly isActive: () => boolean;
   /** The library the Host's start list declared for this plugin, if any (`openDeclaredLibrary`). */
   readonly database: PluginDatabase | undefined;
-  readonly contextLedger: NonNullable<ReturnType<typeof openPluginDatabase>>["contextLedger"];
-  readonly artifactRows: NonNullable<ReturnType<typeof openPluginDatabase>>["artifactRows"];
+  readonly contextLedger: OpenedPluginDatabase["contextLedger"];
   readonly sync: import('@molis-ai/molis-work-contracts/platform/plugin-sync').PluginSyncClient | undefined;
   /** The plugin's declared files, in the directory of the partition its instance runs in (`pluginOwnerFilesFor`, S-64). */
   readonly ownerFiles: import("@molis-ai/molis-work-contracts/platform/plugin").PluginOwnerFilesClient | undefined;
@@ -368,31 +354,13 @@ interface SessionParts {
   readonly reviews: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient | undefined;
 }
 
-function artifactDatabaseServices(options: PluginHostExecutorOptions, context: PluginStartContext, parts: SessionParts) {
-  const { artifactService, assertActive, database, artifactRows } = parts, { project_id: projectId, projectLibrary, home } = options;
-  const record = () => options.record?.(context.install_id) ?? null;
-  const artifacts = artifactService.client;
-  if (!database || !artifactRows || !projectLibrary || !home?.assertStorageOwner) return { database, artifacts };
-  const store = artifactRootStore(projectLibrary, artifactRows, projectId), catalog = pluginCatalogFor(home.directory);
-  if (!store || !catalog) return { database, artifacts };
-  return withArtifactRootStore(database, artifacts, artifactService.writer, store, {
-    context, projectId, assertActive, record, assertOwner: home.assertStorageOwner,
-    assertProject: () => catalog({ homeDirectory: home.directory }, owner => {
-      const project = owner.getProject(projectId);
-      if (owner.recycle.isRecycled(projectId) || realpathSync(project.database_path) !== realpathSync(projectLibrary.path)) {
-        throw new ActionError("actions.forbidden", "当前项目库已移动或不再属于这个 Home");
-      }
-    }),
-  });
-}
-
 /** The context the Plugin's `start` receives: its identity plus the services below. */
 function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, parts: SessionParts): PluginStartContext {
-  const { pluginCaller, artifactService, ui, assertActive } = parts;
+  const { pluginCaller, artifactService, ui, assertActive, database } = parts;
   const actions = pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) });
   const wiring = options.wiring;
-  const { database, artifacts } = artifactDatabaseServices(options, context, parts);
+  const artifacts = artifactService.client;
   return Object.freeze({ ...context,
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),
     project_id: options.project_id,

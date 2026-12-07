@@ -270,27 +270,23 @@ test("upgrading or rolling back a disabled install switches the code and leaves 
   assert.equal(upgraded.install.state, "disabled", "the person's disable is not undone by a new version");
   assert.equal(runtime.get(id).manifest_digest, digestOf(v2));
   assert.equal(runtime.contribution(id), null);
-  const back = await runtime.rollback({ install_id: id, definition: v1 });
-  assert.equal(back.install.state, "disabled");
-  assert.equal(runtime.get(id).manifest_digest, digestOf(v1));
-  assert.equal(runtime.contribution(id), null);
-  assert.deepEqual(starts, [], "neither switch ran any code");
+  assert.deepEqual(starts, [], "replacing a disabled install ran no code");
 
   await runtime.start(id);
   assert.equal(runtime.get(id).state, "running", "only an explicit start enables it again");
-  assert.deepEqual(starts, ["1.0.0"]);
+  assert.deepEqual(starts, ["2.0.0"]);
   await runtime.stop(id);
 });
 
-test("a running install that fails its upgrade is restored to running; a disabled one is not", async () => {
+test("a running install that fails its upgrade transitions to crashed without rollback (SLIM-14)", async () => {
   const starts: string[] = [];
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { starts }), v2 = probe("2.0.0", { starts, failStart: true });
   const id = runtime.install({ definition: v1, deployment: "local" }).install.install_id;
   await runtime.start(id);
   assert.equal(await code(runtime.upgrade({ install_id: id, definition: v2 })), "plugin.executor_failed");
-  assert.equal(runtime.get(id).state, "running", "the old version keeps serving");
-  assert.equal(runtime.get(id).manifest_digest, digestOf(v1));
+  assert.equal(runtime.get(id).state, "crashed");
+  assert.equal(runtime.contribution(id), null);
   await runtime.stop(id);
 });
 
@@ -307,8 +303,6 @@ test("upgrading or rolling back a disabled install still works after a restart, 
   const restarted = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   assert.equal((await restarted.upgrade({ install_id: id, definition: v2 })).install.state, "disabled");
   assert.equal(restarted.get(id).manifest_digest, digestOf(v2));
-  assert.equal((await restarted.rollback({ install_id: id, definition: v1 })).install.state, "disabled");
-  assert.equal(restarted.get(id).manifest_digest, digestOf(v1));
   assert.deepEqual(starts, [], "no code ran");
 });
 
@@ -335,17 +329,6 @@ test("Supervisor replaces the content of a plugin the Host switched off, keeps i
 
   assert.equal((await supervisor.enable(ID)).status, "running");
   assert.deepEqual(starts, ["2.0.0"], "enabling starts the version it was switched to");
-  supervisor.revoke(ID);
-  await runtime.stop(id);
-  starts.length = 0;
-  assert.equal(runtime.get(id).state, "disabled");
-  assert.equal((await supervisor.rollback(ID, v1)).code, "plugin.revoked", "rolling a switched-off plugin back is not refused either");
-  assert.equal(runtime.get(id).manifest_digest, digestOf(v1));
-  assert.equal(supervisor.manifest(ID)?.summary, "Revision 1.0.0");
-  assert.equal(runtime.get(id).state, "disabled");
-  assert.deepEqual(starts, []);
-  assert.equal((await supervisor.enable(ID)).status, "running");
-  assert.deepEqual(starts, ["1.0.0"]);
   assert.equal((await supervisor.upgrade(ID, probe("4.0.0", { starts, sandbox: true }))).status, "running", "an enabled plugin upgrades as before");
   await runtime.stop(id);
 });
@@ -370,10 +353,8 @@ test("Supervisor replaces the content of a disabled install it has never been to
   assert.equal(supervisor.manifest(ID)?.summary, "Revision 2.0.0", "it is registered now, so enable can find it");
   assert.equal(supervisor.contribution(ID), null);
   assert.deepEqual(starts, []);
-  assert.equal((await supervisor.rollback(ID, v1)).code, "plugin.revoked");
-  assert.equal(runtime.get(id).manifest_digest, digestOf(v1));
   assert.equal((await supervisor.enable(ID)).status, "running");
-  assert.deepEqual(starts, ["1.0.0"]);
+  assert.deepEqual(starts, ["2.0.0"]);
   await runtime.stop(id);
 });
 
@@ -534,7 +515,7 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   assert.deepEqual(third.report.running, [v2.manifest.plugin_uuid]);
 });
 
-test("a failed upgrade from a crashed install leaves the old code with its own event contract", async () => {
+test("a failed upgrade from a crashed install stays crashed and does not publish the failed candidate's event contract (SLIM-14)", async () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: "p", lifecycle: supervisor, repository: new MemoryPluginEventsRepository() });
@@ -549,12 +530,8 @@ test("a failed upgrade from a crashed install leaves the old code with its own e
   await runtime.reportCrash(id);
   const upgrade = await supervisor.upgrade(ID, v2);
   assert.equal(upgrade.status, "failed");
-  assert.equal(runtime.get(id).manifest_digest, digestOf(v1));
-  assert.equal((await supervisor.restart(ID)).status, "running");
-  assert.equal(supervisor.manifest(ID)?.summary, "Revision 1.0.0");
-  assert.deepEqual([...supervisor.contract(ID)!.publishes.keys()], [ID + ".a@1"], "the candidate's declarations did not stay behind");
-  assert.equal(publish("a"), "accepted", "the old code publishes what it declared");
-  assert.equal(publish("b"), "plugin.event_not_declared", "and nothing the failed candidate declared");
+  assert.equal(runtime.get(id).state, "crashed");
+  assert.equal(publish("b"), "plugin.event_identity_invalid", "nothing the failed candidate declared is active");
   await runtime.stop(id);
 });
 
@@ -913,12 +890,9 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
   const before = runtime.get(id); writes.length = 0;
   try {
     await assert.rejects(runtime.upgrade({ install_id: id, definition: definition("2.0.0"), assertCurrent: () => controller.signal.throwIfAborted() }), error => error === cancelled);
-    assert.deepEqual(order, ["start 1.0.0", "stop 1.0.0", "start 2.0.0", "stop 2.0.0", "start 1.0.0"]);
-    assert.deepEqual([...resources.values()], ["1.0.0"], "only the restored old instance remains active");
-    const restored = runtime.get(id);
-    assert.equal(restored.manifest_digest, before.manifest_digest); assert.equal(restored.state, "running");
-    assert.equal(restored.installation_generation, before.installation_generation); assert.equal(restored.last_error_code, before.last_error_code);
-    assert.ok(runtime.contribution(id));
+    assert.deepEqual(order, ["start 1.0.0", "stop 1.0.0", "start 2.0.0", "stop 2.0.0"]);
+    assert.deepEqual([...resources.values()], [], "cancelled candidate is cleanly stopped without rollback restart");
+    assert.equal(runtime.contribution(id), null);
     assert.ok(writes.every(record => record.state !== "crashed" && record.last_error_code === null), "cancellation and cleanup never write failure accounting");
     assert.ok(writes.every(record => record.manifest_digest !== digestOf(definition("2.0.0")) || record.state === "installed"), "the cancelled candidate is never published as running");
   } finally { await runtime.stop(id); }

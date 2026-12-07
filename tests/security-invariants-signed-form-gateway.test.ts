@@ -1,10 +1,10 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
+import { dirname } from "node:path";
 import test, { type TestContext } from "node:test";
-import { pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginInstallRecords, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
@@ -72,8 +72,8 @@ async function signedPage(t: TestContext) {
   assert.equal(preview.runtime_scope, "project");
   const installed = await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   assert.ok(installed);
-  const { records, storage } = await f.host.withProject(project.reference, runtime => ({
-    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+  const { records, partitionRoot } = await f.host.withProject(project.reference, runtime => ({
+    records: pluginInstallRecords(runtime.store.db), partitionRoot: dirname(runtime.store.path),
   }));
   const installation = () => records.list().find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const record = installation();
@@ -97,7 +97,7 @@ async function signedPage(t: TestContext) {
     return answer.json();
   };
   return { ...f, project, other, prefix, endpoint, rawPath, open, post, submission, read, records, record, client, caller,
-    storedValues: () => storage.snapshotInstallationData(record.install_id),
+    storedValues: () => readPartitionPrivateValues(partitionRoot, record.install_id, f.home),
     unconsumedCalls: () => unconsumedCalls,
     replaceWait(target: "project" | "home", newProvider = provider) {
       withdraw();

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, type ActionReference, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginManifestDigest, readPluginReleaseManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixtureDeclarationsFor } from "./home-side.js";
 import { isInstalledPackage } from "./installed-release.js";
@@ -26,10 +26,7 @@ const releaseIdentity = (manifest: PluginManifest) =>
 const hasRelease = (manifest: PluginManifest, record: PluginInstanceRecord) => manifest.plugin_uuid === record.plugin_id
   && pluginManifestDigest(manifest) === record.manifest_digest;
 
-type ScopedCheck = { active: boolean; projectId: string | null; identity: string } & (
-  { system: readonly ActionReference[] }
-  | { runtime: object; ownsMoved(): boolean; ownsRestored(): boolean }
-);
+type ScopedCheck = { active: boolean; projectId: string | null; identity: string; system: readonly ActionReference[] };
 const checks = new AsyncLocalStorage<ScopedCheck>();
 
 async function scopedCheck<Result>(check: ScopedCheck, operation: () => Promise<Result>): Promise<Result> {
@@ -63,7 +60,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     const planned = pending.get(record.plugin_id);
     pending.delete(record.plugin_id);
     if (record.plugin_id === candidate.plugin_uuid) return [];
-    const archived = manifest && hasRelease(manifest, record) ? manifest : readPluginReleaseManifest(db, record);
+    const archived = manifest && hasRelease(manifest, record) ? manifest : readInstalledManifest(db, record);
     // A plugin of the Host's build runs over its record at the build's Manifest whatever release the record holds (followHostBuild,
     // docs/releases/POLICY.md §7), so its declared actions are the build's; a built-in release left by an earlier build is not refused.
     const sandboxed = isInstalledPackage(record);
@@ -87,18 +84,11 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
 }
 
 /** Runtime and package confirmation ask the same complete declaration directory. */
-export function assertSurfacePresentation(candidate: PluginManifest, catalog: SurfaceInstallCatalog, runtime?: object, rollback = false) {
+export function assertSurfacePresentation(candidate: PluginManifest, catalog: SurfaceInstallCatalog) {
   if (candidate.presentation === undefined) return;
   const seen = checks.getStore();
   const current = seen?.active && seen.projectId === catalog.projectId && seen.identity === releaseIdentity(candidate) ? seen : undefined;
-  if (rollback && current && "runtime" in current && current.runtime === runtime) {
-    const check = (owned: () => boolean) => {
-      if (!current.active || !owned()) throw new ActionError("actions.provider_replaced", "原安装已变化，不能恢复旧发行物");
-    };
-    check(current.ownsMoved);
-    return { beforeCommit: () => check(current.ownsMoved), assertRestored: () => check(current.ownsRestored) };
-  }
-  const system = current && "system" in current ? current.system : catalog.registry?.presentationSystemActions?.() ?? [];
+  const system = current ? current.system : catalog.registry?.presentationSystemActions?.() ?? [];
   const scope = catalog.projectId === null ? "home" : "project";
   const pending = new Map(startingManifests(catalog, scope).map(manifest => [manifest.plugin_uuid, manifest]));
   const installed = installedActions(catalog, candidate, scope, pending);
@@ -114,12 +104,4 @@ export function withSurfacePresentationCheck<Result>(candidate: PluginManifest, 
     assertSurfacePresentation(candidate, catalog);
     return operation();
   });
-}
-
-/** Only the exact edition captured before this failed version switch, while that switch still owns the installation. */
-export function withSurfaceRestoration<Result>(candidate: PluginManifest, original: PluginInstanceRecord, projectId: string | null,
-  runtime: object, ownership: { ownsMoved(): boolean; ownsRestored(): boolean }, operation: () => Promise<Result>): Promise<Result> {
-  if (candidate.presentation === undefined) return operation();
-  if (!hasRelease(candidate, original) || !ownership.ownsMoved()) throw new ActionError("actions.provider_replaced", "原安装已变化，不能恢复旧发行物");
-  return scopedCheck({ active: true, projectId, identity: releaseIdentity(candidate), runtime, ...ownership }, operation);
 }

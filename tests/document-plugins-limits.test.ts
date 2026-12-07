@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginArtifactClient, type PluginDatabase, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, formResultsCsv, ownFormStores } from "@molis-ai/molis-work-plugin-form";
@@ -12,10 +13,10 @@ import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { lingguangActions, lingguangContentActions, createLingguangActionHandlers, ownLingguangStores } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, pagesContentActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
-import { pptActions, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions, PPT_ACTION_PERMISSIONS, pptManifest, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, openPluginDatabase } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { initializeBoard } from "./fixtures/goals-board.js";
@@ -141,7 +142,7 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
  */
 test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.outline_ai at validateResult, before the write's first SQL", async t => {
   for (const withdrawn of [true, false]) await t.test(withdrawn ? "withdrawn" : "control", async st => {
-    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), library = openPluginDatabase(home, PPT_PLUGIN_ID, PPT_DATABASE, () => {});
+    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), scope = partitionPluginScope(home, "p", PPT_PLUGIN_ID, "ppt-test"), library = openPartitionPluginDatabase(scope, home, pptManifest, () => {}, { install_id: "ppt-test", installation_generation: "1" });
     st.after(async () => { library.close(); await rm(home, { recursive: true, force: true }); });
     const events: string[] = [], grants = new Set(["model:invoke"]);
     let dispatched = 0;
@@ -173,8 +174,13 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
     const run = async <I, O>(definition: ActionDefinition<I, O>, input: I) => await handlers.find(handler => handler.capability_id === definition.capability_id)!.handle(caller, input) as O;
     const { presentation: deck } = await run(pptActions.create, { title: "P" });
     const { presentation: seeded } = await run(pptActions.outline, { id: deck.id, text: "## 原有一页\n- 原有要点" });
-    const rows = () => library.client.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-      .map(({ name }) => [name, library.client.all(`SELECT * FROM "${String(name)}" ORDER BY rowid`)]);
+    const rows = () => {
+      const inspect = new DatabaseSync(scope.libraryPath(), { readOnly: true });
+      try {
+        return (inspect.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>)
+          .map(({ name }) => [name, inspect.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]);
+      } finally { inspect.close(); }
+    };
     const before = rows();
     events.length = 0;
     const outcome = run(pptActions.outlineAi, { id: deck.id, text: "整理" });

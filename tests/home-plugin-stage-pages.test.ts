@@ -99,12 +99,11 @@ test("RAC-2621.5 a Home whose plugin library breaks refuses reads of the install
     openHomePluginStore(first.home).db.close();
     assert.deepEqual(readHomePluginInstallations(first.home), [], "a fresh Home holds no installed package");
     // The library breaks while the Home runs: reading its installations fails, while the built-in market directory still reads cleanly.
-    const library = new DatabaseSync(join(first.home, "plugin-runtime", "plugin-runtime.db"));
-    const away = (from: string, to: string) => library.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+    const library = new DatabaseSync(join(first.home, "home", "home.db"));
     try {
-      away("plugin_runtime_installs", "plugin_runtime_installs_away");
-      assert.throws(() => readHomePluginInstallations(first.home), { code: "actions.execution_failed", message: /结构与当前基线不一致/u }, "the library really is unreadable now");
+      library.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-row", "{not-json");
+      assert.throws(() => readHomePluginInstallations(first.home), SyntaxError, "the library really is unreadable now");
       assert.ok(builtinMarketDirectory().length > 0);
-    } finally { away("plugin_runtime_installs_away", "plugin_runtime_installs"); library.close(); }
+    } finally { library.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-row"); library.close(); }
   } finally { await host.close(); }
 });

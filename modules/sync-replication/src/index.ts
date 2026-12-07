@@ -5,7 +5,7 @@ import type { SyncEvent, SyncMutation, SyncReplicaAdapter, SyncContentCodec, Syn
 import type {SqliteReplica} from '@molis-ai/molis-work-storage';
 export {partitionedReplica} from './partitioned-replica.js';
 import {readOwnerConflictPage} from './partitioned-replica.js';
-export {SYNC_HOME_STORE,SYNC_STORE_BASELINE} from './database.js';
+export {SYNC_HOME_STORE,SYNC_HOME_TABLES,SYNC_STORE_BASELINE} from './database.js';
 export {hasProtectedSyncPayloads} from './local-protection.js';
 import {pinSyncProtection} from './local-protection.js';
 

@@ -16,7 +16,7 @@ import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
-export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade' | 'rollback'>;
+export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
 /** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
 import { changeInstalledVersion } from './installed-plugin-version.js';
@@ -31,7 +31,7 @@ export interface InstalledLifecycleContext {
   readonly library: string | null;
   /** The place installations come off here: the project, or the Home (null); what an uninstall's owners note what they kept under (BL-915). */
   project_id: string | null;
-  privateStorage: SqlitePluginPrivateStorage;
+  privateStorage: Pick<SqlitePluginPrivateStorage, 'deleteInstallationData'>;
   /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
   platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
   /**
@@ -211,7 +211,6 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const entry = { definition, grants: [...new Set(declared)] };
     const found = platform.runtime.list().find(item => item.plugin_id === pluginId);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
-    const before = earlier && kept ? c.privateStorage.snapshotInstallationData(earlier.install_id) : undefined;
     const assertCurrent = () => {
       if (c.closed() || grants.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
       grants.assertCurrent?.();
@@ -250,14 +249,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       // A separate stop or enable can run during exposure. Leave that later activation choice standing.
       if (startedGeneration !== undefined && activationChanged()) throw error;
       const unfinished: unknown[] = [];
-      let ours = true;
       if (candidate) {
-        try { ours = await uninstall(release, candidate, kept, { earlier }); } catch (failure) { unfinished.push(failure); }
-        // The take-back may have yielded while another install became current.
-        ours = ours && (!earlier || sameInstalledRelease(earlier, platform.runtime.get(candidate.install_id)));
-      }
-      if (ours && before && earlier && candidate) {
-        try { c.privateStorage.restoreInstallationData(earlier.install_id, before); } catch (failure) { unfinished.push(failure); }
+        try { await uninstall(release, candidate, kept, { earlier }); } catch (failure) { unfinished.push(failure); }
       }
       if (!unfinished.length) throw error;
       const said = (value: unknown) => value instanceof Error ? value.message : String(value);

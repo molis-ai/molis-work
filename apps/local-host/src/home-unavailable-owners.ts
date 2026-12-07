@@ -5,7 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
-import { HOME_SECURITY_DIRNAME, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
+import { HOME_BLOCKS, HOME_SECURITY_DIRNAME, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import { matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath } from "@molis-ai/molis-work-module-projects";
 import { homeStores } from "./home-stores.js";
@@ -71,6 +71,9 @@ export function diagnosticId(relativePath: string): string {
  */
 const PLATFORM_LIBRARY_BLOCKS: Readonly<Record<string, UnavailableBlock>> = {
   sync: { kind: "setting", page: "sync" },
+  home: { kind: "home" },
+  observation: { kind: "home" },
+  search: { kind: "home" },
   assistant: { kind: "setting", page: "assistant" },
   "agent-definitions": { kind: "setting", page: "kit" },
   "agent-declarations": { kind: "setting", page: "kit" },
@@ -87,6 +90,7 @@ function storeBlocks(): readonly (readonly [string, UnavailableBlock])[] {
   return [
     [join("projects", "catalog.db"), { kind: "projects" }],
     [`${PARTITION_PATTERN}/molis-work.db`, { kind: "project" }],
+    ...HOME_BLOCKS.map(block => [join(block, `${block}.db`), PLATFORM_LIBRARY_BLOCKS[block] ?? HOME] as const),
     ...homeStores().stores.filter(store => store.library !== undefined)
       .map(store => [join(store.path, store.library!.file ?? `${store.path}.db`), PLATFORM_LIBRARY_BLOCKS[store.path] ?? HOME] as const),
     [AUTOMATION_PREFERENCES_PATH, { kind: "projects" }],

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -86,10 +86,9 @@ test("a workflow step runs any registered action — even one the Host never hea
     async start() { return { kind: "app", actions: [create.handler, discard.handler, note.handler, unnote.handler] }; } });
   // Its release is archived as a real install keeps one: a presentation check reads every installed plugin's declared actions and
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.
-  const runtime = await host.withProject(reference, project => {
-    new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(project.store.db)).save(createPluginRuntimeReleaseArtifact(plugin.manifest, "export {};"));
-    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
-  });
+  const runtime = await host.withProject(reference, project =>
+    new PluginRuntime(installRecordsOf(project.store.db), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } }),
+  );
   const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
   await runtime.start(installed.install_id);
 

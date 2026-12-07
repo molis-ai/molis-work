@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginManifestDigest, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginInstalledProjects } from "./plugin-installed-projects.js";
@@ -28,12 +28,12 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
   return { client, dispose() { active = false; sources.delete(manifest); if (!sources.size) readers.delete(db); } };
 }
 
-/** The Manifest an installation was installed with: a running platform's, else its stored release. */
+/** The Manifest an installation was installed with: a running platform's, else its stored installation manifest. */
 function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRecord): PluginManifest | undefined {
-  // A partition keeps no installation of its own: its installations, and the builds they ran, are in the Home install table (batch 109).
+  // A partition keeps no installation of its own: its installations, and their manifests, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
   for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate && pluginManifestDigest(candidate) === record.manifest_digest) return candidate; }
-  return new SqlitePluginRuntimeReleaseArtifactRepository(db).get(record.plugin_id, record.manifest_digest)?.manifest;
+  return readInstalledManifest(db, record) ?? undefined;
 }
 
 /** Every installation of a project that has not been uninstalled, each with the Manifest it was installed with (undefined when that cannot be read). */

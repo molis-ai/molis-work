@@ -165,7 +165,12 @@ test("business writes from another connection are tracked atomically and project
  db.prepare("UPDATE pages SET title='second connection',version=version+1 WHERE id=?").run(page.id);assert.ok(f.source.next());}finally{db.close();}
  deliver(f,2);f.a.delete(page.id);assert.equal(f.source.hasProjectChanges!('project'),true);assert.equal(f.source.hasProjectChanges!('other'),false);deliver(f,3);assert.equal(f.source.hasProjectChanges!('project'),false);
 });
-test("existing databases with missing technical tables are refused intact instead of repaired",t=>{
+test("SLIM-05: existing databases with missing technical tables recreate them idempotently while keeping existing rows",t=>{
  const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
- assert.throws(()=>openPagesStore(f.aHome,'project'),{code:'storage.schema_structure_mismatch'});assert.equal(f.a.list()[0]!.title,'retained');
+ const reopened=openPagesStore(f.aHome,'project');
+ try{
+  assert.equal(reopened.list()[0]!.title,'retained');
+  const check=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID),{readOnly:true});
+  try{assert.ok(check.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`).get(f.a.namespace+'_replica_resolutions'));}finally{check.close();}
+ }finally{reopened.close();}
 });

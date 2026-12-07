@@ -65,7 +65,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (!declares(manifest.artifacts.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明生产此成果 type/schema");
     unused(process, projected.artifact_id, "过程项");
     current();
-    return api.commands.registerVersion(fixed(projected, author?.()));
+    const register = api.commands.registerVersion as (
+      registration: Parameters<typeof api.commands.registerVersion>[0],
+      options?: { beforeCommit?: () => void },
+    ) => ReturnType<typeof api.commands.registerVersion>;
+    return register.call(api.commands, fixed(projected, author?.()), { beforeCommit: current });
   };
   const latestOwnArtifact = (artifactId: string) => {
     checked("head", { artifact_id: artifactId });
@@ -146,7 +150,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       if (!declares(manifest.process_items?.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明记下这种过程项");
       unused(api, projected.artifact_id, "成果");
       input.assertCallerCurrent();
-      return process.commands.registerVersion(fixed(projected));
+      const register = process.commands.registerVersion as (
+        registration: Parameters<typeof process.commands.registerVersion>[0],
+        options?: { beforeCommit?: () => void },
+      ) => ReturnType<typeof process.commands.registerVersion>;
+      return register.call(process.commands, fixed(projected), { beforeCommit: input.assertCallerCurrent });
     },
     head(artifactId) {
       requirePermission("artifact:read");

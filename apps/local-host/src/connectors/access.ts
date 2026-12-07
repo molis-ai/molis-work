@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { SearchError, type SearchProviderExecutionRequest } from "@adeptify/search-evidence-layer";
 import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
@@ -19,7 +18,7 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport } from "../anysearch-transport.js";
 import { accountDriver, webSearchDriver } from "../builtin-drivers.js";
@@ -34,7 +33,7 @@ import type { ConnectorSetupCheckScope } from "./directory.js";
 import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
 import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, connectorAccountControl, oauthRefreshGuard, readApiOAuthAccount, resolveApiOAuthToken } from "./oauth.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
-import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, hasConnectorsStore, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
 import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
@@ -346,17 +345,17 @@ export function pluginSlotScope(install_id: string): string {
 /** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); a Home that never saved an account has none. */
 export function forgetProjectConnectionBindings(home: string, project_id: string): void {
   void closeProjectMcpSessions(home, project_id); // Its open MCP sessions close with it (C-09).
-  if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
+  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
 }
 
 /** An installation's `per_record` bindings in a project it is uninstalled from (S-57 extension X4). */
 export function forgetInstallationProjectBindings(home: string, install_id: string, project_id: string): void {
-  if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetInstallationProjectBindings(install_id, project_id));
+  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetInstallationProjectBindings(install_id, project_id));
 }
 
 /** Every binding of one installation, in every project: its installation slot's and all its `per_record` ones (BL-596). The accounts stay. */
 export function forgetInstallationBindings(home: string, install_id: string): void {
-  if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetInstallationBindings(install_id));
+  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetInstallationBindings(install_id));
 }
 
 /** The installations that have any plugin binding at all (BL-596); none when the Home never saved an account. */
@@ -411,7 +410,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       return describeBinding(home, target, options);
     },
     release(target) {
-      if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
+      if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
     },
   };
 }
@@ -461,7 +460,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 的集成 Manifest 没有声明请求来源`);
       const what = "来源的账号", origin = reachable(service, dispatch.url, what);
       // A Home that has never saved an account has no connection to name; reading must not create its registry.
-      if (!existsSync(homeSqlitePath(home, "connectors"))) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
+      if (!hasConnectorsStore(home)) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
       const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin, install_id));
       // The integration stopping (its instance let go, its permission turned off) is the call losing its authority, asked again at every
       // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
@@ -471,7 +470,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
     },
     describe() {
       granted();
-      if (!existsSync(homeSqlitePath(home, "connectors"))) return { bound: true, state: "disconnected" };
+      if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
         if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
@@ -592,7 +591,7 @@ async function noteRequest(home: string, connection_id: string, revision: string
  * connection's id or anything about its credential.
  */
 function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}): PluginConnectionDescription {
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return { bound: false };
+  if (!hasConnectorsStore(home)) return { bound: false };
   const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
@@ -626,7 +625,7 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   if (target.project_id === undefined && target.record_key === undefined && !mayUseInstallationSlot(target.install_id))
     throw pluginRequestErrors.connection_unavailable("本人的连接只给本人、个人助理和本人的工作流用；这个调用方要在所在分区单独绑定账号");
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return null;
+  if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const binding = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     return binding ? usableConnection(home, store, binding.connection_id, target.service_id, service, origin, target.install_id) : null;
@@ -825,7 +824,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       // Pullable as the account source pulls it: the source integration whose id is the service's (the slot), not merely one for that service.
       const pullable = new Set(registry.listIntegrations("source").filter(entry => entry.declaration.integration_id === entry.declaration.service_id)
         .map(entry => entry.declaration.service_id));
-      const bound = existsSync(homeSqlitePath(home, "connectors"))
+      const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
           && supportsAccountSource(row) && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
         : new Set<string>();
@@ -885,7 +884,7 @@ function recordPull(home: string, target: PluginConnectionTarget, connectionId: 
 /** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
 function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return null;
+  if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at

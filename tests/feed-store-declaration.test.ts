@@ -138,16 +138,15 @@ test("RAC-2360 RAC-496 Feed opens its own WAL partition library with its declare
   } finally { lib.close(); }
 });
 
-test("RAC-2361 RAC-496 a noncurrent library is refused by the Host without rewriting it", t => {
+test("RAC-2361 RAC-496 SLIM-05: a library with a higher user_version opens idempotently without rewriting user_version", t => {
   const home = scratchHome(t), file = join(home, "project.db");
   const tooNew = PROJECT_DATABASE_BASELINE.version + 1;
   const old = new DatabaseSync(file); old.exec(PROJECT_DATABASE_BASELINE.schema); old.exec(`PRAGMA user_version = ${tooNew}`); old.close();
-  assert.throws(() => new LocalProjectDatabase(file), (error: { code?: string; details?: { found?: number; expected?: number } }) => error.code === "storage.schema_version_mismatch" && error.details?.found === tooNew && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
-  const after = new DatabaseSync(file, { readOnly: true });
-  try { assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, tooNew, "and left as it was"); } finally { after.close(); }
+  const opened = new LocalProjectDatabase(file);
+  try { assert.equal(opened.db.pragma("user_version", { simple: true }), tooNew, "user_version is preserved as it was"); } finally { opened.close(); }
 });
 
-test("RAC-497 when Feed's own partition library has a noncurrent schema version, only Feed refuses without modifying the file or affecting molis-work.db", t => {
+test("RAC-497 SLIM-05: Feed's partition library opens idempotently across user_version while refusing foreign storage spaces (C-11)", t => {
   const home = scratchHome(t);
   const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
   const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
@@ -157,7 +156,8 @@ test("RAC-497 when Feed's own partition library has a noncurrent schema version,
   edit.exec("PRAGMA user_version = 99");
   edit.close();
 
-  assert.throws(() => openPartitionPluginLibrary(scope, home, compiled), { code: "storage.schema_version_mismatch" });
-  const check = new DatabaseSync(scope.libraryPath(), { readOnly: true });
-  try { assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 99, "the refusal repairs nothing"); } finally { check.close(); }
+  const reopened = openPartitionPluginLibrary(scope, home, compiled);
+  try {
+    assert.equal((reopened.reader.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 99, "idempotent open keeps user_version");
+  } finally { reopened.close(); }
 });

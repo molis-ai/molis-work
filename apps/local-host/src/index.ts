@@ -31,16 +31,15 @@ export { hostDependencyCheck, type PluginDependencyCheck } from "./plugin-action
 export { ShelfPart, SHELF_INSTALLATION_GENERATION } from "./shelf-part.js";
 export { handleCharactersHttp, type CharactersInvoke } from "./characters-http.js";
 export { charactersProvider, type CharactersProject } from "./characters-host.js";
-export { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
-export { type ProjectLibrary } from "./plugin-artifact-row-library.js";
-export { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
+export { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
+export { type ProjectLibrary } from "./plugin-executor.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
 export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
+export { registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { pluginReachesPersonalSpace } from "./personal-space.js";
@@ -55,7 +54,7 @@ export { projectDatabases } from "./project-database-paths.js";
 export { acquireHomeOwner } from "./home-storage-lifetime.js";
 export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly } from "./management-action-client.js";
 export { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
-export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
+export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
   type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
 export { readMaterialLocalPage } from "./material-local-page.js";
 export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginPorts, type ProjectFolders } from "./material-origins.js";
@@ -296,7 +295,8 @@ export { collectRetained } from "./uninstall-retained.js";
 export { currentProjectPluginState, ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, projectPluginProblem, refreshRunningProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPluginPlatforms, runningProjectPluginState, startPartitionPluginInstance } from "./project-plugins.js";
 export { existingPartitionPluginHost, partitionChanged, PartitionPeers, type PartitionPeer, type PartitionPluginInstance } from "./partition-plugin-host.js";
 export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
-export { openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+export { openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, standalonePartitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+export { PartitionPrivateStorage, readPartitionPrivateValues, type PartitionPrivateStorageOptions } from "./partition-private-storage.js";
 export { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
 export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";

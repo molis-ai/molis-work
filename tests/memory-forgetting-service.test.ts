@@ -63,7 +63,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     f.ledger().recordUses([use]);
     assert.deepEqual(f.ledger().uses({ memory_id: formal.memory_id }), [], "late dispatch evidence cannot restore a selected formal's use row");
     assert.throws(() => f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, pair), { code: "memory.conflict" });
-    const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+    const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
     try {
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_revisions WHERE memory_id=?").get(formal.memory_id)!.n, 0);
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_uses WHERE memory_id=?").get(formal.memory_id)!.n, 0);

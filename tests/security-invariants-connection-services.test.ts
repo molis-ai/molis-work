@@ -219,7 +219,7 @@ test("S-69 RAC-346 a bound connection pinned to one origin is refused on the ser
   const { home, target, connection_id } = await bound(t, "cloudflare");
   // The Host pins a connection's origin where it checked one when the connection was made (`connector_connection_targets`); nothing
   // pins a Cloudflare connection today, so the row is written as the Host would have.
-  const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   try { db.prepare("INSERT INTO connector_connection_targets (connection_id, origin) VALUES (?, ?)").run(connection_id, "https://api.cloudflare.com"); } finally { db.close(); }
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
   assert.equal((await port.request(target, dispatch("https://api.cloudflare.com/client/v4/user/tokens/verify"))).authenticated, true);

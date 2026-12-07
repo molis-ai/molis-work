@@ -5,7 +5,7 @@ import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/plat
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionSyncBindings } from "./attention-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginDatabaseDeclaration, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -19,6 +19,13 @@ import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftover
 import { readHolders, type InstallHolders } from "./plugin-holders.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
+
+/** The partition's main SQLite library, used for platform services (approvals, notifications, source pull). */
+export interface ProjectLibrary {
+  readonly db: import("./plugin-database-client.js").PluginDatabaseConnection & { readonly inTransaction?: boolean; readonly open?: boolean };
+  readonly path: string;
+  readonly journal?: { readonly project_id: string; readonly actor_id: string; readonly writer: import("@molis-ai/molis-work-storage").LocalSqliteJournal };
+}
 
 export interface PluginHostExecutorOptions {
   project_id: string;
@@ -46,22 +53,12 @@ export interface PluginHostExecutorOptions {
    */
   reviewPorts?: () => import("./plugin-reviews-service.js").PluginReviewsHostPorts | undefined;
   /**
-   * The Host's own declaration of a definition's library in the Home (`databases.home`): given only for a definition object the
-   * Host's start list holds (`pluginEntryIdentity`), `undefined` for any other (a developed plugin that carries a built-in plugin's
-   * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a
-   * declaration here, a definition the Host runs gets the library the registry holds as its own. Without one, or for a sandboxed
-   * definition even with one, the library its Manifest declares is opened under the ledger, with the owner UUID taken
-   * from its install record (`record`). Only a missing install record or one for another plugin id is refused there. A sandboxed definition that declares a library in the Home is
-   * refused in a project's platform before this is asked. Needs `home`.
-   */
-  databaseFor?(definition: PluginDefinition): PluginDatabaseDeclaration | undefined;
-  /**
    * The (plugin, partition) instance this executor runs for the per-partition assembly: a plugin that declares `databases.partition` gets its
    * library at the scope's `<partition root>/libraries/<plugin_uuid>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
-  /** The partition's main SQLite library, used for atomic artifact pinning (`withArtifactRootStore`) and platform services. */
-  projectLibrary?: import("./plugin-artifact-row-library.js").ProjectLibrary | null;
+  /** The partition's main SQLite library, used for platform services. */
+  projectLibrary?: ProjectLibrary | null;
   installations?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin").PluginInstallationClient, "list" | "get">;
   /** Stands in for the Home's project catalog behind `services.projects` (S-96); absent: the catalog of `home` is read. */
   projects?: import("@molis-ai/molis-work-plugin-runtime").PluginProjectsPort;
@@ -79,8 +76,6 @@ export interface PluginHostExecutorOptions {
   privateStorageFor(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage;
   /** The private KV owner's synchronous deletion port; required to reinstall a non-retaining uninstalled record. */
   deleteInstallationData?(installId: string): void;
-  capturePrivateData?(installId: string): Promise<unknown> | unknown;
-  restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
   /**
    * Coordination services, attached after construction.
    *
@@ -112,14 +107,6 @@ export class PluginHostExecutor implements PluginExecutor {
 
   constructor(options: PluginHostExecutorOptions) {
     this.options = options;
-  }
-
-  capturePrivateData(installId: string): Promise<unknown> | unknown {
-    return this.options.capturePrivateData?.(installId);
-  }
-
-  restorePrivateData(installId: string, snapshot: unknown): Promise<void> | void {
-    return this.options.restorePrivateData?.(installId, snapshot);
   }
 
   uninstalled(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void {

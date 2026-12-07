@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { BrowserSiteDecisions, COMPUTER_RECORD_FILE, ComputerRecords, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, acquireHomeOwner, markProjectOpened, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, setProjectDescription } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, openHomeSqliteDatabase, releaseHeldHomeSqlite, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const place = (home: string, relative: string, value: unknown) => {
@@ -35,20 +35,20 @@ function testHome(t: TestContext) {
   return { home, lock: join(home, "agent-runtime") };
 }
 
-test("S-upgrade-too-new-untouched: a store one version ahead is refused with and without the Home's lock, and taking the Home leaves its file as it was", t => {
+test("S-upgrade-too-new-untouched: a foreign-space store is refused with and without the Home's lock (C-11), and taking the Home leaves its file as it was", t => {
   const { home, lock } = testHome(t), file = homeSqlitePath(home, "notes");
+  const foreignHome = join(dirname(home), "foreign-home");
+  mkdirSync(foreignHome, { recursive: true, mode: 0o700 });
+  openHomeSqliteDatabase(foreignHome, "notes").close();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const seed = new DatabaseSync(file);
-  try { seed.exec("PRAGMA journal_mode = DELETE; CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL); INSERT INTO notes VALUES ('1', 'a'); PRAGMA user_version = 3;"); }
-  finally { seed.close(); }
+  writeFileSync(file, readFileSync(homeSqlitePath(foreignHome, "notes")));
   ensureStorageSpace(home);
-  const before = sha256(file), baseline = { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" };
-  const refused = { code: "storage.schema_version_mismatch", details: { path: "notes/notes.db", found: 3, expected: 2 } };
-  assert.throws(() => openBaselineHomeSqlite(home, "notes", baseline), refused);
+  const before = sha256(file), baseline = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" };
+  assert.throws(() => openBaselineHomeSqlite(home, "notes", baseline), /SPACE_OWNERSHIP_MISMATCH/);
   assert.equal(sha256(file), before);
   const owner = acquireHomeOwner(home);
-  try { assert.throws(() => openBaselineHomeSqlite(home, "notes", baseline), refused); }
-  finally { owner.release(); }
+  try { assert.throws(() => openBaselineHomeSqlite(home, "notes", baseline), /SPACE_OWNERSHIP_MISMATCH/); }
+  finally { owner.release(); releaseHeldHomeSqlite(home); }
   assert.equal(sha256(file), before);
   assert.equal(existsSync(`${file}-wal`), false);
   assert.equal(existsSync(`${file}-journal`), false);

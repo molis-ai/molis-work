@@ -311,7 +311,7 @@ test("RAC-105-S-10 S-07: a committed business WAL invalidates the preview before
   await f.file("bin/molis-work", "#!/usr/bin/env node\n// molis-work-home-launcher-v1\n");
   const service = uninstaller(f.home, f.area), plan = await service.prepare({ purge_user_data: true });
   const writer = pausedEntry(t, "ledger", f.home, f.snapshot); await writer.ready;
-  assert.ok((await fs.stat(join(f.home, "memory", "memory.db-wal"))).size > 32);
+  assert.ok((await fs.stat(join(f.home, "home", "home.db-wal"))).size > 32);
   assert.throws(() => acquireStorageOwner(join(f.home, "agent-runtime")), { code: "storage.owner.busy" });
   await writer.terminate();
   const before = await snapshotBusinessFingerprint(f.home);

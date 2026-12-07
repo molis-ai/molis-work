@@ -37,7 +37,7 @@ function rows(t: test.TestContext) {
 
 /** Fail the real owner's DELETE without changing its data or mocking a lifecycle hook. */
 function failAuthorizationDelete(t: test.TestContext, home: string, point: "original" | "binding") {
-  const file = homeSqlitePath(home, point === "original" ? "plugin-originals" : "connectors");
+  const file = homeSqlitePath(home, "home");
   const table = point === "original" ? "plugin_original_files" : "connector_bindings";
   const execute = (sql: string) => { const db = new DatabaseSync(file); try { db.exec(sql); } finally { db.close(); } };
   execute(`CREATE TRIGGER refuse_authorization_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT, 'injected authorization deletion failure'); END`);

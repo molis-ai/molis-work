@@ -349,7 +349,7 @@ test("a real Memory ledger close refusal retains the same stopped Host and Home 
   const failure = new Error("injected actual memory ledger close refusal");
   let attempts = 0, armed = true;
   t.mock.method(DatabaseSync.prototype, "close", function(this: DatabaseSync) {
-    if (this.location() === homeSqlitePath(home, "memory")) {
+    if (this.location() === homeSqlitePath(home, "home")) {
       attempts++;
       if (armed) { armed = false; throw failure; }
     }

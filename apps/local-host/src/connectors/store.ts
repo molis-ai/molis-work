@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -7,7 +7,7 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import { type HomeStoreDeclaration, type SqliteBaseline, createFileSecretStore, homeSqlitePath, type openHomeSqliteDatabase, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { hostLog } from "../host-log.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
@@ -1025,37 +1025,53 @@ export const REPLACED_OAUTH_NOTE = "这条连接是用旧的授权方式建立�
 /** The connection the connectors store is used through: the Home store connection the storage package opens. */
 export type ConnectorsDatabase = ReturnType<typeof openHomeSqliteDatabase>;
 
-/**
- * The Home connectors store's one current schema (repository-anti-corruption §4.1): connections and protocols as the
- * connector host defines them, and the authorization receipts the settings page reads.
- */
-export const CONNECTORS_BASELINE: SqliteBaseline = { version: 1, schema: `${CONNECTOR_CONNECTIONS_SCHEMA}${CONNECTOR_PROTOCOLS_SCHEMA}${CONNECTOR_OBSERVATIONS_SCHEMA}
-  CREATE TABLE connector_authorization_results (
+const CONNECTORS_SCHEMA = idempotentSqliteSchema(`${CONNECTOR_CONNECTIONS_SCHEMA}${CONNECTOR_PROTOCOLS_SCHEMA}${CONNECTOR_OBSERVATIONS_SCHEMA}
+  CREATE TABLE IF NOT EXISTS connector_authorization_results (
     id TEXT PRIMARY KEY, state_hash TEXT UNIQUE NOT NULL, connection_id TEXT NOT NULL,
     service_id TEXT NOT NULL, status TEXT NOT NULL, expires_at INTEGER NOT NULL,
     setup_json TEXT, initiator_json TEXT);
-` };
+`);
+
+/** Connections, protocols, observations, and authorization receipts in `home/home.db` (`SLIM-05`). */
+export const CONNECTORS_BASELINE: SqliteBaseline = { version: 1, schema: CONNECTORS_SCHEMA };
+
+export const CONNECTORS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: CONNECTORS_SCHEMA,
+};
 
 /** Set once on the held connection: every borrower waits for a busy file and keeps the bindings' foreign keys. */
 const prepareConnectors = (db: ConnectorsDatabase) => db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
 
 /**
- * Runs `work` on the Home's one held connection to the connectors store, created at its baseline when missing; the caller
- * borrows it synchronously and never closes it. `existingOnly`: a Home without the store answers `undefined` and stays without it.
+ * Runs `work` on the Home's one held connection to `home/home.db`, applying the connectors tables idempotently when missing; the caller
+ * borrows it synchronously and never closes it. `existingOnly`: a Home without the connectors tables answers `undefined` and stays without them.
  */
 export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDatabase) => T): T;
 export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDatabase) => T, existingOnly: true): T | undefined;
 export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDatabase) => T, existingOnly = false): T | undefined {
-  return existingOnly ? withHeldHomeSqlite(home, CONNECTORS_HOME_STORE.path, CONNECTORS_BASELINE, work, { prepare: prepareConnectors, existingOnly: true })
-    : withHeldHomeSqlite(home, CONNECTORS_HOME_STORE.path, CONNECTORS_BASELINE, work, { prepare: prepareConnectors });
+  registerHomeTables(CONNECTORS_HOME_TABLES);
+  if (existingOnly) {
+    return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, db => {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_authorization_results'").get()) return undefined;
+      return work(db);
+    }, { prepare: prepareConnectors, existingOnly: true });
+  }
+  return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, work, { prepare: prepareConnectors });
 }
 
-/** This store in the Home's store registry (W4-11). */
-export const CONNECTORS_HOME_STORE: HomeStoreDeclaration = { path: "connectors", library: { baseline: CONNECTORS_BASELINE } };
+/** This store in the Home's store registry (W4-11, `SLIM-05`). */
+export const CONNECTORS_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: CONNECTORS_BASELINE } };
 
 /** Pure queries leave an empty Home unchanged; the caller supplies its own empty result. */
 export function readConnectorsStore<T>(home: string, empty: T, read: (db: ConnectorsDatabase) => T): T {
   return withConnectorsStore(home, read, true) ?? empty;
+}
+
+/** True only when `home/home.db` exists and already contains the connectors schema; never creates or writes. */
+export function hasConnectorsStore(home: string): boolean {
+  return readConnectorsStore(home, false, () => true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1128,7 +1144,7 @@ export function lastConnectorCheck(store: ConnectorConnectionStore, connectionId
 
 /** Unbinds every slot one plugin name holds in one scope (a sandboxed installation's image namespace, BL-491); the accounts stay. A Home without connectors is left as it is. */
 export function forgetConnectorPluginBindings(homeDirectory: string, scopeId: string, pluginId: string): number {
-  if (!existsSync(homeSqlitePath(homeDirectory, "connectors"))) return 0;
+  if (!hasConnectorsStore(homeDirectory)) return 0;
   return withConnectorsStore(homeDirectory, db => forgetPluginBindings(db, scopeId, pluginId, binding => invalidateConnectorBindingRequests(homeDirectory, binding)));
 }
 

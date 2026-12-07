@@ -13,7 +13,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { createPluginRuntimeReleaseArtifact, parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, openOverviewIndex, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -244,8 +244,8 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
     escapeHtml: String, translate: (value: string) => value, installedByHand: new Set([definition]) };
   const scope = partitionPluginScope(home, a, PLUGIN, installIdentity(definition.manifest));
   try {
-    // With a release package, so the start keeps one: it goes to the Home's install table with the installation, never the partition's.
-    const instance = await startPartitionPluginInstance(ports, scope, [{ definition, releaseArtifact: { capture: () => "export {};", restore: () => definition } }], installs.db);
+    // Its Manifest is kept on the Home's install row (`plugin_runtime_installs.manifest_json`), never in the partition's library.
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition }], installs.db);
     try {
       const library = join(partitionRoot(home, a), "libraries", `${PLUGIN}.db`);
       assert.equal(existsSync(library), true, "its library is A's own");
@@ -253,13 +253,12 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
       try { assert.deepEqual(check.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(row => row.name), ["context_edges", "events", "idempotency_records", "molis_storage_space", "notes", "sqlite_sequence"]); }
       finally { check.close(); }
       assert.equal(existsSync(join(partitionRoot(home, b), "libraries")), false, "nothing in B");
-      const installed = installs.db.prepare("SELECT install_id FROM plugin_runtime_installs").all().map(row => row.install_id);
+      const installed = installs.db.prepare("SELECT install_id, manifest_json FROM plugin_runtime_installs").all() as Array<{ install_id: string; manifest_json: string | null }>;
       assert.equal(installed.length, 1, "the installation is recorded once, in the Home's install table");
-      const releases = (db: { prepare(sql: string): { get(): unknown } }) => (db.prepare("SELECT count(*) AS count FROM plugin_runtime_release_artifacts").get() as { count: number }).count;
-      assert.equal(releases(installs.db), 1, "its release package is kept with the installation, in the Home");
-      // A partition's library has no install table at all (batch 109): neither the installation nor its release package can be there.
-      assert.deepEqual(store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('plugin_runtime_installs', 'plugin_runtime_release_artifacts')").all(), [],
-        "and the partition's library has no place for either");
+      assert.ok(installed[0]?.manifest_json, "its Manifest is kept with the installation, in the Home");
+      // A partition's library has no install table at all (batch 109).
+      assert.deepEqual(store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").all(), [],
+        "and the partition's library has no install table");
     } finally { await instance.stop(); }
     const otherInstall = partitionPluginScope(home, a, PLUGIN, "another-install");
     await assert.rejects(startPartitionPluginInstance(ports, otherInstall, [{ definition }], installs.db), /不一致/u, "a scope for another installation is refused before any start");
@@ -1277,9 +1276,9 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
   const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival]) }, installDatabase: installs.db, partitionScope: scopeA });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: pluginActions(storeB, b), home: homePort, inProcess: { admit: new Set([v1, v2]) }, installDatabase: installs.db, partitionScope: scopeB });
   try {
-    const repA = await platA.start([{ definition: v1, releaseArtifact: { capture: () => "export {};", restore: () => v1 } }]);
+    const repA = await platA.start([{ definition: v1 }]);
     assert.deepEqual(repA.running, [v1.manifest.plugin_uuid], `v1 must start without settings_entries self-conflict: ${JSON.stringify(repA)}`);
-    const repB = await platB.start([{ definition: v1, releaseArtifact: { capture: () => "export {};", restore: () => v1 } }]);
+    const repB = await platB.start([{ definition: v1 }]);
     assert.deepEqual(repB.running, [v1.manifest.plugin_uuid], `second partition must also start without self-conflict: ${JSON.stringify(repB)}`);
 
     const upgraded = await platA.upgrade(v1.manifest.plugin_uuid, v2);
@@ -1539,13 +1538,11 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const homeStore = openHomePluginStore(f.home);
   try {
     const installsRepo = new SqlitePluginRuntimeRepository(homeStore.db);
-    const releasesRepo = new SqlitePluginRuntimeReleaseArtifactRepository(homeStore.db);
     installsRepo.save({
       install_id: thirdInstallId, plugin_id: thirdPartyId, deployment: "local", selected_entrypoint: "./index.js",
       execution: "sandbox", state: "installed", publisher_id: "third", manifest_digest: pluginManifestDigest(thirdPartyManifest), grants: ["storage:private", "dormant:read", "dormant:write"], installed_at: "2026-11-26T00:00:00.000Z", updated_at: "2026-11-26T00:00:00.000Z",
       uninstalled_at: null, retain_private_data: false, installation_generation: "gen-1", recovery_count: 0, last_error_code: null,
-    });
-    releasesRepo.save(createPluginRuntimeReleaseArtifact(thirdPartyManifest, "export {};"));
+    }, thirdPartyManifest);
   } finally { homeStore.db.close(); }
   const thirdLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, thirdPartyId, thirdInstallId), f.home, thirdPartyDecl);
   try {
@@ -1564,9 +1561,9 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   assert.ok(thirdRead?.items.some(row => row.plugin_id === thirdPartyId && row.row_id === "ext-1"), "dormant third-party plugin row appears in overview without waking plugin");
   assert.deepEqual(host.assembly.instances(), [], "still zero wakes");
 
-  // A corrupt third-party release cannot suppress a healthy installation in the same partition.
+  // A corrupt third-party manifest cannot suppress a healthy installation in the same partition.
   const damaged = openHomePluginStore(f.home);
-  try { damaged.db.prepare("UPDATE plugin_runtime_release_artifacts SET artifact_json = ? WHERE plugin_id = ?").run("{}", thirdPartyId); }
+  try { damaged.db.prepare("UPDATE plugin_runtime_installs SET manifest_json = ? WHERE install_id = ?").run("{}", thirdInstallId); }
   finally { damaged.db.close(); }
   partitionChanged(f.home, a.project_id, todoInstall);
   const remaining = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], page_size: 50 });

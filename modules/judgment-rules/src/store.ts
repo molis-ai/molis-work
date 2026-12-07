@@ -1,5 +1,5 @@
 import type { ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openBaselineHomeSqlite, rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -27,7 +27,7 @@ import {
   normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap,
 } from "./record-rules.js";
 import { buildRecord, fromRow, insert, readRuleDefinition, type FunctionRow } from "./record-rows.js";
-import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE } from "./store-schema.js";
+import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 
 /** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
 export interface RuleContent {
@@ -332,5 +332,5 @@ function readSamples(value: unknown): JudgmentRuleSample[] {
 }
 
 export function openFunctionsStore(homeDirectory: string): FunctionsStore {
-  return new FunctionsStore(openBaselineHomeSqlite(homeDirectory, FUNCTIONS_HOME_STORE.path, FUNCTIONS_STORE_BASELINE));
+  return new FunctionsStore(openHomeBlockDatabase(homeDirectory, FUNCTIONS_HOME_TABLES));
 }

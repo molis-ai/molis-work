@@ -22,7 +22,8 @@ import { caller, installedPackageHost, mac, observePackageLifecycle, projectInst
 /** The other code of the same plugin: what it adds it keeps as `v2:` and the text. */
 const V2 = PACKAGE_CODE.replace("text: input.text,", "text: 'v2:' + input.text,");
 /** The package of the same UUID that runs other code. */
-const upgrade = () => (files: PackageFiles, _manifest: PluginManifest) => {
+const upgrade = () => (files: PackageFiles, manifest: PluginManifest) => {
+  manifest.name = "Code package v2";
   files[PLUGIN_PACKAGE_FILES.entry] = V2;
 };
 /**
@@ -42,7 +43,7 @@ async function storedAllow(h: Host, permission: string): Promise<boolean> {
   const service = h.host.permissions?.service;
   assert.ok(service, "the Host's permission service");
   const item = capability.service(permission);
-  const rows = await service.listGrants({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: DEMO_PROJECT_ID }), subjectKey: pluginSubjectKey(PACKAGE_PLUGIN_ID), capabilityPrefix: item }, { page_size: 10 });
+  const rows = await service.listGrants(caller, { scopeKey: permissionScopeKey({ kind: "partition", partitionId: DEMO_PROJECT_ID }), subjectKey: pluginSubjectKey(PACKAGE_PLUGIN_ID), capabilityPrefix: item }, { page_size: 10 });
   return rows.items.some(row => row.capability === item && row.effect === "allow");
 }
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;

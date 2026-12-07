@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type 
 import type { HostPluginCaller, LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { testPluginUuid } from "./plugin-uuids.js";
 import { runsOutsideSupervisors, type BesideSet } from "./outside-supervisors.js";
@@ -118,8 +118,6 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // What it is granted that a platform service gives only on a stored allow (`vcs:run` to drive Git's reads) is the person's agreement,
   // kept in the Host's permission service as their enable keeps it (batch 113 P3).
   if ("permissions" in host) await holdServicesAsGranted(host as MolisWorkLocalHost, reference.project_id, plugin.id, [...plugin.held, ...(options.grants ?? [])]);
-  // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
-  new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
   await runtime.start(install.install_id);
   // Mirror product PluginHostExecutor: when the Host has a Home, register the started plugin's Agent declarations with that Home's registry.
   // `overviewHome` names the Home once its catalog is bound; a Host given a Home without a catalog passes it (batch 108 took out the

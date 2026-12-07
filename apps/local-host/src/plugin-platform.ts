@@ -29,7 +29,6 @@ import {
   PluginRuntime,
   PluginSupervisor,
   SqlitePluginEventsRepository,
-  SqlitePluginRuntimeReleaseArtifactRepository,
   SqlitePluginWiringRepository,
   outsidePluginAction,
   type InProcessAdmission,
@@ -45,11 +44,10 @@ import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-exe
 import { bundledDirectoryFor, type PluginPlatformHome } from "./home-side.js";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { observePluginArtifacts } from "./plugin-artifact-refresh.js";
-import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
-import type { ProjectLibrary } from "./plugin-artifact-row-library.js";
+import type { ProjectLibrary } from "./plugin-executor.js";
 import { assertHomeOnlyDeclarations } from "./plugin-declared-services.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
@@ -105,8 +103,6 @@ export interface PluginPlatformOptions {
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
   /** The owner of private KV supplies whole-installation cleanup for synchronous non-retaining reinstalls. */
   deleteInstallationData?(installId: string): void;
-  capturePrivateData?(installId: string): Promise<unknown> | unknown;
-  restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
   /** Whether an action a plugin calls is registered and ready in this project (`services.actions.availability`). */
   dependencyCheck?: PluginDependencyCheck;
   /** Stands in for the Home's project catalog behind `services.projects` (S-96), for a test that has no Home. */
@@ -191,7 +187,6 @@ export interface PluginPlatform {
   start(entries: readonly PluginPlatformEntry[], control?: { assertCurrent?: () => void }): Promise<PluginSupervisorReport>;
   upgradeCandidates(): PluginUpgradeCandidate[];
   upgrade(pluginId: string, definition?: PluginDefinition, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<ReturnType<PluginSupervisor["state"]>>;
-  rollback(pluginId: string, definition: PluginDefinition): Promise<ReturnType<PluginSupervisor["state"]>>;
 }
 
 function buildPlatformRouter(supervisor: PluginSupervisor): PluginRouteRouter {
@@ -216,10 +211,9 @@ async function startPlatformEntries(ctx: {
     if (listed.has(definition.manifest.plugin_uuid)) throw new Error(`插件 ${definition.manifest.plugin_uuid} 在同一份启动名单里出现了两次`);
     listed.add(definition.manifest.plugin_uuid);
   }
-  assertDatabaseEntries(entries, ctx.options.home);
   assertHomeOnlyDeclarations(entries);
   ctx.identity.remember(entries);
-  const report = await ctx.supervisor.start(entries.map(entry => rememberingRestored(entry, ctx.identity.remember)), control);
+  const report = await ctx.supervisor.start(entries, control);
   control?.assertCurrent?.();
   ctx.wiring.evaluateAll();
   await ctx.events.resume(ctx.options.project_id);
@@ -256,7 +250,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const installations = openPluginInstallationDirectory(installDb, directoryRecords, pluginId => supervisor.manifest(pluginId));
   const executor = new PluginHostExecutor({
     installations: installations.client, record: installId => records.get(installId),
-    localePacks: identity.localePacks, databaseFor: identity.databaseFor,
+    localePacks: identity.localePacks,
     projectLibrary: projectLibraryOf(options),
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
     ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
@@ -266,14 +260,13 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     ...(options.sourcePullIntegrations ? { sourcePullIntegrations: options.sourcePullIntegrations } : {}),
     project_id: options.project_id, actor_id: options.actor_id, artifacts: options.artifacts, processItems: options.processItems,
     actions: options.actions, home: options.home, ui: options.ui, privateStorageFor: options.privateStorageFor,
-    deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
+    deleteInstallationData: options.deleteInstallationData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
     { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
-      assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
+      assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {
-    releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
     ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
   const artifactView = options.managementOnly ? undefined : supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
@@ -365,23 +358,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),
     upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),
-    rollback: (pluginId, definition) => supervisor.rollback(pluginId, definition),
     start: (entries, control) => startPlatformEntries({ options, identity, supervisor, runtime, wiring, events, closed: () => closed }, entries, control),
   };
-}
-
-/**
- * A definition the supervisor restores from a kept release stands in for the listed one, so the Host's marks on the listed entry
- * (its declarations) carry over to it, as the Home side does for its own (BL-394).
- */
-function rememberingRestored(entry: PluginPlatformEntry, remember: (entries: readonly PluginPlatformEntry[]) => void): PluginPlatformEntry {
-  const release = entry.releaseArtifact;
-  if (!release) return entry;
-  return { ...entry, releaseArtifact: { capture: () => release.capture(), async restore(source) {
-    const definition = await release.restore(source);
-    remember([{ ...entry, definition }]);
-    return definition;
-  } } };
 }
 
 /**
@@ -451,10 +429,10 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
     },
     get: installId => project(base.get(installId)),
     list: () => base.list().map(stored => project(stored)!),
-    save(record: PluginInstanceRecord) {
+    save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       if (record.state === "uninstalled") {
         local.delete(record.install_id);
-        base.save(record);
+        base.save(record, manifest);
         return;
       }
       const stored = base.get(record.install_id);
@@ -463,7 +441,9 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
         || (stored.state === "disabled" && record.state === "running")
         || durableInstallFieldsChanged(stored, record);
       if (durableChanged) {
-        base.save({ ...record, state: "installed", recovery_count: 0, last_error_code: null });
+        base.save({ ...record, state: "installed", recovery_count: 0, last_error_code: null }, manifest);
+      } else if (manifest) {
+        base.save(stored, manifest);
       }
       local.set(record.install_id, {
         plugin_id: record.plugin_id,

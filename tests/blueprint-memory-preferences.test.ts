@@ -375,7 +375,7 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
   const legacyWheelB = await resumedClientB.invoke(blueprintActions.apply, await prepare(resumedClientB, "Legacy Wheel B", [wheelPart]));
   assert.equal(legacyWheelB.steps[0]?.state, "applied");
   {
-    const db = new DatabaseSync(homeSqlitePath(env.home, "blueprints"));
+    const db = new DatabaseSync(homeSqlitePath(env.home, "home"));
     try {
       // Simulate legacy stored SettingPlan JSON written before `personal_only` and without `applied_layer_revision`.
       db.prepare("UPDATE adoption_steps SET plan_json = json_remove(plan_json, '$.personal_only', '$.applied_layer_revision') WHERE plan_json IS NOT NULL").run();

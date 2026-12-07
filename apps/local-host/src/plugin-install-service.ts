@@ -12,7 +12,8 @@ import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
+import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
+import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
 import { isInstalledPackage, isPendingUninstall, type InstalledRelease } from './installed-release.js';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
@@ -23,7 +24,6 @@ import { releasePackagesFor } from './host-plugin-ids.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
 import { assertConnectorText, connectorWords } from "./connectors/store.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { readBundledPackages } from './bundled-packages.js';
 import type { PackageControlOutcome } from './uninstall-retained.js';
@@ -238,7 +238,13 @@ export class PluginInstallService {
     // A package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
     // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
     if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
-    if (manifest.databases?.partition) validateInstalledHomeSchema(manifest.databases.partition);
+    if (manifest.databases?.partition) {
+      inspectPluginHomeSchema(manifest.databases.partition, {
+        scratch: () => openHomeSqliteFile(":memory:"),
+        objects: db => listSqliteObjects(db),
+        shape: db => describeSqliteSchema(db),
+      });
+    }
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
     // The same refusals the Runtime makes at install (S-75.2, S-reserved-host-prefix), here before anything is confirmed (S-84): an id, a

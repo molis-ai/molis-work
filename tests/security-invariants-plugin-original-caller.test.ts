@@ -7,17 +7,16 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { charactersActions, createCharactersReplicationBinding, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
-import { withLibrary } from "./fixtures/home-library.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // S-18: the platform services a plugin writes through ask the original caller of the action the plugin runs for themselves, in
@@ -73,6 +72,7 @@ function probe() {
     events: { publishes: [{ event_type_id: ANNOUNCED, type_version: 1 }, { event_type_id: WRITTEN, type_version: 1 }], subscribes: [] },
     ports: { inputs: [], outputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 },
       { port: "fixed", artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
+    databases: { partition: DATABASE },
  };
   const held = () => { gate.entered.resolve(); return gate.release.promise; };
   const alterView = (caller: ActionCallContext) => {
@@ -156,19 +156,22 @@ async function platform(t: TestContext) {
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), privateStorage = new SqlitePluginPrivateStorage(store.db);
+  const plugin = probe(), subscriber = listener(() => plugin.services());
+  const homeInstalls = openHomePluginStore(home);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store, artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory: home, completeText: () => null } });
+    home: { directory: home, completeText: () => null },
+    installDatabase: homeInstalls.db,
+    partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, ID, installIdentity(plugin.definition.manifest)) });
   t.after(async () => {
     try {
       await running.closeCoordination();
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
-    } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
+    } finally { homeInstalls.db.close(); store.close(); rmSync(home, { recursive: true, force: true }); }
   });
-  const plugin = probe(), subscriber = listener(() => plugin.services());
   // The ids are not in the Host's catalog, so the Home reads what they declare from the release each install keeps (A3).
-  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } });
-  assert.deepEqual((await running.start([hosted(withLibrary(plugin.definition, DATABASE)), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
+  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition) });
+  assert.deepEqual((await running.start([hosted(plugin.definition), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
   const written = (target: Target, name: string): boolean => {
     const services = plugin.services();
     if (target === "database") return Number(services.database!.get("SELECT count(*) AS n FROM notes WHERE text = ?", [name])!.n) > 0;

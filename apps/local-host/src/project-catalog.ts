@@ -3,7 +3,7 @@ import { createCatalogCommit, type CatalogCommit } from "./catalog-commit.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { createModelSecretPort } from "./configured-models.js";
 import { ModelProviderStore } from "./model-provider-store.js";
-import { assertStorageOwner, assertNoPendingHomeRestore, releaseHeldHomeSqlite, retainStorageOwner, type StorageOwner, ensureStorageSpace, bindDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { assertStorageOwner, releaseHeldHomeSqlite, retainStorageOwner, type StorageOwner, ensureStorageSpace, bindDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
@@ -285,7 +285,7 @@ export class MolisWorkProjectCatalog {
         owned.release();
       }
     };
-    opened.checkOwner = () => { assertStorageOwner(root, owner); assertNoPendingHomeRestore(root); };
+    opened.checkOwner = () => { assertStorageOwner(root, owner); };
     // The personal space is part of every Home from its first open (specs/unified-partition-plugins §4.1), not made on first use.
     try {
       await opened.ensurePersonalPartition();

@@ -112,12 +112,20 @@ test("S-71 RAC-863 a Home that cannot be read all the way through keeps the bind
   w.bind(w.probe.id, slot, "account");
   // Batch 109-3: every installation is in the Home's one install table, and a partition's library holds none, so a project library gone from
   // disk hides nothing. What cannot be read is that table itself: a fresh read of it is refused (the running platform's own connection stays).
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
+  const table = join(w.home, "home", "home.db");
   rmSync(w.projects[2]!.database_path, { force: true });
-  chmodSync(table, 0o000);
+  // Under SLIM-05.4, all Home tables live in `home/home.db`; corrupting a row in `plugin_runtime_installs` makes the install table unreadable
+  // without locking out `agent_definitions` or `connector_bindings` in the same file.
+  const corrupt = new DatabaseSync(table);
+  corrupt.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("__corrupt__", "{not-json");
+  corrupt.close();
   const entries: HostLogEntry[] = [], restore = captureHostLog(entries);
   let retained: unknown;
-  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally { restore(); chmodSync(table, 0o600); }
+  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally {
+    restore();
+    const fix = new DatabaseSync(table);
+    try { fix.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("__corrupt__"); } finally { fix.close(); }
+  }
   assert.equal(w.bound(w.probe.id, slot, "account"), true, "the slot is kept: a binding left is an unused row, one taken from an installation in use is not");
   assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "B27-UN-02: and the person taking it off is told why");
   assert.ok(entries.some(entry => entry.area === "connections" && entry.event === "installation_holders_unreadable"), JSON.stringify(entries));
@@ -136,7 +144,7 @@ test("S-71 RAC-863 B27-UN-02 one uninstall reads who still has the installation 
   assert.ok(grant);
   // The table cannot be read the first time anyone asks, and can be read again right after: every later read in the same uninstall would see
   // the installation gone and take what the first decision kept.
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db"), seen: HostLogEntry[] = [];
+  const table = join(w.home, "home", "home.db"), seen: HostLogEntry[] = [];
   let readable = false;
   const mend = () => { if (!readable) { readable = true; chmodSync(table, 0o600); } };
   const stopLog = captureHostLog(Object.assign(seen, { push(entry: HostLogEntry) { if (entry.event === "installation_holders_unreadable") mend(); return Array.prototype.push.call(seen, entry); } }));
@@ -181,8 +189,15 @@ test("S-71 RAC-866 an identity no place has installed starts again without the b
   // The Home's install table cannot be read for a moment (a fresh read of it is refused; each running platform keeps its own connection, so
   // the projects are opened first): whether the identity is installed cannot be told, so nothing is taken from anyone.
   w.records(1); w.records(2);
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
-  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
+  const table = join(w.home, "home", "home.db");
+  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => {
+    const db = new DatabaseSync(table);
+    try { db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("__corrupt__", "{not-json"); } finally { db.close(); }
+    try { return await run(); } finally {
+      const fix = new DatabaseSync(table);
+      try { fix.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("__corrupt__"); } finally { fix.close(); }
+    }
+  };
 
   bindBoth();
   await unreadable(() => w.uninstall(0, id, false));
@@ -219,8 +234,8 @@ test("SKC-05 an uninstall removes the installation's Skill settings in every sco
   const w = await world(t, 2), id = await w.install(0), store = homeAgentDefinitions(w.home).skills;
   const here = w.projects[0]!, elsewhere = w.projects[1]!, neighbour = id + "0";
   for (const scope of ["home", here.project_id, elsewhere.project_id]) {
-    assert.equal(store.set(scope, id, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
-    assert.equal(store.set(scope, neighbour, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
+    store.set(scope, id, "review", "manual", LOCAL_PERSON_ACTOR_ID);
+    store.set(scope, neighbour, "review", "manual", LOCAL_PERSON_ACTOR_ID);
   }
   const kept = ["home", here.project_id, elsewhere.project_id].map(scope => store.settings(scope).filter(row => row.install_id === neighbour));
   renameSync(elsewhere.database_path, elsewhere.database_path + ".away");
@@ -284,7 +299,7 @@ test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps
   // A check that cannot tell whether an image slot is bound counts as one: what stays is said, never left unsaid. The bindings' table is set aside
   // from another connection, so the Home's held one cannot read it.
   const unknown = randomUUID(), aside = (from: string, to: string) => {
-    const db = new DatabaseSync(join(home, "connectors", "connectors.db"));
+    const db = new DatabaseSync(join(home, "home", "home.db"));
     try { db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); } finally { db.close(); }
   };
   let unsure: unknown;
@@ -306,25 +321,27 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
   const kept = () => [w.bound(namespace, "home", "image")];
   // Each running platform keeps its own connection, so the projects are opened before the Home's install table is made unreadable.
   w.records(1); w.records(2);
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
-  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
+  const table = join(w.home, "home", "home.db");
+  const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => {
+    const db = new DatabaseSync(table);
+    try { db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("__corrupt__", "{not-json"); } finally { db.close(); }
+    try { return await run(); } finally {
+      const fix = new DatabaseSync(table);
+      try { fix.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("__corrupt__"); } finally { fix.close(); }
+    }
+  };
 
   choose();
   assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "image_slot", reason: "inventory_unavailable" }],
     "the Home could not be read: its image slots stay, and the person taking it off is told");
   assert.deepEqual(kept(), [true]);
 
-  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation. The cleanup is
-  // made to fail where it runs for this package: it declares no files, so it never owned a folder under `plugin-files/` and its cleanup never
-  // opens one (S-64); it does read the connection bindings. Another connection writes to their store, so the Home's held one opens it again,
-  // and the file cannot be opened: the cleanup fails before it takes anything.
-  const store = join(w.home, "connectors", "connectors.db");
-  const other = new DatabaseSync(store);
-  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
-  const mode = statSync(store).mode & 0o7777;
-  chmodSync(store, 0o000);
+  // A reinstall whose cleanup cannot finish is refused: a BEFORE DELETE trigger on `connector_bindings` causes image-slot cleanup to fail.
+  const triggerSql = "CREATE TRIGGER test_refuse_binding_delete BEFORE DELETE ON connector_bindings BEGIN SELECT RAISE(ABORT, 'cleanup_refused'); END;";
+  const withTrigger = (sql: string) => { const db = new DatabaseSync(table); try { db.exec(sql); } finally { db.close(); } };
+  withTrigger(triggerSql);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
-  finally { chmodSync(store, mode); }
+  finally { withTrigger("DROP TRIGGER IF EXISTS test_refuse_binding_delete;"); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 

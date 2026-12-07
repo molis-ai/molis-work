@@ -2,12 +2,12 @@ import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-c
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./review-evidence.js";
+import path from "node:path";
 import type { openGoalBrowser } from "./goal-browser.js";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { operate, operationsOf, person } from "./home-sandbox.js";
-import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readPartitionPrivateValues, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, codeBundle } from "./code-package.js";
 
 // What the two halves of S-package-install-sheet share (tests/security-invariants-package-install-sheet.test.ts for the Host's route,
@@ -40,7 +40,7 @@ export async function retainedSheetNotes(host: MolisWorkLocalHost, reference: Lo
       assert.deepEqual(await notes("notes.list"), [{ id: "1", text }]);
       const listed = await web.get<{ plugins: import("@molis-ai/molis-work-contracts/platform/plugin-trust").PluginInstalledView[] }>(base + "/overview");
       const row = listed.plugins.find(item => item.plugin_id === SHEET_PLUGIN_ID)!;
-      const saved = () => host.withProject(reference, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(row.install_id));
+      const saved = () => host.withProject(reference, runtime => readPartitionPrivateValues(path.dirname(runtime.store.path), row.install_id, host.overviewHome()));
       const before = await saved();
       await web.post(base + "/installed/uninstall", { plugin_id: SHEET_PLUGIN_ID, keep_data: true, target: row.uninstall_target });
       assert.ok(before.length);

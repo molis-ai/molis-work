@@ -106,6 +106,6 @@ export const ACCEPTANCE_SCHEMA_SQL = `
   CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
 ${LOGS.map(appendOnly).join("\n")}
 ${replicaSchemaSql(ACCEPTANCE_JOURNAL)}
-INSERT INTO acceptance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+INSERT OR IGNORE INTO acceptance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
 ${LOGS.flatMap(table => [`CREATE TRIGGER acceptance_${table}_mark AFTER INSERT ON acceptance_${table} BEGIN ${mark("NEW")} END;`]).join("\n")}
 `;

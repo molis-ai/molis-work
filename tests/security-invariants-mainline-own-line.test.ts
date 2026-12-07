@@ -94,8 +94,8 @@ test("S-mainline-own-line a next step that starts another plugin's same-named ac
     notes.state.next.set("n1", { text: "建一条", start: { action: { capability_id: sameName.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) } as ExactActionReference, input: { name: "x" } } });
     return me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   };
-  // A step naming no provider does not even pass the answer's shape: every next step names whose action it starts.
-  for (const [provider_id, code, why] of [[impostorId, "mainline.owner_answer_invalid", "naming the same-named plugin"], [undefined, "actions.output_invalid", "naming no provider"]] as const) {
+  // A step naming no provider is not the source's own either: every next step must match the source's provider_id.
+  for (const [provider_id, code, why] of [[impostorId, "mainline.owner_answer_invalid", "naming the same-named plugin"], [undefined, "mainline.owner_answer_invalid", "naming no provider"]] as const) {
     const line = await lineOf(provider_id);
     assert.deepEqual(line.events.filter(event => event.suggestion), [], why);
     assert.deepEqual(line.issues.map(issue => issue.code), [code], why);

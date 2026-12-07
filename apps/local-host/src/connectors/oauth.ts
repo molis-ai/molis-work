@@ -9,7 +9,6 @@ import { stdioMcpLaunch } from "../stdio-mcp-launch.js";
 import type { McpConfiguration, McpServerConfiguration, McpSourceSnapshot, StartMcpConnectionInput } from "./mcp-transport.js";
 import { CUSTOM_MCP_SERVICE, type ConnectorConnectionDeclarer, type ConnectorConnectionStore } from "./store.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -20,7 +19,7 @@ import { type ConnectorCallControl, type ConnectorMethodOption, type ConnectorRe
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDeclarableHeader, oauthFillPlaceholders, oauthPathPlaceholders, oauthPathSegment, oauthPlaceholder, oauthPointerTokens, oauthPublicHostName, oauthSettingValueFault, oauthTenantOriginUnder, oauthUrlTemplate, oauthValueTemplate } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { NO_FAVICON_LINK, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assertSecretStoreWritable, createFileSecretStore, homeSqlitePath, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
 import { builtinMailboxDrivers, builtinOAuthCallbackAliases, mailboxDriver } from "../builtin-drivers.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
@@ -31,7 +30,7 @@ import { type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import { currentLocale, htmlLang } from "../web-locale.js";
 import type { LocalMcpLaunch, LocalMcpSetup, McpSourceCheck } from "./mcp-transport.js";
-import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration, type ConnectorWordReader, connectorProtocolSecrets, invalidateConnectorRequests, literalConnectorWord, normalizeConnectorTokenInput, readConnectorsStore, rememberVerifiedAccount, tokenEndpointRefused, withConnectorConnections, withConnectorProtocols, withConnectorsStore } from "./store.js";
+import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration, type ConnectorWordReader, connectorProtocolSecrets, hasConnectorsStore, invalidateConnectorRequests, literalConnectorWord, normalizeConnectorTokenInput, readConnectorsStore, rememberVerifiedAccount, tokenEndpointRefused, withConnectorConnections, withConnectorProtocols, withConnectorsStore } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // connector-authorization-presentation.ts
@@ -124,7 +123,7 @@ export function beginConnectorAuthorization(home: string, state: string, connect
  * left as it is: the timer runs every two seconds from startup and must not create the store for a Home that never began a setup.
  */
 export function expireConnectorAuthorizations(home: string, now = Date.now()): void {
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return;
+  if (!hasConnectorsStore(home)) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='expired' WHERE status IN ('prepared','pending') AND expires_at<? RETURNING id").all(now)) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
   told(home, rows.length);
@@ -134,7 +133,7 @@ export function expireConnectorAuthorizations(home: string, now = Date.now()): v
  * start it reads as failed, so the person can retry it within that lifetime or start again instead of waiting for it to run out.
  */
 export function failInterruptedCliAuthorizations(home: string): void {
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return;
+  if (!hasConnectorsStore(home)) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='failed' WHERE status='pending' AND json_extract(setup_json,'$.method')='cli' RETURNING id").all()) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
   told(home, rows.length);

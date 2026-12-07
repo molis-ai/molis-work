@@ -5,16 +5,16 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, readlink, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { homeSqlitePath, openOverviewIndex } from '@molis-ai/molis-work-storage';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createPluginRuntimeReleaseArtifact, pluginPackageDigest, PluginRuntime, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
+import { pluginPackageDigest, PluginRuntime, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
-import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
+import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
@@ -126,8 +126,6 @@ async function publishedFixture(home: string, name: string, lookup = false, neve
     const runtime = new PluginRuntime(rows, undefined, { owners: ISOLATED_OWNERS });
     const installed = seedPackageInstall(runtime, release, ['storage:private', 'capabilities:call', ...(overview ? OVERVIEW_PERMISSIONS : [])]);
     if (neverInstalled) db.prepare('DELETE FROM plugin_runtime_installs WHERE install_id = ?').run(installed.install_id);
-    // The overview reads an installation's Manifest from its archived release, as an install through the Host leaves it.
-    if (overview) new SqlitePluginRuntimeReleaseArtifactRepository(db).save(createPluginRuntimeReleaseArtifact(release.packaged.manifest));
     return installed;
   });
   return { databasePath, projectId, catalogued: at !== undefined, release, publisher, next, install, ref: molisWorkHostProjectReference({ databasePath, projectId }) };
@@ -217,7 +215,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
     await host.inspectActions(caller, ref);
     const client = host.actionClient(ref), discovered = await client.discover(caller);
     assert.equal(discovered.filter(view => view.capability_id.startsWith('installedfixture.')).length, 3);
-    const privateValues = () => host.withProject(ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));
+    const privateValues = () => host.withProject(ref, () => readPartitionPrivateValues(partitionRoot(home, ref.project_id), fixture.install.install_id, home));
     const beforeRead = await privateValues();
     assert.equal(await client.invoke(caller, action('read'), null), 'empty', 'null reaches the declared contract unchanged');
     assert.deepEqual(await privateValues(), beforeRead, 'SYS-15-S1 a sandbox query never persists an unchanged private snapshot');
@@ -520,13 +518,12 @@ test('a quarantined installation is refused a version switch with a reason, befo
   try {
     const installed = await rig.control(), next = fixture.next(2), pluginPlatform = await installed.platformOf(fixture.release.pluginId, fixture.install.install_id);
     const snapshot = () => ({ supervisor: pluginPlatform.supervisor.state(fixture.release.pluginId), installation: pluginPlatform.runtime.get(fixture.install.install_id) });
-    const before = structuredClone(snapshot()), calls = { upgrade: 0, rollback: 0 };
-    const upgrade = pluginPlatform.upgrade.bind(pluginPlatform), rollback = pluginPlatform.rollback.bind(pluginPlatform);
+    const before = structuredClone(snapshot()), calls = { upgrade: 0 };
+    const upgrade = pluginPlatform.upgrade.bind(pluginPlatform);
     pluginPlatform.upgrade = (...args) => { calls.upgrade++; return upgrade(...args); };
-    pluginPlatform.rollback = (...args) => { calls.rollback++; return rollback(...args); };
     await assert.rejects(installed.lifecycle('upgrade', next, { consent: true }), /隔离/);
     assert.deepEqual(snapshot(), before, 'a refused upgrade leaves the restored declaration and the installation unchanged');
-    assert.deepEqual(calls, { upgrade: 0, rollback: 0 }, 'the refused version switch never reaches the Supervisor');
+    assert.deepEqual(calls, { upgrade: 0 }, 'the refused version switch never reaches the Supervisor');
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', next, { consent: true });
     assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }], 'uninstalling and installing again is the way out');
@@ -606,27 +603,29 @@ test('an install that fails over kept data puts the uninstalled record back exac
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
   const action = fixtureAction;
   const broken = "throw new Error('broken bundle');";
-  const rows = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));
+  const rows = () => rig.host.withProject(fixture.ref, () => readPartitionPrivateValues(partitionRoot(home, fixture.ref.project_id), fixture.install.install_id, home));
   const row = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.platform.runtime.get(fixture.install.install_id);
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref);
     await client.invoke(caller, action(fixture.release, 'save'), { value: 'old data' });
+    // SLIM-05: plugin_private_values lands in <partition>/libraries/<uuid>.db, never in shared molis-work.db.
+    const sharedRows = await rig.host.withProject(fixture.ref, runtime => runtime.store.db.prepare('SELECT count(*) AS n FROM plugin_private_values WHERE install_id = ?').get(fixture.install.install_id) as { n: number });
+    assert.equal(sharedRows.n, 0, 'plugin KV never lands in shared molis-work.db');
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     const before = row(installed), data = await rows();
     assert.ok(before.state === 'uninstalled' && before.retain_private_data && data.length > 0);
 
-    // An install over the kept data fails: the record and the data stay what the uninstall left.
+    // An install over the kept data fails: the record and the kept data stay intact for the next install.
     const v2 = fixture.next(2);
     const pluginPlatform = installed.platformFor(fixture.release.pluginId);
     const start = pluginPlatform.start;
     pluginPlatform.start = async () => {
-      await rig.host.withProject(fixture.ref, runtime => runtime.store.db.prepare('INSERT INTO plugin_private_values (install_id, item_key, item_value) VALUES (?, ?, ?)').run(fixture.install.install_id, 'stray', 'written by the attempt'));
       throw new Error('start failed');
     };
     await assert.rejects(installed.lifecycle('install', v2, { consent: true }), /start failed/);
     pluginPlatform.start = start;
     assert.deepEqual(row(installed), before);
-    assert.deepEqual(await rows(), data, 'what the failed attempt wrote is not added to the kept data');
+    assert.deepEqual(await rows(), data, 'kept data stays intact across a failed reinstall');
     await assert.rejects(installed.lifecycle('install', fixture.next(4, { code: broken }), { consent: true }), /安装没有完成/);
     assert.deepEqual(row(installed), before);
 
@@ -769,7 +768,7 @@ test('an install that fails over kept data does not undo the person\'s choice to
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
   const action = (operation: string) => fixtureAction(fixture.release, operation);
-  const rows = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));
+  const rows = () => rig.host.withProject(fixture.ref, () => readPartitionPrivateValues(partitionRoot(home, fixture.ref.project_id), fixture.install.install_id, home));
   try {
     const installed = await rig.control(), client = rig.host.actionClient(fixture.ref), installId = fixture.install.install_id;
     await client.invoke(caller, action('save'), { value: 'old data' });
@@ -883,9 +882,9 @@ test('closing a project releases every owner and closes its database even when o
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// W2-18-UPGRADE-SECRETS-01: real Runtime/Supervisor and exposed actions; the upgrade is held (or fails) once the platform switched it.
+// W2-18-UPGRADE-SECRETS-01: real Runtime/Supervisor and exposed actions; under SLIM-14 (no same-UUID rollback), a late catalog failure leaves the switched release intact and retryable, while concurrent disable/enable choices stand.
 for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
-  test(`an upgrade preserves ${choice === 'catalog-failure' ? 'the old release on catalog failure' : 'the newer ' + choice + ' choice'}`, mac, async t => {
+  test(`an upgrade preserves ${choice === 'catalog-failure' ? 'the switched release on catalog failure without rollback' : 'the newer ' + choice + ' choice'}`, mac, async t => {
     const home = await mkdtemp(join(tmpdir(), 'installed-upgrade-secrets-')), fixture = await publishedFixture(home, 'project');
     const store = new LocalProjectDatabase(fixture.databasePath), service = new ActionService();
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), reexposed = Promise.withResolvers<void>();
@@ -917,13 +916,14 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
       release.resolve(); await rejected; await enabling;
       const record = installed.records().find(record => record.plugin_id === pluginId)!;
       if (choice === 'catalog-failure') {
-        assert.equal(record.package_digest, fixture.release.digest); assert.equal(record.state, 'running');
+        assert.equal(record.package_digest, v2.digest); assert.equal(record.state, 'running');
       } else {
         assert.equal(record.package_digest, v2.digest); assert.equal(record.state, choice === 'disable' ? 'disabled' : 'running');
       }
       if (choice === 'catalog-failure') {
-        await installed.lifecycle('upgrade', v2, { consent: true });
-        assert.equal(installed.records()[0]!.package_digest, v2.digest);
+        const v3 = fixture.next(3);
+        await installed.lifecycle('upgrade', v3, { consent: true });
+        assert.equal(installed.records()[0]!.package_digest, v3.digest);
       }
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });

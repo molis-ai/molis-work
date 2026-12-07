@@ -36,10 +36,10 @@ export function assertPortableConfig(value: unknown, maximumBytes?: number): voi
 
 /** Static SQL supplied by the same owner that declares the business table. */
 export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1') {
-  const schema = replicaSchemaSql(namespace) + `\nINSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
+  const schema = replicaSchemaSql(namespace) + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
     + (['INSERT', 'UPDATE', 'DELETE'] as const).map(change => {
       const row = change === 'DELETE' ? 'OLD' : 'NEW';
-      return `CREATE TRIGGER ${namespace}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;
+      return `CREATE TRIGGER IF NOT EXISTS ${namespace}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;
     }).join('\n');
   return { schema };
 }

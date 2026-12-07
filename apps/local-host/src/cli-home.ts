@@ -1,19 +1,18 @@
 import { cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHomeSnapshot, homeRestoreErrors, homeSnapshotErrors, listRestoredOriginals, recoverHomeRestore, removeRestoredOriginals, restoreHomeSnapshot,
+import { createHomeSnapshot, homeRestoreErrors, homeSnapshotErrors, listRestoredOriginals, removeRestoredOriginals, restoreHomeSnapshot,
   type HomeRestoreOriginals, type HomeRestoreResult } from "./home-backup.js";
 import { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
 
 function homeUsage(): string {
   return "molis-work home snapshot --to DIRECTORY [--home PATH] [--json]\n"
     + "molis-work home restore --from DIRECTORY [--home PATH] [--json]\n"
-    + "molis-work home restore --recover [--home PATH] [--json]\n"
     + "molis-work home originals [--remove NAME] [--home PATH] [--json]\n\n"
     + cliText("workbench.cli.home-help");
 }
 
-const ALLOWED = { snapshot: ["--home", "--to", "--json"], restore: ["--home", "--from", "--recover", "--json"], originals: ["--home", "--remove", "--json"] } as const;
-const SWITCHES = new Set(["--json", "--recover"]);
+const ALLOWED = { snapshot: ["--home", "--to", "--json"], restore: ["--home", "--from", "--json"], originals: ["--home", "--remove", "--json"] } as const;
+const SWITCHES = new Set(["--json"]);
 
 function flags(args: string[], operation: keyof typeof ALLOWED): Map<string, string | true> {
   const allowed: readonly string[] = ALLOWED[operation];
@@ -37,8 +36,7 @@ const megabytes = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
 const originalsName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 function restoredMessage(result: HomeRestoreResult): string {
-  if (result.status === "no_recovery") return cliText("workbench.cli.home-rs-none");
-  const action = cliText(result.status === "restored" ? "workbench.cli.home-rs-done" : "workbench.cli.home-rs-final");
+  const action = cliText("workbench.cli.home-rs-done");
   return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory, size: megabytes(result.originals_bytes),
     name: originalsName(result.originals_directory) })}`;
 }
@@ -57,7 +55,7 @@ export async function runHomeCommand(args: string[]): Promise<number> {
   if (operation !== "snapshot" && operation !== "restore" && operation !== "originals") throw homeSnapshotErrors.invalid(cliText("workbench.cli.unknown-op", { group: "Home", operation: String(operation ?? "") }));
   const values = flags(args, operation), home = values.get("--home"), destination = values.get("--to"), source = values.get("--from");
   if (operation === "snapshot" && typeof destination !== "string") throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-need-flag", { command: "home snapshot", flag: "--to" }));
-  if (operation === "restore" && (typeof source === "string") === values.has("--recover")) throw homeRestoreErrors.invalid(cliText("workbench.cli.home-one-of", { command: "home restore", options: "--from / --recover" }));
+  if (operation === "restore" && typeof source !== "string") throw homeRestoreErrors.invalid(cliText("workbench.cli.home-need-flag", { command: "home restore", flag: "--from" }));
   const abort = new AbortController(), cancelled = () => abort.abort(new Error(cliText("workbench.cli.home-cancelled")));
   process.once("SIGINT", cancelled); process.once("SIGTERM", cancelled);
   try {
@@ -79,9 +77,8 @@ export async function runHomeCommand(args: string[]): Promise<number> {
       else printCliLine(`${cliText("workbench.cli.home-snap-saved", { path: result.snapshot_directory })}\n${cliText("workbench.cli.home-snap-detail", { files: result.files, databases: result.databases })}`);
     } else {
       // Said before anything moves: a restore takes the Home back to the snapshot, later changes included (user decision 2026-12-01).
-      if (!values.has("--recover") && !values.has("--json")) printCliLine(cliText("workbench.cli.home-rs-notice"));
-      const result = values.has("--recover") ? await recoverHomeRestore(options)
-        : await restoreHomeSnapshot({ ...options, source: source as string });
+      if (!values.has("--json")) printCliLine(cliText("workbench.cli.home-rs-notice"));
+      const result = await restoreHomeSnapshot({ ...options, source: source as string });
       if (values.has("--json")) printCliJson(result); else printCliLine(restoredMessage(result));
     }
     return 0;

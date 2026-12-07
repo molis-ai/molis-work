@@ -6,7 +6,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertDeclarationsFree, assertStartable, holdsInstalledEdition, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertDeclarationsFree, assertStartable, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -17,7 +17,7 @@ import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
-import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
+import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
 export { requirePluginReadGrant } from "./activation-context.js";
@@ -170,7 +170,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     if (follow) {
       this.register(input.definition);
       const moved = this.claimingOwnerFiles(followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now()), manifest);
-      this.repository.save(moved);
+      this.repository.save(moved, manifest);
       return this.receipt("install", moved, false);
     }
     const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
@@ -178,7 +178,9 @@ export class PluginRuntime implements PluginRuntimeApi {
     this.register(input.definition);
     if (current && current.state !== "uninstalled") {
       if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {
-        return this.receipt("install", this.claimedInPlace(current, manifest), true);
+        const claimed = this.claimedInPlace(current, manifest);
+        this.repository.save(claimed, manifest);
+        return this.receipt("install", claimed, true);
       }
       throw pluginErrors.state_invalid("已有安装不能通过重复 install 静默改变部署环境或 grant");
     }
@@ -206,33 +208,23 @@ export class PluginRuntime implements PluginRuntimeApi {
       ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true)
         ? { holds_owner_files: true } : {},
     };
-    this.repository.save(record);
+    this.repository.save(record, manifest);
     return this.receipt("install", record, false);
   }
 
-  async upgrade(input: {
-    install_id: string;
-    definition: PluginDefinition;
-    deployment?: PluginDeployment;
-    grants?: string[];
-    assertCurrent?: () => void;
-    previousManifest?: PluginManifest;
-  }): Promise<PluginLifecycleReceipt> {
-    return this.changeVersion(input, false);
-  }
-  async rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt> {
-    return this.changeVersion(input, true);
-  }
-
-  private async changeVersion(given: Parameters<PluginRuntimeApi["upgrade"]>[0], rollbackCode: boolean): Promise<PluginLifecycleReceipt> {
-    const input = { ...given, definition: platformDefinition(given.definition) }; return this.locks.run(input.install_id, async () => {
+  /**
+   * Explicit, user-confirmed content replacement for the same plugin UUID (Decision 70 / SLIM-14).
+   * No version numbers, no automatic rollback engine, and no private-data snapshot/restore.
+   */
+  async upgrade(given: Parameters<PluginRuntimeApi["upgrade"]>[0]): Promise<PluginLifecycleReceipt> {
+    const input = { ...given, definition: platformDefinition(given.definition) };
+    return this.locks.run(input.install_id, async () => {
       input.assertCurrent?.();
       const target = input.definition.manifest;
       validateManifest(target);
       const current = requireInstall(this.repository, input.install_id);
       assertDeclarationsFree(target, current.install_id, this.options.declarationOwners);
       if (current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能在升级时改变执行信任边界");
-      if (rollbackCode && current.execution !== "sandbox") throw pluginErrors.state_invalid("代码回滚只适用于隔离的生成插件");
       if (current.state === "uninstalled" || current.state === "quarantined") {
         throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不允许升级`);
       }
@@ -240,80 +232,29 @@ export class PluginRuntime implements PluginRuntimeApi {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件 UUID");
       }
       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
-      const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
-      // Decision 70: a replacement is the same UUID with other content, in either direction; there is no version order to keep.
+      assertPresentationAdmitted(target, this.options.assertPresentation);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
-      // Every grant the installation holds has to be kept by the target's Manifest.
       const before = this.definitions.get(definitionKey(current));
-      if (input.grants === undefined && !rollbackCode && current.grants.some(permission => !declaredPermissions.has(permission))) {
+      if (input.grants === undefined && current.grants.some(permission => !declaredPermissions.has(permission))) {
         throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
       }
-      // Install means grant: the content the person confirmed holds every permission it declares.
       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
       const deployment = input.deployment ?? current.deployment;
       const entrypoint = selectedEntrypoint(target, deployment);
-      // A plugin's tables have one baseline and no upgrade steps: content whose libraries differ from the installed ones is another plugin.
       assertInstalledDatabasesUnchanged(current, target, input.previousManifest ?? before?.manifest);
 
       if (current.state === "running") await this.stopOnce(input.install_id);
-      restoration?.beforeCommit();
       const stopped = requireInstall(this.repository, input.install_id);
-      const oldDefinition = this.definitions.get(definitionKey(stopped));
-      let privateDataSnapshot: unknown;
-      let hasPrivateDataSnapshot = false, recoverable = stopped;
-      try {
-        input.assertCurrent?.();
-        if (current.execution !== "sandbox" && this.executor.capturePrivateData && this.executor.restorePrivateData) {
-          privateDataSnapshot = await this.executor.capturePrivateData(input.install_id);
-          hasPrivateDataSnapshot = privateDataSnapshot !== undefined;
-        }
-        restoration?.beforeCommit();
-        input.assertCurrent?.();
-        const upgraded = this.claimingOwnerFiles({
-          ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }),
-          package_digest: input.definition.package_digest,
-        }, target);
-        this.register(input.definition);
-        this.repository.save(upgraded);
-        recoverable = upgraded;
-        const receipt = current.state === "disabled" ? this.receipt("start", upgraded, false)
-          : await this.startOnce(input.install_id, { assertCurrent: restoration?.assertRestored ?? input.assertCurrent });
-        return { ...receipt, operation: rollbackCode ? "rollback" : "upgrade", replayed: false };
-      } catch (error) {
-        const currentInstall = () => this.repository.get(input.install_id);
-        if (restoration && error instanceof ActionError && error.code === "actions.provider_replaced") throw error;
-        const failed = currentInstall();
-        if (!holdsInstalledEdition(failed, recoverable)) throw error;
-        let dataRollbackError: unknown;
-        if (hasPrivateDataSnapshot) {
-          try { await this.executor.restorePrivateData!(input.install_id, privateDataSnapshot); }
-          catch (restoreError) { dataRollbackError = restoreError; }
-        }
-        let interruption: { error: unknown } | undefined;
-        try { input.assertCurrent?.(); } catch (error) { interruption = { error }; }
-        const reverted: PluginInstanceRecord = interruption && !dataRollbackError ? current : {
-          ...stopped,
-          state: dataRollbackError ? "disabled" : stopped.state,
-          last_error_code: dataRollbackError ? "plugin.upgrade_rollback_failed" : safeErrorCode(error),
-          updated_at: this.now(),
-        };
-        // Content that claimed the folder may have written to it before failing: the installation stays its owner.
-        const rollback = recoverable.holds_owner_files === true && reverted.holds_owner_files !== true ? { ...reverted, holds_owner_files: true } : reverted;
-        if (!holdsInstalledEdition(currentInstall(), recoverable)) throw error;
-        this.repository.save(rollback);
-        if (oldDefinition && !dataRollbackError && current.state !== "disabled") {
-          // Restore the earlier implementation after a failed candidate start (a switched-off install stays off).
-          // Its stable install id keeps access to the same private data.
-          try { await this.startOnce(input.install_id); } catch { /* the original upgrade error remains authoritative */ }
-        }
-        if (failed && failed.manifest_digest === pluginManifestDigest(target) && failed.package_digest === input.definition.package_digest && (!oldDefinition || definitionOrigin(oldDefinition) !== definitionOrigin(input.definition))) {
-          this.definitions.delete(definitionKey(input.definition));
-        }
-        if (dataRollbackError) {
-          throw pluginErrors.upgrade_rollback_failed(`升级失败且私有数据回滚失败，旧插件已停止：${safeErrorMessage(dataRollbackError)}`);
-        }
-        throw error;
-      }
+      input.assertCurrent?.();
+      const upgraded = this.claimingOwnerFiles({
+        ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }),
+        package_digest: input.definition.package_digest,
+      }, target);
+      this.register(input.definition);
+      this.repository.save(upgraded, target);
+      const receipt = current.state === "disabled" ? this.receipt("start", upgraded, false)
+        : await this.startOnce(input.install_id, { assertCurrent: input.assertCurrent });
+      return { ...receipt, operation: "upgrade", replayed: false };
     });
   }
 
@@ -391,7 +332,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
       const updated = startedInstall(current, this.now());
-      this.repository.save(updated);
+      this.repository.save(updated, definition.manifest);
       if (handle) this.contributions.set(installId, handle.contribution, definition.manifest);
       return this.receipt("start", updated, false);
     } catch (error) {

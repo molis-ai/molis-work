@@ -1,11 +1,10 @@
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { databaseStamp, versionedSyncRegistration } from './sync-status-revision.js';
-import { CHARACTERS_HOME_STORE } from '@molis-ai/molis-work-module-characters';
-import { join } from 'node:path';
+import { createCharactersReplicationBinding } from '@molis-ai/molis-work-module-characters';
 import { PLATFORM_SYNC_COLLECTIONS } from "./platform-sync-catalog.js";
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-storage';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
-import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { builtinSyncBindings } from './builtin-sync.js';
 import { availableProjectPluginIds } from './plugin-registry.js';
@@ -74,12 +73,10 @@ export function createPersonalCharacterRegistration(home:string,spaceId:string,u
   const space=ensureStorageSpace(home);
   if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
   const declaration=PLATFORM_SYNC_COLLECTIONS.find(row=>row.owner==='characters')!;
-  const store=homeStores().get('characters');
-  if(store?.owner!=='modules/characters'||!store.replication)throw new Error('同步存储主人未注册');
-  const borrow = syncOwnerConnection<ReturnType<NonNullable<typeof store.replication>>>();
+  const borrow = syncOwnerConnection<ReturnType<typeof createCharactersReplicationBinding>>();
   return versionedSyncRegistration({selection:declaration.selection,dependencies:[],title:declaration.title,
     content:createSyncJsonContent({spaceId,authorize:check}),locate:()=>'/settings/characters/',
     async refresh(){check();},async prepare(){check();},
-    withReplica(run){check();const {db:opened,release}=borrow(home,()=>store.replication!(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{release();}}
-  }, () => { check(); return JSON.stringify(databaseStamp(join(home, CHARACTERS_HOME_STORE.path, CHARACTERS_HOME_STORE.library.file))); }, check);
+    withReplica(run){check();const {db:opened,release}=borrow(home,()=>createCharactersReplicationBinding(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{release();}}
+  }, () => { check(); return JSON.stringify(databaseStamp(homeSqlitePath(home, 'home'))); }, check);
 }

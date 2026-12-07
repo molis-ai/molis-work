@@ -12,7 +12,6 @@ import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
 import { parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
@@ -48,7 +47,6 @@ function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, 
   for (const path of pluginLocaleFilePaths(manifest)) {
     const bytes = files.get(path);
     if (bytes === undefined) continue;
-    if (bytes.length > UI_FILE_LIMITS.locale) refuse(path + ' 太大');
     sources.set(path, validated(path, () => utf8(bytes)));
   }
   const read = (path: string) => sources.get(path) ?? null;

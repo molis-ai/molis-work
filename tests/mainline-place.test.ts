@@ -83,5 +83,5 @@ test("WLN-34 mainline.place refuses what the caller cannot read or the owner doe
   plugin.state.servesAnswer = role => role === "bind" ? { serves: [E2] } : undefined;
   await assert.rejects(client.invoke(me, mainlineActions.place, { task: T1, to: { kind: "event", subject: E1 }, window: WINDOW }), code("mainline.owner_answer_invalid"));
   plugin.state.servesAnswer = role => role === "list" ? { serves: "everything" } : undefined;
-  await refused({ task: T1, to: { kind: "none" } }, "actions.output_invalid", "an answer outside the relation's contract is stopped at the gateway");
+  await refused({ task: T1, to: { kind: "none" } }, "mainline.owner_answer_invalid", "an unreadable answer outside the relation's contract is refused before changing anything");
 });

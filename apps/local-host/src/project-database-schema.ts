@@ -42,9 +42,9 @@ export const ATTENTION_SYNC_JOURNAL = "attention";
 const attentionKey = (row: string) => `json_array(${row}.project_id,'project_attention',${row}.project_id)`;
 const attentionTables = attentionContentReplicationDefinition().tables.map(table => table.name);
 const ATTENTION_SYNC_TRACKING_SQL = replicaSchemaSql(ATTENTION_SYNC_JOURNAL)
-  + `\nINSERT INTO ${ATTENTION_SYNC_JOURNAL}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
+  + `\nINSERT OR IGNORE INTO ${ATTENTION_SYNC_JOURNAL}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
   + attentionTables.flatMap(table => (["INSERT", "UPDATE", "DELETE"] as const).map(change =>
-    `CREATE TRIGGER ${ATTENTION_SYNC_JOURNAL}_${table}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(attentionKey(change === "DELETE" ? "OLD" : "NEW"), undefined, ATTENTION_SYNC_JOURNAL)} END;`)).join("\n");
+    `CREATE TRIGGER IF NOT EXISTS ${ATTENTION_SYNC_JOURNAL}_${table}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(attentionKey(change === "DELETE" ? "OLD" : "NEW"), undefined, ATTENTION_SYNC_JOURNAL)} END;`)).join("\n");
 
 const PROJECT_DATABASE_SCHEMA = [
   STORAGE_SPACE_SCHEMA_SQL,

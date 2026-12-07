@@ -120,7 +120,7 @@ test("S-ui-locale-memory FSS-20 project preview cannot initialize unopened plugi
   const before = version();
   // The project's installations are kept in the Home's one install table (batch 109), and whether one runs in this project is its partition
   // instance's, read through the project as every reader of it reads it.
-  const installFile = join(f.home, "plugin-runtime", "plugin-runtime.db");
+  const installFile = join(f.home, "home", "home.db");
   const installs = () => {
     if (!existsSync(installFile)) return [];
     const store = new DatabaseSync(installFile, { readOnly: true });

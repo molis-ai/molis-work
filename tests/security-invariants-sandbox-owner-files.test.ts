@@ -99,7 +99,7 @@ async function platformFor(t: test.TestContext, home: string, withoutPrivateClea
   }
   return { get runtime() { return project.platform.runtime; }, get client() { return project.client; }, projectId: project.projectId as string | null,
     async restart() { const file = project.file, projectId = project.projectId; await project.close(); project = ownerFilesProject(home, { file, projectId, withoutPrivateCleanup }); },
-    privateData: (installId: string) => project.privateStorage.snapshotInstallationData(installId),
+    privateData: (installId: string) => project.privateStorage.readInstallationData(installId),
     setPrivateDataReadOnly: (enabled: boolean) => project.store.db.exec(enabled ? "PRAGMA query_only = ON" : "PRAGMA query_only = OFF"),
     eventCursor: () => project.store.eventCursor(project.projectId),
     base: (pluginUuid: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", pluginUuid) };

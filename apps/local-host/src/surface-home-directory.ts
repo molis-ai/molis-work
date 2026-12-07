@@ -152,7 +152,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     if (builtin && !wanted && !removed || !builtin && !fixture && !sandbox) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
-    const platform = sandbox ? installed?.platform : project && projectPluginPlatform(project, id);
+    const platform = sandbox ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const active = record.state === "running" && activation?.status === "running" && activation.install_id === record.install_id && !!exact;
     const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? {}, stage).owner : undefined;

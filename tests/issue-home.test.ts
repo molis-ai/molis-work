@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { openPluginDatabase } from "@molis-ai/molis-work-app-local-host";
-import { IssueStore, ISSUES_DATABASE, ISSUES_PLUGIN_ID, issuesActions } from "@molis-ai/molis-work-plugin-issues";
+import { dirname, join } from "node:path";
+import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { IssueStore, ISSUES_PLUGIN_ID, issuesActions, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+
+const openIssueDb = (home: string, check: () => void = () => {}) =>
+  openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, check, { install_id: "issues-test", installation_generation: "1" });
 
 const caller: ActionExecutionContext = { actor_id: "external-client", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
 const picture = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };
@@ -23,7 +25,7 @@ test("ISSUE-03 actions explicitly declare their read, local_write and destructiv
 });
 
 test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and lists omit image bodies", async t => {
-  const home = await mkdtemp(join(tmpdir(), "issue-images-")), connection = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const home = await mkdtemp(join(tmpdir(), "issue-images-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(connection.client, "owner"), saved = await store.create(original, caller);
   assert.deepEqual(saved.images, [picture]); assert.equal(saved.image_count, 1);
@@ -44,7 +46,7 @@ test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and
 });
 
 test("ISSUE-09 image type, payload and count limits reject the whole write and preserve existing content", async t => {
-  const home = await mkdtemp(join(tmpdir(), "issue-images-invalid-")), connection = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const home = await mkdtemp(join(tmpdir(), "issue-images-invalid-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(connection.client, "owner"), saved = await store.create(original, caller);
   const invalid = [
@@ -66,7 +68,7 @@ test("ISSUE-09 image type, payload and count limits reject the whole write and p
 
 test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and rejects stale changes across connections", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-store-"));
-  const one = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" }), two = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const one = openIssueDb(home), two = openIssueDb(home);
   t.after(async () => { one.close(); two.close(); await rm(home, { recursive: true, force: true }); });
   const first = new IssueStore(one.client, "home-owner"), second = new IssueStore(two.client, "home-owner");
   const issue = await first.create(original, caller);
@@ -90,7 +92,7 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and re
 });
 
 test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a deleted cursor row", async t => {
-  const home = await mkdtemp(join(tmpdir(), "issue-pages-")), connection = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const home = await mkdtemp(join(tmpdir(), "issue-pages-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(connection.client, "owner");
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
@@ -119,7 +121,7 @@ test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a 
 test("ISSUE-04 ISSUE-05 cancellation, revocation, async bodies and failures leave no business writes", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-transaction-"));
   let granted = true;
-  const connection = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => { if (!granted) throw new Error("revoked"); }, { install_id: "issues-test", installation_generation: "1" });
+  const connection = openIssueDb(home, () => { if (!granted) throw new Error("revoked"); });
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(connection.client, "owner");
   await assert.rejects(store.create(original, { ...caller, beforeEffect: async () => { throw new Error("cancelled"); } }), /cancelled/u);
@@ -144,27 +146,28 @@ test("ISSUE-04 ISSUE-05 cancellation, revocation, async bodies and failures leav
   connection.close(); assert.throws(() => store.read(issue.id), { code: "actions.plugin_unavailable" });
 });
 
-test("ISSUE-01 ISSUE-05 persistence survives reopening, another Home is empty, wrong schema is preserved", async t => {
+test("ISSUE-01 ISSUE-05 persistence survives reopening, another Home is empty, foreign space library is refused (C-11)", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-reopen-")), other = await mkdtemp(join(tmpdir(), "issue-other-"));
   t.after(async () => { await rm(home, { recursive: true, force: true }); await rm(other, { recursive: true, force: true }); });
-  const initial = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const initial = openIssueDb(home);
   const saved = await new IssueStore(initial.client, "owner").create(original, caller); initial.close();
-  const reopened = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" }), isolated = openPluginDatabase(other, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const reopened = openIssueDb(home), isolated = openIssueDb(other);
   assert.equal(new IssueStore(reopened.client, "owner").read(saved.id).description, original.description);
   assert.deepEqual(new IssueStore(reopened.client, "owner").read(saved.id).images, original.images);
   assert.deepEqual(new IssueStore(isolated.client, "owner").list({}).items, []);
   reopened.close(); isolated.close();
-  const path = join(home, pluginLibraryPath(ISSUES_PLUGIN_ID)), raw = new DatabaseSync(path);
-  raw.exec("PRAGMA user_version = 9"); raw.close();
-  assert.throws(() => openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" }), { code: "storage.schema_version_mismatch" });
-  const check = new DatabaseSync(path, { readOnly: true });
-  assert.equal(check.prepare("PRAGMA user_version").get()!.user_version, 9);
-  assert.equal(check.prepare("SELECT description FROM issues WHERE id=?").get(saved.id)!.description, original.description);
-  check.close();
+  // C-11: copying a partition library bound to another Home into this Home is refused without mutating it.
+  const foreign = await mkdtemp(join(tmpdir(), "issue-foreign-"));
+  t.after(async () => { await rm(foreign, { recursive: true, force: true }); });
+  const srcPath = partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test").libraryPath();
+  const dstPath = partitionPluginScope(foreign, "personal", ISSUES_PLUGIN_ID, "issues-test").libraryPath();
+  mkdirSync(dirname(dstPath), { recursive: true });
+  copyFileSync(srcPath, dstPath);
+  assert.throws(() => openIssueDb(foreign), /SPACE_OWNERSHIP_MISMATCH/u);
 });
 test("RAC-1662 an issue's title, description and image name are counted in Unicode characters: 200, 100000 and 200 🟢 are kept on create and update; one more is refused and nothing is written", async t => {
   // The action schema (src/actions.ts) and the table's CHECKs (src/database.ts) count characters; one 🟢 is one character but two UTF-16 units.
-  const home = await mkdtemp(join(tmpdir(), "issue-wide-")), connection = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const home = await mkdtemp(join(tmpdir(), "issue-wide-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const wide = (count: number) => "🟢".repeat(count);
   const store = new IssueStore(connection.client, "owner");

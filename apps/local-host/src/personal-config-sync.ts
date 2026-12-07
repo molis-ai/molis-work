@@ -4,16 +4,16 @@ import { appearanceSyncRevision } from '@molis-ai/molis-work-service-appearance'
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { attentionContentReplicationDefinition } from '@molis-ai/molis-work-module-attention-resumption';
-import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE, judgmentConfigReplica } from '@molis-ai/molis-work-module-judgment-rules';
-import { blueprintConfigReplica, BLUEPRINTS_BASELINE, BLUEPRINTS_STORE } from '@molis-ai/molis-work-service-blueprints';
+import { FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from '@molis-ai/molis-work-module-judgment-rules';
+import { blueprintConfigReplica, BLUEPRINTS_HOME_TABLES } from '@molis-ai/molis-work-service-blueprints';
 import { HOME_LAYOUT_JOURNAL, homeLayoutOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from '@molis-ai/molis-work-service-surfaces';
 import { personSettingsChanged } from './plugin-partition-services.js';
-import { PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_STORE, personSettingsConfigReplica, type PersonSettingsInstallation } from './person-settings/index.js';
+import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSettingsInstallation } from './person-settings/index.js';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
-import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, createProjectContentReplicaFactory, openBaselineHomeSqlite, personalConfigReplica, readStorageSpace, validateProjectContentReplication } from '@molis-ai/molis-work-storage';
+import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, createProjectContentReplicaFactory, openHomeBlockDatabase, personalConfigReplica, readStorageSpace, validateProjectContentReplication } from '@molis-ai/molis-work-storage';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncReplicaAdapter, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_STORE } from './agent-definitions/agent-definitions.js';
+import { AGENT_DEFINITIONS_HOME_TABLES } from './agent-definitions/agent-definitions.js';
 import { homeAgentDefinitions } from './agent-definitions/builtin-registrations.js';
 import { promptOverrideConfigReplica } from './agent-definitions/prompt-overrides-replica.js';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
@@ -42,7 +42,7 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     const space = readStorageSpace(home);
     if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '同步配置不属于当前个人空间');
   };
-  type HomeDatabase = ReturnType<typeof openBaselineHomeSqlite>;
+  type HomeDatabase = ReturnType<typeof openHomeBlockDatabase>;
   const borrow = syncOwnerConnection<HomeDatabase>();
   const own = <T>(key: string, open: () => HomeDatabase, run: (db: HomeDatabase) => T): T => {
     check();
@@ -63,11 +63,9 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     const settingsRevision = () => {
       check();
       if (owner === 'appearance') return appearanceSyncRevision(home);
-      const store = { 'prompt-overrides': AGENT_DEFINITIONS_STORE, blueprints: BLUEPRINTS_STORE,
-        'judgment-rules': FUNCTIONS_HOME_STORE.path, 'person-settings': PERSON_SETTINGS_STORE }[owner];
       const grants = owner === 'person-settings' ? context.personSettingsRevision?.()
         : owner === 'prompt-overrides' ? homeAgentDefinitions(home).promptPermissionRevision : '';
-      return grants == null ? null : JSON.stringify([grants, databaseStamp(homeSqlitePath(home, store))]);
+      return grants == null ? null : JSON.stringify([grants, databaseStamp(homeSqlitePath(home, 'home'))]);
     };
     return versionedSyncRegistration({ selection, title, content: createSyncJsonContent({ spaceId, authorize: authority }),
       async refresh() { check(); },
@@ -84,18 +82,18 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
   }
   return [
     homeConfig('appearance', (authorize, run) => run(appearanceForHome(home).replica(spaceId, actor, authorize))),
-    homeConfig('prompt-overrides', (authorize, run) => own(AGENT_DEFINITIONS_STORE,
-      () => openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE),
+    homeConfig('prompt-overrides', (authorize, run) => own('prompt-overrides',
+      () => openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES),
       db => run(promptOverrideConfigReplica(db, actor, spaceId, authorize, homeAgentDefinitions(home))))),
-    homeConfig('blueprints', (authorize, run) => own(BLUEPRINTS_STORE,
-      () => openBaselineHomeSqlite(home, BLUEPRINTS_STORE, BLUEPRINTS_BASELINE),
+    homeConfig('blueprints', (authorize, run) => own('blueprints',
+      () => openHomeBlockDatabase(home, BLUEPRINTS_HOME_TABLES),
       db => run(blueprintConfigReplica(db, actor, spaceId, authorize)))),
-    homeConfig('judgment-rules', (authorize, run) => own(FUNCTIONS_HOME_STORE.path,
-      () => openBaselineHomeSqlite(home, FUNCTIONS_HOME_STORE.path, FUNCTIONS_STORE_BASELINE),
+    homeConfig('judgment-rules', (authorize, run) => own('judgment-rules',
+      () => openHomeBlockDatabase(home, FUNCTIONS_HOME_TABLES),
       db => run(judgmentConfigReplica(db, spaceId, authorize)))),
     // Only a preference a plugin installed here declares portable goes out or comes in (S-person-settings-private).
-    homeConfig('person-settings', (authorize, run) => own(PERSON_SETTINGS_STORE,
-      () => openBaselineHomeSqlite(home, PERSON_SETTINGS_STORE, PERSON_SETTINGS_BASELINE),
+    homeConfig('person-settings', (authorize, run) => own('person-settings',
+      () => openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES),
       db => run(personSettingsObserved(home, personSettingsConfigReplica(db, spaceId, authorize, context.personSettings ?? (() => null), undefined, install => personSettingsChanged(home, install)))))),
     projectPlatformSyncRegistration({
       owner: 'surfaces', journal: SURFACE_CONFIG_JOURNAL, denied: '呈现组合的同步授权或项目已变化', locate: projectLink,

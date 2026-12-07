@@ -142,7 +142,6 @@ test("113-6 Pages directory, folder, discussion and generation cursors outlive t
 // reads and writes through one store.
 test("W5-01-PAGES-STORE-01 one Pages declaration and one SQL port under the partition's library", async t => {
   assert.equal(pagesManifest.databases?.partition, PAGES_DATABASE);
-  assert.equal(pagesManifest.databases?.home, undefined);
   const home = await mkdtemp(join(tmpdir(), "pages-store-"));
   const store = openPagesStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });

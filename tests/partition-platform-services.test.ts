@@ -184,7 +184,7 @@ test("the evidence ledger: a body held in any partition is kept; only the platfo
 test("a partition's deletion takes its due entries and evidence holds; an uninstall takes them there, and never creates a library nobody wrote", async () => withHome(home => {
   forgetPartitionPlatformRecords(home, "project-a");
   forgetInstallationPlatformRecords(home, A.install_id, "project-a", { dataGoes: true, installedElsewhere: false });
-  for (const store of ["due-registry", "home", "person-settings", "search"]) assert.equal(existsSync(homeSqlitePath(home, store)), false, `${store} is not made by a cleanup`);
+  for (const store of ["home", "observation", "search", "sync"]) assert.equal(existsSync(homeSqlitePath(home, store)), false, `${store} is not made by a cleanup`);
   const due = openDueRegistry(home), ledger = openEvidenceLedger(home);
   try {
     due.register({ ...A, partition_id: "project-a" }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" });
@@ -710,8 +710,8 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), /不接收参数或另一份后备文字/u);
   assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), /必须为一行/u);
 
-  // databases.partition mutual exclusion with databases.home and SQL safety validation.
-  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), /不能同时声明/u);
+  // databases.home is retired under SLIM-05.2; only databases.partition is accepted.
+  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), /只能声明 partition/u);
   for (const [why, badSql] of [
     ["DROP TABLE", "CREATE TABLE todos (id TEXT PRIMARY KEY); DROP TABLE other;"],
     ["ATTACH DATABASE", "ATTACH DATABASE ':memory:' AS x; CREATE TABLE todos (id TEXT PRIMARY KEY);"],

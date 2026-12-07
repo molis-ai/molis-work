@@ -1,4 +1,4 @@
-import { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, nextPinnedVersion, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, type PagesRecord } from "./contract.js";
 import { PAGES_SUBJECT_KIND } from "./actions.js";
@@ -7,32 +7,33 @@ import { fromPageRow, normalizeGoalId } from "./store.js";
 import { pagesManifest } from "./manifest.js";
 import { pagesErrors } from "./error.js";
 
-export async function promotePagesDocument(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, goalId?: string):
+export async function promotePagesDocument(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, caller: ActionExecutionContext, goalId?: string):
   Promise<{ document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
-  if (!database.transactionProjectRow || !artifacts.join) throw pagesErrors.unavailable("当前环境不能发出成果");
-  const join = artifacts.join;
-  return database.transactionProjectRow(id, row => {
-    const source = row.read();
+  return database.transaction(() => caller.beforeEffect(), tx => {
+    const source = tx.get("SELECT * FROM pages WHERE id = ?", [id]);
     if (!source) throw pagesErrors.not_found("找不到这篇文档");
+    if (source.publication_pending_json !== null) throw new ActionError("actions.conflict", "原发布仍待恢复，请从原入口完成后再固定");
     const current = fromPageRow(source, partition);
     const artifactId = "pages-" + id;
-    return join(row, writer => {
-      const head = ownLine(() => writer.head(artifactId));
-      const written = Math.max(current.artifact_version, head?.version ?? 0);
-      if (written > 0) checkPreviousPin(ownLine(() => artifacts.readOwn({ artifact_id: artifactId, version: written })), id);
-      const version = nextPinnedVersion({ recorded: current.artifact_version, pending: null, head });
-      const { title, body } = current;
-      const changes = { updated_at: new Date().toISOString(), goal_id: normalizeGoalId(goalId ?? current.goal_id) };
-      const { artifact: pinned } = writer.publish({ artifact_id: artifactId, version,
-        artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, page_id: id, goal_id: changes.goal_id, body })) },
-        metadata: { page_id: id, goal_id: changes.goal_id, title }, origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id }, revision: String(current.version) },
-        title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
-      if (!row.compareAndSet(current.version, changes)) throw pagesErrors.conflict("固定成果时文稿已变化，请重新读取");
-      const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
-      return { document: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
-        artifact, recovered: false };
-    });
+    const head = ownLine(() => artifacts.head(artifactId));
+    const written = Math.max(current.artifact_version, head?.version ?? 0);
+    if (written > 0) checkPreviousPin(ownLine(() => artifacts.readOwn({ artifact_id: artifactId, version: written })), id);
+    const version = nextPinnedVersion({ recorded: current.artifact_version, pending: null, head });
+    const { title, body } = current;
+    const changes = { updated_at: new Date().toISOString(), goal_id: normalizeGoalId(goalId ?? current.goal_id) };
+    const updated = tx.run(
+      "UPDATE pages SET artifact_id = ?, artifact_version = ?, updated_at = ?, goal_id = ?, version = version + 1 WHERE id = ? AND version = ? AND publication_pending_json IS NULL",
+      [artifactId, version, changes.updated_at, changes.goal_id, id, current.version],
+    );
+    if (Number(updated.changes) !== 1) throw pagesErrors.conflict("固定成果时文稿已变化，请重新读取");
+    const { artifact: pinned } = artifacts.publish({ artifact_id: artifactId, version,
+      artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
+      content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, page_id: id, goal_id: changes.goal_id, body })) },
+      metadata: { page_id: id, goal_id: changes.goal_id, title }, origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id }, revision: String(current.version) },
+      title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
+    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
+    return { document: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
+      artifact, recovered: false };
   });
 }
 

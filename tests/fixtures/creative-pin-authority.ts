@@ -46,7 +46,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
     return result;
   });
 
-  const stageSql = { pinned: /^\s*INSERT INTO artifact_versions\b/iu, associated: /^UPDATE OR ABORT molis_home\./iu };
+  const stageSql = { pinned: /^\s*INSERT INTO artifact_versions\b/iu, associated: /^\s*UPDATE\b/iu };
   // Refuse through the original caller guard. A separate Host test replaces the installation generation.
   for (const [stage, sql] of Object.entries(stageSql)) for (const change of ["cancel", "revoke", "replace"] as const) {
     const controller = new AbortController(), label = stage + " " + change;
@@ -56,7 +56,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
       if (stale) throw new ActionError(change === "replace" ? "actions.provider_changed" : "actions.forbidden", label);
     } };
     afterWrite = statement => {
-      if (!sql.test(statement) || stage === "associated" && !statement.includes(`"${owner.table}"`)) return;
+      if (!sql.test(statement) || stage === "associated" && !statement.includes(owner.table)) return;
       afterWrite = undefined;
       if (change === "cancel") controller.abort();
       else stale = true;

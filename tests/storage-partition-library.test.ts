@@ -419,7 +419,7 @@ test("SLIM-05 113-4② item 9: a table name is the Home's, not a block's, and a 
       const home = ${JSON.stringify(home)};
       const first = { block: "home", owner: "tests/name-first", schema: "CREATE TABLE IF NOT EXISTS slim05_one_name (id TEXT PRIMARY KEY)" };
       const copy = { block: "observation", owner: "tests/name-first", schema: first.schema };
-      const unknown = { block: "search", owner: "tests/name-unknown", schema: "CREATE TABLE IF NOT EXISTS slim05_unknown_block (id TEXT PRIMARY KEY)" };
+      const unknown = { block: "bogus", owner: "tests/name-unknown", schema: "CREATE TABLE IF NOT EXISTS slim05_unknown_block (id TEXT PRIMARY KEY)" };
       for (const tables of [first, copy, unknown]) storage.registerHomeTables(tables);
       const outcome = run => { try { return { ok: run() }; } catch (error) { return { code: error.code, message: error.message }; } };
       const result = {
@@ -436,9 +436,9 @@ test("SLIM-05 113-4② item 9: a table name is the Home's, not a block's, and a 
     assert.match(result.copy!.message!, /slim05_one_name 已由 tests\/name-first 登记在 home\.db，tests\/name-first 不能在 observation\.db 再用这个名字/u,
       "even its own owner cannot keep a second copy of a table in another block");
     assert.equal(result.unknown!.code, "actions.input_invalid");
-    assert.match(result.unknown!.message!, /块 search 不是 Home 的块/u, "a block is added by adding it to HOME_BLOCKS, nowhere else");
+    assert.match(result.unknown!.message!, /块 bogus 不是 Home 的块/u, "a block is added by adding it to HOME_BLOCKS, nowhere else");
     assert.deepEqual(result.first, { ok: 1 }, "the owner that listed the name first opens as before");
-    assert.deepEqual(result.blocks, ["home", "observation"]);
+    assert.deepEqual(result.blocks, ["home", "observation", "search", "sync"]);
     assert.equal(existsSync(join(home, "observation")), false, "the refused registrations made no block");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

@@ -235,7 +235,7 @@ function copyRestartRegisters(home: string, target: string): void {
   const space = readStorageSpace(home);
   assert.ok(space, "the original Home must already have a storage identity");
   ensureStorageSpace(target, space);
-  for (const store of ["agent-definitions", "agent-declarations"]) cpSync(join(home, store), join(target, store), { recursive: true });
+  for (const store of ["home"]) cpSync(join(home, store), join(target, store), { recursive: true });
 }
 
 /** The Host starting again on a copy of the Home: what the register shows for the Agent probe then. */
@@ -255,7 +255,7 @@ test("RAC-196-U1 an uninstall whose declaration cleanup hits a database lock fin
       const id = project.installId(AGENT_PROBE), runtime = project.platform.runtime;
       await runtime.stop(id);
       assert.deepEqual(promptsOf(home), ["probe-role:disabled"]);
-      const blocker = openHomeSqliteDatabase(home, "agent-declarations");
+      const blocker = openHomeSqliteDatabase(home, "home");
       try {
         blocker.exec("BEGIN IMMEDIATE");
         await assert.rejects(runtime.uninstall(id, { retain_private_data: true }), /database is locked/);
@@ -287,7 +287,7 @@ test("RAC-196-U1 BL-b47-prompt-register-newest-fallback retrying a locked fallba
       await b.platform.start([{ definition: agentProbe({ version: "2.0.0", prompt: "v2-only" }) }]);
       const id = b.installId(AGENT_PROBE), runtime = b.platform.runtime;
       assert.deepEqual(promptsOf(home), ["v2-only:enabled"]);
-      const blocker = openHomeSqliteDatabase(home, "agent-declarations");
+      const blocker = openHomeSqliteDatabase(home, "home");
       try {
         blocker.exec("BEGIN IMMEDIATE");
         await assert.rejects(runtime.uninstall(id), { code: "plugin.executor_failed" });
@@ -417,7 +417,10 @@ test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold
     await install(a, later("1.2.0", "1.1.0", 2, "新的默认做法"));
     complete(); assert.equal(bodyNow(), "新的默认做法");
     await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)));
-    complete(); assert.equal(bodyNow(), "新的默认做法", "a failed upgrade keeps the running version's method");
+    // SLIM-14 (Decision 70): no automatic rollback engine; a failed broken replacement registers no broken method.
+    assert.equal(methods().length, 0, "a failed broken replacement exposes no broken method");
+    await install(a, later("1.4.0", "1.3.0", 4, "新的默认做法"));
+    complete(); assert.equal(bodyNow(), "新的默认做法");
     await h.close(); await host.close();
     // Like the resident Host's next start, each later Host binds the Home's project catalog, so the partition reads its members (UPP-21).
     const reopened = () => { const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); next.configurePersonalPlanning(h.home, withMolisWorkProjectCatalog); return next; };

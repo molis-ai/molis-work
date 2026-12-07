@@ -131,7 +131,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.push(running);
     const definition = registerHostCode(item.definition);
-    const started = await running.start([{ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } }]);
+    const started = await running.start([{ definition }]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
   }
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment],

@@ -38,7 +38,7 @@ function build(version: string, permissions: PluginManifest["permissions"]): Plu
 
 /** A start-list entry for a plugin that ships with the Host, with the release adapter every such entry has, so each start archives its build. */
 function bundled(definition: PluginDefinition, grants?: string[]) {
-  return { definition: registerHostCode(definition), ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.name}`, restore: () => definition } };
+  return { definition: registerHostCode(definition), ...grants ? { grants } : {} };
 }
 
 /** One Host process over the project database in `directory`: the platform the way a start builds it. */

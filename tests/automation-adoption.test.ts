@@ -248,7 +248,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
     const saved = JSON.parse(await readFile(offersFile(fixture.home), "utf8")) as { rows: Array<{ adoptions: unknown[] }> };
     assert.ok(saved.rows.every(row => row.adoptions.length === 0));
     assert.equal((await scan(fixture, project)).preferences?.choices.length, 0);
-    using db = new DatabaseSync(homeSqlitePath(fixture.home, "connectors"), { readOnly: true });
+    using db = new DatabaseSync(homeSqlitePath(fixture.home, "home"), { readOnly: true });
     const rows = db.prepare("SELECT id, status FROM connector_authorization_results WHERE json_extract(initiator_json,'$.project_id')=?")
       .all(project.project_id) as Array<{ id: string; status: string }>;
     assert.equal(rows.length, 1, "the real setup owner ran before preferences failed");

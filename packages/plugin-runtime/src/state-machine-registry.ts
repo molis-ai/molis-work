@@ -5,8 +5,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { PLUGIN_LIFECYCLE_MACHINE } from "./lifecycle-machine.js";
-import { readPluginReleaseManifest } from "./release-artifacts.js";
-import { readPluginRuntimeRecords, type PluginRuntimeDatabase } from "./repository.js";
+import { readInstalledManifest, readPluginRuntimeRecords, type PluginRuntimeDatabase } from "./repository.js";
 
 /** One installation library in the caller's scope, opened for reading. */
 export interface StateMachineRegistryStore {
@@ -72,7 +71,7 @@ export function projectStateMachines(sources: StateMachineRegistrySources): Stat
 }
 
 function storedManifest(store: StateMachineRegistryStore, record: PluginInstanceRecord, ports: StateMachineRegistryPorts): PluginManifest | undefined {
-  try { return readPluginReleaseManifest(store.db, record) ?? ports.manifest?.(store, record); }
+  try { return readInstalledManifest(store.db, record) ?? ports.manifest?.(store, record); }
   catch { return undefined; }
 }
 

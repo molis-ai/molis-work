@@ -7,8 +7,8 @@ import {
   PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, type PlacedObject, type PlacementTargetPage, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
-import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { openHomeBlockDatabase, registerHomeTables, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { liveObservation } from "./observation-live.js";
 import { surfacePlacementCallPorts } from "./placement-surface-call.js";
@@ -41,14 +41,13 @@ export interface PlacementHost {
  * every object is read back from its owner in its own partition with the local person's authority, and the service
  * reaches plugins only through the shared directory. Nothing about any plugin is known here.
  */
-/** The placement store's one current schema (repository-anti-corruption §4.1): the context ledger's tables and the titles last seen. */
-export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}
-  CREATE TABLE placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));
-` };
+import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.js";
+
+export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
 
 export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
-  const db = openHomeSqliteDatabase(ports.homeDirectory, PLACEMENT_HOME_STORE.path);
-  try { applySqliteBaseline(db, homeSqlitePath(ports.homeDirectory, PLACEMENT_HOME_STORE.path), PLACEMENT_BASELINE); } catch (error) { db.close(); throw error; }
+  registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
+  const db = openHomeBlockDatabase(ports.homeDirectory, PLACEMENT_HOME_TABLES);
   const ledger = createContextLedger(ledgerDatabase(db), { initializeSchema: false,
     authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id && access.scope.kind === "personal" && access.scope.id === PLACEMENT_LEDGER_ACCESS.scope.id,
   });
@@ -153,4 +152,4 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
 }
 
 /** This store in the Home's store registry (W4-11). */
-export const PLACEMENT_HOME_STORE: HomeStoreDeclaration = { path: "placement", library: { baseline: PLACEMENT_BASELINE } };
+export const PLACEMENT_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: PLACEMENT_BASELINE } };

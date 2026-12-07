@@ -3,7 +3,7 @@ import { ActionError, runIsMissed } from "@molis-ai/molis-work-contracts/platfor
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { openBaselineHomeSqlite, readSqliteKeysetPage, rollbackPreservingError, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
 
@@ -16,9 +16,9 @@ export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
  * (User 2026-12-06 §5.3, replacing the 7-day backfill window). Each entry taken off is noted in `due_done` with its time, so an overview
  * reminder read again at the same time does not ring twice. Entries go with the plugin's disabling or uninstalling and with the partition.
  */
-export const DUE_REGISTRY_STORE = "due-registry";
-export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE due_entries (
+export const DUE_REGISTRY_STORE = "home";
+const DUE_REGISTRY_SCHEMA = `
+CREATE TABLE IF NOT EXISTS due_entries (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
   partition_id TEXT NOT NULL,
@@ -28,9 +28,9 @@ CREATE TABLE due_entries (
   registered_at TEXT NOT NULL,
   PRIMARY KEY (install_id, partition_id, source, entry_key)
 );
-CREATE INDEX due_entries_due ON due_entries (due_at, install_id, partition_id, entry_key, source);
-CREATE INDEX due_entries_partition ON due_entries (partition_id);
-CREATE TABLE due_done (
+CREATE INDEX IF NOT EXISTS due_entries_due ON due_entries (due_at, install_id, partition_id, entry_key, source);
+CREATE INDEX IF NOT EXISTS due_entries_partition ON due_entries (partition_id);
+CREATE TABLE IF NOT EXISTS due_done (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
   partition_id TEXT NOT NULL,
@@ -41,17 +41,19 @@ CREATE TABLE due_done (
   done_at TEXT NOT NULL,
   PRIMARY KEY (install_id, partition_id, source, entry_key, due_at)
 );
-CREATE INDEX due_done_at ON due_done (done_at);
-CREATE INDEX due_done_expired ON due_done (due_at, install_id, partition_id, entry_key, source) WHERE outcome = 'expired';
-` };
+CREATE INDEX IF NOT EXISTS due_done_at ON due_done (done_at);
+CREATE INDEX IF NOT EXISTS due_done_expired ON due_done (due_at, install_id, partition_id, entry_key, source) WHERE outcome = 'expired';
+`;
+export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: DUE_REGISTRY_SCHEMA };
+export const DUE_REGISTRY_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/scheduler", schema: DUE_REGISTRY_SCHEMA };
 export const DUE_REGISTRY_HOME_STORE = { path: DUE_REGISTRY_STORE, library: { baseline: DUE_REGISTRY_BASELINE } } as const satisfies HomeStoreDeclaration;
 // Times are normalized to UTC. The remaining columns distinguish every owner, source and entry at that time.
 const DUE_ORDER = ["due_at", "install_id", "partition_id", "entry_key", "source"] as const;
 
-type Database = ReturnType<typeof openBaselineHomeSqlite>;
+type Database = ReturnType<typeof openHomeBlockDatabase>;
 
 export function openDueRegistry(home: string, options: { now?: () => Date } = {}): DueRegistry {
-  return new DueRegistry(openBaselineHomeSqlite(home, DUE_REGISTRY_STORE, DUE_REGISTRY_BASELINE), options.now ?? (() => new Date()));
+  return new DueRegistry(openHomeBlockDatabase(home, DUE_REGISTRY_HOME_TABLES), options.now ?? (() => new Date()));
 }
 
 const iso = (value: string): string => {

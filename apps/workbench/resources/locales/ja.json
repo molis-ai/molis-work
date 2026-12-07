@@ -8606,7 +8606,6 @@
     "common.error.outcome-unknown": "操作が完了したか確認できませんでした。自動再実行は行われませんので、更新して状態を確認してください。",
     "common.error.method-not-allowed": "このエンドポイントでは現在のリクエスト方法は利用できません。",
     "common.error.endpoint-not-found": "対応する機能が見つかりませんでした。ページを更新してから再度お試しください。",
-    "common.error.stream-overflow": "進捗データの上限を超えたため、受信を停止しました。",
     "common.error.service-stopping": "Molis Workを終了しています。少し待ってから再接続してください。",
     "common.error.browser-no-page": "サイドパネルのブラウザでページがまだ開かれていません。",
     "common.error.browser-file-too-large": "選択したファイルが64 MBの上限を超えています。サイズを小さくして再度お試しください。",

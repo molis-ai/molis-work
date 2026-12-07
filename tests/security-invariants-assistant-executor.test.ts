@@ -116,16 +116,14 @@ test("RAC-443 S-62 the Assistant names no plugin: assistant-coding.ts is gone an
   assert.deepEqual(found, []);
 });
 
-test("B10-R3 RAC-444 RAC-2365 the Assistant store is at version 1 and refuses unversioned or newer stores without translating on read", () => {
+test("B10-R3 RAC-444 RAC-2365 SLIM-05: the Assistant store applies its baseline idempotently without runtime user_version refusal", () => {
   assert.equal(ASSISTANT_STORE_BASELINE.version, 1);
-  for (const version of [0, 2]) {
+  for (const [initial, expected] of [[0, 1], [2, 2]] as const) {
     const db = new DatabaseSync(":memory:");
     try {
-      db.exec(ASSISTANT_STORE_BASELINE.schema); db.exec(`PRAGMA user_version = ${version}`);
-      assert.throws(() => new AssistantStore(db), error => error instanceof ActionError
-        && error.code === "storage.schema_version_mismatch"
-        && error.details?.found === version && error.details?.expected === 1);
-      assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, version);
+      db.exec(ASSISTANT_STORE_BASELINE.schema); db.exec(`PRAGMA user_version = ${initial}`);
+      assert.doesNotThrow(() => new AssistantStore(db));
+      assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, expected);
     } finally { db.close(); }
   }
 });

@@ -13,7 +13,6 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
   ["/api/skills/cases/list", skillWorkshopActions.listCases], ["/api/skills/cases/put", skillWorkshopActions.putCase], ["/api/skills/cases/remove", skillWorkshopActions.removeCase],
   ["/api/skills/trial", skillWorkshopActions.runTrial], ["/api/skills/revise", skillWorkshopActions.revise], ["/api/skills/sources/read", skillWorkshopActions.readSource],
-  ["/api/skills/lineage/dismiss", skillWorkshopActions.dismissSource],
 ] as Array<[string, ActionDefinition]>);
 /** The routes that carry the form or a known answer: a 20,000-char UTF-8 body plus a 20,080-char known answer (~125 KB in CJK). */
 const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/skills/cases/put"]);

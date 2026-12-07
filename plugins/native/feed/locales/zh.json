@@ -504,8 +504,6 @@
     "feed.actions.runs-decide.description": "决定对一次错过的来源拉取立即补拉一次，或直接跳过。",
     "feed.actions.sources-wake.title": "拉取到期来源",
     "feed.actions.sources-wake.description": "定时器到点时拉取已到期的 Feed 来源，并更新它们的下一次拉取时间。",
-    "feed.actions.demo-seed.title": "初始化演示消息",
-    "feed.actions.demo-seed.description": "为演示项目写入示例来源与消息；已经初始化过的项目保持原样。",
     "feed.actions.information-plan.title": "起草信息处理方案",
     "feed.actions.information-plan.description": "根据当前项目的 Feed 和 Inbox 起草筛选或整理方案；只提出方案，不直接执行。",
     "feed.actions.presentation-values.title": "Feed 摘要字段",

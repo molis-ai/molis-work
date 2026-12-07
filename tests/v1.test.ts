@@ -77,7 +77,7 @@ function currentTreeItem(input: {
   };
 }
 
-test("public CLI exposes install, service, demo, uninstall, and Molis Work V1; the V3 import is gone", async () => {
+test("public CLI exposes install, service, uninstall, and Molis Work V1; the V3 import and demo command are gone", async () => {
   const logs: string[] = [];
   const errors: string[] = [];
   const originalLog = console.log;
@@ -88,12 +88,13 @@ test("public CLI exposes install, service, demo, uninstall, and Molis Work V1; t
     assert.equal(await runPublicCli(["--help"]), 0);
     assert.match(logs.join("\n"), /molis-work v1 <operation>/);
     assert.match(logs.join("\n"), /molis-work service/);
-    assert.match(logs.join("\n"), /molis-work demo/);
+    assert.doesNotMatch(logs.join("\n"), /molis-work demo/);
     assert.match(logs.join("\n"), /molis-work uninstall/);
     assert.doesNotMatch(logs.join("\n"), /import-v3/);
     assert.doesNotMatch(logs.join("\n"), /profiles|strategy|coverage|handoff|replay/);
     assert.equal(await runPublicCli(["profiles"]), 1);
-    assert.match(errors.join("\n"), /可用：install, service <operation>, demo <operation>, uninstall, plugin <operation>, home snapshot, v1/);
+    assert.equal(await runPublicCli(["demo"]), 1);
+    assert.match(errors.join("\n"), /可用：install, service <operation>, uninstall, plugin <operation>, home snapshot, v1/);
   } finally {
     console.log = originalLog;
     console.error = originalError;

@@ -50,8 +50,8 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     const codingSkill: CatalogSkill = { ...skill, ref: { ...skill.ref, skill_id: "coding-review" },
       declaration: { ...skill.declaration, skill_id: "coding-review", name: "Coding Review", applies_to: "coding" }, body: "Coding body" };
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use([skill, codingSkill]), resource: () => new Uint8Array() });
-    definitions.skills.set("project-a", "install", "review", "manual", 0, "person");
-    definitions.skills.set("project-a", "install", "coding-review", "manual", 0, "person");
+    definitions.skills.set("project-a", "install", "review", "manual", "person");
+    definitions.skills.set("project-a", "install", "coding-review", "manual", "person");
     const caller: ActionExecutionContext = { actor_id: "person", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SKILLS_PERMISSIONS,
       signal: controller.signal, beforeEffect: async () => { controller.signal.throwIfAborted(); } };
     // The round's owner records uses on the Host's own call, which carries the round (`skill_round`, specs/capability-pack §2.3).

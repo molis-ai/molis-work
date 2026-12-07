@@ -48,17 +48,23 @@ export function attentionPositionGuard(sample: HomeReadSample, { runtime, homeDi
 
 async function proveKnownReference(sample: HomeReadSample, subject: ActionSubject, read: Read) {
   const reader = findSubjectReader(sample.directory, subject.kind);
-  if (reader.found !== "one") throw hidden();
-  const entry = sample.catalog.entries.find(item => homeOwnsView(item, reader.view));
-  if (!entry) throw hidden();
-  const answers = sample.directory.filter(view => homeOwnsView(entry, view) && isPresentationValuesReader(view) && view.availability.available
-    && view.action.subject_kinds.includes(subject.kind));
-  if (answers.length !== 1 || !sample.deadline?.active) throw hidden();
-  sample.retain([reader.view, answers[0]!]);
-  const input = { subjects: [subject], fields: [] };
-  const result = await sample.deadline.wait(read(answers[0]!, input, sample.deadline.signal));
-  if (!result || presentationValuesProblems(input, result).length || result.items[0]?.state !== "ok") throw hidden();
-  return entry.plugin.plugin_id;
+  if ((reader.found !== "one" && reader.found !== "ambiguous") || !sample.deadline?.active) throw hidden();
+  const candidates = reader.found === "one" ? [reader.view] : reader.views;
+  const proven: string[] = [];
+  for (const view of candidates) {
+    const entry = sample.catalog.entries.find(item => homeOwnsView(item, view));
+    if (!entry) continue;
+    const answers = sample.directory.filter(item => homeOwnsView(entry, item) && isPresentationValuesReader(item) && item.availability.available
+      && item.action.subject_kinds.includes(subject.kind));
+    if (answers.length !== 1) continue;
+    sample.retain([view, answers[0]!]);
+    const input = { subjects: [subject], fields: [] };
+    const result = await sample.deadline.wait(read(answers[0]!, input, sample.deadline.signal));
+    if (!result || presentationValuesProblems(input, result).length || result.items[0]?.state !== "ok") continue;
+    proven.push(entry.plugin.plugin_id);
+  }
+  if (proven.length !== 1) throw hidden();
+  return proven[0]!;
 }
 
 const knownReference = (sample: HomeReadSample, slot: SurfaceSlot, subject: ActionSubject, known: readonly ActionSubject[]) =>

@@ -107,7 +107,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 
 ### 不另建包的横向能力：技能目录
 
-> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。随系统自带技能统一归入 `plugins/content` 内容技能包体系（过渡期目录 `packages/system-skills` 按 `D3-06` 并入 `plugins/content`，均不是 workspace 包）。
+> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。随系统自带技能已按 SLIM-09 统一归入 `plugins/content` 内容技能包体系（原 `packages/system-skills` 已删除，均不是 workspace 包）。
 
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及 `skills.cases.*`、`skills.trials.run`、`skills.authored.revise`、`skills.sources.read`、`skills.lineage.dismiss`；保存在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
@@ -115,7 +115,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 - 归属：技能的声明和正文归提供它的插件（Manifest 的 `methods`，内容包里的正文与资源，运行期无发布者验签，SDK 的 `skill-declarations.ts`、`skill-files.ts` 读写）；目录、开关、用量、已知答案与来源归 `apps/local-host/src/agent-definitions/`（`skill-catalog*.ts`、`skill-settings*.ts`、`skill-cases.ts`，Agent 定义库里的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage` 四张表）；合同在 `packages/contracts/src/services/skills.ts` 与 `services/agent-definitions.ts`（`SkillRef`）；一轮冻结与读正文在 `horizontal/agent-host`。
 - 消费者：助理、Coding、委派（都只认目录给的 `SkillRef`，在一轮开始时由宿主核对）和能力包（`horizontal/kit` 读 `skills.kit.report`）。
 - 能力包（`horizontal/kit`）是包，因为它汇总好几个主人的上报（八个 `*.kit.report` 动作）、自己不存东西，只做汇总；技能目录只有一个主人，所以不是包。
-- 随系统自带的技能包统一归入 `plugins/content/` 内容包体系（现役过渡目录 `packages/system-skills/` 按 `D3-06` 并入 `plugins/content/`），不是 workspace 包、也不进安装记录：`pnpm build` 将其构建输出到 `apps/local-host/dist/system-skills/`（非源码跟踪目录），技能目录直接读取构建产物并与安装包共用同一目录；自己写的技能按范围归属固定内容包 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS`，无运行期签名与版本号、保存即生效），走同一条内容包路径，同样不新增包。
+- 随系统自带的技能包已按 SLIM-09 统一归入 `plugins/content/` 内容包体系（声明 `system.default_state`；原 `packages/system-skills/` 已删除），不是 workspace 包、也不进安装记录：`pnpm build` 将其构建输出到 `apps/local-host/dist/system-skills/`（非源码跟踪目录），技能目录直接读取构建产物并与安装包共用同一目录；自己写的技能按范围归属固定内容包 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS`，无运行期签名与版本号、保存即生效），走同一条内容包路径，同样不新增包。
 
 ## 5. Adapter 放置
 
@@ -270,7 +270,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `modules/sync-replication` | 模块 | 21 | 875 | `index.ts` 272 | 1 | 2 | 1 | 在用 | 深 | 待审 |
 | `modules/shelf` | 模块 | 36 | 3,634 | `contract.ts` 364 | 2 | 2 | 2 | 在用 | 中 | 已审 |
 | `packages/contracts` | 基础 | 187 | 29,017 | `services/memory.ts` 847 | 82 | 0 | 73 | 在用 | 深 | 待审 |
-| `packages/design-system` | 基础 | 137 | 19,778 | `styles/primitives.ts` 1,161 | 2 | 2 | 5 | 在用 | 深 | 已审 |
+| `packages/design-system` | 基础 | 123 | 16,342 | `styles/craft-finish.ts` 1,947 | 8 | 2 | 4 | 在用 | 深 | 已审 |
 | `packages/kernel` | 基础 | 14 | 1,879 | `action-service.ts` 487 | 2 | 2 | 1 | 在用 | 深 | 已审 |
 | `packages/plugin-runtime` | 基础 | 72 | 10,357 | `index.ts` 777 | 1 | 2 | 2 | 在用 | 深 | 待审 |
 | `packages/plugin-sdk` | 基础 | 121 | 13,635 | `manifest.ts` 455 | 11 | 1 | 51 | 在用 | 中 | 待审 |
@@ -298,20 +298,22 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `plugins/native/work-brief` | 内置插件 | 26 | 2,084 | `briefs.ts` 263 | 2 | 2 | 2 | Runtime | 中 | 已审 |
 | `plugins/native/workflows` | 内置插件 | 44 | 4,602 | `model.ts` 438 | 2 | 2 | 2 | Runtime | 中 | 待审 |
 | `plugins/official-integrations/catalog` | 官方接入 | 56 | 7,671 | `catalog.ts` 1,011 | 3 | 2 | 2 | 在用 | 中 | 已审 |
-| `modules/local-collab` | 模块 | 18 | 1,182 | `continuity/service.ts` 185 | 1 | 3 | 2 | 在用 | 中 | 已审 |
+| `modules/local-collab` | 模块 | 19 | 1,375 | `identity.ts` 180 | 1 | 3 | 2 | 在用 | 中 | 已审 |
+| `tooling/design-board` | 工具 | 45 | 5,757 | `catalog.ts` 678 | 1 | 3 | 0 | 在用 | 中 | 已审 |
 | `tooling/plugin-cli` | 工具 | 8 | 359 | `sample-source.ts` 108 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
 
 ## 8. 第 113 批的终态与五条主链
 
 第 113 批做完时包的去向、各包唯一职责与事实主人，逐包写在[终态包清单](../../specs/slimming-and-unified-permissions/end-state-packages.md)。第 113 批各子 PR 对照它验收，`113-8` 只做对账（总规范 §7.1）。第 7 节仍是现行清单：哪个包被删、被并，由做这件事的 PR 同时改第 7 节的那一行。
 
-**包数：** 第 113 批起步 75 个工作区包，现行 **65 个工作区包**（`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`horizontal/person-settings`、`horizontal/automation-recommender` 已删或并入宿主/存储，官方集成已 4 合 1），不新增包。
+**包数：** 第 113 批起步 75 个工作区包，现行 **66 个工作区包**（`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`horizontal/person-settings`、`horizontal/automation-recommender` 已删或并入宿主/存储，官方集成已 4 合 1；`BLIND-27` 将组件板自 `packages/design-system/src/board` 拆出为开发专用工具包 `tooling/design-board`，仅挂 `devDependencies`、不进生产与桌面打包）。
 
 - **删 5 个 / 迁入宿主或存储：** `packages/plugin-sandbox`（已删）、`packages/im-ui`（已删）、`horizontal/home`（已删）、`horizontal/evidence`（已并入 `packages/storage`）、`horizontal/connector-host`（已并入 `apps/local-host`）；`apps/server` 保留为独立服务器入口。
 - **并掉单消费者小包（`BLIND-28`）：** `horizontal/automation-recommender` 与 `horizontal/person-settings` 已并入 `apps/local-host`（`67 → 65` 包）；其余 3 个候选（`horizontal/kit`、`modules/context-ledger`、`modules/attention-resumption`）经核查均存在跨包多消费者（`apps/workbench`、`apps/sync-worker`、`packages/plugin-sdk`、`horizontal/surfaces` 及多插件）而保留。
+- **开发专用包隔离（`BLIND-27`）：** 组件板 `packages/design-system/src/board` 迁出为开发专用包 `tooling/design-board`（`65 → 66` 工作区包，仅列在 `devDependencies`，排除出生产/Home/桌面载荷）。
 - **合并：**
   - GitHub、Gmail、RSS 三个官方集成包并入 `plugins/official-integrations/catalog`（已落地）；
-  - `packages/system-skills` 并入 `plugins/content`。
+  - `packages/system-skills` 并入 `plugins/content`（SLIM-09 已落地）。
 
 每条主链只有一个入口，不得再有第二条路：
 

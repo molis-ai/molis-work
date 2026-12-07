@@ -138,7 +138,7 @@ export interface SkillCatalogEntry {
   excerpt: string;
   pack: { plugin_id: string; title: string; publisher_label: string; authored_here?: true; scope: SkillScope };
   state: SkillState;
-  /** `expected_revision` for `skills.settings.set`; 0 while `off`. */
+  /** Settings revision; 0 while `off`. */
   settings_revision: number;
   /** Only while enabled: when it was enabled from `off`, by whom, and in which scope. Switching between `auto` and `manual` keeps it. */
   enabled?: { at: string; by: string; scope: SkillScope };
@@ -146,8 +146,8 @@ export interface SkillCatalogEntry {
   last_used?: { at: string; caller: SkillPickConsumer; run_ref?: string };
   /** Uses of this Skill in this scope, by entry, within its latest kept uses. Entries with none are left out. */
   recent_uses?: Readonly<Record<SkillPickConsumer, number>>;
-  /** Only on the person's view of one of their own Skills that is a copy (batch 42): where it came from, and the source's newer version when one is installed that the person has not looked at and left. The copy stays in use as it is either way. */
-  based_on?: { source: SkillSourceRef; newer_version?: number };
+  /** Only on the person's view of one of their own Skills that is a copy: where it came from. */
+  based_on?: { source: SkillSourceRef };
 }
 
 /**
@@ -204,7 +204,7 @@ export interface SkillImportCandidate {
   /** Why it cannot be imported; for one that can, why only a local Agent can use it (`native-only`). */
   reason?: string;
   runs_scripts: boolean;
-  /** `upgrade`: a Skill of this id is installed from the same source and the import adds a version. */
+  /** `upgrade`: a Skill of this id is already installed from the same source and the import replaces it with the latest copy. */
   change: "new" | "upgrade";
 }
 
@@ -266,7 +266,8 @@ export interface SkillSettingsSetRequest {
   install_id: string;
   skill_id: string;
   state: SkillState;
-  expected_revision: number;
+  /** Optional legacy field; ignored because single-user skill settings always apply the latest write (decision 70). */
+  expected_revision?: number;
 }
 export interface SkillImportConfirmRequest {
   preview_id: string;
@@ -285,7 +286,8 @@ export interface SkillImportConfirmResult {
 
 /**
  * The package a person's own Skills are kept in (specs/prologue-strategies/skill.md §10, batch 41: 「在设置里写自己的技能」): one content
- * plugin per scope, installed as an import is and marked as this machine's own source. Saving a Skill makes the package's next version; nothing else is kept. Each scope has its own id: a
+ * plugin per scope, installed as an import is and marked as this machine's own source. Saving a Skill updates the scope's package in place
+ * and takes effect immediately (decision 70: only the latest is kept). Each scope has its own id: a
  * plugin id keeps the scope it was first installed in, so one id for both would shut the second scope out for good.
  */
 export const SKILL_AUTHORED_PLUGIN_UUIDS = { home: "03db94f7-0211-4f62-809a-b8ef9a4613f2", project: "978bc2cb-d5b5-4cbf-b379-479a02c7808a" } as const satisfies Record<SkillScope, string>;
@@ -306,14 +308,12 @@ export interface SkillAuthoredReadRequest {
 /** One catalog Skill as the form's fields: the person's own to change, any other to start a copy from (`mine: false`). */
 export interface SkillAuthoredSource extends SkillAuthoredFields {
   skill_id: string;
-  version: number;
   scope: SkillScope;
   mine: boolean;
 }
-/** What saving a Skill installs: the package's new version, and the Skill's id and version in it. */
+/** What saving a Skill installs: the package and the Skill's id in it. */
 export interface SkillAuthoredSaveResult extends SkillImportConfirmResult {
   skill_id: string;
-  skill_version: number;
 }
 /** The person's own act on one machine: no version is compared (single-machine saves and deletes are never refused for one; 113 D-16). */
 export interface SkillAuthoredRemoveRequest {
@@ -346,23 +346,22 @@ export interface SkillFieldsProposal extends SkillAuthoredFields {
 
 /*
  * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
- * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills gets its next
- * version at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
+ * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
+ * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
  * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a
  * copy of another Skill remembers where it came from.
  */
 
 export { skillPlaceholders } from "./skill-placeholders.js";
 
-/** One installed Skill a copy comes from, as it was when read: enough to find it again and say which version it was. */
+/** One installed Skill a copy comes from: enough to find it again. */
 export interface SkillSourceRef {
   install_id: string;
   plugin_id: string;
   skill_id: string;
-  version: number;
   name: string;
 }
-/** Where one of the person's own Skills came from, and the placeholders the person replaced, so the source's next version can be brought in with them. */
+/** Where one of the person's own Skills came from, and the placeholders the person replaced. */
 export interface SkillLineage {
   source: SkillSourceRef;
   replacements: Record<string, string>;
@@ -418,7 +417,7 @@ export interface SkillAuthoredSaveRequest {
   scope: SkillScope;
   skill_id?: string;
   fields: SkillAuthoredFields;
-  /** Where it came from, recorded or updated with the save: a copy of another Skill, or the source's newer version brought in. */
+  /** Where it came from, recorded or updated with the save: a copy of another Skill. */
   lineage?: SkillLineage;
 }
 export interface SkillCaseListRequest {
@@ -452,7 +451,7 @@ export interface SkillReviseRequest {
   fields: SkillAuthoredFields;
   instruction: string;
 }
-/** `ref`: a catalog Skill to copy from; `skill_id`: one of the person's own copies, read from its source's current version. */
+/** `ref`: a catalog Skill to copy from; `skill_id`: one of the person's own copies, read from its source's latest content. */
 export interface SkillSourceReadRequest {
   scope: SkillScope;
   skill_id?: string;
@@ -463,12 +462,6 @@ export interface SkillSourceFields {
   fields: SkillAuthoredFields;
   source: SkillSourceRef;
   replacements: Record<string, string>;
-}
-export interface SkillLineageDismissRequest {
-  scope: SkillScope;
-  skill_id: string;
-  /** The source's version the person looked at and left: told about again only when a newer one comes. */
-  source_version: number;
 }
 
 // The input schemas keep their literal types so `inputSchemaFor` holds each to its handwritten request interface
@@ -487,7 +480,7 @@ const role = { enum: Object.keys(SKILL_RESOURCE_FOLDERS) };
 export const SKILL_REF_SCHEMA: ActionSchema = skillRefSchema;
 export const SKILL_SELECTION_SCHEMA: ActionSchema = skillSelection;
 const resourceSummary = object({ path: text, role, bytes: count });
-const sourceRef = object({ install_id: text, plugin_id: text, skill_id: text, version: { type: "integer", minimum: 1 }, name: text });
+const sourceRef = object({ install_id: text, plugin_id: text, skill_id: text, name: text });
 /** Under one of the Skill's resource folders, with no `.` or `..` segment, backslash or NUL; the Host still takes only declared paths. */
 const resourcePath = { type: "string", maxLength: 1024,
   pattern: String.raw`^(?!.*/\.{1,2}(?:/|$))skills/[a-z0-9][a-z0-9-]*/(?:${Object.values(SKILL_RESOURCE_FOLDERS).join("|")})(?:/[^/\\\u0000]+)+$` } as const;
@@ -506,7 +499,7 @@ export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability,
   last_used: object({ at: text, caller: pickConsumer, run_ref: text }, ["at", "caller"]),
   recent_uses: { type: "object", propertyNames: pickConsumer, additionalProperties: count },
-  based_on: object({ source: sourceRef, newer_version: skillVersion }, ["source"]),
+  based_on: object({ source: sourceRef }),
 }, ["ref", "name", "description", "applies_to", "user_invocable", "tools", "resources", "connector_categories", "runs_scripts", "excerpt", "pack", "state",
   "settings_revision", "availability"]);
 
@@ -547,8 +540,8 @@ export const skillCatalogActions = {
     output_schema: object({ ref: SKILL_SELECTION_SCHEMA, path: text, role, media_type: text, bytes: { type: "integer", minimum: 0, maximum: SKILL_RESOURCE_READ_MAX_BYTES },
       sha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, encoding: { enum: ["utf8", "base64"] }, content: text }) } } as ActionDefinition<SkillResourceReadRequest, SkillResourceContent>,
   setState: { capability_id: "skills.settings.set", version: 1, operation: "command", action: { ...person,
-    title: "设置技能的状态", description: "本人把一个技能在这个项目（scope 为 project）或个人空间（home）里设成关、自动或仅手动，一次改一项，按读到的 expected_revision 提交；改成关就删掉设置。插件停用、发布者已撤销、正文或附带文件坏了的技能不能改。",
-    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state, expected_revision: count })),
+    title: "设置技能的状态", description: "本人把一个技能在这个项目（scope 为 project）或个人空间（home）里设成关、自动或仅手动，一次改一项，保存即生效；改成关就删掉设置。插件停用、正文或附带文件坏了的技能不能改。",
+    input_schema: inputSchemaFor<SkillSettingsSetRequest>()(object({ scope, install_id: id, skill_id: id, state, expected_revision: count }, ["scope", "install_id", "skill_id", "state"])),
     output_schema: SKILL_CATALOG_ENTRY_SCHEMA } } as ActionDefinition<SkillSettingsSetRequest, SkillCatalogEntry>,
 };
 
@@ -595,14 +588,14 @@ export const skillAuthoringActions = {
   read: { capability_id: "skills.authored.read", version: 1, operation: "query", action: { ...person, kind: "query" as const, effect: "read" as const,
     title: "读取一个技能的可编辑内容", description: "本人在设置里按精确引用读一个技能的名称、什么时候用、什么时候不用、参数提示、给谁用和正文（不带 frontmatter），用来修改自己写的技能，或从别的技能起一份自己的。不看它在这个范围里是不是关着。",
     input_schema: inputSchemaFor<SkillAuthoredReadRequest>()(object({ ref: skillSelection })),
-    output_schema: object({ ...authoredFields, skill_id: skillIdText, version: skillVersion, scope, mine: { type: "boolean" } }, [...authoredRequired, "skill_id", "version", "scope", "mine"]) } } as ActionDefinition<SkillAuthoredReadRequest, SkillAuthoredSource>,
+    output_schema: object({ ...authoredFields, skill_id: skillIdText, scope, mine: { type: "boolean" } }, [...authoredRequired, "skill_id", "scope", "mine"]) } } as ActionDefinition<SkillAuthoredReadRequest, SkillAuthoredSource>,
   save: { capability_id: "skills.authored.save", version: 1, operation: "command", action: { ...person,
-    title: "保存自己写的技能", description: "本人在设置里保存自己的一个技能，保存即生效：不带 skill_id 是新建，新建的技能保存后就在用，本人随时可以关掉；带 skill_id 就把这个技能改成这次的内容，下一次用到它时用新的，进行中的那一轮不变。做成这个范围里「我的技能」包的下一个版本，用这个 Home 的发布身份签名并安装；先后保存时以后保存的为准。带 lineage 时记下它从哪个技能复制来、换掉了哪些占位符，来源出新版时会提示。",
+    title: "保存自己写的技能", description: "本人在设置里保存自己的一个技能，保存即生效：不带 skill_id 是新建，新建的技能保存后就在用，本人随时可以关掉；带 skill_id 就把这个技能改成这次的内容，下一次用到它时用新的，进行中的那一轮不变。只保留最新内容，允许重名；先后保存时以后保存的为准。带 lineage 时记下它从哪个技能复制来、换掉了哪些占位符。",
     input_schema: inputSchemaFor<SkillAuthoredSaveRequest>()(object({ scope, skill_id: skillIdText, fields: object({ ...authoredFields }, [...authoredRequired]),
       lineage: object({ source: sourceRef, replacements }) }, ["scope", "fields"])),
-    output_schema: object({ plugin_id: text, skill_id: skillIdText, skill_version: skillVersion }) } } as ActionDefinition<SkillAuthoredSaveRequest, SkillAuthoredSaveResult>,
+    output_schema: object({ plugin_id: text, skill_id: skillIdText }) } } as ActionDefinition<SkillAuthoredSaveRequest, SkillAuthoredSaveResult>,
   remove: { capability_id: "skills.authored.remove", version: 1, operation: "command", action: { ...person, effect: "destructive",
-    title: "删除自己写的技能", description: "本人在设置里删除自己写的一个技能，一步生效、可从提示里恢复：这个范围里「我的技能」包出下一个不含它的版本；删到一个不剩时卸载这个包。别人的包和装来的技能不能这样删。",
+    title: "删除自己写的技能", description: "本人在设置里删除自己写的一个技能，一步生效、可从提示里恢复：从这个范围的「我的技能」包里移去它；删到一个不剩时卸载这个包。别人的包和装来的技能不能这样删。",
     input_schema: inputSchemaFor<SkillAuthoredRemoveRequest>()(object({ scope, skill_id: skillIdText })),
     output_schema: object({ skill_id: skillIdText, remaining: count }) } } as ActionDefinition<SkillAuthoredRemoveRequest, SkillAuthoredRemoveResult>,
   draft: { capability_id: "skills.authored.draft", version: 1, operation: "query", action: { ...person, kind: "query" as const, effect: "read" as const,
@@ -654,11 +647,7 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1, maxLength: SKILL_REVISE_INSTRUCTION_CHARS } })),
     output_schema: proposalSchema } } as ActionDefinition<SkillReviseRequest, SkillFieldsProposal>,
   readSource: { capability_id: "skills.sources.read", version: 1, operation: "query", action: { ...personRead,
-    title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源现在的版本，并套上当初换掉的占位符，用来带入来源的新版。什么都不保存。",
+    title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源最新内容，并套上当初换掉的占位符。什么都不保存。",
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: editingFields, source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
-  dismissSource: { capability_id: "skills.lineage.dismiss", version: 1, operation: "command", action: { ...person,
-    title: "先不管来源的新版", description: "本人看过自己那份技能的来源出的新版、决定先不管：记下看过的版本，出更新的版本前不再提示。自己的那份照旧在用。",
-    input_schema: inputSchemaFor<SkillLineageDismissRequest>()(object({ scope, skill_id: skillIdText, source_version: skillVersion })),
-    output_schema: object({ skill_id: skillIdText, seen_version: skillVersion }) } } as ActionDefinition<SkillLineageDismissRequest, { skill_id: string; seen_version: number }>,
 };

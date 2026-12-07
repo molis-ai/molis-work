@@ -209,7 +209,7 @@ export class PluginInstallService {
     const view = (manifest: PluginManifest, localePacks: KeptPackage['localePacks'], package_digest: string): BundledPluginView => {
       const { name, summary } = projectDirectoryWords(manifest, localePacks && locale ? directoryWordResolver(localePacks, locale) : undefined);
       return { plugin_id: manifest.plugin_uuid, package_digest, name, summary: summary ?? null,
-        runtime_scope: scopeOf(manifest), publisher: { publisher_id: manifest.publisher.publisher_id } };
+        runtime_scope: scopeOf(manifest), publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" } };
     };
     return {
       plugins: packages.map(({ manifest, localePacks, bundle }) => view(manifest, localePacks, pluginPackageDigest(bundle.payload))),
@@ -315,12 +315,12 @@ export class PluginInstallService {
     const leftAgreements = left ? this.ports.ledger.consents(manifest.plugin_uuid).some(row => row.revoked_at === null) : false;
     const previous = replacing ?? (leftData || leftAgreements ? left : null);
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, replacing: replacing !== null,
-      ...(previous && previous.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: previous.publisher_id } : {}),
+      ...(previous && previous.publisher_id && manifest.publisher?.publisher_id && previous.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: previous.publisher_id } : {}),
       ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
       already_installed: prior?.package_digest === digest,
       already_installed_here: here?.record.package_digest === digest, ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
-      publisher: { publisher_id: manifest.publisher.publisher_id },
+      publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
       preview: { plugin_id: manifest.plugin_uuid,
         permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);

@@ -42,7 +42,7 @@ const scenesForScope = (scenes: ReadonlyMap<string, ActiveSkillScene> | undefine
   return new Map([...active.entries()].filter(([, info]) => info.scope !== "project"));
 };
 const sourceOf = (skill: CatalogSkill): SkillSourceRef => ({ install_id: skill.ref.install_id, plugin_id: skill.pack.plugin_id, skill_id: skill.ref.skill_id,
-  version: skill.declaration.version, name: (skill.display ?? skill.declaration).name });
+  name: (skill.display ?? skill.declaration).name });
 const sameSkill = (skill: CatalogSkill, source: Pick<SkillSourceRef, "install_id" | "skill_id">) => skill.ref.install_id === source.install_id && skill.ref.skill_id === source.skill_id;
 /** Each placeholder the person replaced, replaced again in a text that has it. */
 const replaced = (text: string, replacements: Record<string, string>) =>
@@ -249,15 +249,7 @@ export class SkillWorkshop {
     });
   }
 
-  async dismissSource(caller: ActionExecutionContext, scope: SkillScope, skillId: string, version: number): Promise<{ skill_id: string; seen_version: number }> {
-    const scopeRef = this.scopeRef(caller, scope);
-    await caller.beforeEffect();
-    const seen = this.store.dismiss(scopeRef, skillId, version);
-    if (seen === "missing") throw skillErrors.authored_unknown("这个技能不是从别的技能改来的");
-    return { skill_id: skillId, seen_version: seen };
-  }
-
-  /** The person's view of the catalog, with each own Skill's source and its newer version. Only the person's: a round's listing is metadata of installed Skills alone. */
+  /** The person's view of the catalog, with each own Skill's source. Only the person's: a round's listing is metadata of installed Skills alone. */
   decorate(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[] {
     if (caller.audience !== "user" || caller.skill_round) return entries;
     const lineage = new Map(this.scopes(caller).flatMap(scope => this.store.lineage(scope)).map(row => [`${row.scope_ref}\0${row.skill_id}`, row]));
@@ -265,9 +257,8 @@ export class SkillWorkshop {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, entry.ref));
       if (!skill || !isOwnSkill(skill)) return entry;
       const scopeRef = skill.pack.scope === "home" || !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id;
-      const row = lineage.get(`${scopeRef}\0${skill.ref.skill_id}`), source = row && skills.find(item => sameSkill(item, row.source));
-      const newer = source && source.declaration.version > Math.max(row!.source.version, row!.seen_version) ? source.declaration.version : undefined;
-      return row ? { ...entry, based_on: { source: row.source, ...(newer ? { newer_version: newer } : {}) } } : entry;
+      const row = lineage.get(`${scopeRef}\0${skill.ref.skill_id}`);
+      return row ? { ...entry, based_on: { source: row.source } } : entry;
     });
   }
 }

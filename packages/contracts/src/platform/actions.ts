@@ -453,6 +453,10 @@ export interface ActionProvider {
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
   readonly title: string;
+  /** Display-only one-line summary from the provider/plugin manifest, used for assistant discovery and same-name disambiguation. */
+  readonly summary?: string;
+  /** Display-only badge indicating a shipped official plugin; carries zero runtime privileges or behavioral branching. */
+  readonly official?: boolean;
   /**
    * Localized provider display name bound to its trusted owner: a plugin's Manifest `name_text` (bound to the plugin by the
    * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.

@@ -9,7 +9,7 @@ import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, seedDemoHomeSamples, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 
@@ -115,7 +115,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
   }
 });
 
-test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that is not running is left alone", { timeout: 60_000 }, async () => {
+test("Shelf puts its first-run sample down once and restores it on explicit shelf.sample.seed", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "shelf-demo-sample-"));
   const previous = process.env.MOLIS_WORK_LOCAL_TOOLS;
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
@@ -128,13 +128,8 @@ test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that 
     assert.equal(sample?.name, "试用示例.pdf", "Shelf put its first-run sample down itself");
     await bound.invoke(a.delete, { item_id: sample!.item_id });
     assert.deepEqual(await names(), []);
-    await seedDemoHomeSamples(bound);
-    assert.deepEqual(await names(), ["试用示例.pdf"], "the demo puts a removed sample back through Shelf's action");
-    await host.shelf!.ready();
-    await host.shelf!.close();
-    await seedDemoHomeSamples(bound);
-    await assert.rejects(seedDemoHomeSamples({ invoke: async () => { throw new ActionError("actions.execution_failed", "示例写坏了"); } }),
-      { code: "actions.execution_failed" }, "a failure other than Shelf being off or not granted reaches the demo");
+    await bound.invoke(a.sample, {});
+    assert.deepEqual(await names(), ["试用示例.pdf"], "explicit shelf.sample.seed restores the sample");
   } finally {
     if (previous === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS; else process.env.MOLIS_WORK_LOCAL_TOOLS = previous;
     await host.close();

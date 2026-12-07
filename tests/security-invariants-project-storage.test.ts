@@ -32,7 +32,6 @@ test("S-102 a catalog row whose project id is not a plain directory name is refu
       assert.throws(() => catalog.getProject(id), guarded, `getProject ${JSON.stringify(id)}`);
       assert.throws(() => catalog.listProjects(), guarded, `listProjects with ${JSON.stringify(id)} in the catalog`);
       await assert.rejects(catalog.deleteProject({ project_id: id, actor_id: "tester", delete_confirmed: true, idempotency_key: `delete-${id}` }), guarded, `deleteProject ${JSON.stringify(id)}`);
-      await assert.rejects(catalog.removeDemoProject({ project_id: id, actor_id: "tester", delete_confirmed: true, idempotency_key: `demo-${id}` }), guarded, `removeDemoProject ${JSON.stringify(id)}`);
       const db = openTestSqlite(join(home, "projects", "catalog.db"));
       try { db.prepare("DELETE FROM projects WHERE project_id = ?").run(id); } finally { db.close(); }
     }

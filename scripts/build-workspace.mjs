@@ -26,7 +26,7 @@ import { acquireSlot } from "./machine-slot.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The package directories `pnpm workspace:build` always built (the same filters as `workspace:clean` and `workspace:typecheck`).
-const PACKAGE_ROOTS = ["apps/", "packages/", "modules/", "horizontal/", "plugins/", "tooling/plugin-cli"];
+const PACKAGE_ROOTS = ["apps/", "packages/", "modules/", "horizontal/", "plugins/", "tooling/plugin-cli", "tooling/design-board"];
 const SHARED_INPUTS = ["pnpm-lock.yaml", "tsconfig.base.json", "tsconfig.package.json", "tsconfig.json", "scripts/client-literals.mjs"];
 // Subdirectories under a package's dist/ populated by post-build steps (scripts/build-bundled-drafts.mjs, scripts/build-builtin-plugins.mjs) rather than its own build script.
 const EXTERNAL_DIST_SUBDIRS = new Map([

@@ -3,54 +3,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 import { markNativeWindow } from "./fixtures/native-window.js";
-
-test("PG-026-S4-03 demo sample warning stays until the person reads on, and the page is read again in place after reading on and after a rebuild", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "empty");
-  if (!browser) return;
-  const { origin, homeDirectory, sessionId, command, evaluate, waitFor, click, navigate, setViewport } = browser;
-  await setViewport(1280, 900);
-  const shelf = await fetch(origin + "/api/platform/shelf/");
-  assert.equal(shelf.status, 200); await shelf.text();
-  const catalog = resolve(homeDirectory, "plugin-files", "system.shelf", "catalog.json"), saved = await readFile(catalog);
-  await navigate(() => command("Page.navigate", { url: origin + "/settings/projects" }, sessionId));
-  await waitFor("document.querySelector('[data-demo-action=create]')?.dataset.bound === '1'");
-  await writeFile(catalog, "{broken-shelf-catalog");
-  try {
-    await click('[data-demo-action="create"]');
-    await waitFor("!document.querySelector('[data-demo-error]').hidden && document.querySelector('[data-demo-error] a')");
-    // This delay tests the specific old 450ms automatic-refresh boundary, not page readiness.
-    await evaluate("new Promise(resolve => setTimeout(resolve, 700))");
-    const warning = await evaluate<string>("document.querySelector('[data-demo-error]').textContent");
-    assert.match(warning, /示例项目已创建/);
-    assert.match(warning, /Shelf 示例未能恢复，请在 Shelf 中查看后重试。/);
-    assert.equal(await evaluate("document.querySelector('[data-demo-error]').getAttribute('role')"), "alert");
-    assert.equal(await evaluate("[...document.querySelectorAll('[data-demo-action]')].every(button => button.disabled)"), true);
-    const projects = await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ project_id: string }> };
-    assert.equal(projects.projects.length, 1);
-    await writeFile(catalog, saved);
-    // Reading on reads the settings page again where it stands: no navigation, the page's own marker survives.
-    await evaluate("window.__samePage = true");
-    await click('[data-demo-error] a');
-    await waitFor("!document.querySelector('[data-demo-action=create]')");
-    assert.equal(await evaluate("window.__samePage"), true, "read again in place, not reloaded");
-    const projectId = projects.projects[0]!.project_id;
-    assert.ok((await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ project_id: string }> }).projects.some(project => project.project_id === projectId));
-    // The page read again in place still follows its address: picking the demo by its #fragment shows its pane.
-    await evaluate(`location.hash = ${JSON.stringify("#" + encodeURIComponent(projectId))}`);
-    await waitFor("(() => { const reset = document.querySelector('[data-demo-action=reset]'); return reset?.dataset.bound === '1' && reset.offsetParent !== null; })()");
-    // Rebuilding throws the demo's contents away, so the page asks first; the person goes ahead.
-    await evaluate(`window.pageConfirmAnswer = () => true; ${pageConfirmAnswerer}`);
-    // This page belongs to no project, so rebuilding the demo reads the page again in place: no navigation.
-    await evaluate("window.__samePage = true; document.querySelector('[data-demo-action=reset]').dataset.before = '1'");
-    await click('[data-demo-action="reset"]');
-    await waitFor("(() => { const reset = document.querySelector('[data-demo-action=reset]'); return reset?.dataset.bound === '1' && reset.dataset.before !== '1'; })()", 15_000);
-    assert.equal(await evaluate("window.__samePage"), true, "read again in place, not reloaded");
-    assert.equal(await evaluate("document.querySelector('[data-demo-error]').hidden"), true);
-    assert.equal(await evaluate("document.querySelector('[data-demo-action=reset]').disabled"), false);
-  } finally { await writeFile(catalog, saved); }
-});
 
 test("onboarding header return receives real pointer clicks in Web, desktop and narrow layouts", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);

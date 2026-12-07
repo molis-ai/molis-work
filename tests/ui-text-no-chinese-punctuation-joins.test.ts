@@ -116,7 +116,6 @@ const JOINED_BASELINE: Readonly<Record<string, number>> = {
   "apps/local-host/src/plugin-development.ts": 1,
   "apps/local-host/src/project-deleted-hooks.ts": 2,
   "packages/design-system/src/baseline.ts": 1,
-  "packages/design-system/src/board/catalog-appearance-looks.ts": 1,
   "plugins/native/coding/src/continuation.ts": 1,
   "plugins/native/coding/src/history-digest.ts": 3,
   "plugins/native/coding/src/report-inputs.ts": 1,

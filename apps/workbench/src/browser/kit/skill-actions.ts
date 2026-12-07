@@ -2,11 +2,10 @@ import type { SkillAuthoredSource, SkillCatalogEntry } from "@molis-ai/molis-wor
 import { fieldsOfSource, ownership, readSource, removeSkill, setState } from "./authoring.js";
 import { act, readText } from "./common.js";
 import type { EditorTyping } from "./editor-typing.js";
-import { dismissSource, listCases, messageOf, readSourceFields, saveSkill } from "./editor.js";
+import { listCases, messageOf, readSourceFields, saveSkill } from "./editor.js";
 import { written, type SkillEntry, type WritingContext } from "./writing-context.js";
-import { diffOf, textOf, upstreamMarkup } from "./workshop.js";
 
-// A Skill's own actions on the 「能力包」 page: open the form for it (a change, a copy, its source's newer version), delete it and take
+// A Skill's own actions on the 「能力包」 page: open the form for it (a change or a copy), delete it and take
 // that back, set it to auto; and what its detail shows under 08's heading.
 
 export function skillActions(c: WritingContext, edit: EditorTyping) {
@@ -71,35 +70,10 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     try { await open(name, entry); return true; } catch (cause) { (origin as HTMLButtonElement).disabled = false; throw cause; }
   }
 
-  /** The detail's source actions, for the Skill open now. False when it is none of these. */
-  async function inDetail(name: string): Promise<boolean> {
-    const entry = c.skillOf(view.item);
-    if (!entry || !name.startsWith("sk-up-")) return false;
-    const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id, based = entry.skill.based_on;
-    if (name === "sk-up-take") {
-      // The source's newer version, with the copy's own words put back, compared with the copy as it is in use now.
-      const [incoming, mine, cases] = await Promise.all([readSourceFields(project, scope, { skill_id: skillId }), readSource(project, entry.skill), listCases(project, scope, skillId)]);
-      edit.opened({ scope, kind: "own", skill_id: skillId, fields: incoming.fields, live: fieldsOfSource(mine), source: incoming.source, replacements: incoming.replacements, name: entry.name, cases }, "compare");
-      return true;
-    }
-    if (name === "sk-up-later" && based?.newer_version) { await dismissSource(project, scope, skillId, based.newer_version); await c.reload(); draw("detail"); return true; }
-    if (name === "sk-up-see" && based) {
-      if (c.upstream.has(entry.key)) { c.upstream.delete(entry.key); draw(); return true; }
-      const source = c.skills().find(item => item.skill.ref.install_id === based.source.install_id && item.skill.ref.skill_id === based.source.skill_id);
-      if (!source) return true;
-      const [mine, theirs] = await Promise.all([readSource(project, entry.skill), readSource(project, source.skill)]);
-      c.upstream.set(entry.key, diffOf(textOf({ ...mine, when_not_to_use: mine.when_not_to_use ?? "" }), textOf({ ...theirs, when_not_to_use: theirs.when_not_to_use ?? "" })));
-      draw();
-    }
-    return true;
-  }
-
-  /** What goes in a Skill's detail under 08's heading: a source's newer version, whose it is. */
+  /** What goes in a Skill's detail under 08's heading: whose it is. */
   function decorate(box: HTMLElement, entry: SkillEntry): void {
-    const based = entry.skill.based_on;
-    const top = [based?.newer_version ? upstreamMarkup(based.source.name, c.upstream.get(entry.key)) : "", ownership(entry.key, c.isMine(entry.skill))].join("");
-    box.querySelector(":scope > header")?.insertAdjacentHTML("afterend", top);
+    box.querySelector(":scope > header")?.insertAdjacentHTML("afterend", ownership(entry.key, c.isMine(entry.skill)));
   }
 
-  return { start, inDetail, decorate };
+  return { start, decorate };
 }

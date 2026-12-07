@@ -55,7 +55,6 @@ async function fixture() {
   await cloneInstalledHome(templateHome, home);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const userProject = await catalog.createProject({ display_name: "用户项目", actor_id: "user" });
-  const demo = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
   catalog.close();
   const runtimeIntegrationService = new RuntimeIntegrationService({
     homeDirectory: home,
@@ -68,7 +67,7 @@ async function fixture() {
     platform: "linux",
   });
   const service = createLocalUninstallService({ homeDirectory: home, runtimeIntegrationService, webServiceManager });
-  return { directory, userHome, home, userProject, demo: demo.project, service };
+  return { directory, userHome, home, userProject, service };
 }
 
 // INSERR-01 / INSERR-02: installer refusal and recovery assertions keep the current owner codes and persisted state.
@@ -81,13 +80,12 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     const discussionDatabase = join(item.home, "server", "server.sqlite");
     await mkdir(dirname(discussionDatabase), { recursive: true });
     await writeFile(discussionDatabase, "discussion-store\n");
-    // SSC-23: the files in each project's default output directory are the person's, the demo's included: the uninstall removes the demo, not them.
-    const outputFiles = [item.userProject.project_id, item.demo.project_id].map(projectId => join(item.home, "outputs", projectId, "report.md"));
+    // SSC-23: the files in each project's default output directory are the person's and preserved on uninstall.
+    const outputFiles = [item.userProject.project_id].map(projectId => join(item.home, "outputs", projectId, "report.md"));
     for (const file of outputFiles) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "the person's file\n"); }
     const plan = await item.service.prepare();
     assert.equal(plan.status, "ready");
     assert.equal(plan.user_project_count, 1);
-    assert.equal(plan.demo_project_count, 1);
     assert.equal(await readFile(installManifest, "utf8"), before);
     assert.ok(plan.preserved_paths.includes(join(item.home, "projects")));
     assert.ok(!plan.changes.some((change) => change.target === join(item.home, "server")), "an ordinary uninstall does not remove server/");
@@ -98,7 +96,6 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     assert.equal((await stat(item.userProject.database_path)).isFile(), true);
     assert.equal((await stat(discussionDatabase)).isFile(), true);
     for (const file of outputFiles) assert.equal(await readFile(file, "utf8"), "the person's file\n");
-    await assert.rejects(stat(item.demo.database_path));
     assert.ok(result.receipt_path);
     assert.equal((await stat(result.receipt_path!)).isFile(), true);
 
@@ -153,7 +150,7 @@ test("IMETA-04 unsupported installation and release metadata conflict without de
   } finally { await rm(item.directory, { recursive: true, force: true }); }
 });
 
-test("public CLI exposes read-only demo and uninstall previews", async () => {
+test("public CLI exposes read-only uninstall preview and rejects retired demo subcommand", async () => {
   const item = await fixture();
   try {
     const environment = { ...process.env, HOME: item.userHome };
@@ -163,21 +160,18 @@ test("public CLI exposes read-only demo and uninstall previews", async () => {
       { cwd: ROOT, env: environment, encoding: "utf8" },
     );
     assert.equal(uninstall.status, 0, uninstall.stderr);
-    const uninstallPlan = JSON.parse(uninstall.stdout) as { status: string; user_project_count: number; demo_project_count: number };
+    const uninstallPlan = JSON.parse(uninstall.stdout) as { status: string; user_project_count: number };
     assert.equal(uninstallPlan.status, "ready");
     assert.equal(uninstallPlan.user_project_count, 1);
-    assert.equal(uninstallPlan.demo_project_count, 1);
 
     const demo = spawnSync(
       process.execPath,
       [join(ROOT, "dist", "cli", "main.js"), "demo", "create", "--home", item.home, "--json"],
       { cwd: ROOT, env: environment, encoding: "utf8" },
     );
-    assert.equal(demo.status, 0, demo.stderr);
-    assert.equal((JSON.parse(demo.stdout) as { status: string }).status, "no_change");
+    assert.notEqual(demo.status, 0);
     assert.equal((await stat(join(item.home, "config", "installation.json"))).isFile(), true);
     assert.equal((await stat(item.userProject.database_path)).isFile(), true);
-    assert.equal((await stat(item.demo.database_path)).isFile(), true);
   } finally {
     await rm(item.directory, { recursive: true, force: true });
   }

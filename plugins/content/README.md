@@ -9,7 +9,7 @@
 
 两种提供方式（`pack-content.json` 决定，`pnpm build` 里的 `scripts/build-bundled-drafts.mjs` 照它打包）：
 
-- **随包带上、还没装**（默认）：打成 `apps/local-host/dist/bundled-plugins/<plugin_uuid>.draft.json`，本人在设置里安装时由这个 Home 的发布身份签名（官方密钥落地前，用户 2026-11-14 定；规则 `S-bundled-packages`）。技能装上后默认是关的。
+- **随包带上、还没装**（默认）：打成 `apps/local-host/dist/bundled-plugins/<plugin_uuid>.json`，本人在设置里按需安装（不签名，决定 70；规则 `S-bundled-packages`）。技能装上后默认是关的。
 - **随系统自带**：`pack-content.json` 写 `"system": { "default_state": "auto" }`（或 `manual`），打成 `apps/local-host/dist/system-skills/<plugin_uuid>.json`。不用安装、不能卸载，每个 Home 的技能目录里从第一次启动就有，技能默认是写的那一档，本人可以在设置里逐个改（关掉也记住）。它是宿主自己的内容，和内置插件的技能同样对待（用户 2026-11-14 定，[Skill 策略](../../specs/prologue-strategies/skill.md)第 10 节）。
 
 每个包目录：
@@ -21,4 +21,4 @@
 
 打包：应用构建时由 `packBundledContent` 把每个包写进 `apps/local-host/dist/bundled-plugins/<plugin_uuid>.json`；作者自己打一个用 `molis-work-plugin pack plugins/content/<包>`，与从本机导入同一个打包函数（见 [plugin-cli](../../tooling/plugin-cli/README.md#打包与安装)）。包不签名（决定 70）。
 
-改了正文或资源，直接改 `SKILL.md` 与 `pack-content.json`（中央版本表已随第 113 批 `113-2` 退役，Skill 版本号随 `113-6` 取消）；改完跑 `node scripts/run-tests.mjs tests/design-accessibility-pack.test.ts tests/security-invariants-bundled-packages.test.ts`。
+改了正文或资源，直接改 `SKILL.md` 与 `pack-content.json`（中央版本表已随第 113 批 `113-2` 退役，Skill 版本号随 `113-6` 取消）；改完跑 `node scripts/run-tests.mjs tests/design-accessibility-pack.test.ts tests/system-skill-packs.test.ts tests/security-invariants-bundled-packages.test.ts`。

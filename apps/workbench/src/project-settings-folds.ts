@@ -9,7 +9,7 @@ export type { ProjectSettingsFoldId };
 export interface ProjectSettingsFoldProject {
   project_id: string;
   display_name: string;
-  data_class?: "user" | "regenerable_demo";
+  data_class?: "user";
   database_path?: string;
   source?: "created";
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
@@ -56,7 +56,6 @@ function renderDeleteOutputQuestion(project: ProjectSettingsFoldProject, { escap
 /** The delete dialog of a project's settings: its question, the busy refusal's way out, and where kept files stay. */
 function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitives: ProjectSettingsFoldsPrimitives): string {
   const { escapeHtml } = primitives;
-  if (project.data_class === "regenerable_demo") return "";
   const labels = primitives.projectDeletionLabels?.().join(uiText.text("workbench.project-deletion.separator")) ?? "";
   return `<dialog class="runtime-plan-dialog project-delete-dialog" data-project-delete-dialog aria-labelledby="project-delete-dialog-title-${escapeHtml(project.project_id)}" aria-describedby="project-delete-description-${escapeHtml(project.project_id)}">
     <form class="runtime-plan-shell" data-project-delete="${escapeHtml(project.project_id)}" data-project-directory-href="/">
@@ -77,8 +76,7 @@ function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitiv
 export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimitives) {
   const { escapeHtml, icon } = primitives;
 
-  function projectKindLong(project: ProjectSettingsFoldProject): string {
-    if (project.data_class === "regenerable_demo") return uiText.text("workbench.project-settings-folds.demo-data-can-be-rebuilt-any-time-not");
+  function projectKindLong(): string {
     return uiText.text("workbench.project-settings-folds.user-data-created-molis-work");
   }
 
@@ -128,21 +126,12 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         detail: `<small class="settings-form-error" role="alert" hidden></small>`, control: `<select id="project-runtime" aria-labelledby="project-runtime-label"></select>`,
       }) })}
       <section class="settings-section"><a class="mw-btn mw-btn--ghost" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${uiText("workbench.scene.title")}</a></section>
-      ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger(project) })}
+      ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger() })}
       ${renderProjectDeleteDialog(project, primitives)}
     </section>`;
   }
 
-  function renderDanger(project: ProjectSettingsFoldProject): string {
-    const safe = escapeHtml(project.project_id);
-    if (project.data_class === "regenerable_demo") {
-      return `<section class="project-manager-danger" aria-labelledby="project-demo-title-${safe}">
-        <h3 id="project-demo-title-${safe}">${uiText("workbench.project-settings-folds.rebuild-delete-demo")}</h3>
-        <p>${uiText("workbench.project-settings-folds.rebuild-clears-changes-made-demo-delete-only-removes")}</p>
-        <p class="settings-form-error" data-demo-error role="alert" hidden></p>
-        <div class="project-manager-danger-actions"><button class="mw-btn mw-btn--secondary" type="button" data-demo-action="reset">${uiText("workbench.project-settings-folds.rebuild-demo")}</button><button class="mw-btn mw-btn--danger" type="button" data-demo-action="remove">${uiText("workbench.project-settings-folds.delete-demo")}</button></div>
-      </section>`;
-    }
+  function renderDanger(): string {
     return `<section class="project-manager-danger">
       <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open>${uiText("workbench.project-settings-folds.delete-project")}</button>
     </section>`;
@@ -162,7 +151,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     return `<header class="project-manager-hero">
       <div>
         ${options.hint ? `<div class="settings-heading-title">${title}${options.hint}</div>` : title}
-        <p>${projectKindLong(project)}</p>
+        <p>${projectKindLong()}</p>
       </div>
       ${open}
     </header>`;
@@ -189,7 +178,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         ${renderFold("guidance", uiText.text("workbench.project-settings-folds.project-guidance"), options.guidance, open === "guidance")}
         ${renderFold("rules", uiText.text("workbench.project-settings-folds.work-rules"), options.rules, open === "rules")}
       </div>
-      ${renderDanger(project)}
+      ${renderDanger()}
     </div>`;
     const dialog = options.includeDeleteDialog === false ? "" : renderProjectDeleteDialog(project, primitives);
     return `${stack}${dialog}`;

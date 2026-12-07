@@ -9,7 +9,7 @@ import {
   VISUAL_FOUNDATION_STYLES,
   sanitizeContextTools,
 } from "@molis-ai/molis-work-design-system";
-import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 
 // W1-6 (context-program §19.4): the context toolbar primitive. What a plugin publishes as its tools is read bounded and closed (T08);
 // the bar is a page program the workbench carries in its own script and sheet (W2); the shared design-system sheets do not carry it.

@@ -8,6 +8,7 @@ packages:
   - 'plugins/native/*'
   - 'plugins/official-integrations/*'
   - 'tooling/plugin-cli'
+  - 'tooling/design-board'
 
 # Let Pages observe a newly placed native caret before ProseMirror restores focus.
 patchedDependencies:

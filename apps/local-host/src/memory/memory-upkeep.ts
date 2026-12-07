@@ -92,8 +92,8 @@ export async function objectTitles(localHost: MolisWorkLocalHost, reference: Loc
   const views: readonly ActionView[] = await Promise.resolve(client.discover(context)).catch(() => []);
   const out: Record<string, { title: string; owner: string }> = {};
   for (const object of unique) {
-    const reader = findSubjectReader(views, object.kind);
-    if (reader.found !== "one" || (reader.view.provider.plugin_id ?? reader.view.provider.provider_id) !== object.plugin_id) continue;
+    const reader = findSubjectReader(views, object.kind, { plugin_id: object.plugin_id });
+    if (reader.found !== "one") continue;
     const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id },
       { subject_id: object.id })).catch(() => null) as { title?: unknown } | null;
     if (read && typeof read.title === "string" && read.title.trim()) out[memoryObjectKey(object)] = { title: read.title.trim().slice(0, 80), owner: reader.view.provider.title };
@@ -110,13 +110,18 @@ async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; i
   const context = await contextFor(reference);
   const views: readonly ActionView[] = await Promise.resolve(client.discover(context)).catch(() => []);
   const reader = findSubjectReader(views, ref.kind);
-  if (reader.found !== "one") return "unknown";
-  try {
-    await client.invoke(context, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id }, { subject_id: ref.id });
-    return "ok";
-  } catch (error) {
-    return readerOutcome(String((error as { code?: string }).code ?? ""));
+  if (reader.found !== "one" && reader.found !== "ambiguous") return "unknown";
+  const candidates = reader.found === "one" ? [reader.view] : reader.views;
+  let allMissing = true;
+  for (const view of candidates) {
+    try {
+      await client.invoke(context, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, { subject_id: ref.id });
+      return "ok";
+    } catch (error) {
+      if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;
+    }
   }
+  return allMissing ? "missing" : "unknown";
 }
 
 /**

@@ -74,7 +74,7 @@ export class ShelfPart {
     this.homeDirectory = options.home;
     const at = new Date().toISOString(), manifest = this.manifest;
     this.record = Object.freeze({ install_id: manifest.plugin_uuid, installation_generation: SHELF_INSTALLATION_GENERATION, plugin_id: manifest.plugin_uuid,
-      publisher_id: manifest.publisher.publisher_id,
+      publisher_id: manifest.publisher?.publisher_id ?? "",
       manifest_digest: pluginManifestDigest(manifest), deployment: "local" as const, selected_entrypoint: manifest.entrypoints[0]?.entrypoint ?? "",
       grants: Object.freeze(manifest.permissions.map(item => item.permission)) as string[], execution: "host" as const,
       state: "running" as const, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });

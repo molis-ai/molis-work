@@ -1097,8 +1097,6 @@
     "goals.actions.create.description": "保存新目标的意图、预期结果、要求和初始关系；同一请求重试不会重复创建。",
     "goals.actions.note.title": "记录目标便笺",
     "goals.actions.note.description": "在目标历史里记下便笺；便笺不会推进状态或代替你的决定，同一请求重试不会重复写入。",
-    "goals.actions.demo-seed.title": "初始化演示目标",
-    "goals.actions.demo-seed.description": "为演示项目写入示例目标、关系、工作记录和交付状态；已经初始化过的项目保持原样。",
     "goals.actions.presentation-values.title": "目标摘要字段",
     "goals.actions.presentation-values.description": "按当前权限读取这些目标要展示的字段，读不到或已删除的会如实标明，不修改数据。",
     "goals.actions.presentation-overview.title": "目标首页概况",

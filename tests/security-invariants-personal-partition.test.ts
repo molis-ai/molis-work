@@ -225,19 +225,19 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
   });
 
   // Uninstall plan "N 个项目" count and persisted receipt `preserved_projects` both exclude `personal`.
-  const partitions = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
-    await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
-    return catalog.listPartitions();
-  });
+  const partitions = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
+  const webServiceManager = new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: home, platform: "linux" });
+  webServiceManager.prepare = (async () => ({ status: "ready", plan_id: "personal-test-web", detection: { plist_path: join(home, "web.plist"), running: false } })) as never;
+  webServiceManager.confirm = (async () => ({ status: "removed", message: "removed" })) as never;
   const uninstall = new MolisWorkUninstallService({
     homeDirectory: home,
-    projects: { inspect: async () => ({ projects: partitions, conflict: null }), removeDemos: async () => {} },
+    projects: { inspect: async () => ({ projects: partitions, conflict: null }) },
     runtimeIntegrationService: new RuntimeIntegrationService({
       homeDirectory: home,
       userHomeDirectory: home,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
     }),
-    webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: home, platform: "linux" }),
+    webServiceManager,
   });
   const purgePlan = await uninstall.prepare({ purge_user_data: true });
   const projectsChange = purgePlan.changes.find(change => change.target === join(home, "projects"));
@@ -247,7 +247,7 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
   await uninstall.confirm({ plan_id: keepPlan.plan_id, decision: "confirmed" });
   const receipt = JSON.parse(readFileSync(uninstall.receiptPath, "utf8")) as { preserved_projects: Array<{ project_id: string }> };
   assert.deepEqual(receipt.preserved_projects.map(project => project.project_id), [userProject.project_id],
-    "uninstall receipt preserved_projects excludes personal space and demo");
+    "uninstall receipt preserved_projects excludes personal space");
 }));
 
 test("UPP-01 partition path patterns reject projects/personal/* and Home plugin diagnostics never name personal-space/", async () => withHome(async home => {

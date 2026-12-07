@@ -10,16 +10,17 @@ import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithR
 /** Which sheet the navigation frame is asked for: the project page's (the default), the arrival page's, or the work line's specimens. */
 const catalogSheet = (value: string | null) => value === "arrival" || value === "work-line" ? value : "workbench";
 
-type Board = typeof import("@molis-ai/molis-work-app-workbench/board") & Pick<typeof import("@molis-ai/molis-work-design-system/board"), "isCatalogChapterId">;
+type Board = typeof import("@molis-ai/molis-work-app-workbench/board") & Pick<typeof import("@molis-ai/molis-work-design-board"), "isCatalogChapterId">;
 let board: Promise<Board | null> | undefined;
 
 /**
- * The board's code, loaded on the first request in developer mode and never otherwise. It is built into the two packages' `dist-board/`, which no Home
- * release, desktop payload or npm archive carries, so an installed product that is started in developer mode has no board to load and answers 404.
+ * The board's code, loaded on the first request in developer mode and never otherwise. The design board lives in its own
+ * dev-only workspace package (`tooling/design-board`) and the workbench half in `dist-board/`, which no Home release,
+ * desktop payload or npm archive carries, so an installed product started in developer mode has no board to load and answers 404.
  */
 function loadBoard(): Promise<Board | null> {
-  return board ??= Promise.all([import("@molis-ai/molis-work-app-workbench/board"), import("@molis-ai/molis-work-design-system/board")])
-    .then(([workbench, designSystem]) => ({ ...workbench, isCatalogChapterId: designSystem.isCatalogChapterId }), () => null);
+  return board ??= Promise.all([import("@molis-ai/molis-work-app-workbench/board"), import("@molis-ai/molis-work-design-board")])
+    .then(([workbench, designBoard]) => ({ ...workbench, isCatalogChapterId: designBoard.isCatalogChapterId }), () => null);
 }
 
 function notFound(response: ServerResponse): true {

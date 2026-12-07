@@ -115,7 +115,7 @@ export const UNSTARTED_GENERATION = "unstarted";
  */
 function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
   return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid,
-    publisher_id: manifest.publisher.publisher_id, manifest_digest: pluginManifestDigest(manifest),
+    publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(manifest),
     deployment: "local", selected_entrypoint: "", grants: [], execution: "sandbox", state: "disabled", recovery_count: 0,
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }

@@ -3,7 +3,7 @@
 // (`catalog-skill-packs.ts`, which chooses a pack): an entry inside a pack opens in the pack's place under the third-level trail,
 // rising in as another entry does; the focus moves to its title; 回到「包」 shows the pack again with the focus on the row that
 // opened the entry. Presentation only; nothing here is a product control.
-import { installAnchoredMenu } from "../../browser/anchored-menu.js";
+import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 
 export function wireCatalogCapabilityPacks(): void {
   installAnchoredMenu();

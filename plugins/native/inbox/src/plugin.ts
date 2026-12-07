@@ -12,7 +12,7 @@ import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-
 import { createInboxActionHandlers, readInboxStageSubjects, type InboxActionEntry } from "./actions.js";
 import { createInboxContentHandlers, type InboxContentPorts, type InboxBriefs, type InboxItemBrief } from "./content-actions.js";
 import { inboxOrigin } from "./projection.js";
-import { allInboxPages, INBOX_PAGE_SIZE } from "./pagination.js";
+import { INBOX_PAGE_SIZE } from "./pagination.js";
 import { createInboxPresentationHandlers } from "./presentation.js";
 import { inboxManifest } from "./manifest.js";
 import { createInboxPagesHandlers, recheckFeedSource } from "./pages.js";
@@ -106,8 +106,16 @@ export function createInboxPlugin(): PluginDefinition {
       const hasMore = next !== null && attention.listWaiting({ cursor: next, page_size: 1 }).items.length > 0;
       return { items: page.items.map(recordOf), next_cursor: hasMore ? next : null };
     };
-    const waitingEntries = () => allInboxPages(listEntries)
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
+    const waitingEntries = () => {
+      const items: InboxActionEntry[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = attention.listWaiting({ cursor, page_size: 200 });
+        for (const item of page.items) items.push(recordOf(item));
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return items.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
+    };
     /** A notice after a commit: once the caller's access has ended the Host refuses it, and the committed write and its result stand. */
     const invalidate = (topics: readonly InvalidateTopic[], keys?: readonly string[]) => {
       try { services.ui.invalidate({ topics, ...(keys && { subjects: keys.map(id => ({ kind: "inbox_entry", id })) }) }); }
@@ -149,6 +157,7 @@ export function createInboxPlugin(): PluginDefinition {
       },
       judgmentActions: () => directory.discover(),
       entry: entryKey => { const entry = entryOf(entryKey), { revision, status, reason, detail, subject_type, subject_id } = entry; return { entry_key: attentionEntryKey(entry), revision, status, reason, detail, subject_type, subject_id }; },
+      entries: () => waitingEntries().map(({ entry_key, revision, status, reason, detail, subject_type, subject_id }) => ({ entry_key, revision, status, reason, detail, subject_type, subject_id })),
       content: itemId => ask<InboxFeedContent>(FEED.content, { item_id: itemId }),
       recordEvent: async (caller, judgment) => {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.

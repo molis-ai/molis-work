@@ -1,12 +1,13 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GoalRecord } from "./contract/goals.js";
+import type { GoalPolicy, GoalRecord } from "./contract/goals.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
 import type { GoalsDocumentView } from "./document-view.js";
 import type { GoalDisplayStatus, GoalPresentationState } from "./tree-order.js";
 import type { GoalsDocumentReadPorts } from "./document-read-ports.js";
 import type { createGoalDocumentIndex } from "./document-index.js";
-import { eventDirectoryPresentation } from "./event-document-model.js";
+import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch } from "./event-document-model.js";
 import { goalPresentationStatus, type CaptureGoalPresentationStatus } from "./presentation.js";
+import type { GoalCollectionStateRow } from "./module/presentation-read.js";
 
 function archiveOrTrashPresentation(goal: Pick<GoalRecord, "trashed_at" | "archived_at">): {
   status: GoalPresentationState;
@@ -40,17 +41,34 @@ export function projectGoalDocument(goal: GoalRecord, input: {
   projectId: string; snapshot: BoardSnapshot; ports: GoalsDocumentReadPorts;
   index: ReturnType<typeof createGoalDocumentIndex>;
   capturePresentation?: CaptureGoalPresentationStatus;
+  batchState?: GoalCollectionStateRow;
+  resolvedPolicy?: GoalPolicy;
 }): GoalsDocumentView {
   const { projectId, ports } = input;
   const {
     inputBindingsByGoal, eventsByObject, workEventsByGoal, relationsByGoal,
     goalTreeProposalsByGoal,
   } = input.index;
-  const event = ports.eventWork.readState(projectId, goal.goal_id);
-  if (!goal.archived_at && !goal.trashed_at) input.capturePresentation?.(goal.goal_id, goalPresentationStatus(event));
-  const eventOwned = Boolean(event.owner);
+  let eventOwned: boolean;
+  let createdBy: string | null;
+  let directoryPresentation: ReturnType<typeof eventDirectoryPresentation>;
+  if (input.batchState) {
+    const batch = input.batchState;
+    if (!goal.archived_at && !goal.trashed_at) {
+      input.capturePresentation?.(goal.goal_id, batch.pending_decision_question !== null ? "pending_decision" : batch.work_status);
+    }
+    eventOwned = batch.has_owner;
+    createdBy = batch.has_owner ? (batch.owner_adopted_by ?? goal.accepted_by) : goal.accepted_by;
+    directoryPresentation = eventDirectoryPresentationFromBatch(batch, goal);
+  } else {
+    const event = ports.eventWork.readState(projectId, goal.goal_id);
+    if (!goal.archived_at && !goal.trashed_at) input.capturePresentation?.(goal.goal_id, goalPresentationStatus(event));
+    eventOwned = Boolean(event.owner);
+    createdBy = event.owner?.adopted_by ?? goal.accepted_by;
+    directoryPresentation = eventDirectoryPresentation(event, goal);
+  }
   const current = archiveOrTrashPresentation(goal)
-    ?? eventDirectoryPresentation(event, goal)
+    ?? directoryPresentation
     ?? {
       status: "execution_pending" as const,
       display_status: "continue" as const,
@@ -58,7 +76,7 @@ export function projectGoalDocument(goal: GoalRecord, input: {
       main_action_label: uiText.text("goals.document-projection.read-history"),
       action_summary: uiText.text("goals.document-projection.this-goal-has-no-current-event-context"),
     };
-  const resolvedPolicy = ports.goals.getResolvedGoalPolicy({
+  const resolvedPolicy = input.resolvedPolicy ?? ports.goals.getResolvedGoalPolicy({
     project_id: projectId,
     goal_id: goal.goal_id,
   });
@@ -88,6 +106,6 @@ export function projectGoalDocument(goal: GoalRecord, input: {
     input_bindings: inputBindingsByGoal.get(goal.goal_id) ?? [],
     events: goalEvents,
     resolved_policy: resolvedPolicy,
-    created_by: event.owner?.adopted_by ?? goal.accepted_by,
+    created_by: createdBy,
   };
 }

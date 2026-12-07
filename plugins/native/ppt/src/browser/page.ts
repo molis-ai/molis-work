@@ -35,7 +35,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): PptState => ({
-  directory: new Directory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
+  directory: new Directory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, busy: false,
   aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
 });
 

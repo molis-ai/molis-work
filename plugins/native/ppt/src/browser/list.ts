@@ -133,9 +133,12 @@ export function installList(page: PptPage): void {
     if (fresh === undefined || !opened || s.editorSeq !== editor) return;
     if (fresh === null) {
       // The save may have committed before the move but its response can still be in flight.
+      // Mark the deck removed immediately so the late save response never resurrects it into the directory,
+      // and finish closing once the save settles even if a newer refresh event supersedes `signal`.
+      s.removedId = opened.id;
       if (s.saveRun) {
         await s.saveRun.catch(() => {});
-        if (signal.aborted) return;
+        if (page.host.scope.signal.aborted) return;
         s.directory.applyChanges(new Map([[opened.id, null]]));
         page.renderList();
       }

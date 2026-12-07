@@ -54,10 +54,17 @@ async function visibleEntries(ports: InboxContentPorts, caller: ActionCallContex
   await caller.validate_permissions?.(["inbox:read"]);
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
-  return results.flatMap(result => {
-    if (!result) return [];
+  const nonEmpty = results.filter((result): result is NonNullable<typeof result> => result !== undefined);
+  if (nonEmpty.length > 1) {
+    const currentByKey = new Map(ports.entries().map(entry => [attentionEntryKey(entry), entry]));
+    return nonEmpty.filter(result => {
+      const current = currentByKey.get(attentionEntryKey(result.entry));
+      return Boolean(current && isOpen(current) && sameInboxEntry(current, result.entry));
+    });
+  }
+  return nonEmpty.filter(result => {
     const current = entryAt(ports, attentionEntryKey(result.entry));
-    return current && isOpen(current) && sameInboxEntry(current, result.entry) ? [result] : [];
+    return Boolean(current && isOpen(current) && sameInboxEntry(current, result.entry));
   });
 }
 
@@ -65,7 +72,13 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
   return [
     bindPresentationValuesHandler(values, async (input, caller) => {
       const subjects = input.subjects.filter(subject => subject.kind === "inbox_entry");
-      const entries = subjects.flatMap(subject => { const entry = entryAt(ports, subject.id); return entry && isOpen(entry) ? [entry] : []; });
+      let entries: ContentEntry[];
+      if (subjects.length > 1) {
+        const byKey = new Map(ports.entries().map(entry => [attentionEntryKey(entry), entry]));
+        entries = subjects.flatMap(subject => { const entry = byKey.get(subject.id); return entry && isOpen(entry) ? [entry] : []; });
+      } else {
+        entries = subjects.flatMap(subject => { const entry = entryAt(ports, subject.id); return entry && isOpen(entry) ? [entry] : []; });
+      }
       const readable = new Map((await visibleEntries(ports, caller, entries, input.fields.includes("judgment") ? recommendations : undefined))
         .map(result => [attentionEntryKey(result.entry), result]));
       return { items: subjects.map((subject): PresentationValueItem => {

@@ -37,6 +37,7 @@ export function installEditor(page: PptPage): void {
     s.editRev = s.savedRev = 0;
     s.saveError = null;
     s.saveRun = null;
+    s.removedId = null;
     s.editorSeq += 1;
     page.showNote("", false);
     s.selected = s.read = record;
@@ -64,12 +65,14 @@ export function installEditor(page: PptPage): void {
     s.editRev = s.savedRev = 0;
     s.saveError = null;
     s.saveRun = null;
+    s.removedId = null;
     s.editorSeq += 1;
     page.showNote("", false);
     s.selected = s.read = null;
     s.slideKey = "";
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
+    page.markSelected("");
     page.publishContext();
   };
 
@@ -91,6 +94,10 @@ export function installEditor(page: PptPage): void {
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
         s.read = payload.presentation;
+        if (s.removedId === savingId) {
+          if (s.savedRev === s.editRev) return null;
+          continue;
+        }
         const before = page.liveRecord(), next = afterSave(read, draft, before, payload.presentation);
         // What the save kept from elsewhere reaches the fields the person is not typing in.
         if (next.title !== before.title) el.titleInput.value = next.title;

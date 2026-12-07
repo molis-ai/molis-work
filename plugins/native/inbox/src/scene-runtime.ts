@@ -87,6 +87,8 @@ export interface InboxSceneRuntimeOptions {
   judgmentActions(): Promise<readonly ActionView[]>;
   /** Reads the entry from Attention by Inbox's key for it; throws `inbox.entry_not_found`. */
   entry(entryKey: string): InboxSceneEntry;
+  /** Optional batch read of all waiting entries (avoids per-entry Attention manifest scans when resolving multiple keys). */
+  entries?(): readonly InboxSceneEntry[];
   /** Reads the text of one Feed item through Feed's action, for the running action's caller. */
   content(itemId: string): Promise<InboxFeedContent>;
   /** The judgment becomes an event of the entry's history, in the same transaction as the plugin's own rows. */
@@ -183,11 +185,17 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   });
   const ports: Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "evaluateJudgment" | "recommendations"> = {
     readJudgment: async () => {
-      const candidates = (await options.judgmentActions()).filter(action => action.action.kind === "judgment");
-      const views = await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id })));
-      const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible));
       const current = bindings.get();
-      const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
+      const [allActions, usages] = await Promise.all([
+        options.judgmentActions(),
+        current ? scenes.usages() : Promise.resolve([]),
+      ]);
+      const candidates = allActions.filter(action => action.action.kind === "judgment");
+      const views = candidates.length
+        ? await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id })))
+        : [];
+      const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible));
+      const usage = usages.find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.version === current.function.version && action.provider.provider_id === current.function.provider_id);
       return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null,
         functions: publishedRules(capabilities).map(rule => ({ function_key: rule.function_key, name: rule.name })),
@@ -199,29 +207,38 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
           reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
       };
     },
-    recommendations: async (_caller, entryKeys) => {
+    recommendations: async (_caller, entryKeys, prefetchedEntries) => {
       if (entryKeys?.size === 0) return { judgments: [] };
+      const current = bindings.get();
+      if (!current?.enabled) return { judgments: [] };
+      const latest = judgments.latest(INBOX_NEXT_SCENE_ID).filter(record =>
+        (!entryKeys || entryKeys.has(record.subject.id)) && record.subject.kind === "inbox_entry" && !!record.scene_provenance);
+      if (!latest.length) return { judgments: [] };
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
-      const held: InboxJudgment[] = [];
-      for (const record of judgments.latest(INBOX_NEXT_SCENE_ID)) {
-        if (entryKeys && !entryKeys.has(record.subject.id)) continue;
-        const provenance = record.scene_provenance;
-        if (record.subject.kind !== "inbox_entry" || !provenance || provenance.binding_id !== usage.binding_id || provenance.binding_revision !== usage.revision
-          || provenance.function.capability_id !== usage.function.capability_id || provenance.function.version !== usage.function.version || provenance.function.provider_id !== usage.function.provider_id) continue;
+      const matching = latest.filter(record => {
+        const provenance = record.scene_provenance!;
+        return provenance.binding_id === usage.binding_id && provenance.binding_revision === usage.revision
+          && provenance.function.capability_id === usage.function.capability_id && provenance.function.version === usage.function.version && provenance.function.provider_id === usage.function.provider_id;
+      });
+      if (!matching.length) return { judgments: [] };
+      const entryMap: ReadonlyMap<string, InboxSceneEntry> | undefined = prefetchedEntries
+        ?? (matching.length > 1 && options.entries ? new Map(options.entries().map(entry => [entry.entry_key, entry])) : undefined);
+      const resolved = await Promise.all(matching.map(async (record): Promise<InboxJudgment | null> => {
+        const provenance = record.scene_provenance!;
         let subject: InboxJudgmentSubject;
         try {
-          const entry = options.entry(record.subject.id);
-          if (!OPEN(entry.status)) continue;
+          const entry = entryMap ? entryMap.get(record.subject.id) : options.entry(record.subject.id);
+          if (!entry || !OPEN(entry.status)) return null;
           subject = (await fetched(entry)).subject;
         } catch (error) {
-          if (error instanceof Error && "code" in error && (error.code === "inbox.entry_not_found" || error.code === "feed.item_not_found")) continue;
+          if (error instanceof Error && "code" in error && (error.code === "inbox.entry_not_found" || error.code === "feed.item_not_found")) return null;
           throw error;
         }
         // A judgment of content that has changed since is kept and shown, marked as based on an earlier version.
-        held.push(subjectRevision(subject) === provenance.subject_revision ? record : { ...record, based_on_earlier_version: true });
-      }
-      return { judgments: held };
+        return subjectRevision(subject) === provenance.subject_revision ? record : { ...record, based_on_earlier_version: true };
+      }));
+      return { judgments: resolved.filter((record): record is InboxJudgment => record !== null) };
     },
     writeJudgment: async key => {
       if (!key) {
@@ -237,14 +254,14 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     evaluateJudgment: async (entryKeys, caller) => {
       // The running action as the dispatcher resolved it, provider included: a client's grant names the provider, so a bare reference would read as revoked.
       const effect = async () => { await caller.validate_authority?.(caller.current_action ?? inboxActions.evaluateJudgment); };
-      const reads: Awaited<ReturnType<typeof fetched>>[] = [];
-      // Local queries and fixed rules can finish entirely in microtasks. Give requests and cancellation a turn between entries;
-      // all inputs are still read and checked before the first judgment, and every scene retains its own live effect checks.
-      for (const key of new Set(entryKeys)) {
-        await setImmediate();
-        reads.push(await fetched(options.entry(key)));
-      }
-      if (reads.some(({ subject }) => !OPEN(subject.status))) throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
+      const uniqueKeys = [...new Set(entryKeys)];
+      const entryMap = uniqueKeys.length > 1 && options.entries
+        ? new Map(options.entries().map(entry => [entry.entry_key, entry]))
+        : undefined;
+      const entries = uniqueKeys.map(key => entryMap?.get(key) ?? options.entry(key));
+      if (entries.some(entry => !OPEN(entry.status))) throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
+      caller.signal?.throwIfAborted();
+      const reads = await Promise.all(entries.map(entry => fetched(entry)));
       const content = new Map<string, InboxFeedContent>();
       for (const { item } of reads) if (item) content.set(item.item_id, item);
       const results: JudgmentRecord[] = [];

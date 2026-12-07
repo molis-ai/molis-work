@@ -106,7 +106,7 @@ export class AssistantService {
   readonly subtaskReports: AssistantSubtaskReports;
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actorId: string,
     private readonly now = () => new Date()) {
-    this.continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(), holdSetups: ports.holdSetups,
+    this.continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(),
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       start: (work, text, current, continued_from) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", current, undefined, undefined, { byHost: true, continued_from })),
       changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await this.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) this.notices.notice(current, state); void this.delegations.roundEnded(current).catch(() => undefined); } });
@@ -153,7 +153,7 @@ export class AssistantService {
     this.outcomes = new AssistantOutcomes(store, ports, actorId, now, this.titles, { executorOf: (...a) => this.dispatcher.executorOf(...a), dispatch: (...a) => this.dispatcher.dispatch(...a), latestRun: (...a) => this.reads.latestRun(...a), read: (...a) => this.read(...a), jobs: this.jobs, stepGate: this.continuations.stepGate });
     this.workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes: this.outcomes, dispatch: (...args) => this.dispatcher.dispatch(...args), executorOf: (...args) => this.dispatcher.executorOf(...args), parentOf: work => this.delegations.parentOf(work), read: workId => this.read(workId),
       applyControl: (work, control, caller) => controlAssistantWork(work, control, { store, actorId, continuations: this.continuations, delegations: this.delegations,
-        host: () => ports.host(), executor: (current, fence) => this.dispatcher.executorOf(current, undefined, fence ? { control: fence } : undefined), latest: (host, current) => this.reads.latestRun(host, current), cancelSetups: ports.cancelSetups, retainSetups: ports.retainSetups }, caller) });
+        host: () => ports.host(), executor: (current, fence) => this.dispatcher.executorOf(current, undefined, fence ? { control: fence } : undefined), latest: (host, current) => this.reads.latestRun(host, current), cancelSetups: ports.cancelSetups }, caller) });
     this.materials = new AssistantRoundMaterials(store, ports, actorId, now, this.starting, this.chosenMemory, { workObjects: (...a) => this.reads.workObjects(...a), related: (...a) => this.reads.related(...a), methods: (...a) => this.reads.methods(...a), readRole: (...a) => this.reads.readRole(...a), readSkills: (...a) => this.reads.readSkills(...a), memoryTools: (...a) => this.memory.memoryTools(...a), jobs: this.jobs, delegations: this.delegations });
     this.memory = new AssistantMemoryBridge(store, ports, actorId, this.recalled, this.chosenMemory, this.memorySourceWithdrawals, { assistantPart: (...a) => this.reads.assistantPart(...a), continuations: this.continuations });
     this.budget = new AssistantBudget(store, ports, actorId, now, { read: (...a) => this.read(...a), delegations: this.delegations });
@@ -345,7 +345,7 @@ export class AssistantService {
 
   private controlPorts(): Parameters<typeof controlAssistantWork>[2] {
     return { store: this.store, actorId: this.actorId, continuations: this.continuations, delegations: this.delegations,
-      host: () => this.ports.host(), executor: (work, control) => this.dispatcher.executorOf(work, undefined, { control }), latest: (host, work) => this.reads.latestRun(host, work), cancelSetups: this.ports.cancelSetups, retainSetups: this.ports.retainSetups };
+      host: () => this.ports.host(), executor: (work, control) => this.dispatcher.executorOf(work, undefined, { control }), latest: (host, work) => this.reads.latestRun(host, work), cancelSetups: this.ports.cancelSetups };
   }
 
   /** Only the committed project deletion owner calls this, including for idle and never-started works. */

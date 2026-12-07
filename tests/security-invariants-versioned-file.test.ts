@@ -10,8 +10,8 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BROWSER_SITES_FILE, BrowserSiteDecisions, COMPUTER_RECORD_FILE, ComputerRecords, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, acquireHomeOwner, markProjectOpened, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, setProjectDescription } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, assertVersionedFileWritable, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { BrowserSiteDecisions, COMPUTER_RECORD_FILE, ComputerRecords, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, acquireHomeOwner, markProjectOpened, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, setProjectDescription } from "@molis-ai/molis-work-app-local-host";
+import { acquireStorageOwner, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const place = (home: string, relative: string, value: unknown) => {
@@ -55,23 +55,32 @@ test("S-upgrade-too-new-untouched: a store one version ahead is refused with and
   acquireStorageOwner(lock).release();
 });
 
-test("S-upgrade-too-new-untouched: `browser/sites.json` one version ahead: fail-closed (assistant disabled and all sites blocked), saving refused, the file unchanged", t => {
+test("Decision 70 / D-26 / C-09: legacy `browser/sites.json` is ignored and never resurrects revoked grants across restarts", t => {
   const { home } = testHome(t);
-  const file = place(home, "browser/sites.json", { version: BROWSER_SITES_FILE.version + 1, assistant: false, sites: [{ scope: "https://a.example", decision: "block", at: "x" }] });
+  const file = place(home, "browser/sites.json", {
+    version: 99,
+    assistant: false,
+    sites: [
+      { scope: "https://a.example", decision: "allow", at: "x" },
+      { scope: "https://blocked.example", decision: "block", at: "x" },
+    ],
+  });
   const before = sha256(file);
   const sites = new BrowserSiteDecisions(home);
+  assert.equal(sites.assistantEnabled, true, "legacy sites.json is ignored (zero migration); switch defaults to enabled in UPS");
+  assert.deepEqual(sites.list(), [], "legacy sites.json entries are never imported into UPS");
+  assert.equal(sites.blocked("https://blocked.example"), false, "no format_version fail-closed or legacy import from browser/sites.json");
+  assert.doesNotThrow(() => sites.set("https://a.example", "allow"));
+  assert.equal(sites.list().some(row => row.scope === "https://a.example" && row.decision === "allow"), true);
+  // Revoke/forget the only browser grant so UPS has 0 browser rows; restarting must NEVER resurrect the legacy allow (C-09).
+  assert.doesNotThrow(() => sites.set("https://a.example", "forget"));
   assert.deepEqual(sites.list(), []);
-  assert.equal(sites.assistantEnabled, false, "too-new sites.json must fail closed and disable assistant browser access");
-  assert.equal(sites.blocked("https://a.example"), true, "too-new sites.json must block previously blocked origins");
-  assert.equal(sites.blocked("https://b.example"), true, "too-new sites.json must fail closed for all origins");
-  assert.throws(() => sites.set("https://b.example", "allow"), { code: "storage.schema_version_mismatch" });
-  assert.throws(() => sites.setAssistantEnabled(true), { code: "storage.schema_version_mismatch" });
-  assert.equal(sha256(file), before);
-  assert.deepEqual(readdirSync(dirname(file)), ["sites.json"], "and no temporary file");
-  // A refused save is not in force either: the browser stays fail-closed.
-  assert.deepEqual(sites.list(), [], "the refused allow is not taken");
-  assert.equal(sites.assistantEnabled, false, "the refused switch is not taken");
-  assert.equal(sites.blocked("https://b.example"), true, "the refused allow does not lift fail-closed blocking");
+  const afterForget = new BrowserSiteDecisions(home);
+  assert.deepEqual(afterForget.list(), [], "C-09: forgetting a site stays forgotten after restart even when legacy browser/sites.json holds allow");
+  assert.equal(afterForget.assistantEnabled, true, "legacy assistant=false does not override UPS default across restart");
+  assert.doesNotThrow(() => afterForget.setAssistantEnabled(false));
+  assert.equal(new BrowserSiteDecisions(home).assistantEnabled, false, "explicit UPS assistantEnabled=false persists across restarts");
+  assert.equal(sha256(file), before, "writes go to UPS permission_grants without mutating legacy browser/sites.json");
 });
 
 test("S-upgrade-too-new-untouched: `config/onboarding.json` one version ahead or unreadable: no way in makes a project or the personal space", async t => {
@@ -152,11 +161,29 @@ const refusals = (t: TestContext, relative: string, version: number, field: "ver
 };
 
 test("S-upgrade-too-new-untouched: the other files that used to read as empty: nothing replaces one that is too new", async t => {
-  await t.test("computer/settings.json: off, and the switch refuses", t => refusals(t, "computer/settings.json", 1, "version", home => {
+  await t.test("computer/settings.json: Decision 70 / C-09 ignored as legacy file (UPS sole source of truth, revocations never resurrect)", t => {
+    const { home } = testHome(t);
+    const file = place(home, "computer/settings.json", {
+      version: 2,
+      enabled: true,
+      forbidden: [{ bundle_id: "com.example.tool", name: "Tool", at: "x" }],
+    });
+    const before = sha256(file);
     const settings = new ComputerSettings(home);
-    assert.equal(settings.enabled, false);
-    assert.throws(() => settings.setEnabled(true), { code: "storage.schema_version_mismatch" });
-  }));
+    assert.equal(settings.enabled, false, "legacy computer/settings.json is ignored; master switch stays off by default in UPS");
+    assert.deepEqual(settings.forbidden(), [], "legacy forbidden list is never imported into UPS");
+    assert.doesNotThrow(() => settings.setEnabled(true));
+    assert.equal(settings.enabled, true);
+    assert.doesNotThrow(() => settings.forbid({ bundle_id: "com.example.tool", name: "Tool" }));
+    assert.equal(settings.forbiddenIds().includes("com.example.tool"), true);
+    // Revoke both master switch and forbidden entry so UPS has 0 matching rows; restart must NEVER resurrect legacy enabled=true (C-09).
+    assert.doesNotThrow(() => settings.setEnabled(false));
+    assert.doesNotThrow(() => settings.allow("com.example.tool"));
+    const reloaded = new ComputerSettings(home);
+    assert.equal(reloaded.enabled, false, "C-09: disabling operate:computer stays disabled after restart even when legacy computer/settings.json has enabled=true");
+    assert.deepEqual(reloaded.forbidden(), [], "C-09: lifted forbidden app does not resurrect from legacy computer/settings.json");
+    assert.equal(sha256(file), before, "writes go to UPS permission_grants without mutating legacy computer/settings.json");
+  });
   await t.test("config/onboarding.json", t => refusals(t, "config/onboarding.json", ONBOARDING_FILE.version, "schema_version", home => {
     assert.equal(readMolisWorkOnboardingState(home).first_run, "pending");
     assert.throws(() => dismissMolisWorkOnboarding(home, "first_run"), { code: "storage.schema_version_mismatch" });
@@ -180,22 +207,21 @@ test("S-upgrade-too-new-untouched: the other files that used to read as empty: n
   });
 });
 
-test("S-upgrade-too-new-untouched: a damaged file is fail-closed and not replaced either, and a missing one is still written", t => {
+test("Decision 70 / D-26: corrupt legacy `browser/sites.json` is ignored without fail-closed, and saves go to UPS", t => {
   const { home } = testHome(t);
   const damaged = place(home, "browser/sites.json", "{");
   const before = sha256(damaged);
   const sites = new BrowserSiteDecisions(home);
-  assert.equal(sites.assistantEnabled, false, "damaged sites.json must fail closed and disable assistant browser access");
-  assert.equal(sites.blocked("https://a.example"), true, "damaged sites.json must block all origins");
-  assert.throws(() => sites.set("https://b.example", "allow"), { code: "storage.schema_version_mismatch" });
-  assert.throws(() => sites.setAssistantEnabled(true), { code: "storage.schema_version_mismatch" });
-  assert.equal(sites.assistantEnabled, false);
-  assert.equal(sha256(damaged), before);
+  assert.equal(sites.assistantEnabled, true, "corrupt legacy sites.json is ignored and defaults to enabled");
+  assert.equal(sites.blocked("https://a.example"), false, "corrupt legacy sites.json does not block origins");
+  assert.doesNotThrow(() => sites.set("https://b.example", "allow"));
+  assert.equal(sites.list().some(row => row.scope === "https://b.example" && row.decision === "allow"), true);
+  assert.equal(sha256(damaged), before, "legacy file stays untouched while UPS holds the grant");
   const fresh = testHome(t);
   const freshSites = new BrowserSiteDecisions(fresh.home);
   assert.equal(freshSites.assistantEnabled, true, "missing sites.json on a fresh Home stays enabled by default");
   assert.equal(freshSites.blocked("https://b.example"), false, "missing sites.json does not block origins");
   freshSites.set("https://b.example", "allow");
-  assert.equal(json(join(fresh.home, "browser", "sites.json")).version, BROWSER_SITES_FILE.version);
-  assert.doesNotThrow(() => assertVersionedFileWritable(BROWSER_SITES_FILE, join(fresh.home, "browser", "sites.json")));
+  assert.equal(existsSync(join(fresh.home, "browser", "sites.json")), false, "no new parallel browser/sites.json is written once converged to UPS");
+  assert.equal(new BrowserSiteDecisions(fresh.home).list().some(row => row.scope === "https://b.example" && row.decision === "allow"), true);
 });

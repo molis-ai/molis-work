@@ -5,7 +5,7 @@ import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from 
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
-import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
 import type { RoundState } from "./prologue-node-kit.js";
 

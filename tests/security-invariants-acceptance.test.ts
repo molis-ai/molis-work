@@ -225,17 +225,13 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   assert.equal(v2Gated.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.tier === "person_accepted"), false);
   assert.deepEqual(v2Gated.choices.filter(choice => choice.availability.available).map(choice => choice.id), ["accept_all", "accept:r2"]);
 
-  // Expired decision request: disabled choices on read, refused with `actions.expired` on both Web and management MCP, zero writes.
-  const expired = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, {
+  // Decision 70: past `expires_at` does not auto-expire or disable review choices on Web or management MCP.
+  const pastDeadline = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, {
     ...gatedLookup,
     draft: { version: "v2", accepts: [{ id: "r2", version: 1 }], returns: [], expires_at: "2000-01-01T00:00:00.000Z" },
   });
-  assert.deepEqual(expired.choices.map(choice => choice.availability), [
-    { available: false, code: "actions.expired", reason: { literal: "原决定请求已过期" } },
-  ]);
-  assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: expired.reference }), expired);
-  await assert.rejects(env.web.post(`${approvalsPrefix}/decide`, { reference: expired.reference, choice_id: "apply", request_key: "expired-web" }), { code: "actions.expired" });
-  await assert.rejects(mcp("molis_work_v1_review_decide", { reference: expired.reference, choice_id: "apply", request_key: "expired-mcp" }), { code: "actions.expired" });
+  assert.deepEqual(pastDeadline.choices.map(choice => choice.availability), [{ available: true }]);
+  assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: pastDeadline.reference }), pastDeadline);
 
   // Caller without read permission on the underlying object or without `acceptance:read` is refused and gets zero requirement/evidence details.
   await assert.rejects(invoke(person(pid, { permissions: [] }), acceptanceActions.review, { request_id: gatedLookup.request_id }), code("actions.forbidden"));

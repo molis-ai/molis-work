@@ -12,7 +12,6 @@ export interface ProjectReviewCommit {
   readonly review: Pick<ProjectTrustedDecision, "review" | "presentation">;
   readonly actor_id: string;
   readonly entry: ProjectTrustedDecision["source"]["entry"];
-  readonly deadline?: number;
   readonly row?: TrustedReviewRow;
 }
 

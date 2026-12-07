@@ -65,8 +65,7 @@ import { questionErrors } from "../agent-question-card.js";
 import { AssistantQuestionDrafts } from "./assistant-questions.js";
 import { drawAssistantReply } from "./assistant-view-html.js";
 import { recordAssistantWorkStep } from "./assistant-work-records.js";
-import { cancelConnectorAuthorizationsForSession, holdConnectorAuthorizationsForSession } from "../connector-authorization-status.js";
-import { retainConnectorSetupsForSession } from "../connector-setup-retain.js";
+import { cancelConnectorAuthorizationsForSession } from "../connector-authorization-status.js";
 import { assistantSetupMaterial } from "./assistant-setup-material.js";
 import { currentRoundPageContext } from "./assistant-external-sessions.js";
 import { pageChoices } from "./assistant-pages.js";
@@ -182,8 +181,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     reminderSourceName: (pluginId, installId) => existingPartitionPluginHost(ports.homeDirectory)?.installationName(pluginId, installId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
-    retainSetups: (sessionId, control) => retainConnectorSetupsForSession(ports.homeDirectory, sessionId, WEB_ACTOR, (...args) => ports.localHost.connectorMcp!.remember(...args), control),
-    holdSetups: (sessionId, revision) => holdConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR, revision),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
     host: async () => { await ports.agentReady(); return ports.agentHost; },
     hostForDraftPermissions: async () => {

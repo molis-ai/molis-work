@@ -377,18 +377,18 @@ test("SAI-06/08: an app allowance requires the original pending's accepted deliv
     const ledger = pendingLedger(failure === "uncertain" ? { throwOnAnswer: "Delivery lost" } : { authorized: failure === "accepted" });
     const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
     let allowed = 0;
-    const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), allowAppForRound: () => { allowed++; } });
+    const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), rememberDesktopApp: () => { allowed++; } });
     const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APPROVAL });
-    await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "app-this-round" });
+    await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
     assert.equal(allowed, Number(failure === "accepted"));
   }
 });
 
 test("SAI-06/08: a refused wider app allowance preserves the already accepted decision", async () => {
   const ledger = pendingLedger(), queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
-  const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), allowAppForRound: () => { throw new Error("Work taken back after acceptance"); } });
+  const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), rememberDesktopApp: () => { throw new Error("Work taken back after acceptance"); } });
   const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APPROVAL });
-  const receipt = await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "app-this-round" });
+  const receipt = await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
   assert.deepEqual(ledger.answers, ["allow"]); assert.equal(receipt.status, "approved"); assert.ok(!receipt.delivery_error);
 });
 

@@ -3,7 +3,6 @@ import { wireForm } from "./form.js";
 import { wireMore } from "./more.js";
 import { wireOperation } from "./operation.js";
 import { createPage } from "./page.js";
-import { wireRecovery } from "./recovery.js";
 import { detailOf } from "./dom.js";
 import { openNow, refreshStage, select } from "./stage.js";
 import type { ScheduleHost } from "./types.js";
@@ -18,7 +17,6 @@ export function scheduleClient(host: ScheduleHost): void {
   const page = createPage(host);
   if (!page) return;
   const { list, workbench } = page;
-  wireRecovery(page);
   wireOperation(page);
   wireForm(page);
   wireMore(page);
@@ -28,7 +26,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const apply = async () => {
     if (!pendingRefresh || pendingRefresh.aborted) return;
     const open = openNow(page);
-    if (open.kind === "form" || page.creating || page.recovering || page.operationBusy || page.changing > 0 || page.recoveryDialog.open || page.operationDialog.open) {
+    if (open.kind === "form" || page.creating || page.operationBusy || page.changing > 0 || page.operationDialog.open) {
       if (!observer) {
         observer = new MutationObserver(retry);
         observer.observe(workbench, { subtree: true, attributes: true, attributeFilter: ["open", "hidden", "disabled", "aria-busy"] });

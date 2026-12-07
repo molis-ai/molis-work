@@ -135,19 +135,13 @@ export function acceptanceProvider(
         const bound = projectReviewForSystemWrite(caller, person.project_id, ACCEPTANCE_PROVIDER_ID);
         const project = await projectOf(person.project_id);
         const result = await withProjectAcceptance(localHost, project, (service, store) => {
-          const checkCommit = () => {
-            check();
-            if (bound.held.deadline !== undefined && Date.now() >= bound.held.deadline) {
-              throw new ActionError("actions.expired", "原决定请求已过期");
-            }
-          };
           // The item decisions and the trusted-decision record commit together, or neither does (§10.2).
           // Using `commitProjectReview` rolls back the transaction if a concurrent duplicate `request_key` already won,
           // preventing unvouched ghost rows in `acceptance_decisions`.
           const view = store.db.transaction(() => {
-            checkCommit();
+            check();
             return service.decide(person, input, bound.held.decisionId, () => {
-              commitProjectReview(store.db, bound.held, checkCommit);
+              commitProjectReview(store.db, bound.held, check);
             });
           }).immediate();
           try { attentionChanged(person.project_id); } catch { /* the write is done */ }

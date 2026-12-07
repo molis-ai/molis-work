@@ -79,7 +79,6 @@ function harness(scenario: Scenario): { desk: DeskContext; state: Mutable } {
       throw new Error(op);
     } },
     settings: { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
     target: () => target,
     setTarget: () => undefined,
     takeovers: () => state.takeovers,

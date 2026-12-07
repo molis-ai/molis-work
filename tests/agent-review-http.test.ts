@@ -328,7 +328,7 @@ for (const mode of ["expired", "closed"] as const) test(`BL-360: a Web session $
 });
 
 test("BL-360: a changed computer holder cannot return the previous project's pending rows", async () => {
-  const holder = { sessionId: "s-1", projectId: "other-project", lastInjectAt: null };
+  const holder = { sessionId: "s-1", projectId: "other-project" };
   const item = await fixture(undefined, { computerHolder: () => holder }), queue = item.agentHost.reviews;
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });

@@ -94,8 +94,6 @@ function storeBlocks(): readonly (readonly [string, UnavailableBlock])[] {
     [join("config", "onboarding.json"), HOME],
     [join("config", "project-arrival.json"), { kind: "projects" }],
     [UI_LOCALE_RELATIVE_PATH, { kind: "setting", page: "appearance" }],
-    [join("browser", "sites.json"), { kind: "setting", page: "assistant" }],
-    [join("computer", "settings.json"), { kind: "setting", page: "assistant" }],
     [join("computer", "records", "*", "record.json"), { kind: "setting", page: "assistant" }],
     [join(OWNER_FILES_DIRECTORY, SHELF_PLUGIN_ID, "catalog.json"), { kind: "shelf" }],
     [join(HOME_SECURITY_DIRNAME, "secrets.json"), HOME],

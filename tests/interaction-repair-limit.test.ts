@@ -92,8 +92,8 @@ test("101-2: round terminal cleanup runs exactly once whether zero or multiple o
   const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
   const reviewQueue = new AgentReviewQueue();
   const released: string[] = [];
-  const origRelease = reviewQueue.permissions.releaseRun.bind(reviewQueue.permissions);
-  t.mock.method(reviewQueue.permissions, "releaseRun", (runId: string) => {
+  const origRelease = reviewQueue.releaseRun.bind(reviewQueue);
+  t.mock.method(reviewQueue, "releaseRun", (runId: string) => {
     released.push(runId);
     return origRelease(runId);
   });

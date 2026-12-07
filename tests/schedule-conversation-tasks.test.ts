@@ -589,7 +589,7 @@ test("the stage list reads by cursor: tasks, then other plugins' alarms, then op
   real.setTaskEnabled(paused.task_id, false);
   const alarm = (job_id: string, enabled: boolean, next_due_at: string) => ({ job_id, enabled, next_due_at, plugin_id: "other", capability_id: "other.wake",
     object_ref: job_id, title: job_id, created_at: "c", updated_at: "u", recurrence: { kind: "once" as const },
-    reminder: { text: job_id, plugin_id: "other", plugin_title: "Other", needs_confirmation: false, skipped: false, installation: null } });
+    reminder: { text: job_id, plugin_id: "other", plugin_title: "Other", skipped: false, installation: null } });
   const jobs = [alarm("j-late", true, "2026-10-02T00:00:00.000Z"), alarm("j-off", false, "2026-09-01T00:00:00.000Z"), alarm("j-soon", true, "2026-10-01T00:00:00.000Z"),
     alarm("j-operation", true, "2026-10-03T00:00:00.000Z")];
   const operations = [{ id: "op-b", at: "2026-10-05T00:00:00.000Z", jobId: "j-operation" }, { id: "op-a", at: "2026-10-04T00:00:00.000Z", jobId: "j-missing" }];

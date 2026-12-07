@@ -1,5 +1,5 @@
 import type { CharacterRoleCatalog, CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { AgentActionReviewControl, AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { PERSONAL_SPACE_PROJECT_ID, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
@@ -43,8 +43,6 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   reminderSourceName?(pluginId: string, installId: string): string | undefined;
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
-  retainSetups?(sessionId: string, control: AgentActionReviewControl): Promise<void>;
-  holdSetups?(sessionId: string, revision: string): void;
   setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */
   attachments?: AssistantAttachmentPort;

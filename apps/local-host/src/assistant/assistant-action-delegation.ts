@@ -69,7 +69,7 @@ export async function assistantActionDelegation(host: Host, work: StoredWork, vi
       targetOwners[target.key] = { identity: owner.identity, assertCurrent: () => { readerCurrent(); owner.assertCurrent(); } };
     }
   }
-  return { provider_installation_generation: provider?.generation ?? null, confirmationRequired,
+  return { confirmationRequired,
     assertProviderCurrent: () => {
       if (!provider) throw new ActionError("actions.provider_changed", "无法核对原授权动作的安装");
       provider.assertCurrent();

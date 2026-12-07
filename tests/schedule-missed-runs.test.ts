@@ -39,11 +39,9 @@ function harness(t: TestContext) {
   });
   const schedule = wake.scheduler(db, { now: () => new Date(clock.now) });
   t.after(async () => { await schedule.close(); db.close(); });
-  const reminders = createScheduleReminders({ db, projectId, schedule, now: () => clock.now, describe: () => ({ title: "笔记", link: "/n", generation: "first" }) });
-  /** The reminders' plugin as it is installed now; a test changes `generation` to reinstall it. */
-  const installed = { generation: "first" };
+  const reminders = createScheduleReminders({ db, projectId, schedule, now: () => clock.now, describe: () => ({ title: "笔记", link: "/n" }) });
   const management = createScheduleReminderManagement({ db, projectId, schedule, now: () => clock.now,
-    currentInstallation: () => ({ installation_id: identity.installationId, generation: installed.generation, title: "笔记", version: "1", publisher: "me" }) });
+    currentInstallation: () => ({ installation_id: identity.installationId, title: "笔记", publisher: "me" }) });
   /** What Schedule's page and its actions call (`schedule.jobs.set_enabled`, `schedule.reminders.delete`, …). */
   const ports = createScheduleActionPorts({ db, schedule, reminders: management, now: () => new Date(clock.now) });
   /** The list entry Schedule shows for a reminder: its alarm, as the list reads it. */
@@ -57,7 +55,7 @@ function harness(t: TestContext) {
   const missedRows = () => db.prepare("SELECT run_id, kind, title, due_at, decision FROM schedule_missed_runs ORDER BY due_at").all() as Array<{ run_id: string; kind: string; title: string; due_at: string; decision: string | null }>;
   /** Schedule's reconcile round, which runs every few seconds while the project is open (and first thing after a start). */
   const reconcile = () => db.transaction(() => endExpiredOnce(db, clock.now)).immediate();
-  return { db, clock, schedule, reminders, management, installed, ports, listed, delivered, rounds, decide, overview, missedRows, reconcile,
+  return { db, clock, schedule, reminders, management, ports, listed, delivered, rounds, decide, overview, missedRows, reconcile,
     remind: (text: string, repeat: "none" | "daily" = "none", when = at) => reminders.add(identity, { at: when, text, repeat }).reminderId,
     task: (title: string) => {
       const created = createScheduleConversationTask(db, { title, instructions: "看一眼", hour: 9, minute: 0, notify_important: false }, () => new Date(clock.now));
@@ -160,7 +158,7 @@ test("a skipped reminder stays on the list and can be set for a new time; later 
   assert.equal(getScheduleReminder(h.db, once), null, "and once delivered it is done, like any one-time reminder");
 });
 
-test("重新定时 refuses a time with no timezone, one more than a year out, a job that is no reminder and a reminder whose plugin was reinstalled; none of them changes anything", async t => {
+test("重新定时 refuses a time with no timezone, one more than a year out and a job that is no reminder; none of them changes anything", async t => {
   const h = harness(t), once = h.remind("错过的"), task = h.task("每日回顾");
   await missNow(h);
   const jobId = getScheduleReminder(h.db, once)!.jobId, inAnHour = new Date(h.clock.now + 3_600_000).toISOString();
@@ -170,10 +168,6 @@ test("重新定时 refuses a time with no timezone, one more than a year out, a 
   assert.throws(() => h.management.reschedule({ job_id: jobId, at: new Date(h.clock.now + 367 * DAY).toISOString() }), { code: "schedule.job_invalid", message: /一年以内/ },
     "more than a year out");
   assert.throws(() => h.management.reschedule({ job_id: task.jobId, at: inAnHour }), { code: "schedule.job_not_found" }, "a task's alarm is no reminder");
-  h.installed.generation = "second";
-  assert.equal(h.listed(once)?.reminder?.needs_confirmation, true);
-  assert.throws(() => h.management.reschedule({ job_id: jobId, at: inAnHour }), { code: "schedule.job_invalid", message: /确认当前插件/ },
-    "its plugin was reinstalled: the person confirms it first");
   assert.deepEqual(before(), kept, "nothing was changed by any of them");
 });
 
@@ -221,32 +215,16 @@ test("reminders missed together make room by the time each was due, then by id",
   }
 });
 
-test("恢复 hands a skipped reminder over without counting it; a full installation makes room from its own oldest skipped, never the one handed over", async t => {
-  const h = harness(t), handed = h.remind("旧安装的提醒");
+test("Decision 70: same plugin UUID across reinstalls shares the plugin reminder limit and evicts oldest skipped first", async t => {
+  const h = harness(t), older = h.remind("旧安装的提醒");
   await missNow(h);
-  const handedSkippedAt = getScheduleReminder(h.db, handed)!.skippedAt!;
-  h.installed.generation = "second";
+  const later = new Date(h.clock.now + DAY).toISOString();
   const reinstalled = createScheduleReminders({ db: h.db, projectId, schedule: h.schedule, now: () => h.clock.now,
-    describe: () => ({ title: "笔记", link: "/n", generation: "second" }) });
-  const later = new Date(h.clock.now + DAY).toISOString(), add = (text: string) => reinstalled.add(identity, { at: later, text }).reminderId;
-  /** Turned off and marked skipped after the reminder handed over was skipped. */
-  const skip = (id: string, minutes: number) => {
-    const record = getScheduleReminder(h.db, id)!;
-    h.ports.setEnabled(record.jobId, false);
-    h.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?")
-      .run(JSON.stringify({ ...record, skippedAt: new Date(Date.parse(handedSkippedAt) + minutes * MINUTE).toISOString() }), id);
-  };
-  // The one handed over is never made room with here because the count is of the new installation's reminders; that the one being
-  // recovered never makes room with itself (exceptId, same installation) is held by the 恢复 test in schedule-reminder-recovery.
-  const older = add("新安装里先跳过的"), newer = add("新安装里后跳过的");
-  skip(older, 1); skip(newer, 2);
-  const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 2 }, (_, index) => add(`还会响的 ${index}`));
-
-  const view = h.management.recover({ job_id: getScheduleReminder(h.db, handed)!.jobId });
-  assert.deepEqual([view.enabled, view.reminder?.skipped, view.reminder?.needs_confirmation], [false, true, false], "handed over, it stays skipped");
-  assert.equal(getScheduleReminder(h.db, handed)?.installationGeneration, "second");
-  assert.equal(getScheduleReminder(h.db, older), null, "the installation's own oldest skipped one made room");
-  assert.ok(getScheduleReminder(h.db, newer), "only that one");
+    describe: () => ({ title: "笔记", link: "/n" }) });
+  const reinstalledId = { ...identity, installationId: "installed-after-reinstall" };
+  const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 1 }, (_, index) => reinstalled.add(reinstalledId, { at: later, text: `还会响的 ${index}` }).reminderId);
+  reinstalled.add(reinstalledId, { at: later, text: "新安装满后挤掉最早跳过的" });
+  assert.equal(getScheduleReminder(h.db, older), null, "oldest skipped reminder for the same plugin UUID made room");
   assert.deepEqual(ringing.filter(id => !getScheduleReminder(h.db, id)), [], "no reminder still set to ring was removed");
 });
 
@@ -283,7 +261,7 @@ test("a daily task whose run passed while the computer was off still shows its n
 test("12-06 §5.3 endExpiredOnce settles any legacy undecided one-time operation only while it is still set for the missed time and on", async t => {
   const h = harness(t), due = at, later = new Date(Date.parse(at) + 10 * DAY).toISOString();
   const operation = (id: string, when: string, state: "enabled" | "paused") => {
-    saveScheduledOperation(h.db, { id, projectId, pluginId: "0a426dc1-9fec-464d-9b47-9304d80c96ab", installationId: "installed", installationGeneration: "first", pluginTitle: "测试",
+    saveScheduledOperation(h.db, { id, projectId, pluginId: "0a426dc1-9fec-464d-9b47-9304d80c96ab", installationId: "installed", pluginTitle: "测试",
       operationId: "tidy", operationTitle: "整理", input: {}, inbox: false, link: "/o", jobId: `job-${id}`, jobOwner: SCHEDULE_PLUGIN_ID, repeat: "none", at: when, state, detail: null });
     h.db.prepare("INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at) VALUES (?, 'operation', ?, ?, ?, ?)")
       .run(`operation:${id}:${due}`, id, id, due, new Date(Date.parse(due) + 3_600_000).toISOString());

@@ -648,9 +648,9 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       if (!connected.result) throw connectorErrors["connector.mcp.provider"]("MCP 未完成初始化");
       if (config.mode === "oauth" && !secrets.get("access")) throw connectorErrors["connector.mcp.authorization"]("MCP 未取得访问令牌，请检查 OAuth 应用配置");
       await control.beforeDispatch?.(); control.signal?.throwIfAborted();
-      const result = commitMcpConnection(home, config, state, now(), authority.commit, authority.source);
+      commitMcpConnection(home, config, state, now(), authority.commit, authority.source);
       withConnectorProtocols(home, store => store.discard(state));
-      return result.status === "pending" ? { connectionId, authorizationId, ...result } : { connectionId, authorizationId, ...connected.result };
+      return { connectionId, authorizationId, ...connected.result };
     } catch (error) { finishConnectorAuthorization(home, state, "failed"); withConnectorProtocols(home, store => store.discard(state)); secrets.clear(); throw error; }
   });
   const completeMcpAuthorization = async (home: string, input: { state?: string; code?: string; origin: string; returnedUrl?: string; error?: string }) => {
@@ -675,8 +675,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         await auth(session.oauth, { serverUrl: config.endpoint, authorizationCode: code, fetchFn: session.fetch });
         const connected = await useClient(home, config, authority, inspect, state);
         if (!connected.result) throw connectorErrors["connector.mcp.authorization"]("MCP 授权未完成，请重新连接");
-        const result = commitMcpConnection(home, config, state, now(), authority.commit, authority.source);
-        return { connectionId: config.connectionId, serviceId: config.serviceId, ...(result.status === "pending" ? result : connected.result) };
+        commitMcpConnection(home, config, state, now(), authority.commit, authority.source);
+        return { connectionId: config.connectionId, serviceId: config.serviceId, ...connected.result };
       } catch (error) {
         finishConnectorAuthorization(home, state, (input.error || returned?.searchParams.get("error")) === "access_denied" ? "cancelled" : "failed");
         throw error;

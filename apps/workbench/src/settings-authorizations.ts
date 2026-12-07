@@ -156,23 +156,25 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   const scopeKindOf = (entry) => {
     if (entry.kind === "directory-grant") return entry.project_id ? "space" : entry.every_space ? "home" : "device";
     if (entry.project_id) return "space";
-    if (entry.owner === "computer" || entry.owner === "browser" || entry.owner === "local-directory") return "device";
+    if (entry.owner === "desktop-app" || entry.owner === "computer" || entry.owner === "browser" || entry.owner === "local-directory") return "device";
     return "home";
   };
 
+  const isBlockedEntry = (entry) => entry.status === "denied" || entry.status === "blocked" || ((entry.owner === "desktop-app" || entry.owner === "browser") && entry.status === "restricted");
+
   const originKindOf = (entry) => {
-    if (entry.status === "denied" || entry.status === "blocked") return "deny";
+    if (isBlockedEntry(entry)) return "deny";
     if (entry.kind === "directory-grant") return "hand";
     if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "install";
-    if (entry.source?.kind === "approval" || entry.owner === "work-delegation" || entry.owner === "agent-review") return "approve";
+    if (entry.source?.kind === "approval" || entry.owner === "work-delegation" || entry.owner === "agent-review" || entry.owner === "desktop-app" || entry.owner === "command" || entry.owner === "browser") return "approve";
     return "hand";
   };
 
   const groupKindOf = (entry) => {
-    if (entry.status === "denied" || entry.status === "blocked") return "deny";
+    if (isBlockedEntry(entry)) return "deny";
     if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
     if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
-    if (entry.owner === "work-delegation" || entry.owner === "assistant-policy" || entry.owner === "session-command" || entry.owner === "assistant" || entry.owner === "agent") return "ai";
+    if (entry.owner === "work-delegation" || entry.owner === "assistant-policy" || entry.owner === "command" || entry.owner === "assistant" || entry.owner === "agent") return "ai";
     if (entry.owner === "cross-space" || entry.owner === "reference" || entry.owner === "automation") return "time";
     return "ext";
   };

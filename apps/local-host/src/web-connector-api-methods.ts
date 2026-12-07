@@ -33,11 +33,9 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     if (request.method === "GET" && isOAuthCallback(url.pathname)) {
       const result = await completeApiOAuth(home, { origin, callback: `${origin}${url.pathname}`, state: url.searchParams.get("state") || "",
         code: url.searchParams.get("code") || "", error: url.searchParams.get("error") || undefined, iss: url.searchParams.get("iss") ?? undefined });
-      // A request held for the person's decision goes on in the connection settings; one the onboarding started returns there.
-      const back = result.status === "pending" ? `/settings/connections?setup=${result.authorization_id}`
-        : oauthReturnLocation("return_to" in result ? result.return_to : undefined, "connected");
+      const back = oauthReturnLocation(result.return_to, "connected");
       if (back) { response.writeHead(302, { location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" }); response.end(); }
-      else if (result.status !== "pending") connectorAuthorizationEnded(response, "connected", { service: result.service_id, connection: result.connection.connection_id });
+      else connectorAuthorizationEnded(response, "connected", { service: result.service_id, connection: result.connection.connection_id });
       return true;
     }
     if (request.method !== "POST") { json(response, 405, { error: "请使用应用内连接操作" }); return true; }
@@ -83,7 +81,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       const setup = startConnectorSetupSubmission(home, str("setup_id") || undefined, { service_id: str("service_id"), method: "cli" });
       try {
         const result = await connectCli(home, { serviceId: str("service_id"), displayName: str("display_name") }, control?.signal, beforeEffect, setup?.submit);
-        json(response, "status" in result && result.status === "pending" ? 202 : 200, result);
+        json(response, 200, result);
       } catch (error) { setup?.fail(); throw error; }
     }
     else if (item) {

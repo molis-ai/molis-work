@@ -112,10 +112,10 @@ export class AssistantThreads {
     await caller.beforeEffect();
     this.delivering.get(workId)?.abort();
     clearTimeout(this.timers.get(workId));this.timers.delete(workId);
+    this.store.update(this.ports.actorId, workId, work.revision, { thread_round: { ...work.thread_round!, state: "stopped" } });
     const stopRun = this.stopActiveRun(work);
     this.stopping.set(workId, stopRun);
     try {
-      this.store.update(this.ports.actorId, workId, work.revision, { thread_round: { ...work.thread_round!, state: "stopped" } });
       await stopRun;
     } finally {
       if (this.stopping.get(workId) === stopRun) this.stopping.delete(workId);

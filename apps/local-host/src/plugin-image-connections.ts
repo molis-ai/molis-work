@@ -32,8 +32,8 @@ export function imageConnectionSnapshot(home: string, namespace: string, target:
     return { binding, selected, sealed, targetOrigin };
   }) : null;
   const { binding = null, selected = null, sealed = null, targetOrigin = null } = bound ?? {};
-  // Only a keyed connection the person pinned through the connection card is usable; nothing bound is never usable (decision 98).
-  const available = !!selected && selected.service_id === "image-api" && selected.enabled && !selected.disconnected_at && !!sealed
+  // Only a keyed connection the person pinned through the connection card (or a unified ModelProviderRecord's model-api connection) is usable; nothing bound is never usable (decision 98).
+  const available = !!selected && selected.service_id === "model-api" && selected.enabled && !selected.disconnected_at && !!sealed
     && (!targetOrigin || targetOrigin === origin);
   const authorization_id = available ? connectorBindingUseId(home, selected.connection_id, { scope_id: "home", plugin_id: namespace, slot_id: target.slot_id }) : null;
   const revision = createHash("sha256").update(JSON.stringify([binding?.connection_id ?? null, selected?.updated_at ?? null,
@@ -45,7 +45,7 @@ export function imageConnectionSnapshot(home: string, namespace: string, target:
 /** Discovery only checks sealed-key presence, as the Images picker has always done. */
 export function imageConnectionViews(home: string): readonly ConnectorConnectionView[] {
   if (!existsSync(homeSqlitePath(home, "connectors"))) return [];
-  return withConnectorConnections(home, store => store.list("image-api").map(row => {
+  return withConnectorConnections(home, store => store.list("model-api").map(row => {
     const target = store.targetOrigin(row.connection_id);
     const present = row.credential_ref && runWithMolisWorkHome(home, () => peekSealedEntry(row.credential_ref!));
     return { connection_id: row.connection_id, service_id: row.service_id, display_name: row.display_name, account_label: row.account_label,

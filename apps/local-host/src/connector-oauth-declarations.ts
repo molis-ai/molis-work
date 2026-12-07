@@ -11,7 +11,8 @@ import type {
   OAuthValueSource,
   PluginOAuthMethodDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { CONNECTOR_ACCOUNT_ORIGINS, CONNECTOR_REQUEST_SERVICES, connectorGatewayBase, type ConnectorMethodOption, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { connectorGatewayBase, type ConnectorMethodOption, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { declaredAccountOrigins, declaredRequestService } from "./integration-registry.js";
 import {
   oauthCodePointOrder,
   oauthDeclarableHeader,
@@ -30,10 +31,11 @@ import {
 
 // The platform's one reader of an `oauth` method declared in a plugin's Manifest (W5-11 §2.2). Everything here is a pure function: it
 // turns the declaration, the settings the person filled in and what the connection already holds into addresses and request
-// descriptions, and reads accounts out of responses. Nothing is sent here. Where an access token may go is the platform's request table;
-// every address is checked again after its template is filled in (S-09, S-10), before anything could be sent to it. The template and
-// value rules are the SDK's (the `/oauth` subpath, `src/oauth.ts`), the same ones the Manifest check reads by. This is the one Host file
-// that reads the account origins table (`CONNECTOR_ACCOUNT_ORIGINS`): a plugin's request never reaches those origins (S-69, A2).
+// descriptions, and reads accounts out of responses. Nothing is sent here. Where an access token may go comes from the service's
+// Manifest declarations (`origins`, `tenant`, `account_origins`); every address is checked again after its template is filled in
+// (S-09, S-10), before anything could be sent to it. The template and value rules are the SDK's (the `/oauth` subpath, `src/oauth.ts`),
+// the same ones the Manifest check reads by. This is the one Host file that reads `account_origins` (`declaredAccountOrigins`):
+// a plugin's `services.connections` request never reaches those origins (S-69, A2).
 
 export const oauthDeclarationErrors = defineErrorCodes("connector.oauth_declarations", {
   setting_invalid: "invalid", template_invalid: "invalid", target_refused: "forbidden", account_missing: "upstream", context_missing: "upstream",
@@ -58,11 +60,11 @@ export interface OAuthRequestDescription {
 }
 
 function service(serviceId: string): ConnectorRequestService | undefined {
-  return Object.hasOwn(CONNECTOR_REQUEST_SERVICES, serviceId) ? CONNECTOR_REQUEST_SERVICES[serviceId] : undefined;
+  return declaredRequestService(serviceId);
 }
 
 function accountOrigins(serviceId: string): readonly string[] {
-  return Object.hasOwn(CONNECTOR_ACCOUNT_ORIGINS, serviceId) ? CONNECTOR_ACCOUNT_ORIGINS[serviceId]! : [];
+  return declaredAccountOrigins(serviceId);
 }
 
 /**

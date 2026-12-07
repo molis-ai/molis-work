@@ -3,7 +3,9 @@ import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { IntegrationSourceReadMethod } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { declaredRequestService } from "./integration-registry.js";
 import { pluginBindingScope, type ConnectorConnectionStore } from "./connectors/index.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { assertSourceAccountMethod, currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
@@ -78,6 +80,8 @@ export interface PluginConnectionsPortOptions {
   readonly lookup?: PublicLookup;
   allowAddress?(address: string): boolean;
   readonly testServer?: PublicHttpsTestServer;
+  /** Optional override for resolving a service's Manifest request profile (used in tests). */
+  resolveService?(serviceId: string): ConnectorRequestService | undefined;
 }
 
 /**
@@ -94,13 +98,13 @@ export interface PluginConnectionsPortOptions {
 export function createPluginConnectionsPort(home: string, options: PluginConnectionsPortOptions = {}): PluginConnectionsPort {
   return {
     async request(target, dispatch) {
-      const service = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, target.service_id) ? CONNECTOR_REQUEST_SERVICES[target.service_id]! : undefined;
+      const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
       if (!service) throw pluginRequestErrors.service_unknown(`平台没有登记服务 ${target.service_id} 的请求来源`);
       const what = `连接槽 ${target.slot_id}`, origin = reachable(service, dispatch.url, what);
       return sendThrough(home, target.service_id, service, boundConnection(home, target, service, origin), dispatch, what, options);
     },
     describe(target) {
-      return describeBinding(home, target);
+      return describeBinding(home, target, options);
     },
     release(target) {
       if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
@@ -112,8 +116,12 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
 export interface SourceAccountCall {
   readonly connection_id: string;
   readonly service_id: string;
-  /** The origins the integration's own package declared for the service; used only when the platform's request table has no such service. */
+  /** Manifest-declared request profile (`origins` / `tenant` / `request_credential` / `refresh`) of the declaring integration. */
+  readonly requestService?: ConnectorRequestService;
+  /** Convenience fallback for tests that pass only `origins`. */
   readonly origins?: readonly string[];
+  /** Manifest-declared read-only HTTP methods allowed on this source (`GET` | `HEAD` | `POST`; defaults to `["GET", "HEAD"]`). */
+  readonly readMethods?: readonly IntegrationSourceReadMethod[];
   /** The installation the call runs as; a connection pinned to another is refused (T-134). */
   readonly install_id: string | undefined;
   granted(permission: string): boolean;
@@ -121,16 +129,18 @@ export interface SourceAccountCall {
 
 /**
  * The Host's side of a source call's account (S-95, C7): the connection the person chose for the source, which the pull read when it
- * began; nothing is looked up by slot and nothing is bound. The service is the platform's when its request table has it, whatever the
- * package declared under the same name; otherwise the origins the integration's own package declared for it, sent with the account's
- * token as a bearer and never refreshed. Everything else is a slot's rule (`createPluginConnectionsPort`): only those origins, only public
- * addresses, redirects followed only where the request itself may go, and a connection that is gone, disabled, disconnected, of another
- * service or pinned to another installation refused rather than sent without its credential. The integration's installation must hold
- * `connections:use`, asked on every use.
+ * began; nothing is looked up by slot and nothing is bound. The service's allowed origins, tenant domain, credential format and refresh
+ * policy come exclusively from the declaring integration's Manifest (C-04). Everything else is a slot's rule: only declared origins,
+ * only public addresses, redirects followed only where the request itself may go, and a connection that is gone, disabled, disconnected,
+ * of another service or pinned to another installation refused rather than sent without its credential. The integration's installation
+ * must hold `connections:use`, asked on every use.
  */
 export function sourceAccountRequests(home: string, call: SourceAccountCall, options: PluginConnectionsPortOptions = {}): SourceAccountPort {
-  const service = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, call.service_id) ? CONNECTOR_REQUEST_SERVICES[call.service_id]!
-    : call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } satisfies ConnectorRequestService : undefined;
+  const service: ConnectorRequestService | undefined = options.resolveService
+    ? options.resolveService(call.service_id)
+    : call.requestService
+      ?? (call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } : undefined);
+  const allowedMethods = call.readMethods?.length ? new Set<string>(call.readMethods) : null;
   const granted = () => {
     if (!call.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个集成插件通过账号发请求的权限没有开启，可以在插件设置里打开",
       { details: { permissions: [PLUGIN_CONNECTIONS_PERMISSION] } });
@@ -139,8 +149,12 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
   return {
     async request(dispatch) {
       granted();
-      assertSourceAccountMethod(dispatch.method);
-      if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 既不在平台的请求表里，插件也没有写它的来源`);
+      if (allowedMethods) {
+        if (!allowedMethods.has(dispatch.method)) throw new ActionError("plugin.connections_read_only", `来源拉取只能发 ${[...allowedMethods].join("、")} 请求`);
+      } else {
+        assertSourceAccountMethod(dispatch.method);
+      }
+      if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 的集成 Manifest 没有声明请求来源`);
       const what = "来源的账号", origin = reachable(service, dispatch.url, what);
       // A Home that has never saved an account has no connection to name; reading must not create its registry.
       if (!existsSync(homeSqlitePath(home, "connectors"))) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
@@ -157,8 +171,9 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
         if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
-        return { bound: true, display_name: connection.display_name,
-          state: connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected" };
+        const state = connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
+        const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
+        return { bound: true, display_name: connection.display_name, state, ...(origin ? { origin } : {}) };
       }, true) ?? { bound: true, state: "disconnected" };
     },
   };
@@ -257,16 +272,16 @@ async function noteRequest(home: string, connection_id: string, revision: string
  * Whether the slot has an account, its name and how it stands, and for a tenant's service the origin its requests go to; never the
  * connection's id or anything about its credential.
  */
-function describeBinding(home: string, target: PluginConnectionTarget): PluginConnectionDescription {
+function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}): PluginConnectionDescription {
   if (!existsSync(homeSqlitePath(home, "connectors"))) return { bound: false };
+  const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
     if (pinnedToAnother(store, connection.connection_id, target.install_id)) return { bound: true, state: "disconnected" };
     const state = connection.service_id === target.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
-    const origin = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, target.service_id) && CONNECTOR_REQUEST_SERVICES[target.service_id]!.tenant
-      ? store.targetOrigin(connection.connection_id) : null;
-    const needsReconnect = state === "connected" && !origin && Boolean(CONNECTOR_REQUEST_SERVICES[target.service_id]?.tenant);
+    const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
+    const needsReconnect = state === "connected" && !origin && Boolean(service?.tenant);
     return { bound: true, display_name: connection.display_name, state: needsReconnect ? "reauth_required" : state, ...(origin ? { origin } : {}) };
   }, true) ?? { bound: false };
 }

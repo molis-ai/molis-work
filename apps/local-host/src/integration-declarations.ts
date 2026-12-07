@@ -1,15 +1,38 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type {
-  IntegrationKind,
-  PluginConnectionServiceDeclaration,
-  PluginIntegrationDeclaration,
+import {
+  connectorRequestServiceFrom,
+  type ConnectorRequestService,
+  type IntegrationKind,
+  type PluginConnectionServiceDeclaration,
+  type PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorWords, platformConnectorWords, type ConnectorGuide, type ConnectorTextSource, type ConnectorWordReader } from "./connector-words.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Who holds a service or an integration when the platform itself declared it. */
 export const PLATFORM_OWNER = "platform";
+
+const liveCapability = (key: string) => ({ label: { key }, fulfillment: "live" as const });
+
+/**
+ * The two platform infrastructure key services (`model-api` for unified ModelProviderRecord keys — text, image, TypeSafe — and
+ * `mcp-bearer` for generic remote MCP endpoints; SLIM-11 removed plugin-specific `image-api` and `typesafe` platform entries).
+ */
+export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDeclaration[] = [
+  {
+    service_id: "model-api", title: { key: "workbench.connection-service.model-api.title" }, group_id: "work", auth_kind: "token",
+    summary: { key: "workbench.connection-service.model-api.summary" },
+    auth: { methods: [{ kind: "token", label: { key: "workbench.connection-service.model-api.token" }, placeholder: "sk-…" }] },
+    capabilities: [liveCapability("workbench.connection-service.model-api.inference"), liveCapability("workbench.connection-service.model-api.choose")],
+  },
+  {
+    service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
+    summary: { key: "workbench.connection-service.mcp-bearer.summary" },
+    auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
+    capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],
+  },
+];
 
 export interface RegisteredConnectionService {
   readonly declaration: PluginConnectionServiceDeclaration;
@@ -116,6 +139,22 @@ export class IntegrationDeclarations {
     return [...this.services.values()];
   }
 
+  /** One registered service by id, or undefined when undeclared. */
+  connectionService(serviceId: string): RegisteredConnectionService | undefined {
+    return this.services.get(serviceId);
+  }
+
+  /** Manifest-declared outbound HTTP request profile (`origins`/`tenant`/`request_credential`/`refresh`), or undefined. */
+  requestService(serviceId: string): ConnectorRequestService | undefined {
+    const declaration = this.services.get(serviceId)?.declaration;
+    return declaration ? connectorRequestServiceFrom(declaration) : undefined;
+  }
+
+  /** Manifest-declared OAuth identity/context origins (`{account}`), kept strictly separate from plugin request origins (S-69). */
+  accountOrigins(serviceId: string): readonly string[] {
+    return this.services.get(serviceId)?.declaration.account_origins ?? [];
+  }
+
   /** Whether a Feed can pull from this service's account. */
   hasSource(serviceId: string): boolean {
     return this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
@@ -133,6 +172,12 @@ export class IntegrationDeclarations {
     return [...this.integrations.values()].filter(entry => kind === undefined || entry.declaration.kind === kind);
   }
 }
+
+/** What a reader of the declarations may do: look, never declare. */
+export type IntegrationDeclarationsView = Pick<
+  IntegrationDeclarations,
+  "connectionServices" | "connectionService" | "requestService" | "accountOrigins" | "hasSource" | "integration" | "listIntegrations" | "pluginName"
+>;
 
 function conflict(what: string, id: string, holder: string): Error {
   return pluginErrors.integration_declaration_conflict(`${what} ${id} 已由 ${holder} 登记；后来的插件不能取代它，请换一个 id`);

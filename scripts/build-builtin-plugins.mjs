@@ -137,5 +137,198 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
   else unchangedCount += 1;
 }
 
+// Also bundle all official integration packages under `plugins/official-integrations/*` into the same ExtensionHost
+// `dist/builtin-plugins/` code root (Wave B2: replaces compile-time `INTEGRATION_DRIVERS` and Host-process `startBuiltinDriver`).
+const integrationsSourceRoot = join(root, "plugins/official-integrations");
+const integrationOutDir = join(outRoot, "integrations");
+await mkdir(integrationOutDir, { recursive: true });
+keep.add("integrations");
+
+function inlineLocaleSourcePlugin(pkgDir) {
+  const localesDir = join(pkgDir, "locales");
+  return {
+    name: "inline-integration-locales",
+    setup(buildApi) {
+      buildApi.onLoad({ filter: /fallback-text-source\.js$/ }, async () => {
+        const files = {};
+        if (existsSync(localesDir)) {
+          for (const entry of await readdir(localesDir, { withFileTypes: true })) {
+            if (entry.isFile() && entry.name.endsWith(".json")) {
+              files[`locales/${entry.name}`] = await readFile(join(localesDir, entry.name), "utf8");
+            }
+          }
+        }
+        return {
+          contents: `const FILES = ${JSON.stringify(files)};\nexport function readCatalogLocale(path) { return Object.hasOwn(FILES, path) ? FILES[path] : null; }\n`,
+          loader: "js",
+        };
+      });
+    },
+  };
+}
+
+const integrationPackageEntries = existsSync(integrationsSourceRoot)
+  ? (await readdir(integrationsSourceRoot, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .sort()
+  : [];
+
+const shippedIntegrationRecords = [];
+const hostDriverImports = [];
+const hostDriverNames = [];
+const runtimeImports = [];
+const runtimeCases = [];
+
+for (const dirName of integrationPackageEntries) {
+  const pkgDir = join(integrationsSourceRoot, dirName);
+  const pkgJsonPath = join(pkgDir, "package.json");
+  if (!existsSync(pkgJsonPath)) continue;
+  const pkgJson = JSON.parse(await readFile(pkgJsonPath, "utf8"));
+  const driversImport = pkgJson.exports?.["./drivers"]?.import;
+  const driversEntry = typeof driversImport === "string" ? driversImport : null;
+  const runtimeEntry = existsSync(join(pkgDir, "dist/extension-entry.js")) ? "./dist/extension-entry.js" : null;
+  if (!driversEntry) continue;
+
+  const driversModule = await import(pathToFileURL(join(pkgDir, driversEntry)).href);
+  const drivers = driversModule.drivers;
+  if (!drivers) throw new Error(`${pkgJson.name}: ${driversEntry} does not export drivers`);
+
+  const alias = `drivers_${hostDriverNames.length}`;
+  hostDriverImports.push(`import { drivers as ${alias} } from ${JSON.stringify(join(pkgDir, driversEntry))};`);
+  hostDriverNames.push(alias);
+
+  const definitions = drivers.integrations?.({
+    provider: () => () => { throw new Error("integration provider is not bound while reading declarations"); },
+  }) ?? [];
+
+  let runtimeAlias = null;
+  if (runtimeEntry) {
+    runtimeAlias = `create_${runtimeImports.length}`;
+    runtimeImports.push(`import { createOfficialIntegration as ${runtimeAlias} } from ${JSON.stringify(join(pkgDir, runtimeEntry))};`);
+  }
+
+  for (const definition of definitions) {
+    const manifest = definition.manifest;
+    const uuid = manifest.plugin_uuid;
+    if (keep.has(uuid)) throw new Error(`${pkgJson.name}: duplicate plugin_uuid ${uuid}`);
+    keep.add(uuid);
+
+    const locales = {};
+    const available = manifest.ui?.locales?.available ?? [];
+    for (const lang of available) {
+      const rel = `locales/${lang}.json`;
+      const text = definition.connectionText?.readLocale(rel) ?? null;
+      if (text !== null) locales[rel] = text;
+    }
+    const guides = definition.connectionText?.guides ?? {};
+    shippedIntegrationRecords.push({ plugin_uuid: uuid, manifest, locales, guides });
+
+    if (runtimeAlias) {
+      runtimeCases.push(`  [${JSON.stringify(uuid)}, ${runtimeAlias}],`);
+      const entryDir = join(outRoot, uuid);
+      await mkdir(entryDir, { recursive: true });
+      const entrySource = `import { createOfficialIntegration } from "../integrations/runtime.mjs";\nexport default createOfficialIntegration(${JSON.stringify(uuid)}, ${JSON.stringify(manifest)});\n`;
+      const changed = await writeIfChanged(join(entryDir, "index.mjs"), entrySource);
+      if (changed) builtCount += 1;
+      else unchangedCount += 1;
+    }
+  }
+}
+
+await writeIfChanged(join(integrationOutDir, "manifests.json"), `${JSON.stringify(shippedIntegrationRecords, null, 2)}\n`);
+
+if (runtimeImports.length > 0) {
+  const runtimeSource = [
+    ...runtimeImports,
+    `const FACTORIES = new Map([`,
+    ...runtimeCases,
+    `]);`,
+    `export function createOfficialIntegration(pluginUuid, manifest) {`,
+    `  const factory = FACTORIES.get(pluginUuid);`,
+    `  if (!factory) throw new Error("Unknown official integration UUID: " + pluginUuid);`,
+    `  return factory(pluginUuid, manifest);`,
+    `}`,
+    ``,
+  ].join("\n");
+
+  const firstPkgDir = join(integrationsSourceRoot, integrationPackageEntries[0]);
+  const runtimeResult = await build({
+    stdin: {
+      contents: runtimeSource,
+      resolveDir: root,
+      sourcefile: "official-integrations-runtime.mjs",
+      loader: "js",
+    },
+    absWorkingDir: root,
+    bundle: true,
+    write: false,
+    metafile: true,
+    format: "esm",
+    platform: "node",
+    packages: "bundle",
+    target: "node24",
+    charset: "utf8",
+    banner: { js: SAFE_REQUIRE_BANNER },
+    plugins: [inlineLocaleSourcePlugin(firstPkgDir)],
+  });
+  const runtimeCode = runtimeResult.outputFiles[0]?.text;
+  if (!runtimeCode) throw new Error("official integrations runtime: esbuild produced empty bundle");
+  const forbiddenBundle = [...new Set(Object.values(runtimeResult.metafile.outputs)
+    .flatMap(out => out.imports.filter(item => item.external).map(item => item.path))
+    .filter(specifier => FORBIDDEN_BUNDLE_MODULES.has(specifier)))].sort();
+  if (forbiddenBundle.length > 0) {
+    throw new Error(`official integrations runtime imports forbidden Host module(s): ${forbiddenBundle.join(", ")}`);
+  }
+  for (const [inputPath, info] of Object.entries(runtimeResult.metafile.inputs)) {
+    if (inputPath.includes("node_modules/")) continue;
+    const bad = [...new Set(info.imports.map(item => item.path).filter(specifier => FORBIDDEN_PLUGIN_MODULES.has(specifier)))].sort();
+    if (bad.length > 0) {
+      throw new Error(`official integrations runtime: workspace module ${inputPath} imports forbidden Host module(s): ${bad.join(", ")}`);
+    }
+  }
+  await writeIfChanged(join(integrationOutDir, "runtime.mjs"), runtimeCode);
+}
+
+const hostDriversSource = [
+  ...hostDriverImports,
+  `export const drivers = [${hostDriverNames.join(", ")}];`,
+  ``,
+].join("\n");
+
+const hostDriversResult = await build({
+  stdin: {
+    contents: hostDriversSource,
+    resolveDir: root,
+    sourcefile: "official-integrations-host-drivers.mjs",
+    loader: "js",
+  },
+  absWorkingDir: root,
+  bundle: true,
+  write: false,
+  format: "cjs",
+  platform: "node",
+  packages: "bundle",
+  target: "node24",
+  charset: "utf8",
+  plugins: integrationPackageEntries.length > 0
+    ? [
+        inlineLocaleSourcePlugin(join(integrationsSourceRoot, integrationPackageEntries[0])),
+        {
+          name: "stub-provider-locale",
+          setup(esbuild) {
+            esbuild.onLoad({ filter: /provider-locale\.js$/ }, () => ({
+              contents: "export function providerLocale() { return null; }\n",
+              loader: "js",
+            }));
+          },
+        },
+      ]
+    : [],
+});
+const hostDriversCode = hostDriversResult.outputFiles[0]?.text;
+if (!hostDriversCode) throw new Error("official integrations host-drivers: esbuild produced empty bundle");
+await writeIfChanged(join(integrationOutDir, "host-drivers.cjs"), hostDriversCode);
+
 await pruneStaleEntries(outRoot, keep);
 process.stdout.write(`builtin plugins: ${keep.size} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);

@@ -12,7 +12,7 @@ import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { controlConnectorConnection } from "./connector-management-service.js";
 import { connectorDirectory } from "./connector-directory.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import { withConnectorProtocols } from "./connector-protocol-store.js";
 import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connector-setup-submission.js";
 import { activateConnectorConnection, type ConnectorActivation } from "./connector-activation.js";

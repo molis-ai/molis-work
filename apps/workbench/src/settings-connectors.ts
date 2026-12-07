@@ -47,18 +47,16 @@ const DISPLAY_GROUPS: ReadonlyArray<{ id: string; title: string; directory: read
   { id: "crm", title: "workbench.settings-connectors.customers-sales", directory: ["crm"] },
   { id: "search", title: "workbench.settings-connectors.web-search", directory: ["search"] },
 ];
-const MODEL_SERVICES: readonly string[] = ["model-api", "image-api"];
-
 function displayGroup(card: ConnectorSettingsCardView): string {
-  if (MODEL_SERVICES.includes(card.connector_id)) return "models";
+  if (card.connector_id === "model-api") return "models";
   return DISPLAY_GROUPS.find(group => group.directory.includes(card.group_id))?.id ?? "code";
 }
 
 export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"]): string {
   const mark = connectorMark(connectorId);
   if (!mark) {
-    const symbol = connectorId === "image-api" ? "image" : connectorId === "mcp-bearer" ? "network" : "sparkles";
-    if (["image-api", "mcp-bearer", "model-api"].includes(connectorId)) return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${designIcon(symbol)}</span>`;
+    const symbol = connectorId === "mcp-bearer" ? "network" : "sparkles";
+    if (["mcp-bearer", "model-api"].includes(connectorId)) return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${designIcon(symbol)}</span>`;
     return `<span class="settings-connector-mark settings-connector-mark--fallback" data-connector-mark="${escapeHtml(connectorId)}" aria-hidden="true">${escapeHtml(connectorId.slice(0, 2).toUpperCase())}</span>`;
   }
   return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true"><img src="data:image/svg+xml,${encodeURIComponent(mark)}" alt="" width="24" height="24"></span>`;
@@ -73,10 +71,8 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
-    const imagesPlugin = plugins.using("image_generation")?.id, sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION)?.id;
+    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION)?.id;
     if (card.connector_id === "model-api") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
-    else if (card.connector_id === "image-api" && imagesPlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-project-s-images-set-up-image"), label: uiText.text("workbench.settings-connectors.choose-project-open-images"), projectLabel: uiText.text("workbench.connectors-settings.open-images"), href: "/", plugin: imagesPlugin });
-    else if (card.connector_id === "typesafe") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-account-functions"), label: uiText.text("workbench.settings-connectors.see-functions"), href: "/settings/library" });
     else if (card.uses?.includes("source_pull") && sourcePlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.project-s-feed-add-source-choose-connected-api"), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-feed-add-source"), href: "/", plugin: sourcePlugin });
     else if (card.connector_id !== "mcp-bearer") instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
   }
@@ -105,7 +101,7 @@ function renderServiceBody(card: ConnectorSettingsCardView, connections: readonl
     ${source === undefined ? "" : `<p class="settings-connector-source"><small data-connector-source>${e(uiText.text("workbench.settings-connectors.package", { package: source }))}</small></p>`}
     <div class="settings-connector-feedback" data-connector-feedback tabindex="-1" hidden></div>
     ${connections.map(connection => renderConnectionAccount(connection, card, p, connections.filter(other => other !== connection && other.state === "connected" && other.enabled !== false && !other.project_id && other.auth_method === connection.auth_method))).join("")}
-    ${card.connector_id === "typesafe" && view.functions_settings ? renderFunctionsSettings({ ...view.functions_settings, embedded: true, primitives: { escape: e, text: readText } }) : ""}
+    ${card.connector_id === "model-api" && view.functions_settings ? renderFunctionsSettings({ ...view.functions_settings, embedded: true, primitives: { escape: e, text: readText } }) : ""}
     ${add}
     ${renderNextSteps(card, connections, plugins, p)}
     ${renderAdvanced(connections.map(connection => renderConnectionManage(connection, card, p)).join("") + renderConnectorWays(card, p), p)}

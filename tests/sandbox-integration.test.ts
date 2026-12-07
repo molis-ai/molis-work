@@ -41,10 +41,15 @@ test("RAC-899: a service's own origins are only exact public https origins, each
   assert.doesNotThrow(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com:8443"] })] })));
 });
 
-test("RAC-899: a plugin the Host builds never declares origins: the registry refuses it", async () => {
+test("RAC-899: shipped and installed integrations both declare origins in their Manifest and obey the same C-04 origin checks", async () => {
   const registry = new IntegrationRegistry();
   const plugin = definePollingIntegrationPlugin({ manifest: manifest({ entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }] }),
     createProvider: () => ({ type: "probe", health: async () => ({ ok: true, status: "connected", message: "" }), sync: async () => ({ ok: true, mode: "live", items: [], cursor: null }) }) });
-  await assert.rejects(registry.enable(plugin), refusedWith(/平台的请求表/u));
-  assert.equal(registry.connectionServices().some(item => item.service_id === "example-feed"), false);
+  await registry.enable(plugin);
+  assert.deepEqual(registry.requestService("example-feed")?.origins, ["https://api.example-feed.com"]);
+  assert.equal(registry.connectionServices().some(item => item.declaration.service_id === "example-feed"), true);
+  await registry.disable(PLUGIN_ID);
+  // Invalid origin is still refused by the registry via parsePluginManifest (C-04).
+  const badManifest = manifest({ connection_services: [service("example-feed", { origins: ["http://api.example-feed.com"] })] });
+  await assert.rejects(registry.enable({ ...plugin, manifest: badManifest }), refusedWith(/origins|来源/u));
 });

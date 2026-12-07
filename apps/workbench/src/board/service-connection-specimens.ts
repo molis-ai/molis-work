@@ -89,7 +89,7 @@ function progressSpecimen(readText: Say): string {
 }
 
 function cardsSpecimen(readText: Say): string {
-  const github = renderConnectorMark("github", escapeHtml), image = renderConnectorMark("image-api", escapeHtml), model = renderConnectorMark("model-api", escapeHtml);
+  const github = renderConnectorMark("github", escapeHtml), model = renderConnectorMark("model-api", escapeHtml), image = model;
   const connected = uiText.text("workbench.service-connection-specimens.name-connected-account", { name: "GitHub", account: "yijunw0212" });
   const ask = renderConnectionCard({ mark: github, state: "ask", title: uiText.text("workbench.service-connection-specimens.read-git-hub-notifications-connect-git-hub-first"), reason: uiText.text("workbench.service-connection-specimens.carries-once-connected"), connected, action: primary(uiText.text("workbench.service-connection-specimens.connect-name", { name: "GitHub" })) });
   const expired = renderConnectionCard({ mark: github, state: "ask", title: uiText.text("workbench.service-connection-specimens.git-hub-sign-expired-stopped-after-page-2"), reason: uiText.text("workbench.service-connection-specimens.after-signing-carries-page-3-not-start"), connected, action: primary(uiText.text("workbench.service-connection-specimens.sign-again-account", { account: "yijunw0212" })) });

@@ -213,7 +213,7 @@ export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
 export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
 export { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
-export { homeIntegrationRegistry } from "./builtin-integrations.js";
+export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";
 export type { IntegrationProviderFactory } from "./integration-providers.js";
 

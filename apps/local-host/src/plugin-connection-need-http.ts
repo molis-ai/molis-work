@@ -149,9 +149,9 @@ async function prepare(home: string, client: BoundActionClient, target: Resolved
  * by the first generation, as on the connections page.)
  */
 async function saveImageKey(home: string, target: Resolved & { kind: "image" }, key: string, assertCurrent: () => void, signal: AbortSignal): Promise<void> {
-  const token = key.trim(), checked = await checkCandidateKey(home, { serviceId: "image-api", token }, { signal });
+  const token = key.trim(), checked = await checkCandidateKey(home, { serviceId: "model-api", token }, { signal });
   signal.throwIfAborted(); assertCurrent();
-  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId: "image-api", displayName: `${readWorkbenchText("workbench.connection-service.image-api.title")} · ${new URL(target.origin).host}`, token, accountLabel: null } });
+  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId: "model-api", displayName: `${readWorkbenchText("workbench.connection-service.model-api.title")} · ${new URL(target.origin).host}`, token, accountLabel: null } });
   createPluginImageGenerationPort(home, target.namespace).bind(target.image, saved.connection_id);
   if (checked) rememberCandidateCheck(home, saved.connection_id, checked);
 }
@@ -161,7 +161,7 @@ async function saveImageKey(home: string, target: Resolved & { kind: "image" }, 
  * words, an image target's origin, and the account here with whether the person disabled it.
  */
 async function respond(home: string, client: BoundActionClient, target: Resolved, extra: Record<string, unknown> = {}) {
-  const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "image-api";
+  const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "model-api";
   const title = target.kind === "slot" ? (await listConnectorSettingsCards(home)).find(row => row.connector_id === service_id)?.title ?? service_id : readWorkbenchText("common.connection-need.image-model");
   const disabled = connection && withConnectorConnections(home, store => store.get(connection.connection_id)?.enabled === false, true);
   return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: target.slot.reason } : {}),

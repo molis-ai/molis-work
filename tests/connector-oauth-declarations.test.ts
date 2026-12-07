@@ -21,7 +21,7 @@ import {
   publicOAuthFetch,
   resolveOAuthSettings,
 } from "@molis-ai/molis-work-app-local-host";
-import { catalogOAuthMethod, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
+import { catalogIntegrationManifest, catalogOAuthMethod, catalogWhoami, githubIntegrationManifest, gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -37,6 +37,20 @@ const method = (extra: Partial<PluginOAuthMethodDeclaration> = {}): PluginOAuthM
   scopes: ["read"], identity: { url: "{service}/v1/me", account_id: [[], ["identity:/id"]], label: ["identity:/name"] }, ...extra,
 });
 
+function serviceProfile(serviceId: string) {
+  const source = serviceId === "github" ? githubIntegrationManifest.connection_services[0]
+    : serviceId === "gmail" ? gmailIntegrationManifest.connection_services[0]
+      : catalogIntegrationManifest(serviceId).connection_services?.[0];
+  if (!source) return {};
+  return {
+    ...(source.origins ? { origins: source.origins } : {}),
+    ...(source.account_origins ? { account_origins: source.account_origins } : {}),
+    ...(source.tenant ? { tenant: source.tenant } : {}),
+    ...(source.request_credential ? { request_credential: source.request_credential } : {}),
+    ...(source.refresh ? { refresh: source.refresh } : {}),
+  };
+}
+
 function manifest(serviceId: string, oauth: unknown): PluginManifest {
   return {
     plugin_uuid: "05a35333-0dde-4b4f-8e55-2bc3b8993816", version: "1.0.0", name: "oauth-fixture", kind: "integration",
@@ -44,6 +58,7 @@ function manifest(serviceId: string, oauth: unknown): PluginManifest {
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: serviceId, group_id: "work", summary: "fixture", auth_kind: "token",
+      ...serviceProfile(serviceId),
       auth: { methods: [oauth as PluginOAuthMethodDeclaration] }, capabilities: [{ label: "Feed", fulfillment: "live" }] }],
   } as PluginManifest;
 }
@@ -472,8 +487,10 @@ test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpret
   assert.ok(files.includes("connector-api-oauth.ts"));
   for (const name of files) {
     const text = read(name);
-    assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers/u, name);
-    if (name !== "connector-oauth-declarations.ts") assert.doesNotMatch(text, /CONNECTOR_ACCOUNT_ORIGINS/u, name);
+    assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers|CONNECTOR_ACCOUNT_ORIGINS|CONNECTOR_REQUEST_SERVICES/u, name);
+    if (name !== "connector-oauth-declarations.ts" && name !== "integration-registry.ts") {
+      assert.doesNotMatch(text, /\bdeclaredAccountOrigins\b/u, name);
+    }
   }
   for (const name of ["connector-api-oauth.ts", "connector-oauth-declarations.ts", "connector-oauth-send.ts"]) {
     assert.doesNotMatch(read(name), /catalogWhoami|["']@molis-ai\/molis-work-integration-|["']@molis-ai\/molis-work-plugin-(?!sdk["'/])/u, name);

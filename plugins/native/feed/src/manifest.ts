@@ -1,7 +1,7 @@
 import { FEED_PAGE_INPUTS } from "./page-input.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { FEED_ACCOUNT_SERVICES } from "./source-ports.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
 import { feedSync } from './replication.js';
 import { FEED_DATABASE } from "./database.js";
@@ -56,8 +56,8 @@ export const feedManifest: PluginManifest = {
     ],
     waiting: ["feed_item", "source_fault"],
   },
-  // The person binds an account to each account source: one slot per service the platform can pull for (its own list is the only one), the record being the source.
-  connections: { slots: Object.keys(CONNECTOR_REQUEST_SERVICES).map(service => ({ slot_id: service, service_id: service, reason: "读取你为这个来源选好的账号", binding: "per_record" as const })) },
+  // The person binds an account to each account source: one `per_record` slot per supported account source service.
+  connections: { slots: FEED_ACCOUNT_SERVICES.map(service => ({ slot_id: service, service_id: service, reason: "读取你为这个来源选好的账号", binding: "per_record" as const })) },
   action_scenes: [feedRuntimeCaptureScene],
   // The page's requests: each adapts one HTTP call to Feed's own actions (`createFeedRouteHandlers`), under /api/plugins/<plugin_id>/. The
   // project instance answers them; the page's HTML is the shell's (`/api/stage/feed`).

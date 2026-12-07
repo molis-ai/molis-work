@@ -1,14 +1,15 @@
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { PluginConnectionDescription, PluginConnectionMethod, PluginConnectionRequest, PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import type { ConnectorCallControl, ConnectorConnectionRecord, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceBinding, IntegrationSourceReadMethod } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { createSourceAccountClient, type PluginConnectionTarget, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createSourceAccountClient, type PluginConnectionTarget, type PluginConnectorPort, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { sourceAccountRequests, targetScope, type PluginConnectionsPortOptions } from "./connector-plugin-requests.js";
@@ -105,9 +106,21 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         // The account's scope is the registry's, read now for the instance this pull goes through; nothing of it comes from the integration.
         const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
         if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
-        const sending = sourceAccountRequests(home, { connection_id: account.connection_id, service_id: scope.service_id,
-          ...(scope.origins ? { origins: scope.origins } : {}), install_id: scope.install_id, granted: permission => scope.granted(permission) }, options.requests);
-        const control = { ...call, account: createSourceAccountClient(sending, call) };
+        const sending = sourceAccountRequests(home, {
+          connection_id: account.connection_id,
+          service_id: scope.service_id,
+          ...(scope.origins ? { origins: scope.origins } : {}),
+          ...(scope.requestService ? { requestService: scope.requestService } : {}),
+          ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
+          install_id: scope.install_id,
+          granted: permission => scope.granted(permission),
+        }, options.requests);
+        const allowPost = scope.readMethods?.includes("POST") === true;
+        const includeOrigin = Boolean(scope.requestService?.tenant);
+        const accountClient = allowPost || includeOrigin
+          ? createDeclaredSourceAccountClient(sending, call, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
+          : createSourceAccountClient(sending, call);
+        const control = { ...call, account: accountClient };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
         // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
         // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
@@ -222,4 +235,62 @@ function refusal(integration_id: string): ConnectorPullReceipt {
   const at = new Date().toISOString();
   return { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: integration_id, started_at: at, completed_at: at,
     result: { ok: false, mode: "live", failure: "needs_auth", message: "这个来源还没有选好可用的账号连接", action: "请在设置的“服务连接”里为这个来源选择账号" } };
+}
+
+const SOURCE_CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token"]);
+const SOURCE_TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
+const SOURCE_HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
+const SOURCE_HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
+
+/** Source account client for integrations whose Manifest declares `read_methods` (e.g. GraphQL/RPC `POST`) or `tenant` origin. */
+function createDeclaredSourceAccountClient(
+  port: SourceAccountPort,
+  call: ConnectorCallControl,
+  readMethods: readonly IntegrationSourceReadMethod[],
+  includeOrigin: boolean,
+): SourceAccountClient {
+  const allowed = new Set<string>(readMethods);
+  const current = () => { call.signal.throwIfAborted(); call.current(); call.signal.throwIfAborted(); };
+  const beforeEffect = async () => { current(); await call.beforeEffect(); current(); };
+  return Object.freeze({
+    async request(request: Omit<PluginConnectionRequest, "record_key" | "signal">): Promise<PluginConnectionResponse> {
+      current();
+      if (!request || typeof request !== "object") throw new ActionError("plugin.connections_request_invalid", "请求必须是对象");
+      const method = (request.method ?? "GET") as PluginConnectionMethod;
+      if (!allowed.has(method)) throw new ActionError("plugin.connections_read_only", `来源拉取只能发 ${[...allowed].join("、")} 请求`);
+      if (typeof request.url !== "string" || request.url.length > 8 * 1024) throw new ActionError("plugin.connections_request_invalid", "网址必须是 8 KB 以内的文字");
+      let url: URL;
+      try { url = new URL(request.url); } catch { throw new ActionError("plugin.connections_request_invalid", "网址无效"); }
+      if (url.protocol !== "https:" || url.username || url.password || url.hash) {
+        throw new ActionError("plugin.connections_request_invalid", "只能请求不带账号密码和片段的 https 网址");
+      }
+      const headers: Record<string, string> = {};
+      const entries = Object.entries(request.headers ?? {});
+      if (entries.length > 32) throw new ActionError("plugin.connections_request_invalid", "请求头至多 32 个");
+      for (const [name, value] of entries) {
+        const key = name.toLowerCase();
+        if (SOURCE_CREDENTIAL_HEADERS.has(key)) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
+        if (SOURCE_TRANSPORT_HEADERS.has(key) || !SOURCE_HEADER_NAME.test(key)) throw new ActionError("plugin.connections_request_invalid", `不能设置请求头 ${name}`);
+        if (typeof value !== "string" || value.length > 8 * 1024 || SOURCE_HEADER_VALUE_INVALID.test(value)) {
+          throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 的值无效`);
+        }
+        headers[key] = value;
+      }
+      if (request.body !== undefined) {
+        if (method === "GET" || method === "HEAD") throw new ActionError("plugin.connections_request_invalid", `${method} 请求不能带内容`);
+        if (typeof request.body !== "string") throw new ActionError("plugin.connections_request_invalid", "请求内容必须是文字");
+      }
+      await beforeEffect();
+      const response = await port.request({ url, method, headers, ...(request.body === undefined ? {} : { body: request.body }), signal: call.signal, beforeEffect, current });
+      await beforeEffect();
+      return response;
+    },
+    async describe(): Promise<PluginConnectionDescription> {
+      current();
+      const { bound, display_name, state, origin } = port.describe();
+      return bound
+        ? { bound, ...(display_name === undefined ? {} : { display_name }), ...(state === undefined ? {} : { state }), ...(includeOrigin && origin ? { origin } : {}) }
+        : { bound };
+    },
+  });
 }

@@ -19,6 +19,7 @@ import { catalogAccountPresentation } from "./provider.js";
 import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { providerLocale } from "./provider-locale.js";
+import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
 
 /** The version of the two types every catalog connector provides. */
 const CONNECTOR_DRIVER_VERSION = 1;
@@ -62,6 +63,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const feed = spec.source_available !== false;
   const oauth = catalogOAuthMethod(connectorId);
   const mcp = catalogMcpMethod(connectorId);
+  const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   return {
     service_id: connectorId,
     title: connectorId === "wechat" || connectorId === "feishu" ? { key: connectorId + ".connection.title" } : spec.title,
@@ -78,6 +80,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     ],
     outbound_note: { key: "common.connector.account-available-actions" },
     setup_links: spec.setup_links,
+    ...(profile ?? {}),
     ...(spec.categories?.length ? { categories: spec.categories } : {}),
     ...(spec.project_hints ? { project_hints: spec.project_hints } : {}),
     ...(CONNECTION_CARDS[connectorId] ? { card: CONNECTION_CARDS[connectorId] } : {}),
@@ -87,7 +90,10 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
 /** What the connector does with its service: pull a Feed source if it has one, and import the documents it can read. */
 function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[] {
   const integrations: PluginIntegrationDeclaration[] = [];
-  if (getCatalogSpec(connectorId).source_available !== false) integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId });
+  if (getCatalogSpec(connectorId).source_available !== false) {
+    const readMethods = CATALOG_SOURCE_READ_METHODS[connectorId];
+    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(readMethods ? { read_methods: readMethods } : {}) });
+  }
   if (getCatalogSpec(connectorId).web_search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId });
   for (const [source, { service, methods, title }] of Object.entries(DOCUMENT_SOURCES)) {
     if (service === connectorId) integrations.push({ integration_id: source === connectorId ? `${source}-documents` : source, kind: "document_import",
@@ -117,6 +123,10 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
         reason_text: { key: `${connectorId}.permission.secret.reason` },
       },
+      ...(spec.source_available !== false ? [{
+        permission: "connections:use",
+        reason: `通过本人选好的 ${spec.title} 账号读取来源动态`,
+      }] : []),
     ],
     capabilities: {
       provides: [`connector.driver.${connectorId}.v${CONNECTOR_DRIVER_VERSION}`, `signal.adapter.${connectorId}.v${SIGNAL_ADAPTER_VERSION}`],

@@ -1,6 +1,12 @@
 import { isRecord } from "./json-value.js";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { INTEGRATION_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import {
+  connectorRequestServiceFrom,
+  INTEGRATION_KINDS,
+  type ConnectorRequestCredential,
+  type ConnectorRequestService,
+  type ConnectorRequestTenant,
+} from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthMethodProblems } from "./oauth-declarations.js";
 import { tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner } from "./ui/text-owner.js";
@@ -16,11 +22,19 @@ const GROUPS = new Set(["mail", "files", "chat", "code", "work", "design", "crm"
 const AUTH_KINDS = new Set(["oauth", "feishu", "token", "none"]);
 const METHOD_KINDS = new Set(["oauth", "cli", "token", "mcp"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);
-const SERVICE_FIELDS = new Set(["service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities", "outbound_note", "setup_links", "origins", "categories", "project_hints", "card"]);
+const SERVICE_FIELDS = new Set([
+  "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
+  "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
+  "categories", "project_hints", "card",
+]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods"]);
+const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
+const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
+const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
+const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 
 export function integrationDeclarationProblems(manifest: { kind?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
@@ -71,12 +85,21 @@ function serviceProblems(value: unknown, seen: Set<string>, word: WordCheck): st
   if (!word(value.summary)) problems.push(`连接服务 ${id} 的 summary 要写原文、通用键或本插件的无参键`);
   if (typeof value.group_id !== "string" || !GROUPS.has(value.group_id)) problems.push(`连接服务 ${id} 的 group_id 不是目录里的分组`);
   if (typeof value.auth_kind !== "string" || !AUTH_KINDS.has(value.auth_kind)) problems.push(`连接服务 ${id} 的 auth_kind 不合法`);
-  problems.push(...methodProblems(id, value.auth, word));
+  if (value.origins !== undefined) problems.push(...originProblems(id, value.origins, "origins"));
+  if (value.account_origins !== undefined) problems.push(...originProblems(id, value.account_origins, "account_origins"));
+  if (value.tenant !== undefined) problems.push(...tenantProblems(id, value.tenant, value.origins));
+  if (value.request_credential !== undefined) problems.push(...requestCredentialProblems(id, value.request_credential));
+  if (value.refresh !== undefined && value.refresh !== "host" && value.refresh !== "none") {
+    problems.push(`连接服务 ${id} 的 refresh 只能是 host 或 none`);
+  }
+  const declaredService = validDeclaredRequestService(value);
+  const declaredAccount = Array.isArray(value.account_origins) && value.account_origins.every((entry): entry is string => typeof entry === "string")
+    ? value.account_origins : [];
+  problems.push(...methodProblems(id, value.auth, word, { service: declaredService, account: declaredAccount }));
   if (value.auth_help !== undefined && !word(value.auth_help)) problems.push(`连接服务 ${id} 的 auth_help 必须是非空文字`);
   problems.push(...capabilityProblems(id, value.capabilities, word));
   if (value.outbound_note !== undefined && !word(value.outbound_note)) problems.push(`连接服务 ${id} 的 outbound_note 必须是非空文字`);
   if (value.setup_links !== undefined) problems.push(...linkProblems(id, value.setup_links, word));
-  if (value.origins !== undefined) problems.push(...originProblems(id, value.origins));
   if (value.categories !== undefined) problems.push(...categoryProblems(id, value.categories));
   if (value.project_hints !== undefined) problems.push(...projectHintProblems(id, value.project_hints));
   if (value.card !== undefined) problems.push(...cardProblems(id, value.card, value.auth, word));
@@ -146,11 +169,11 @@ const LOCAL_SUFFIX = /\.(?:localhost|local|internal|home\.arpa)$/u;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 
 /**
- * A service's own origins (S-95): each exactly `https://host[:port]`, written as the URL parser writes it back, with a public-looking
- * name: no address literal, no loopback, no single-label or local name. The Host still refuses a private address after it resolves one.
+ * A service's own origins (C-04, S-69, S-95): each exactly `https://host[:port]`, written as the URL parser writes it back, with a
+ * public-looking name: no address literal, no loopback, no single-label or local name. The Host still refuses a private address after DNS resolution.
  */
-function originProblems(id: string, value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0) return [`连接服务 ${id} 的 origins 至少要有一个来源`];
+function originProblems(id: string, value: unknown, field = "origins"): string[] {
+  if (!Array.isArray(value) || value.length === 0) return [`连接服务 ${id} 的 ${field} 至少要有一个来源`];
   const problems: string[] = [];
   for (const origin of value) {
     let url: URL | undefined;
@@ -159,11 +182,78 @@ function originProblems(id: string, value: unknown): string[] {
     if (!url || url.protocol !== "https:" || url.origin !== origin) problems.push(`连接服务 ${id} 的来源 ${String(origin)} 必须正好是 https://主机[:端口]`);
     else if (IP_LITERAL.test(host) || isLoopbackHostname(host) || !HOST_NAME.test(host) || LOCAL_SUFFIX.test(host)) problems.push(`连接服务 ${id} 的来源 ${origin} 必须是公开的域名，不能是地址、本机或局域网名字`);
   }
-  if (new Set(value).size !== value.length) problems.push(`连接服务 ${id} 的 origins 有重复`);
+  if (new Set(value).size !== value.length) problems.push(`连接服务 ${id} 的 ${field} 有重复`);
   return problems;
 }
 
-function methodProblems(id: string, auth: unknown, word: WordCheck): string[] {
+function tenantProblems(id: string, value: unknown, origins: unknown): string[] {
+  if (!isRecord(value)) return [`连接服务 ${id} 的 tenant 必须是对象`];
+  const problems: string[] = [];
+  const unknown = Object.keys(value).filter(key => key !== "domain" && key !== "site_keys" && key !== "gateway");
+  if (unknown.length > 0) problems.push(`连接服务 ${id} 的 tenant 不认这些字段：${unknown.join("、")}`);
+  if (typeof value.domain !== "string" || IP_LITERAL.test(value.domain) || isLoopbackHostname(value.domain)
+    || !HOST_NAME.test(value.domain) || LOCAL_SUFFIX.test(value.domain)) {
+    problems.push(`连接服务 ${id} 的 tenant.domain 必须是公开的域名`);
+  }
+  if (!Array.isArray(value.site_keys) || value.site_keys.length === 0 || !value.site_keys.every(text)) {
+    problems.push(`连接服务 ${id} 的 tenant.site_keys 必须是非空文字数组`);
+  }
+  if (Array.isArray(origins) && origins.length > 0) {
+    problems.push(`连接服务 ${id} 的 tenant 服务不能同时声明固定 origins`);
+  }
+  if (value.gateway !== undefined) {
+    const gateway = value.gateway;
+    if (!isRecord(gateway) || Object.keys(gateway).some(key => key !== "origin" && key !== "path")) {
+      problems.push(`连接服务 ${id} 的 tenant.gateway 只能包含 origin 和 path`);
+    } else {
+      problems.push(...originProblems(id, [gateway.origin], "tenant.gateway.origin"));
+      if (typeof gateway.path !== "string" || !gateway.path.startsWith("/") || !gateway.path.includes("{service}") || !gateway.path.includes("{cloud_id}")) {
+        problems.push(`连接服务 ${id} 的 tenant.gateway.path 必须以 / 开头并包含 {service} 与 {cloud_id}`);
+      }
+    }
+  }
+  return problems;
+}
+
+function isValidCredentialScheme(value: unknown): value is ConnectorRequestCredential {
+  if (typeof value === "string") return CREDENTIAL_SCHEMES.has(value);
+  if (isRecord(value) && Object.keys(value).length === 1 && typeof value.header === "string") {
+    return HEADER_TOKEN.test(value.header) && !FORBIDDEN_CREDENTIAL_HEADERS.has(value.header);
+  }
+  return false;
+}
+
+function requestCredentialProblems(id: string, value: unknown): string[] {
+  if (!isRecord(value) || Object.keys(value).length === 0) return [`连接服务 ${id} 的 request_credential 必须是至少一项的对象`];
+  const problems: string[] = [];
+  for (const [key, scheme] of Object.entries(value)) {
+    if (key !== "token" && key !== "oauth") {
+      problems.push(`连接服务 ${id} 的 request_credential 不认字段 ${key}`);
+      continue;
+    }
+    if (!isValidCredentialScheme(scheme)) {
+      problems.push(`连接服务 ${id} 的 request_credential.${key} 不合法`);
+    }
+  }
+  return problems;
+}
+
+function validDeclaredRequestService(value: Record<string, unknown>): ConnectorRequestService | undefined {
+  const origins = Array.isArray(value.origins) && value.origins.every((entry): entry is string => typeof entry === "string") ? value.origins : undefined;
+  const tenant = isRecord(value.tenant) && typeof value.tenant.domain === "string" && Array.isArray(value.tenant.site_keys)
+    ? value.tenant as unknown as ConnectorRequestTenant : undefined;
+  const request_credential = isRecord(value.request_credential)
+    ? value.request_credential as { readonly token?: ConnectorRequestCredential; readonly oauth?: ConnectorRequestCredential } : undefined;
+  const refresh = value.refresh === "host" || value.refresh === "none" ? value.refresh : undefined;
+  return connectorRequestServiceFrom({ origins, tenant, request_credential, refresh });
+}
+
+function methodProblems(
+  id: string,
+  auth: unknown,
+  word: WordCheck,
+  declared?: { readonly service?: ConnectorRequestService; readonly account?: readonly string[] },
+): string[] {
   if (!isRecord(auth) || Object.keys(auth).some(field => field !== "methods") || !Array.isArray(auth.methods)) {
     return [`连接服务 ${id} 的 auth 必须是 { methods: [...] }`];
   }
@@ -178,7 +268,7 @@ function methodProblems(id: string, auth: unknown, word: WordCheck): string[] {
     const slot = method.kind === "oauth" ? `oauth:${method.grant === "device" ? "device" : "authorization_code"}` : method.kind;
     if (kinds.has(slot)) { problems.push(`连接服务 ${id} 的接入方式重复：${slot === "oauth:device" ? "oauth（device）" : method.kind}`); continue; }
     kinds.add(slot);
-    if (method.kind === "oauth") { problems.push(...oauthMethodProblems(id, method, word)); continue; }
+    if (method.kind === "oauth") { problems.push(...oauthMethodProblems(id, method, word, declared)); continue; }
     if (method.kind === "mcp" && Object.keys(method).length > 1) { problems.push(...mcpMethodProblems(id, method)); continue; }
     if (method.kind !== "token") {
       if (Object.keys(method).length !== 1) problems.push(`连接服务 ${id} 的 ${method.kind} 接入方式现在只写 kind，数据仍在平台的表里`);
@@ -257,6 +347,14 @@ function integrationProblems(value: unknown, serviceIds: ReadonlySet<string>, se
     if (documentSource !== undefined) problems.push(`集成 ${id} 只有文档导入才写 document_source`);
     if (value.connection_methods !== undefined) problems.push(`集成 ${id} 只有文档导入才写 connection_methods`);
     if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
+  }
+  if (value.read_methods !== undefined) {
+    if (value.kind !== "source") problems.push(`集成 ${id} 只有来源（source）才写 read_methods`);
+    else if (!Array.isArray(value.read_methods) || value.read_methods.length === 0
+      || value.read_methods.some(method => typeof method !== "string" || !SOURCE_READ_METHODS.has(method))
+      || new Set(value.read_methods).size !== value.read_methods.length) {
+      problems.push(`来源集成 ${id} 的 read_methods 只能是不重复的 GET、HEAD、POST`);
+    }
   }
   return problems;
 }

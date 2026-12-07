@@ -3,7 +3,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
 import { bundledPackagesDirectory, releasePackageIds, releasePackages } from "./bundled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-import { builtinIntegrationDefinitions } from "./builtin-integrations.js";
+import { shippedIntegrationManifests } from "./integration-registry.js";
 import { systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 
 /**
@@ -16,7 +16,7 @@ export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
   ...PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
   ...HOST_SURFACE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
   ...PLATFORM_SURFACES.map(surface => surface.provider_id),
-  ...builtinIntegrationDefinitions().map(definition => definition.manifest.plugin_uuid),
+  ...shippedIntegrationManifests().map(manifest => manifest.plugin_uuid),
   ...systemSkillPacks().map(pack => pack.manifest.plugin_uuid),
 ]);
 

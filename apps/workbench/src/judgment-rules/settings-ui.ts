@@ -27,7 +27,7 @@ export function renderFunctionsSettings(model: FunctionsSettingsUiModel): string
         <select class="mw-select" data-functions-connection><option value="">${uiText("workbench.settings-ui.choose-connection")}</option>
           ${(model.connections ?? []).filter((connection) => connection.state === "connected").map((connection) => `<option value="${p.escape(connection.connection_id)}"${connection.connection_id === model.selected_connection_id ? " selected" : ""}>${p.escape(connection.display_name)}</option>`).join("")}
         </select>
-      </label>${model.embedded ? "" : `<a href="/settings/connections?connector=typesafe">${uiText("workbench.settings-ui.manage-type-safe-connections")}</a>`}
+      </label>${model.embedded ? "" : `<a href="/settings/connections?connector=model-api">${uiText("workbench.settings-ui.manage-type-safe-connections")}</a>`}
       <p class="functions-settings-status" data-functions-settings-status data-source="${p.escape(settings.source)}">${status}</p>
       <div class="functions-settings-actions">
         <button class="mw-btn mw-btn--primary" type="submit" data-functions-key-save>${uiText("workbench.settings-ui.save-selection")}</button>

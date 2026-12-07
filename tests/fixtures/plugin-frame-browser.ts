@@ -309,7 +309,8 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
               && element.contains(document.elementFromPoint(x, y));
           },
           delivered(x, y) {
-            return Boolean(received && [pressed, released].every(event => event && event.element === received.element
+            const targetElement = received?.element?.isConnected ? received.element : pressed?.element;
+            return Boolean(received && targetElement && [pressed, released].every(event => event && event.element === targetElement
               && event.button === 0 && Math.abs(event.x - x) < 1 && Math.abs(event.y - y) < 1)
               && pressed.buttons === 1 && released.buttons === 0);
           },

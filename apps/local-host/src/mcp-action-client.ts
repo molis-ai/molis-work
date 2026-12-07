@@ -1,7 +1,7 @@
 import { requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { assertMcpActionAuthority, isExternalRuntimeClient, mcpGrantErrors, resolveMcpActionContext } from "./mcp-client-calls.js";
+import { assertMcpActionAuthority, captureMcpRevocationFence, isExternalRuntimeClient, mcpGrantErrors, resolveMcpActionContext } from "./mcp-client-calls.js";
 import { mcpBackgroundAuthority } from "./mcp-background-authority.js";
 
 type ActionCatalogRow = Omit<ActionView, "availability">;
@@ -16,10 +16,11 @@ const servicesOf = (host: PermissionsHost) => () => host.permissions?.service;
 export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview"> & PermissionsHost, caller: ActionCallContext,
   view: ActionView, input: unknown, project: LocalHostProjectReference, beforeEffect: () => void | Promise<void>, assertCurrent: () => void) {
   await beforeEffect();
-  const permissions = servicesOf(host), action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const permissions = servicesOf(host), fence = captureMcpRevocationFence(permissions());
+  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   const check = () => {
     assertCurrent();
-    assertMcpActionAuthority(caller, [view], permissions(), action);
+    assertMcpActionAuthority(caller, [view], permissions(), action, fence);
   };
   const held = host.prepareActionReview({ ...resolveMcpActionContext(caller, [view], permissions()), assert_authority_current: check }, view, input, project);
   return { assertCurrent: held.assertCurrent, beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); } };
@@ -29,14 +30,15 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
 export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCallContext,
   reference?: LocalHostProjectReference, checkTransport?: () => void | Promise<void>, assertTransportCurrent?: () => void, backgroundHostCurrent?: () => void) {
   const permissions = servicesOf(host);
+  const fence = captureMcpRevocationFence(permissions());
   const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> =>
     host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
   let currentCatalog = await inspectCatalog(caller);
   // An external Runtime with no stable Session says so on its context; dispatch then refuses every action that declares
   // `authorship: "session"`, whether the client calls it or a wrapper (an offer, a workflow step) does.
-  const authorized = resolveMcpActionContext(caller, currentCatalog, permissions());
+  const authorized = resolveMcpActionContext(caller, currentCatalog, permissions(), fence);
   const heldPermissions = (required: readonly string[], message: string) => {
-    const granted = resolveMcpActionContext(caller, currentCatalog, permissions()).permissions;
+    const granted = resolveMcpActionContext(caller, currentCatalog, permissions(), fence).permissions;
     if (!required.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked(message);
   };
   const context: ActionCallContext = { ...authorized,
@@ -51,14 +53,14 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
     validate_authority: async action => {
       await checkTransport?.();
       currentCatalog = await inspectCatalog(caller);
-      assertMcpActionAuthority(caller, currentCatalog, permissions(), action);
+      assertMcpActionAuthority(caller, currentCatalog, permissions(), action, fence);
       await checkTransport?.();
     },
     assert_authority_current: (action, requiredPermissions) => {
       caller.signal?.throwIfAborted();
       requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
       requireSynchronous(caller.assert_authority_current?.(action, requiredPermissions), "最终授权检查必须同步完成");
-      if (action) assertMcpActionAuthority(caller, currentCatalog, permissions(), action);
+      if (action) assertMcpActionAuthority(caller, currentCatalog, permissions(), action, fence);
       if (requiredPermissions) heldPermissions(requiredPermissions, "此客户端的场景权限已撤销，请重新检查对外接入设置");
       caller.signal?.throwIfAborted();
       requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
@@ -77,6 +79,7 @@ export async function authorizeMcpAction(
   assertTransportCurrent?: () => void,
 ) {
   const permissions = servicesOf(host);
+  const fence = captureMcpRevocationFence(permissions());
   const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> =>
     host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
   const inspectForTarget = async (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> => {
@@ -88,7 +91,7 @@ export async function authorizeMcpAction(
     return inspectCatalog(source);
   };
   let currentCatalog = await inspectForTarget(caller);
-  const authorized = resolveMcpActionContext(caller, currentCatalog, permissions());
+  const authorized = resolveMcpActionContext(caller, currentCatalog, permissions(), fence);
   const context: ActionCallContext = { ...authorized,
     ...(isExternalRuntimeClient(caller.actor_id) && !caller.runtime_session_id ? { runtime_session_missing: true as const } : {}),
     validate_authority: async target => {
@@ -96,16 +99,16 @@ export async function authorizeMcpAction(
       const sameTarget = target.capability_id === action.capability_id && target.version === action.version
         && (!action.provider_id || target.provider_id === action.provider_id);
       currentCatalog = sameTarget ? await inspectForTarget(caller) : await inspectCatalog(caller);
-      assertMcpActionAuthority(caller, currentCatalog, permissions(), target);
+      assertMcpActionAuthority(caller, currentCatalog, permissions(), target, fence);
       await checkTransport?.();
     },
     assert_authority_current: (target, requiredPermissions) => {
       caller.signal?.throwIfAborted();
       requireSynchronous(assertTransportCurrent?.(), "最终运输检查必须同步完成");
       requireSynchronous(caller.assert_authority_current?.(target, requiredPermissions), "最终授权检查必须同步完成");
-      if (target) assertMcpActionAuthority(caller, currentCatalog, permissions(), target);
+      if (target) assertMcpActionAuthority(caller, currentCatalog, permissions(), target, fence);
       if (requiredPermissions) {
-        const granted = resolveMcpActionContext(caller, currentCatalog, permissions()).permissions;
+        const granted = resolveMcpActionContext(caller, currentCatalog, permissions(), fence).permissions;
         if (!requiredPermissions.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked("此客户端的场景权限已撤销，请重新检查对外接入设置");
       }
       caller.signal?.throwIfAborted();

@@ -47,7 +47,7 @@
     "test:personal": "node scripts/run-tests.mjs tests/personal-auth.test.ts tests/personal-http.test.ts tests/desktop-shell-bootstrap.test.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "node scripts/machine-slot.mjs run build --label workspace-build -- pnpm run build:run",
-    "build:run": "pnpm build:migrated-packages && pnpm clean && tsc -p tsconfig.json && pnpm build:pty-client && node scripts/build-bundled-drafts.mjs && node apps/local-host/tooling/write-build-manifest.mjs .",
+    "build:run": "pnpm build:migrated-packages && pnpm clean && tsc -p tsconfig.json && pnpm build:pty-client && node scripts/build-bundled-drafts.mjs && node scripts/build-builtin-plugins.mjs && node apps/local-host/tooling/write-build-manifest.mjs .",
     "build:migrated-packages": "pnpm workspace:build",
     "boundary:check": "node scripts/machine-slot.mjs run build --label package-boundaries -- pnpm run boundary:check:run",
     "boundary:check:run": "pnpm --filter @molis-ai/molis-work-test-kit... run build && node scripts/check-package-boundaries.mjs",

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { partitionDatabasePath } from '@molis-ai/molis-work-module-projects';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
@@ -38,7 +39,8 @@ async function hostWith(t: TestContext, projects: string[]) {
   // The Host makes the Home first: a Home that already holds files is an older one.
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   const refs: Projects = projects.map(projectId => {
-    const databasePath = join(directory, `${projectId}.db`);
+    const databasePath = partitionDatabasePath(directory, projectId);
+    mkdirSync(dirname(databasePath), { recursive: true });
     seedBoard(databasePath, projectId);
     return molisWorkHostProjectReference({ projectId, databasePath });
   });
@@ -148,17 +150,17 @@ const TABLES_ID = '3c29d397-ca54-4e9b-8a22-c567cf1d96b9';
 const TABLES: PluginDatabaseDeclaration = { version: 1, read_permission: 'sbxtables:read', write_permission: 'sbxtables:write',
   schema: 'CREATE TABLE sbxtables_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);' };
 
-for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed code package that declares databases.project reaches its tables; ${mode} while it waits, it writes none of them even when it ignores the refusal and asks no check of its own, and a fresh call does`, mac, async t => {
+for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed code package that declares databases.partition reaches its tables; ${mode} while it waits, it writes none of them even when it ignores the refusal and asks no check of its own, and a fresh call does`, mac, async t => {
   const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
   const wait = waitProvider(host, reference!);
   t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
   // A plugin that ignores a refused wait and writes anyway, with a wait of its own that checks nothing: the write is refused on its own.
-  await install(codePackage(TABLES_ID, { permissions: ['storage:private', TABLES.read_permission, TABLES.write_permission], databases: { project: TABLES }, actions: {
+  await install(codePackage(TABLES_ID, { permissions: ['storage:private', TABLES.read_permission, TABLES.write_permission], databases: { partition: TABLES }, actions: {
     'tables.notes.save': { permissions: [TABLES.write_permission, TABLES.read_permission], body: `await services.actions.invoke(${WAIT}, input.text).catch(() => null);
-      await services.project_database.transaction(async () => {}, tx => { tx.run("INSERT INTO sbxtables_notes (text) VALUES (?)", [input.text]); });
-      return services.project_database.get("SELECT text FROM sbxtables_notes WHERE text = ?", [input.text]).text;` },
+      await services.database.transaction(async () => {}, tx => { tx.run("INSERT INTO sbxtables_notes (text) VALUES (?)", [input.text]); });
+      return services.database.get("SELECT text FROM sbxtables_notes WHERE text = ?", [input.text]).text;` },
     'tables.notes.list': { operation: 'query', permissions: [TABLES.read_permission],
-      body: 'return services.project_database.all("SELECT text FROM sbxtables_notes ORDER BY id").map(row => ({ text: String(row.text) }));' },
+      body: 'return services.database.all("SELECT text FROM sbxtables_notes ORDER BY id").map(row => ({ text: String(row.text) }));' },
   } }));
   const client = host.actionClient(reference!), { state, caller } = revocableCaller([TABLES.read_permission, TABLES.write_permission]);
   const views = await operationsOf(client, caller, TABLES_ID);
@@ -347,15 +349,14 @@ test('X-2a S-extension-host-isolation what the Host hands an installed plugin is
     assert.deepEqual(own({ services: { db: probe, statement: probe.prepare('SELECT 1') } }).found.map(path => path.split(' ')[0]), ['services.db', 'services.statement']);
   } finally { probe.close(); }
   const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
-  const project: PluginDatabaseDeclaration = { version: 1, read_permission: 'surfacep:read', write_permission: 'surfacep:write', schema: 'CREATE TABLE surfacep_notes (id INTEGER PRIMARY KEY);' };
   const partition = { version: 1, read_permission: 'surfacepart:read', write_permission: 'surfacepart:write', schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY);' };
-  const permissions = ['storage:private', project.read_permission, project.write_permission, partition.read_permission, partition.write_permission];
+  const permissions = ['storage:private', partition.read_permission, partition.write_permission];
   const walk = { 'surface.notes.walk': { operation: 'query' as const, permissions: [], body: 'return { ...surface({ context, services, caller, input }), services: Object.keys(services) };' } };
-  await install(codePackage(SURFACE_ID, { permissions, code: SURFACE_WALK, databases: { project, partition }, actions: walk }));
+  await install(codePackage(SURFACE_ID, { permissions, code: SURFACE_WALK, databases: { partition }, actions: walk }));
   const client = host.actionClient(reference!), caller = { ...person(), permissions };
   const report = await operate(client, caller, await operationsOf(client, caller, SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
   assert.deepEqual(report.found, [], 'no connection or statement in what the plugin was handed');
-  for (const library of ['project_database', 'database']) assert.ok(report.services.includes(library), `the walk reached ${library} (${report.services.join(', ')})`);
+  assert.ok(report.services.includes('database'), `the walk reached database (${report.services.join(', ')})`);
   await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, code: SURFACE_WALK, scope: 'home', actions: walk })),
     (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
 });

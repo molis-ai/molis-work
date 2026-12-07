@@ -1,5 +1,4 @@
 import { objectSchema as closed } from "./object-schema.js";
-import type { PluginDatabaseTransaction } from "./plugin-database.js";
 
 export interface PluginNotificationInput {
   /** Stable within this installation. Repeating it refers to the same delivered item. */
@@ -15,19 +14,15 @@ export interface PluginNotificationReceipt {
   /** The notification as the platform keeps it: stable for the same sender installation, generation and `key`. */
   readonly notification_id: string;
   readonly created: boolean;
-  /** Await after commit, within the originating concurrent action or retained job: it hands the notification to the project's receiver, if there is one now. */
-  settle(): Promise<void>;
 }
 
 /**
  * Notifications queued for the project's receiver (`notifications.receive`, D6-2).
- * - `send`: for partition-DB plugins (113-4) — the plugin records pending notification intent in its own WAL DB first, commits, then calls
- *   `send(input)` post-commit; the platform re-checks authority (`C-09`), enqueues into the project notification queue, and flushes.
- * - `deliver`: legacy same-transaction helper for shared project-database plugins (retired with `databases.project`).
+ * Partition-DB plugins record pending notification intent in their own WAL DB first, commit, then call `send(input)` post-commit;
+ * the platform re-checks authority (`C-09`), enqueues into the project notification queue, and flushes.
  */
 export interface PluginNotificationClient {
-  deliver(transaction: PluginDatabaseTransaction, input: PluginNotificationInput): PluginNotificationReceipt;
-  send(input: PluginNotificationInput): Promise<Omit<PluginNotificationReceipt, "settle">>;
+  send(input: PluginNotificationInput): Promise<PluginNotificationReceipt>;
 }
 
 /**

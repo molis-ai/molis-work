@@ -53,7 +53,7 @@ function collectionTables(collection: PluginSyncCollection): string[] {
 }
 
 function defaultScope(manifest: Pick<PluginManifest, "databases" | "runtime">): "home" | "project" {
-  return !manifest.databases?.project && (manifest.databases?.home !== undefined || manifest.runtime?.scope === "home")
+  return manifest.databases?.partition === undefined && (manifest.databases?.home !== undefined || manifest.runtime?.scope === "home")
     ? "home"
     : "project";
 }
@@ -62,10 +62,11 @@ function fallbackDataSections(
   manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "owner_files" | "runtime">,
   files: readonly string[],
 ): PluginDataSectionDeclaration[] {
-  // A partition's own library is that project's data, exported with the project like its main library's.
+  // A partition's own library is that project's data, exported with the project.
   const partition = manifest.databases?.partition;
+  const home = manifest.databases?.home;
   // A section is named by where its library is, so a plugin's sections never take their names from the plugin (its UUID is `plugin_id`).
-  const scopes = [...(["project", "home"] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, scope, manifest.databases[scope]!] as const] : []),
+  const scopes = [...home ? [["home", "home", home] as const] : [],
     ...partition ? [["partition", "project", partition] as const] : []];
   if (scopes.length > 0) {
     return scopes.map(([section, scope, db]) => ({ plugin_id: manifest.plugin_uuid, section_id: section, title: manifest.name, scope, schema_version: db.version, tables: [], files }));

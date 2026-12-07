@@ -1,8 +1,12 @@
+import { dirname } from "node:path";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { definitionOrigin, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { pluginHomeFor } from "./home-side.js";
+import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-executor.js";
 import { developmentDeclarationOwners } from "./declaration-owners.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
@@ -69,7 +73,14 @@ function refuseBrokenLocaleFiles(words: PluginLocaleReader, locale: string): voi
 
 async function developPlugin(input: PluginDevelopmentInput, options: Parameters<typeof runPluginDevelopment>[1], definition: Awaited<ReturnType<typeof loadDevelopmentPlugin>>,
   words: PluginLocaleReader | null, locale: string | null): Promise<PluginDevelopmentResult> {
-  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
+  const needsPartition = definition.manifest.databases?.partition !== undefined && !options.partitionScope;
+  const fallbackHome = needsPartition && !options.home && options.projectLibrary?.path ? dirname(options.projectLibrary.path) : undefined;
+  if (fallbackHome) ensureStorageSpace(fallbackHome);
+  const home = options.home ?? (fallbackHome ? pluginHomeFor(fallbackHome) : undefined);
+  const partitionScope = options.partitionScope ?? (needsPartition && home
+    ? partitionPluginScope(home.directory, options.project_id, definition.manifest.plugin_uuid, installIdentity(definition.manifest))
+    : undefined);
+  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
   const installed = runtime.install({ definition, deployment: "local", ...(input.grants === undefined ? {} : { grants: input.grants }), retain_private_data: true });
   const id = installed.install.install_id;
   const inEffect = () => { const state = runtime.get(id)?.state; return state === "installed" || state === "running"; };

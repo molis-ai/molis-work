@@ -11,7 +11,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
@@ -236,12 +236,11 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
 // WLN-27: a plugin's transaction that changes no row is no change (Schedule reconciles every five seconds; each word was one
 // more read of every open page). A transaction that writes a row is one.
 test("WLN-27 a plugin library transaction says changed only when it changed a row", async t => {
-  const root = await mkdtemp(join(tmpdir(), "wln27-library-")), dbPath = join(root, "project.db");
+  const root = await mkdtemp(join(tmpdir(), "wln27-library-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  seedDemoBoard(dbPath);
-  const store = new LocalProjectDatabase(dbPath);
-  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
-  t.after(async () => { await library.close(); store.close(); });
+  const scope = partitionPluginScope(root, DEMO_PROJECT_ID, scheduleManifest.plugin_uuid, "wln27");
+  const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
+  t.after(() => { library.close(); });
   let heard = 0;
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);

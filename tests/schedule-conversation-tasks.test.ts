@@ -4,7 +4,7 @@ import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 
 import {
   SCHEDULE_ACTIONS,
@@ -145,8 +145,9 @@ test("a concurrent calendar tick does not replace the lease of a running one-sho
   const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   const schedule = installation.scheduler(db, { now: () => clock.now });
+  let runs = 0;
   installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
-    async run() { entered.resolve(); await gate.promise; return { text: "one result", important: false }; },
+    async run() { runs += 1; entered.resolve(); await gate.promise; return { text: "one result", important: false }; },
   }, () => clock.now, control));
   const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
   const task = ports.createTask({ title: "slow", instructions: "wait", hour: 9, minute: 0 });
@@ -154,13 +155,12 @@ test("a concurrent calendar tick does not replace the lease of a running one-sho
   const running = schedule.tick();
   try {
     await entered.promise;
-    const held = () => db.prepare("SELECT lease_token FROM schedule_jobs WHERE job_id = ?").get(task.job_id) as { lease_token: string | null };
-    const token = held().lease_token;
-    assert.ok(token);
+    assert.equal(schedule.isExecuting(task.job_id!), true);
     const other = installation.scheduler(db, { now: () => clock.now });
     await other.tick();
     await rescheduleEnabledConversationTasks(db, other, () => clock.now);
-    assert.equal(held().lease_token, token);
+    assert.equal(other.isExecuting(task.job_id!), true);
+    assert.equal(runs, 1);
     clock.now = new Date(clock.now.getTime() + 1000);
     ports.openTask(task.task_id);
     gate.resolve(); await running;

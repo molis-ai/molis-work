@@ -170,7 +170,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const demoSeeding = startDemoSeed(fixture);
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
-    const { im, browserHost, sites, computer, projectExists, projectSchedules, activeScheduleCount } = createWebStorageResources({
+    const { im, browserHost, sites, computer, projectExists, activeScheduleCount } = createWebStorageResources({
       home: storageHome, cloudImLease:serverOptions.cloudImLease, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
     });
     const activeWorkCount = (): number => {
@@ -227,7 +227,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
           if (await im.handle(request, response, url, loopbackWebOrigin(server), () => webRequestAuthenticated(request, controlToken))) return;
           if (await handleActionGatewayHttp(request, response, url, { home: storageHome, host: localHost, withCatalog,
             credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome, accountCurrent: serverOptions.assertAccountCurrent,
-            deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, projectSchedules, webViewCache, localHost }) })) return;
+            deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost }) })) return;
           if (serveWorkbenchAsset(request, response, url.pathname)) return;
           if (!pty.host) throw new Error("终端宿主尚未就绪");
           await handleMolisWorkWebRequest(
@@ -239,7 +239,6 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
             webService,
             webPageToken(request),
             webViewCache,
-            projectSchedules,
             pty.host,
             loopbackWebOrigin(server),
             localHost,
@@ -275,7 +274,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null), pages: installedPagesPort(withCatalog, storageHome) }).service;
     attachWebAssistant(server, storageHome, assistant, agents, periodic, appearance.locale.lastUsed);
     if (!fixture && catalogAccess) finishLeftOverDeletions(server, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
-    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), { matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount, projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, projectSchedules, webViewCache, localHost })) });
+    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), { matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount, projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost })) });
     } catch (error) {
       if (!ownsLocalHost && !releaseTransport) throw error;
       throw retainInitializationCleanup(error, () => ownsLocalHost ? localHost.close() : (async () => { await (shutdown ? shutdown() : cleanup()); releaseTransport?.(); })(), "web_initialization_cleanup_failed");

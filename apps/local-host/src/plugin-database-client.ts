@@ -3,7 +3,7 @@ import { hostLog } from "./host-log.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readSqlStatementShape, runLibraryTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 import type {
-  PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginProjectDatabase, PluginProjectDatabaseTransaction,
+  PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction,
   PluginSqlRow, PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginActionCurrent, assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -45,8 +45,8 @@ export interface PluginDatabaseConnections<Connection extends PluginDatabaseConn
   perform?<T>(connection: Connection, sql: string, parameters: readonly PluginSqlValue[], mode: "read" | "write", execute: () => T): T;
   check?(connection: Connection, sql: string, parameters: readonly PluginSqlValue[], mode: "read" | "write"): void;
   readonly projectId?: string;
-  readonly approvalRules?: NonNullable<PluginProjectDatabase["approvalRules"]>;
-  readonly approvalHistory?: NonNullable<PluginProjectDatabase["approvalHistory"]>;
+  readonly approvalRules?: NonNullable<PluginDatabase["approvalRules"]>;
+  readonly approvalHistory?: NonNullable<PluginDatabase["approvalHistory"]>;
   joinProjectDecision?(decision: ProjectReviewCommit, assertCurrent: () => void): ProjectTrustedDecision;
   freezeProjectOutcome?(decision: ProjectTrustedDecision): ProjectTrustedDecision | void;
   /** Called immediately after the plugin's WAL transaction commits (before marking the decision submitted), to persist the platform review record. */
@@ -71,7 +71,7 @@ export interface PluginDatabaseWrites {
   /** The checks before the plugin's own wait (`beforeEffect`). */
   prepare(): void;
   /** The checks after it, and the whole transaction around the synchronous `write`, in this one turn. */
-  writeNow<T>(write: (transaction: PluginProjectDatabaseTransaction) => T): T;
+  writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T;
 }
 
 const databaseWrites = new WeakMap<object, PluginDatabaseWrites>();
@@ -98,13 +98,7 @@ const KEPT_STATEMENTS = 64;
  */
 export function pluginDatabaseClient<Connection extends PluginDatabaseConnection>(connections: PluginDatabaseConnections<Connection>,
   declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void, instance: PluginInstance, closed: () => boolean,
-  journal: ProjectJournalBinding): PluginProjectDatabase;
-export function pluginDatabaseClient<Connection extends PluginDatabaseConnection>(connections: PluginDatabaseConnections<Connection>,
-  declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void, instance: PluginInstance, closed: () => boolean,
-  journal?: ProjectJournalBinding): PluginDatabase;
-export function pluginDatabaseClient<Connection extends PluginDatabaseConnection>(connections: PluginDatabaseConnections<Connection>,
-  declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void, instance: PluginInstance, closed: () => boolean,
-  journal?: ProjectJournalBinding): PluginDatabase | PluginProjectDatabase {
+  journal?: ProjectJournalBinding): PluginDatabase {
   const { reader, writer } = connections;
   const perform = <T>(db: Connection, sql: string, parameters: readonly PluginSqlValue[], mode: "read" | "write", run: () => T): T => connections.perform ? connections.perform(db, sql, parameters, mode, run) : run();
   const permit = (permission: string) => {
@@ -137,18 +131,18 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     get(sql, parameters = []) { check(); assertReadStatement(sql); connections.check?.(db, sql, parameters, "read"); return readOnly(db, () => perform(db, sql, parameters, "read", () => (prepared(db, sql).get(...parameters) as PluginSqlRow | undefined) ?? null)); },
     all(sql, parameters = []) { check(); assertReadStatement(sql); connections.check?.(db, sql, parameters, "read"); return readOnly(db, () => perform(db, sql, parameters, "read", () => prepared(db, sql).all(...parameters) as PluginSqlRow[])); },
   });
-  const client: PluginProjectDatabase | PluginDatabase = Object.freeze({
+  const client: PluginDatabase = Object.freeze({
     ...reads(reader, permitRead),
     ...(journal ? { journal: journal.reader(permitRead) } : {}),
     ...(connections.approvalRules ? { approvalRules: connections.approvalRules } : {}),
     ...(connections.approvalHistory ? { approvalHistory: connections.approvalHistory } : {}),
-    async transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginProjectDatabaseTransaction) => T): Promise<T> {
+    async transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T): Promise<T> {
       permitWrite();
       await beforeEffect();
       return writeNow(write);
     },
   });
-  function writeNow<T>(write: (transaction: PluginProjectDatabaseTransaction) => T): T {
+  function writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T {
     permitWrite();
     const decision = projectReviewForWrite(connections.projectId, instance);
     if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
@@ -166,7 +160,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     let record: ProjectTrustedDecision | undefined;
     let binding: ReturnType<typeof bindPluginTransaction> | undefined;
     return runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
-      const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
+      const handle: PluginDatabaseTransaction = Object.freeze({ ...reads(writer, check),
         ...(journal ? { journal: journal.writer(check) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
         run(sql: string, parameters: readonly PluginSqlValue[] = []) {
@@ -187,7 +181,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       });
       binding = bindPluginTransaction(handle, client, check, hooks);
       if (decision) record = connections.joinProjectDecision!(decision, check);
-      const value = requireSynchronous(write(handle as PluginProjectDatabaseTransaction), "插件数据库事务必须同步完成，不能包含异步等待");
+      const value = requireSynchronous(write(handle), "插件数据库事务必须同步完成，不能包含异步等待");
       if (record && connections.freezeProjectOutcome) record = connections.freezeProjectOutcome(record) ?? record;
       return value;
     }, {

@@ -267,7 +267,7 @@ export function assertInstalledDatabasesUnchanged(current: PluginInstanceRecord,
   if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
     throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
   }
-  for (const scope of ["project", "home", "partition"] as const) {
+  for (const scope of ["home", "partition"] as const) {
     const old = previous.databases?.[scope], next = target.databases?.[scope];
     if (old && !(next && sameDatabase(old, next))) {
       throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");

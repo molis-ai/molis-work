@@ -19,7 +19,7 @@ import { assembledPerPartition, PARTITION_MAIN_GROUP, PartitionPluginAssembly, p
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
-  ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords, forgetPartitionMainOverviewRows,
+  ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   markPartitionChanged, partitionIdsOnDisk, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
 } from "./partition-platform-services.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
@@ -211,9 +211,6 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
   }
   if (host?.services) host.services.pluginDisabled(installId, partitionId);
   else forgetInstallationPlatformRecords(home, installId, partitionId, { dataGoes: false, installedElsewhere: true });
-  if (manifest.databases?.project && !manifest.databases.partition && manifest.overview_projection?.kinds.length) {
-    forgetPartitionMainOverviewRows(home, partitionId, installId);
-  }
 }
 
 /**

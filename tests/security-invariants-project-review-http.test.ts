@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, pluginInstallActions, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, partitionPluginScope, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -27,7 +27,7 @@ function notePlugin() {
   let wait: (() => Promise<void>) | undefined;
   let holdNextRead: (() => Promise<void>) | undefined;
   let mapOffer: ((offer: TrustedReviewOffer) => TrustedReviewOffer) | undefined;
-  const libraries = new Map<string, NonNullable<NonNullable<Parameters<PluginDefinition["start"]>[0]["services"]>["project_database"]>>();
+  const libraries = new Map<string, NonNullable<NonNullable<Parameters<PluginDefinition["start"]>[0]["services"]>["database"]>>();
   const ports = (projectId: string | null | undefined) => libraries.get(projectId ?? "") ?? assert.fail("project instance was never started");
   const read = { capability_id: "approval-notes.review", version: 1 };
   const apply = defineAction({ capability_id: "approval-notes.save", version: 1, operation: "command",
@@ -62,11 +62,11 @@ function notePlugin() {
     name: "Approval notes", kind: "app", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
-    databases: { project: { version: 1, schema: "CREATE TABLE review_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL, accepted TEXT)",
+    databases: { partition: { version: 1, schema: "CREATE TABLE review_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL, accepted TEXT)",
       read_permission: permission, write_permission: permission } },
   };
   const definition: PluginDefinition = { manifest, async start(context) {
-    libraries.set(context.project_id!, context.services!.project_database!);
+    libraries.set(context.project_id!, context.services!.database!);
     return { kind: "app", views: [], actions: [apply.handler, reader.handler] };
   } };
   return { definition, apply, pluginId,
@@ -83,14 +83,18 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const activate = await env.host.localPersonContext(ref);
   await removeGoals(env, pid);
   const owner = (await env.host.inspectPreparedActionMetadata(activate, ref)).find(view => view.capability_id === fixture.apply.definition.capability_id)?.provider;
-  const state = await env.host.withProject(ref, async runtime => (await runningProjectPlatform(runtime.store, pid))?.supervisor.state(fixture.pluginId));
-  assert.ok(owner?.plugin_install_id, JSON.stringify(state));
+  assert.ok(owner?.plugin_install_id, "fixture plugin started");
   // Per-partition plugins register BL-088 `actions.plugin_disabled` stubs when turned off; none may be available.
   assert.equal((await env.host.inspectActions(activate, ref)).some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"
     && view.provider.project_id === pid && view.availability.available), false);
   const action = { capability_id: fixture.apply.definition.capability_id, version: 1, provider_id: owner.provider_id };
-  await env.host.withProject(ref, runtime => {
-    runtime.store.db.prepare("INSERT INTO review_notes VALUES ('web','Web note',1,NULL),('mcp','MCP note',1,NULL),('stale','Before change',1,NULL)").run();
+  const noteDbPath = partitionPluginScope(env.home, pid, fixture.pluginId, fixture.pluginId).libraryPath();
+  const withNoteDb = <T>(use: (db: DatabaseSync) => T): T => {
+    const db = new DatabaseSync(noteDbPath);
+    try { return use(db); } finally { db.close(); }
+  };
+  withNoteDb(db => {
+    db.prepare("INSERT INTO review_notes VALUES ('web','Web note',1,NULL),('mcp','MCP note',1,NULL),('stale','Before change',1,NULL)").run();
   });
   const prefix = (id = pid) => `/projects/${encodeURIComponent(id)}/api/project-approvals`;
   const settings = (id = pid) => "/api/settings/authorizations/project-rules?project=" + encodeURIComponent(id);
@@ -120,7 +124,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name,
     { database_path: project.database_path, project_id: pid, ...input })) as T;
   const readBack = (id: string) => env.host.withProject(ref, runtime => projectReviewDecisions(runtime.store.db, pid).read(id));
-  const notes = () => env.host.withProject(ref, runtime => runtime.store.db.prepare("SELECT id,accepted FROM review_notes WHERE accepted IS NOT NULL ORDER BY id").all());
+  const notes = async () => withNoteDb(db => db.prepare("SELECT id,accepted FROM review_notes WHERE accepted IS NOT NULL ORDER BY id").all().map(row => ({ ...(row as object) })));
   const webReview = await read("web");
   const webCommand = { reference: webReview.reference, choice_id: "accept", request_key: "same-click" };
   const originalOwner = webReview.target.owner;
@@ -179,7 +183,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const web = await (async () => {
     try {
       const decided = await env.web.post<{ record: ProjectTrustedDecision }>(prefix() + "/decide", { ...webCommand, actor_id: "forged-review-decider" });
-      await env.host.withProject(ref, runtime => runtime.store.db.prepare("UPDATE review_notes SET body='Edited after approval',revision=2 WHERE id='web'").run());
+      withNoteDb(db => db.prepare("UPDATE review_notes SET body='Edited after approval',revision=2 WHERE id='web'").run());
       return decided;
     } finally { resumeRead(); }
   })();
@@ -226,7 +230,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     const submitted = env.web.post(prefix() + "/decide", { reference: stale.reference, choice_id: "accept", request_key: "late-change" });
     const refused = assert.rejects(submitted, { code: "actions.conflict" });
     await waiting;
-    await env.host.withProject(ref, runtime => runtime.store.db.prepare("UPDATE review_notes SET body='Changed',revision=2 WHERE id='stale'").run());
+    withNoteDb(db => db.prepare("UPDATE review_notes SET body='Changed',revision=2 WHERE id='stale'").run());
     resume();
     await refused;
   } finally { resume(); fixture.wait(); }
@@ -278,14 +282,14 @@ function signedNotesReview() {
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["storage:private"], subject_kinds: ["note"] } as const;
   return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
-      [review.capability_id]: `const row = services.project_database.get("SELECT id, body, revision FROM fixture_review_notes WHERE id=?", [input.request_id]);
+      [review.capability_id]: `const row = services.database.get("SELECT id, body, revision FROM fixture_review_notes WHERE id=?", [input.request_id]);
   const view = ${JSON.stringify(offer)};
   view.target.subject.id = row.id;
   view.target.version = String(row.revision);
   view.request.summary = row.body;
   view.commands.accept = { id: row.id, revision: row.revision, accepted: row.body };
   return view;`,
-      "fixture.notes.accept": `await services.project_database.transaction(() => caller.beforeEffect(), tx => {
+      "fixture.notes.accept": `await services.database.transaction(() => caller.beforeEffect(), tx => {
     tx.run("INSERT INTO fixture_review_audit VALUES (?)", [input.id]);
     const { changes } = tx.run("UPDATE fixture_review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL", [input.accepted, input.id, input.revision]);
     if (Number(changes) !== 1) throw new Error("The note changed");
@@ -294,7 +298,7 @@ function signedNotesReview() {
   return true;`,
     });
     return { ...manifest,
-      databases: { project: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
+      databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
         schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } },
       actions: [
         { ...review, operation: "query", action: { ...common, title: "Read review", description: "Read the original pending note.", kind: "query", effect: "read",
@@ -349,9 +353,11 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   assert.deepEqual(row.action.permissions, ["storage:private"]);
   assert.equal(row.action.requires_trusted_decision, true);
   const action = { capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id };
-  await env.host.withProject(reference, runtime => {
-    runtime.store.db.exec("INSERT INTO fixture_review_notes VALUES ('a','Original text',1,NULL),('b','Was decided',1,'prior'),('c','Before permit',1,NULL),('d','After commit',1,NULL),('e','Receipt later',1,NULL)");
-  });
+  const pkgDbPath = partitionPluginScope(env.home, pid, PACKAGE_PLUGIN_ID, PACKAGE_PLUGIN_ID).libraryPath();
+  const seedPkgDb = new DatabaseSync(pkgDbPath);
+  try {
+    seedPkgDb.exec("INSERT INTO fixture_review_notes VALUES ('a','Original text',1,NULL),('b','Was decided',1,'prior'),('c','Before permit',1,NULL),('d','After commit',1,NULL),('e','Receipt later',1,NULL)");
+  } finally { seedPkgDb.close(); }
   const webRead = (request_id: string) => env.web.post<ReviewRequest>(prefix + "/project-approvals/request", { action, request_id });
   const management = new LocalMcpServer(withCatalog, "management", null, {
     homeDirectory: env.home, runtimeContext: { runtime_id: "signed-review-fixture", stable_work_context_id: "signed-review", host_declares_stable: true },
@@ -364,7 +370,7 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   const rejected = await webRead("b");
   await assert.rejects(decide(rejected, "invalid-business-rows"));
   const lastCheck = await webRead("c");
-  const library = realpathSync(project.database_path);
+  const library = realpathSync(pkgDbPath);
   let readyForPermit = false;
   const request = { reference: lastCheck.reference, choice_id: "accept", request_key: "entry-closed-before-permit" };
   const stopWatching = watchWrite(t, library, { onUpdate() { readyForPermit = true; authorized = false; } });
@@ -394,12 +400,15 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   const checked = await env.web.post<{ record: ProjectTrustedDecision; replayed: boolean }>(prefix + "/project-approvals/decide", check);
   assert.equal(checked.replayed, true);
   assert.equal(checked.record.request_key, check.request_key);
-  await env.host.withProject(reference, runtime => {
-    const { db } = runtime.store, history = projectReviewDecisions(db, pid);
-    assert.deepEqual(db.prepare("SELECT id, accepted FROM fixture_review_notes ORDER BY id").all(),
+  const verifyPkgDb = new DatabaseSync(pkgDbPath, { readOnly: true });
+  try {
+    assert.deepEqual(verifyPkgDb.prepare("SELECT id, accepted FROM fixture_review_notes ORDER BY id").all().map(row => ({ ...(row as object) })),
       [{ id: "a", accepted: "Original text" }, { id: "b", accepted: "prior" }, { id: "c", accepted: null },
         { id: "d", accepted: "After commit" }, { id: "e", accepted: "Receipt later" }]);
-    assert.deepEqual(db.prepare("SELECT id FROM fixture_review_audit ORDER BY id").all(), [{ id: "a" }, { id: "d" }, { id: "e" }]);
+    assert.deepEqual(verifyPkgDb.prepare("SELECT id FROM fixture_review_audit ORDER BY id").all().map(row => ({ ...(row as object) })), [{ id: "a" }, { id: "d" }, { id: "e" }]);
+  } finally { verifyPkgDb.close(); }
+  await env.host.withProject(reference, runtime => {
+    const { db } = runtime.store, history = projectReviewDecisions(db, pid);
     assert.equal(history.forRequest(rejected.reference.id), null);
     assert.equal(history.forRequest(lastCheck.reference.id), null);
     assert.deepEqual(history.read(record.decision_id), record);

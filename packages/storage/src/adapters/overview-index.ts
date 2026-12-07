@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_KINDS, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { openHomeSqliteFile } from "../home-sqlite.js";
 import { readSqliteKeysetPage } from "../sqlite-keyset-page.js";
@@ -137,13 +137,13 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
           if (wal) source.exec("BEGIN");
           const revision = source.prepare("PRAGMA data_version");
           const initial = wal ? undefined : revision.get()?.data_version;
-          const main = library.table === "main", name = main ? OVERVIEW_MAIN_TABLE : OVERVIEW_TABLE;
+          const name = OVERVIEW_TABLE;
           if (!source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name)) return true;
           let cursor: string | null = null;
           do {
-            const page = readSqliteKeysetPage(source, { cursor }, `SELECT * FROM ${name} WHERE ${main ? "install_id = ? AND " : ""}kind IN (SELECT value FROM json_each(?))`,
-              [...(main ? [library.install_id] : []), JSON.stringify(kinds)], ["kind", "row_id"], "overview.rebuild", [library.path, library.install_id, kinds]);
-            yield { ...page, items: page.items.map(({ install_id: _install, ...columns }) => columns as OverviewTableRow) };
+            const page = readSqliteKeysetPage(source, { cursor }, `SELECT * FROM ${name} WHERE kind IN (SELECT value FROM json_each(?))`,
+              [JSON.stringify(kinds)], ["kind", "row_id"], "overview.rebuild", [library.path, library.install_id, kinds]);
+            yield { ...page, items: page.items.map(columns => columns as OverviewTableRow) };
             cursor = page.next_cursor;
           } while (cursor !== null);
           return wal || revision.get()?.data_version === initial;

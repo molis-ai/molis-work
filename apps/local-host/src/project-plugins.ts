@@ -1,5 +1,4 @@
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
-import { scheduleServiceFor } from "./project-clock.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,7 +18,6 @@ import { pluginStopReason } from "./plugin-stop-words.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { installationSwitchedOff, projectPluginEnablement, projectPluginEnablementRefresh, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
-import { projectPluginDatabaseRefusal, withoutRefusedPlugins } from "./project-plugin-databases.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
@@ -93,11 +91,11 @@ export interface ProjectPartitionPlugins {
  * Why one plugin of the project is not running, or null when it runs: the project refused its database, or the supervisor's own
  * state says why. Every plugin is read the same way; `reason` is null when nothing says why (the project does not run it at all).
  */
-export function projectPluginProblem(state: ProjectPluginState, store: LocalProjectDatabase, pluginId: string): { readonly reason: string | null } | null {
+export function projectPluginProblem(state: ProjectPluginState, _store: LocalProjectDatabase, pluginId: string): { readonly reason: string | null } | null {
   const platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
   if (active?.status === "running") return null;
   // The platform's words for why it stopped (`pluginStopReason`), never the message its start threw.
-  return { reason: projectPluginDatabaseRefusal(store.db, pluginId)?.message ?? (platform ? pluginStopReason(platform, pluginId) : null)
+  return { reason: (platform ? pluginStopReason(platform, pluginId) : null)
     ?? state.partitions?.failure(pluginId)?.reason ?? state.error ?? null };
 }
 
@@ -423,7 +421,7 @@ function heldInstallation(platform: PluginPlatform, installId: string | null | u
 /** The platform of one (plugin, partition) instance: over the partition's main library and the Home's one install table, scoped to its partition. */
 function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope, installDatabase: PluginRuntimeDatabase): PluginPlatform {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
-  return running(ports, createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
+  return running(ports, createPluginPlatform({
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
@@ -446,7 +444,7 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   peers: PartitionPeers | undefined): Promise<PartitionPluginInstance> {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
   // The only definitions that run in the Host's process without the Host owning them are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
-  const platform = running(ports, createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
+  const platform = running(ports, createPluginPlatform({
     inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
@@ -468,7 +466,7 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     const enabled = (pluginId: string) => read.state === "known" ? read.value.get(pluginId) ?? true : read.state === "every" || !builtinPluginByManifestId(pluginId);
     if (read.state === "every" && ports.consentEveryMember) await ports.consentEveryMember(entries.map(entry => entry.definition.manifest.plugin_uuid)
       .filter(pluginId => builtinPluginByManifestId(pluginId) && !installationSwitchedOff(platform, pluginId)));
-    await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
+    await platform.start(entries.map(entry => {
       const pluginId = entry.definition.manifest.plugin_uuid;
       return { ...entry, enabled: enabled(pluginId) && !installationSwitchedOff(platform, pluginId) };
     }));

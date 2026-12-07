@@ -2,8 +2,8 @@ import type { TextRef } from "./ui-text.js";
 import type { ProjectApprovalRules, ProjectTrustedDecision } from "../services/project-approvals.js";
 
 /**
- * SQL over a plugin's own tables, in the Home (`services.database`) or in the project's library (`services.project_database`). The
- * Host owns the connections and checks every call: reads only through a read-only connection, writes only inside `transaction`.
+ * SQL over a plugin's own tables, in the Home or in a partition (`services.database`). The Host owns the connections and checks
+ * every call: reads only through a read-only connection, writes only inside `transaction`.
  */
 export type PluginSqlValue = string | number | bigint | Uint8Array | null;
 export type PluginSqlRow = Record<string, PluginSqlValue>;
@@ -59,9 +59,9 @@ export interface PluginProjectRowTransaction {
 }
 
 /**
- * The permission under which a plugin reaches the project's domain journal (`services.project_database.journal`, PG-094 S9-0): the
- * project's event log and the idempotency records of its actions. The two tables belong to the storage package, not to a plugin's
- * own declaration, so the statement-checked client above refuses them; this is the port that does not.
+ * The permission under which a plugin reaches its own domain journal (`services.database.journal`, S-63): its event log and
+ * the idempotency records of its actions. The two tables belong to the storage package, not to a plugin's own declaration,
+ * so the statement-checked client above refuses them; this is the port that does not.
  */
 export const PROJECT_JOURNAL_PERMISSION = "journal:project";
 
@@ -135,30 +135,11 @@ export interface PluginJournalWriter extends PluginJournalReader {
   putIdempotency(input: PluginIdempotencyPut): void;
 }
 
-export interface PluginProjectDatabaseTransaction extends PluginDatabaseTransaction {
-  readonly journal: PluginJournalWriter;
-  /** Proof joined to this transaction by the platform, available while applying the original reviewed command. */
-  readonly decision?: ProjectTrustedDecision;
-}
-
-/** `services.project_database`: the plugin's own tables, and the project's journal beside them. */
-export interface PluginProjectDatabase extends PluginDatabase {
-  readonly journal: PluginJournalReader;
-  /** Project-wide and original-publisher rules relevant to this activation's objects. */
-  readonly approvalRules?: { read(history?: boolean): ProjectApprovalRules };
-  /** The original publisher's decisions in this project's library. */
-  readonly approvalHistory?: {
-    read(id: string): ProjectTrustedDecision | null;
-  };
-  transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginProjectDatabaseTransaction) => T): Promise<T>;
-}
-
 /**
  * A plugin's own tables: the version recorded for them and the statements that create them. The library holding them is named by the
- * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an
- * action argument or an installed script. Declared in the Manifest (`databases.project` in a project's library, PG-020;
- * `databases.home` in a library of the Home, PG-022), like any plugin's: the Host starts no plugin with a library the Home's
- * store registry does not hold as that plugin's own, at this baseline.
+ * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an action argument or an installed script. Declared in the
+ * Manifest (`databases.partition` for a library in each partition, or `databases.home` for a library in the Home), like any plugin's:
+ * the Host starts no plugin with a library the Home's store registry does not hold as that plugin's own, at this baseline.
  *
  * `schema` is the one current baseline, made idempotently (`CREATE TABLE IF NOT EXISTS`). There are no upgrade steps (decision 70): a
  * library whose recorded version or shape differs from the declaration is refused and stops only this plugin. A plugin whose tables
@@ -211,26 +192,19 @@ export interface PluginPartitionDeletionDeclaration {
 export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
 
 /**
- * The plugin's own tables, one declaration per scope. `project`: tables in each project's library, which the platform makes from
- * `schema` the first time the plugin opens there and records under the plugin UUID in its ledger; the statements may
- * only create tables and indexes, and foreign keys may only point at the plugin's own tables or the project's root row
- * (specs/archive/plugin-project-database). A refusal (conflicting names, schema version or table shape) stops only that plugin in that project. The Host
- * makes them for the built-in project plugins when it opens a library, and checks them again for any plugin it starts with the
- * service (`services.project_database`).
- *
- * `home`: a library in the Home (`services.database`). The Host gives it only when its store registry holds a library of that name
- * as this plugin's own, at this version and `schema` (specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md);
- * a plugin whose library is not registered does not start.
+ * The plugin's own tables, one declaration per scope:
+ * - `home`: a library in the Home (`services.database`), `<home>/libraries/<plugin_uuid>.db`.
+ * - `partition`: a library of the plugin's own in every partition it is enabled in (`services.database`),
+ *   `<partition root>/libraries/<plugin_uuid>.db` (S-partition-isolation). Mutually exclusive with `home`.
  */
 export interface PluginManifestDatabases {
-  readonly project?: PluginDatabaseDeclaration;
   readonly home?: HomePluginDatabaseDeclaration;
   /**
    * A library of the plugin's own in every partition it is enabled in, the personal space as well as each project
    * (specs/unified-partition-plugins §5, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to the (plugin, partition) instance as
    * `services.database`. Each instance reaches only its own partition's file (S-partition-isolation), which the Host derives from the call's
    * trusted partition, never from an input; deleting a partition deletes the file. A plugin that declares it
-   * does not also declare `home` or `project`, and records its pins on `pinned_rows`.
+   * does not also declare `home`, and records its pins on `pinned_rows`.
    */
   readonly partition?: PartitionPluginDatabaseDeclaration;
 }

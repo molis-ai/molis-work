@@ -719,5 +719,4 @@ export { assertSourceAccountMethod, createPluginConnectionsClient, createSourceA
 export { createPluginSourcePullClient, createPluginConnectorSourceClient, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-service.js";
 export { createPluginSyncService, assertPluginSyncDeclarations, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { validateSyncSections } from "./sync-sections-validation.js";
-export { inspectPluginProjectDatabaseSet } from "./project-snapshot.js";
 

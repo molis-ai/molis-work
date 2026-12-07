@@ -66,7 +66,7 @@
       "remove_by": "N 线（连接、搜索、知识）；113-8 收官前清零"
     },
     "apps/local-host/src/observation-host.ts": {
-      "count": 2,
+      "count": 1,
       "remove_by": "S 线（Home 存储与总览/到期底座）；113-8 收官前清零"
     },
     "apps/local-host/src/plugin-executor.ts": {
@@ -116,10 +116,6 @@
     "apps/local-host/src/web-assistant.ts": {
       "count": 1,
       "remove_by": "P 线「模型与 Coding」组（R 线换包后）；113-8 收官前清零"
-    },
-    "apps/local-host/src/web-project-schedulers.ts": {
-      "count": 2,
-      "remove_by": "S 线（Home 存储与总览/到期底座）；113-8 收官前清零"
     },
     "apps/local-host/src/web-storage-resources.ts": {
       "count": 1,

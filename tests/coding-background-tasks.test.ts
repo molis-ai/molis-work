@@ -321,7 +321,6 @@ test("W5-01-CODING-39 UPP-07 reading the list writes nothing in a project and op
   await coding.setState(noEffect, projectId, "q1", "queued", "2020-01-01T00:00:00.000Z");
   const snapshot = () => JSON.stringify({ sessions: library.database.all("SELECT * FROM coding_sessions ORDER BY session_id"),
     own: library.database.all("SELECT * FROM molis_overview_rows ORDER BY row_id"),
-    rows: store.db.prepare("SELECT * FROM plugin_overview_rows ORDER BY row_id").all(),
     objects: store.db.prepare("SELECT type, name FROM sqlite_master ORDER BY name").all(), journal: store.db.prepare("SELECT count(*) AS n FROM events").get() });
   const before = snapshot();
   const attention = await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");

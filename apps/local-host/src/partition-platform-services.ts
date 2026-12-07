@@ -3,7 +3,7 @@ import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_MAIN_TABLE, type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
@@ -18,7 +18,6 @@ import { partitionPluginScope, type PartitionPluginLease } from "./partition-plu
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import { directoryForHome } from "./plugin-directory-service.js";
-import { forgetMainOverviewRows } from "./plugin-overview-service.js";
 import { PERSONAL_SPACE_DIRECTORY, partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
@@ -94,16 +93,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
 export function partitionOverviewLibraries(home: string, partitions: readonly { readonly partition_id: string; readonly plugins: readonly OverviewInstallation[] }[]): OverviewLibrary[] {
   return partitions.flatMap(partition => partition.plugins.flatMap(({ install_id, manifest }) => {
     const declaration = manifest.databases?.partition, kinds = manifest.overview_projection?.kinds;
-    if (!kinds?.length) return [];
-    // A plugin that keeps its data in the partition's main database has its rows in the platform's table there (V17).
-    if (!declaration) {
-      if (!manifest.databases?.project) return [];
-      try { return [mainOverviewLibrary(home, partition.partition_id, install_id, manifest)]; }
-      catch (error) {
-        if (error instanceof ActionError && error.code === "actions.forbidden") return [];
-        throw error;
-      }
-    }
+    if (!kinds?.length || !declaration) return [];
     const scope = partitionPluginScope(home, partition.partition_id, manifest.plugin_uuid, install_id);
     let libraryFile: string;
     try {
@@ -115,14 +105,6 @@ export function partitionOverviewLibraries(home: string, partitions: readonly { 
     }
     return [{ partition_id: partition.partition_id, install_id, plugin_id: manifest.plugin_uuid, path: libraryFile, kinds }];
   }));
-}
-
-/** One main-database plugin's overview rows in one partition: the platform's table in that partition's `molis-work.db`, read by installation. */
-export function mainOverviewLibrary(home: string, partitionId: string, installId: string, manifest: Pick<PluginManifest, "plugin_uuid" | "overview_projection">): OverviewLibrary {
-  const realHome = realpathSync(home);
-  const file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
-  return { partition_id: partitionId, install_id: installId, plugin_id: manifest.plugin_uuid, path: file,
-    kinds: manifest.overview_projection?.kinds ?? [], table: "main" };
 }
 
 /**
@@ -218,12 +200,6 @@ export function forgetAttentionHandlingEverywhere(home: string, ownerPluginUuid:
   let partitions: string[];
   try { partitions = partitionIdsOnDisk(realpathSync(home)); } catch { return; }
   for (const partitionId of partitions) forgetPartitionAttentionHandling(home, partitionId, ownerPluginUuid);
-}
-
-/** Clears one main-database plugin's rows from `<partition>/molis-work.db`'s `plugin_overview_rows` without creating the database or following symlinks. */
-export function forgetPartitionMainOverviewRows(home: string, partitionId: string, installId: string): void {
-  // The overview index already removed the rows; this clears the platform's table behind it.
-  onPartitionMainDatabase(home, partitionId, db => { if (hasTable(db, OVERVIEW_MAIN_TABLE)) forgetMainOverviewRows(db, installId); });
 }
 
 export interface PartitionPlatformServicesOptions {

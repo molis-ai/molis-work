@@ -20,9 +20,10 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { scheduleServiceFor, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
-import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_PLUGIN_ID } from '@molis-ai/molis-work-plugin-schedule';
+import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_PLUGIN_ID } from '@molis-ai/molis-work-plugin-schedule';
+import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
 import { pluginBindingScope } from '@molis-ai/molis-work-service-connector-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from './fixtures/code-package.js';
@@ -228,25 +229,29 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
     host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
     await host.inspectActions(caller, ref);
     assert.equal(await host.actionClient(ref).invoke(caller, action('read'), null), 'original data');
-    await host.withProject(ref, async runtime => {
-      const clock = scheduleServiceFor(runtime.store.db);
-      // Demo Feed sources are manual: without an enabled auto-pull source, Feed leaves no enabled wakeup on the clock.
-      const feedJobs = clock.list(FEED_PLUGIN_ID).filter(job => job.capability_id === 'feed.sources.wake' && job.enabled);
-      const own = clock.list(SCHEDULE_PLUGIN_ID).filter(job => job.capability_id === SCHEDULE_OPERATION_WAKEUP);
-      assert.equal(own.length, 1, JSON.stringify(clock.list()));
-      assert.equal(feedJobs.length, 0, JSON.stringify(clock.list()));
-      const tickAt = new Date(at + 1000);
-      // RAC-1170: the tick reaches this test's own one-shot task, which is due and enabled at that moment; its operation's side
-      // effect is the `read` answering 'scheduled' below, and the tick marks its last_wakeup done.
-      assert.equal(own[0]!.enabled, true, JSON.stringify(clock.list()));
-      assert.ok(Date.parse(own[0]!.next_due_at) <= tickAt.getTime(), JSON.stringify(clock.list()));
-      // RAC-1171: the receipt counts every due task of the whole project clock (here only this one-shot operation).
-      const due = clock.list().filter(job => job.enabled && Date.parse(job.next_due_at) <= tickAt.getTime());
-      assert.deepEqual(due.map(job => job.job_id), [own[0]!.job_id], JSON.stringify(clock.list()));
-      assert.deepEqual(await clock.tick(tickAt), { invoked: 1, failed: 0, skipped: 0 }, JSON.stringify(clock.list()));
-      assert.equal(clock.get(own[0]!.job_id)?.last_wakeup?.status, 'ok');
-      assert.deepEqual(clock.list().filter(job => job.enabled).map(job => [job.plugin_id, job.capability_id]), []);
-      assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
+    await host.withProject(ref, async () => {
+      const scheduleStorage = openScheduleDatabase(home, DEMO_PROJECT_ID);
+      try {
+        const jobs = createOwnScheduleJobs(scheduleStorage.db);
+        const dueEntries = runningPartitionPlatformServices(home)!.due.entries({ partition_id: DEMO_PROJECT_ID }).items;
+        // Demo Feed sources are manual: without an enabled auto-pull source, Feed leaves no enabled due entry on the clock.
+        const feedEntries = dueEntries.filter(entry => entry.plugin_id === FEED_PLUGIN_ID);
+        const own = jobs.list().filter(job => job.capability_id === SCHEDULE_OPERATION_WAKEUP);
+        assert.equal(own.length, 1, JSON.stringify(jobs.list()));
+        assert.equal(feedEntries.length, 0, JSON.stringify(dueEntries));
+        const tickAt = new Date(at + 1000);
+        // RAC-1170: the tick reaches this test's own one-shot task, which is due and enabled at that moment; its operation's side
+        // effect is the `read` answering 'scheduled' below, and the tick disables the completed one-off job.
+        assert.equal(own[0]!.enabled, true, JSON.stringify(jobs.list()));
+        assert.ok(Date.parse(own[0]!.next_due_at) <= tickAt.getTime(), JSON.stringify(jobs.list()));
+        // RAC-1171: the receipt counts every due Schedule entry of the project clock (here only this one-shot operation).
+        const due = jobs.list().filter(job => job.enabled && Date.parse(job.next_due_at) <= tickAt.getTime());
+        assert.deepEqual(due.map(job => job.job_id), [own[0]!.job_id], JSON.stringify(jobs.list()));
+        assert.deepEqual(await fireScheduleDue(home, DEMO_PROJECT_ID, tickAt), { invoked: 1, failed: 0, skipped: 0 }, JSON.stringify(jobs.list()));
+        assert.equal(jobs.get(own[0]!.job_id)?.enabled, false);
+        assert.deepEqual(jobs.list().filter(job => job.enabled).map(job => [job.plugin_id, job.capability_id]), []);
+        assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
+      } finally { scheduleStorage.close(); }
     });
     assert.equal(await host.actionClient(ref).invoke(caller, action('read'), null), 'scheduled');
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

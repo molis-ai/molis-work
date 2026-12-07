@@ -140,13 +140,8 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
 export function sectionsPlatformPrelude(manifest:PluginManifest):string{
   const selected=(manifest.sync?.collections??[]).filter(c=>c.sections);
   const isPartition = manifest.databases?.partition !== undefined;
-  const hasPartitionJournal = isPartition && manifest.permissions.some(entry => entry.permission === "journal:project");
-  const hasPartitionLedger = isPartition && (
-    manifest.permissions.some(entry => entry.permission === "context-ledger:read" || entry.permission === "context-ledger:write")
-    || selected.some(c => c.sections!.platform.includes('relation-edges'))
-  );
-  return (!hasPartitionLedger && selected.some(c=>c.sections!.platform.includes('relation-edges'))?CONTEXT_LEDGER_SCHEMA:'') +
-    (!hasPartitionJournal && selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
+  return (!isPartition && selected.some(c=>c.sections!.platform.includes('relation-edges'))?CONTEXT_LEDGER_SCHEMA:'') +
+    (!isPartition && selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
 }
 /** Changes to the explicitly joined platform slice participate in the same current baseline. */
 export function sectionsPlatformSchema(manifest:PluginManifest,collectionId:string,namespace:string):string{

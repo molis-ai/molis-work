@@ -5,7 +5,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_ACTION_PERMISSIONS, handleScheduleTaskWakeup, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 
 test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens, resumes, and irreversibly deletes with danger confirmation", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
@@ -92,7 +92,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const round = async (task: { next_due_at: string | null }) => {
     const due = Date.parse(task.next_due_at!);
     await new Promise(resolve => setTimeout(resolve, Math.max(0, due - Date.now()) + 200));
-    await browser.localHost!.withProject(ref, runtime => scheduleServiceFor(runtime.store.db).tick(new Date(due + 1000)));
+    await runningPartitionPlatformServices(browser.homeDirectory)!.timer.fire(new Date(due + 1000));
   };
   const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`, detail = (id: string) => `[data-schedule-detail="${id}"]`;
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));

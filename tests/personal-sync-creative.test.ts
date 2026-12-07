@@ -4,19 +4,19 @@ import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync, syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import {openFormStore,openDatasetStore,openPptStore,openLingguangStore,openWorkflowsStore,openJellyStore,openTodoStore} from './fixtures/plugin-sync-stores.js';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ATTENTION_OVERVIEW_SOURCE, LocalProjectDatabase, homeAgentDefinitions, personalConfigRegistrations} from '@molis-ai/molis-work-app-local-host';
+import {ATTENTION_OVERVIEW_SOURCE, LocalProjectDatabase, homeAgentDefinitions, openPartitionPluginLibrary, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration} from '@molis-ai/molis-work-app-local-host';
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import { bindActionClient, type ActionCallContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';
 import { AdoptionStore } from '@molis-ai/molis-work-service-blueprints';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
-import { AttentionModule } from '@molis-ai/molis-work-module-attention-resumption';
+import { AttentionDispositions, attentionContentDigest } from '@molis-ai/molis-work-module-attention-resumption';
 import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
-import { ensureStorageSpace, openOverviewIndex } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, openOverviewIndex, openSqliteConnection } from '@molis-ai/molis-work-storage';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,8 +29,8 @@ import {lingguangManifest} from '@molis-ai/molis-work-plugin-lingguang';
 import {workflowsManifest,newStation,manualLink} from '@molis-ai/molis-work-plugin-workflows';
 import {jellyManifest} from '@molis-ai/molis-work-plugin-jelly';
 import {todoManifest} from '@molis-ai/molis-work-plugin-todo';
-import {scheduleManifest} from '@molis-ai/molis-work-plugin-schedule';
-import {feedManifest,FeedOutRuleStore} from '@molis-ai/molis-work-plugin-feed';
+import {SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleManifest} from '@molis-ai/molis-work-plugin-schedule';
+import {FEED_DATABASE, FEED_PLUGIN_ID, feedManifest,FeedOutRuleStore} from '@molis-ai/molis-work-plugin-feed';
 import {GOALS_PLUGIN_ID, goalsActions} from '@molis-ai/molis-work-plugin-goals';
 import { person } from './fixtures/home-runtime.js';
 import {SourcesModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
@@ -58,13 +58,18 @@ test('Host exposes and transfers all registered creative collections through the
   const character=(()=>{const s=openCharacters(f.homes[0],LOCAL_PERSON_ACTOR_ID);try{
     return s.service.create({title:'跨设备角色',instructions:'核对事实',host_tools:null}).character_id;
   }finally{s.close();}})();
-  const scheduleStore=new LocalProjectDatabase(project.database_path);
+  const scheduleScopeA=partitionPluginScope(f.homes[0],project.project_id,SCHEDULE_PLUGIN_ID,SCHEDULE_PLUGIN_ID);
+  const feedScopeA=partitionPluginScope(f.homes[0],project.project_id,FEED_PLUGIN_ID,FEED_PLUGIN_ID);
+  openPartitionPluginLibrary(scheduleScopeA,f.homes[0],pluginSyncDatabaseDeclaration(scheduleManifest,SCHEDULE_DATABASE)).close();
+  openPartitionPluginLibrary(feedScopeA,f.homes[0],pluginSyncDatabaseDeclaration(feedManifest,FEED_DATABASE)).close();
+  const scheduleDbA=openSqliteConnection(scheduleScopeA.libraryPath());
+  const feedDbA=openSqliteConnection(feedScopeA.libraryPath());
   let feedRuleId='';
   try{
-    scheduleStore.db.prepare(`INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('sync-task','跨设备提醒','检查进展',9,0,1,1,0,'origin-job',null,null,'2026-10-14T00:00:00.000Z','2026-10-14T00:00:00.000Z');
-    feedRuleId=new FeedOutRuleStore(fromProjectConnection(scheduleStore.db)).create(project.project_id,{name:'跨设备捕捉',match:{contains:'发布'},enabled:true}).rule_id;
-    new SourcesModule(fromProjectConnection(scheduleStore.db)).commands.save({project_id:project.project_id,source_id:'portable-source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:'跨设备来源',description:'只同步描述与历史',status:'active',enabled:true,origin:'molis_work',config:{connection_id:'this-device-only-connection'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:null},connection_ref:'this-device-only-reference',account_label:'This device',last_sync_at:null,last_outcome:null,last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
-  }finally{scheduleStore.close();}
+    scheduleDbA.prepare(`INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('sync-task','跨设备提醒','检查进展',9,0,1,1,0,'origin-job',null,null,'2026-10-14T00:00:00.000Z','2026-10-14T00:00:00.000Z');
+    feedRuleId=new FeedOutRuleStore(fromProjectConnection(feedDbA)).create(project.project_id,{name:'跨设备捕捉',match:{contains:'发布'},enabled:true}).rule_id;
+    new SourcesModule(fromProjectConnection(feedDbA)).commands.save({project_id:project.project_id,source_id:'portable-source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:'跨设备来源',description:'只同步描述与历史',status:'active',enabled:true,origin:'molis_work',config:{connection_id:'this-device-only-connection'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:null},connection_ref:'this-device-only-reference',account_label:'This device',last_sync_at:null,last_outcome:null,last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
+  }finally{scheduleDbA.close();feedDbA.close();}
   await a.run();await b.run();
   const selections=[formManifest,datasetManifest,pptManifest,lingguangManifest,workflowsManifest,jellyManifest,todoManifest,scheduleManifest,feedManifest].flatMap(m=>m.sync!.collections.map(c=>({plugin_uuid:m.plugin_uuid,collection_id:c.id})));
   selections.push({plugin_uuid:CHARACTER_PLUGIN_ID,collection_id:'records'});
@@ -85,14 +90,16 @@ test('Host exposes and transfers all registered creative collections through the
   const receivedCharacter=openCharacters(f.homes[1],LOCAL_PERSON_ACTOR_ID);try{
     assert.equal(receivedCharacter.service.get(character)?.title,'跨设备角色');
   }finally{receivedCharacter.close();}
-  const target=await targetRuntime.withCatalog({homeDirectory:f.homes[1]},c=>c.listProjects().find(p=>p.project_id===project.project_id)!);
-  const receivedSchedule=new LocalProjectDatabase(target.database_path);try{
-    const task=receivedSchedule.db.prepare('SELECT enabled,job_id,title FROM schedule_conversation_tasks WHERE task_id=?').get('sync-task') as {enabled:number;job_id:string|null;title:string};
+  const scheduleScopeB=partitionPluginScope(f.homes[1],project.project_id,SCHEDULE_PLUGIN_ID,SCHEDULE_PLUGIN_ID);
+  const feedScopeB=partitionPluginScope(f.homes[1],project.project_id,FEED_PLUGIN_ID,FEED_PLUGIN_ID);
+  const receivedSchedule=openSqliteConnection(scheduleScopeB.libraryPath());
+  const receivedFeed=openSqliteConnection(feedScopeB.libraryPath());try{
+    const task=receivedSchedule.prepare('SELECT enabled,job_id,title FROM schedule_conversation_tasks WHERE task_id=?').get('sync-task') as {enabled:number;job_id:string|null;title:string};
     assert.equal(task.title,'跨设备提醒');assert.equal(task.enabled,0);assert.equal(task.job_id,null);
-    const rule=new FeedOutRuleStore(fromProjectConnection(receivedSchedule.db)).get(project.project_id,feedRuleId);
+    const rule=new FeedOutRuleStore(fromProjectConnection(receivedFeed)).get(project.project_id,feedRuleId);
     assert.equal(rule.name,'跨设备捕捉');assert.equal(rule.enabled,false,'received capture rules cannot run before local opt-in');
-    const source=new SourcesModule(fromProjectConnection(receivedSchedule.db)).query.get(project.project_id,'portable-source');assert.equal(source.name,'跨设备来源');assert.equal(source.enabled,false);assert.equal(source.connection_ref,null);assert.deepEqual(source.config,{});assert.deepEqual(source.schedule,{mode:'manual'});
-  }finally{receivedSchedule.close();}
+    const source=new SourcesModule(fromProjectConnection(receivedFeed)).query.get(project.project_id,'portable-source');assert.equal(source.name,'跨设备来源');assert.equal(source.enabled,false);assert.equal(source.connection_ref,null);assert.deepEqual(source.config,{});assert.deepEqual(source.schedule,{mode:'manual'});
+  }finally{receivedSchedule.close();receivedFeed.close();}
   for(const client of [a,b])for(const collection of client.status().collections)assert.deepEqual(collection.conflicts,[],collection.selection.plugin_uuid+' '+collection.selection.collection_id);
   const before=f.events.length;await a.run();await b.run();assert.equal(f.events.length,before,'no replication echo');
   assert.doesNotMatch(JSON.stringify(f.events),/this-device-only-connection|this-device-only-reference/,'source setup never enters the transport');
@@ -145,11 +152,11 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     } finally { store.close(); }
   };
   await pin(2, '0');
+  const digest = attentionContentDigest({ subject_type: 'goal', subject_id: 'saved-goal', reason: 'manual', detail: {}, status: 'open' });
   withProject(source, (db, projectId) => {
-    const attention = new AttentionModule(db, { exists: () => true });
-    const { entry } = attention.commands.create({ project_id: projectId, entry_id: 'persisted-attention', owner_plugin_uuid: GOALS_PLUGIN_ID, subject_type: 'goal',
-      subject_id: 'saved-goal', reason: 'manual' });
-    attention.commands.setStatus(projectId, entry.entry_id, 'done', entry.revision);
+    new AttentionDispositions(db).record(projectId, GOALS_PLUGIN_ID, 'persisted-attention', {
+      status: 'done', seen_revision: 1, seen_incarnation: 'inc-persisted', content_digest: digest, by: owner, at: now(),
+    });
   });
   const definitions = homeAgentDefinitions(source.home);
   definitions.save(promptKey, 'Check the saved facts.', owner);
@@ -170,7 +177,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
       const selected = await skin.client.invoke(appearanceSelectionActions.get, {});
       const [surfaces, attention] = withProject(side, (db, projectId) => [
         createSurfaceCorrections(db, caller).read(configSlot).corrections.map(row => row.position),
-        new AttentionModule(db, { exists: () => false }).query.list(projectId).find(row => row.entry_id === 'persisted-attention')?.status ?? null,
+        new AttentionDispositions(db).get(projectId, GOALS_PLUGIN_ID, 'persisted-attention')?.status ?? null,
       ] as const);
       const prompt = homeAgentDefinitions(side.home).prompt(promptKey);
       const present = decisions.getByKey(rule.function_key);
@@ -192,10 +199,9 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
     finally { decisions.close(); }
     withProject(source, (db, projectId) => {
-      const attention = new AttentionModule(db, { exists: () => true });
-      const entry = attention.query.list(projectId).find(row => row.entry_id === 'persisted-attention');
-      assert.ok(entry);
-      attention.commands.setStatus(projectId, entry.entry_id, 'open', entry.revision);
+      new AttentionDispositions(db).record(projectId, GOALS_PLUGIN_ID, 'persisted-attention', {
+        status: 'open', seen_revision: 1, seen_incarnation: 'inc-persisted', content_digest: digest, by: owner, at: '2026-11-08T00:01:00.000Z',
+      });
     });
     return [selection.selection, [3], 'Recheck the saved facts.', title, 'Updated personal rule', 'open'];
   }
@@ -264,8 +270,8 @@ test('AC-M1-05 SLIM-08 all six adapters reject oversize, physical paths and susp
       const value = structuredClone(mutation.value) as Record<string, unknown>;
       if (index === 3) value.clientSecret = mark;
       else if (origin.selection.collection_id === 'attention') {
-        const facts = value.facts as { attention_content: { attention_entries: { subject_id: string }[] } };
-        facts.attention_content.attention_entries[0]!.subject_id = mark;
+        const facts = value.facts as { attention_content: { attention_dispositions: { by_actor: string }[] } };
+        facts.attention_content.attention_dispositions[0]!.by_actor = mark;
       } else if (origin.selection.collection_id === 'appearance') {
         (value.selection as { skin: { id: string } }).skin.id = mark;
       } else if (origin.selection.collection_id === 'surfaces') {
@@ -288,7 +294,7 @@ test('AC-M1-05 SLIM-08 all six adapters reject oversize, physical paths and susp
     const value = structuredClone(mutation.value) as Record<string, unknown>;
     value.added_later = { note: 'NEWER_VERSION_FIELD' };
     if (id === 'prompt_overrides') (value.data as Record<string, unknown>).added_later = 'NEWER_VERSION_FIELD';
-    if (id === 'attention') (value.facts as { attention_content: { attention_entries: Record<string, unknown>[] } }).attention_content.attention_entries[0]!.added_later = 'NEWER_VERSION_FIELD';
+    if (id === 'attention') (value.facts as { attention_content: { attention_dispositions: Record<string, unknown>[] } }).attention_content.attention_dispositions[0]!.added_later = 'NEWER_VERSION_FIELD';
     destination.withReplica(replica => {
       replica.receive({ ...mutation, value, revision: 10, operationId: 'newer-' + id });
       for (const held of replica.conflicts()) replica.resolve(held.key, 'remote');
@@ -341,15 +347,28 @@ test('HOME-L5 the home layout goes between the person\'s own devices: only their
   assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: 'someone-else' }).read()), { layout: null, can_undo: false }, 'another person\'s row never arrives');
 });
 
-test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {
+test('AP-04 synced attention_dispositions invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {
   // The entry's owner is installed on both Homes: an owner's entries are read only while it is (batch 113 item 20).
   const { source, target, owner, space } = await platformConfigPair(t, ['goals']);
   const sourceProject = source.project(), targetProject = target.project();
-  // Create an open attention entry on source so the merged reader projects it after sync arrives.
+  // Starting Goals on target creates its partition library and registers it as an installed owner.
+  await bindActionClient(target.actions(), () => ({ ...person(['goals:read'], targetProject.project_id), actor_id: owner })).invoke(goalsActions.list, {});
+  // Seed an open Goals attention entry in target's Goals partition library; source records an in_progress disposition to sync to target.
+  const entryAt = '2026-11-08T00:00:00.000Z';
+  const entryDigest = attentionContentDigest({ subject_type: 'goal_decision', subject_id: 'open-goal', reason: 'goal_decision', detail: {}, status: 'open' });
+  const targetGoalsOwnDb = openSqliteConnection(partitionPluginScope(target.home, targetProject.project_id, GOALS_PLUGIN_ID, GOALS_PLUGIN_ID).libraryPath());
+  try {
+    targetGoalsOwnDb.prepare(
+      `INSERT INTO molis_attention_entries (entry_id, subject_type, subject_id, status, reason, detail_json, revision, incarnation, created_at, updated_at, completed_at)
+       VALUES (?, 'goal_decision', 'open-goal', 'open', 'goal_decision', '{}', 1, 'inc-open', ?, ?, NULL)`,
+    ).run('synced-open-attention', entryAt, entryAt);
+  } finally {
+    targetGoalsOwnDb.close();
+  }
   const sourceStore = new LocalProjectDatabase(sourceProject.database_path);
   try {
-    new AttentionModule(sourceStore.db, { exists: () => true }).commands.create({
-      project_id: sourceProject.project_id, entry_id: 'synced-open-attention', owner_plugin_uuid: GOALS_PLUGIN_ID, subject_type: 'goal_decision', subject_id: 'open-goal', reason: 'goal_decision',
+    new AttentionDispositions(sourceStore.db).record(sourceProject.project_id, GOALS_PLUGIN_ID, 'synced-open-attention', {
+      status: 'in_progress', seen_revision: 1, seen_incarnation: 'inc-open', content_digest: entryDigest, by: owner, at: '2026-11-08T00:05:00.000Z',
     });
   } finally {
     sourceStore.close();
@@ -363,8 +382,6 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   const event = origin.withReplica(replica => replica.next());
   assert.ok(event, 'source has an attention mutation ready to sync');
 
-  // Starting Goals there installs it: the reader reads an owner's entries from its installation, never from the entry's word.
-  await bindActionClient(target.actions(), () => ({ ...person(['goals:read'], targetProject.project_id), actor_id: owner })).invoke(goalsActions.list, {});
   const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
   const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], page_size: 50 }).items
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
@@ -383,11 +400,11 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
     destination.withReplica(replica => replica.counts());
     assert.deepEqual(index.state(targetProject.project_id, ATTENTION_OVERVIEW_SOURCE), { dirty: false });
     assert.deepEqual(attentionRowIds(), []);
-    // Receiving synced attention_entries triggers partitionChanged(target.home, projectId, ATTENTION_OVERVIEW_SOURCE), refreshing the cached overview rows.
+    // Receiving synced attention_dispositions triggers partitionChanged(target.home, projectId, ATTENTION_OVERVIEW_SOURCE), refreshing the cached overview rows.
     destination.withReplica(replica => replica.receive({ ...event, revision: 1 }));
     // A row is named by its owner and the entry: entry ids are unique only within one owner (batch 113 item 20).
     assert.ok(attentionRowIds().includes(`${GOALS_PLUGIN_ID}:synced-open-attention`),
-      'synced open attention_entries must invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db');
+      'synced open attention_dispositions must invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db');
   } finally {
     index.close();
   }

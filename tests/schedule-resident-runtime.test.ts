@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, scheduleServiceFor, seedDemoBoard,
+  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createOwnScheduleJobs, reminderActions, scheduledOperationActions, getScheduledOperation } from "@molis-ai/molis-work-plugin-schedule";

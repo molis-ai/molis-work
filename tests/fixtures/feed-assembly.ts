@@ -2,10 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { listProjectRoots, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactOperations, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
@@ -16,7 +15,7 @@ import { bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
-  FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest, feedOwnedAttention,
+  FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest,
   type FeedApplication, type FeedApplicationPorts, type FeedArtifactProducer, type FeedSourceRecord, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, type FeedAttentionPort, type FeedLedgerPort } from "@molis-ai/molis-work-plugin-feed/store";
@@ -121,9 +120,9 @@ export function feedDatabaseOf(db: SqliteDatabase, projectId?: string): SqliteDa
   return db;
 }
 
-function ownedFeedPartitionAttention(
+export function ownedFeedPartitionAttention(
   feedDb: SqliteDatabase,
-  onCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void,
+  onCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {},
 ): FeedAttentionPort {
   const sql = {
     get: (statement: string, parameters: readonly unknown[] = []) => feedDb.prepare(statement).get(...(parameters as never[])),
@@ -155,7 +154,7 @@ function ownedFeedPartitionAttention(
         (feedDb.prepare("SELECT * FROM molis_attention_entries ORDER BY updated_at DESC, entry_id").all() as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
       get: (projectId, entryId) => {
         const row = feedDb.prepare("SELECT * FROM molis_attention_entries WHERE entry_id = ?").get(entryId) as Record<string, unknown> | undefined;
-        if (!row) throw new Error(`attention entry not found: ${entryId}`);
+        if (!row) throw attentionErrors.entry_not_found("找不到这个 Inbox Entry");
         return mapRow(projectId, row);
       },
       findForSubject: (projectId, subjectType, subjectId) =>
@@ -205,20 +204,7 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
   };
   return assembleFeedApplication({
     sql, appendEvent,
-    attention: subjects => feedDb !== db
-      ? ownedFeedPartitionAttention(feedDb, entry => inboxCreated(entry))
-      : feedOwnedAttention(new AttentionModule(db, {
-        exists: (eventProjectId, subjectType, subjectId) => {
-          if (subjectType === "feed_item") return subjects.feedItemExists(subjectId);
-          if (subjectType === "source_fault") return subjects.sourceExists(eventProjectId, subjectId);
-          return false;
-        },
-      }, {
-        eventSink: event => {
-          appendEvent(event.project_id, "inbox_entry", event.entry_id, event.type, event.reason, event.payload, event.at);
-          if (event.type === "attention_entry.created") inboxCreated({ project_id: event.project_id, owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: event.entry_id });
-        },
-      })),
+    attention: () => ownedFeedPartitionAttention(feedDb, entry => inboxCreated(entry)),
     ledger: feedLedger(createContextLedger(feedDb, { authorize: access => access.scope.kind === "personal" && access.actor_id === FEED_PLUGIN_ID })),
     subscribeInboxCreated: listener => { inboxCreated = listener; },
     outRules: new FeedOutRuleStore(sql),

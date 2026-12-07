@@ -4,9 +4,8 @@ import { LocalSqliteJournal, nativeSqliteOwnerBoundary, snapshotFileStat, sqlite
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
-import {
-  PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION,
-  type PluginDatabase, type PluginDatabaseDeclaration, type PluginManifest,
+import type {
+  PluginDatabase, PluginDatabaseDeclaration, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
@@ -74,15 +73,12 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   // just wrote arms the timer. Its writes through the project's journal (`events`, `idempotency_records`) touch no overview row and do not.
   const overviewChanged = manifest.overview_projection?.kinds.length ? overviewWriteJoiner(realHome, scope.partition_id, scope.install_id,
     () => partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0]) : undefined;
-  // An Attention owner's entries are in this library (batch 113 item 20): a committed write says the partition's Attention may have
-  // changed, and the next read reads it again. Saying it for a write that touched no entry costs one read.
-  const attentionOwner = (manifest.attention?.subjects.length ?? 0) > 0;
-  const changed = overviewChanged || attentionOwner ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
-    overviewChanged?.(hooks);
-    if (attentionOwner) hooks.afterCommit(() => attentionChanged(scope.partition_id));
+  const changed = overviewChanged ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
+    overviewChanged(hooks);
   } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
-    partitionId: scope.partition_id, actorId, projectDb, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
+    partitionId: scope.partition_id, actorId, projectDb, manifest, authorize, instance, close: connections.close,
+    ...(changed ? { changed } : {}), committed: () => attentionChanged(scope.partition_id) });
 }
 
 function ledgerDatabaseAdapter(db: ReturnType<typeof openReadOnlyHomeSqlite>): ContextLedgerDatabase {
@@ -103,6 +99,8 @@ function libraryServices(options: {
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
   /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */
   changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
+  /** Told after a transaction that changed rows committed (WLN-27); never fails the write. */
+  committed?(): void;
 }): OpenedPluginDatabase {
   const { home, declaration, business, writer, reader, root, manifest, authorize, instance } = options;
   let closed = false;
@@ -113,14 +111,10 @@ function libraryServices(options: {
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
     const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers) : undefined;
     const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers) : undefined;
-    const journal = manifest && options.partitionId !== undefined && manifest.permissions.some(entry => entry.permission === PROJECT_JOURNAL_PERMISSION)
+    const journal = manifest && options.partitionId !== undefined
       ? projectJournalBinding({ project_id: options.partitionId, actor_id: options.actorId ?? "", writer: new LocalSqliteJournal(writer), reader: new LocalSqliteJournal(reader) }, authorize, instance, manifest.plugin_uuid)
       : undefined;
-    const hasContextLedger = manifest && options.partitionId !== undefined && (
-      manifest.permissions.some(entry => entry.permission === PLUGIN_CONTEXT_LEDGER_READ_PERMISSION || entry.permission === PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION)
-      || (manifest.sync?.collections ?? []).some(collection => collection.sections?.platform.includes("relation-edges"))
-    );
-    const contextLedger = hasContextLedger ? { reader: ledgerDatabaseAdapter(reader), writer: ledgerDatabaseAdapter(writer) } : undefined;
+    const contextLedger = manifest && options.partitionId !== undefined ? { reader: ledgerDatabaseAdapter(reader), writer: ledgerDatabaseAdapter(writer) } : undefined;
     const projectDb = options.projectDb;
     const partitionId = options.partitionId;
     const hasApprovalTables = Boolean(manifest && partitionId && projectDb && projectDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_approval_rules'").get());
@@ -151,6 +145,7 @@ function libraryServices(options: {
     let pendingDecisionRecord: ProjectTrustedDecision | undefined;
     const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction, ...(partitionId ? { projectId: partitionId } : {}),
       ...(options.changed ? { changed: options.changed } : {}),
+      ...(options.committed ? { committed: options.committed } : {}),
       ...(approvalRules ? { approvalRules } : {}),
       ...(approvalHistory ? { approvalHistory } : {}),
       ...(supportsDecisions && projectDb && manifest ? {

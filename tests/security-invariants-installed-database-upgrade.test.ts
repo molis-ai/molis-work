@@ -15,30 +15,28 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 const schema1 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);";
 const schema2 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL, format TEXT NOT NULL DEFAULT 'plain');";
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-// Batch 109-3: an installed package's own tables are either in the project library (`databases.project`) or in its own library in each
-// partition it runs in (`databases.partition`). Either way the installation is one row of the Home's one install table.
-type Scope = "project" | "partition";
+// Batch 113 (113-4): every plugin with its own tables keeps them in its own library in each partition it runs in (`databases.partition`).
+type Scope = "partition";
 
 /**
  * The installed code package of edition `version` (only a label that makes the content differ under the one UUID), keeping notes in its
  * declared library. `database` replaces the declaration of the edition's library (by default the first structure, version 1). A `listOnly`
  * edition offers no `add` and names itself in every row it lists, so a call can tell which edition answered it.
  */
-function packageAt(publisher: ReturnType<typeof packageAuthor>, scope: Scope, version: string, options: {
+function packageAt(publisher: ReturnType<typeof packageAuthor>, _scope: Scope, version: string, options: {
   database?: { version: number; schema: string };
   listOnly?: boolean;
 } = {}): PluginPackageBundle {
-  const handle = scope === "partition" ? "database" : "project_database";
   return codeBundle(publisher, (files, manifest) => {
     const edition = options.listOnly ? `, edition: ${JSON.stringify(version)}` : "";
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
-      [PACKAGE_ACTIONS.list]: `return services.${handle}.all("SELECT id, text FROM upgrade_notes ORDER BY id").map(row => ({ id: String(row.id), text: String(row.text)${edition} }));`,
-      ...options.listOnly ? {} : { [PACKAGE_ACTIONS.add]: `await services.${handle}.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;` },
+      [PACKAGE_ACTIONS.list]: `return services.database.all("SELECT id, text FROM upgrade_notes ORDER BY id").map(row => ({ id: String(row.id), text: String(row.text)${edition} }));`,
+      ...options.listOnly ? {} : { [PACKAGE_ACTIONS.add]: `await services.database.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;` },
     });
     if (options.listOnly) manifest.actions = manifest.actions?.filter(row => row.capability_id !== PACKAGE_ACTIONS.add);
     const declaration = { version: 1, schema: schema1, ...options.database,
       read_permission: "storage:private", write_permission: "storage:private" };
-    (manifest as { databases?: PluginManifest["databases"] }).databases = { [scope]: declaration } as PluginManifest["databases"];
+    manifest.databases = { partition: declaration };
   }, { version });
 }
 
@@ -54,10 +52,9 @@ async function install(home: TestHome, project: TestProject, bundle: PluginPacka
   return client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
 }
 
-/** The file the package's tables are in: the project library, or the package's own library in this project's partition. */
-function libraryFile(home: TestHome, project: TestProject, scope: Scope) {
-  return scope === "project" ? project.database_path
-    : join(partitionRoot(realpathSync(home.home), project.project_id), "libraries", `${PACKAGE_PLUGIN_ID}.db`);
+/** The file the package's tables are in: the package's own library in this project's partition. */
+function libraryFile(home: TestHome, project: TestProject, _scope: Scope) {
+  return join(partitionRoot(realpathSync(home.home), project.project_id), "libraries", `${PACKAGE_PLUGIN_ID}.db`);
 }
 
 function readDatabase(home: TestHome, project: TestProject, scope: Scope, query: string) {
@@ -119,7 +116,7 @@ async function call(home: TestHome, project: TestProject, id: string, input: Rec
   return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
 }
 
-for (const scope of ["project", "partition"] as const) {
+for (const scope of ["partition"] as const) {
   test(`UPG-02 an installed ${scope} library kept as it is moves to the new edition with its data`, mac, async t => {
     const home = await openTestHome(t), project = await home.createProject("Upgrade notes");
     const publisher = packageAuthor();

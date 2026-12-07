@@ -4,7 +4,7 @@ export interface PluginSyncCollection {
   readonly title: string;
   readonly schema_version: number;
   /** Required when the plugin declares more than one library (Home, project, or its own library in each partition). */
-  readonly database?: "home" | "project" | "partition";
+  readonly database?: "home" | "partition";
   /** Required collections in this same plugin; cross-owner record refs stay in the payload. */
   readonly requires: readonly string[];
   readonly tracking?: readonly SyncTrackedTable[];

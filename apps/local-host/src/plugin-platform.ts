@@ -51,7 +51,7 @@ import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
-import type { ProjectLibrary } from "./plugin-project-library.js";
+import type { ProjectLibrary } from "./plugin-artifact-row-library.js";
 import { assertHomeOnlyDeclarations } from "./plugin-declared-services.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
@@ -111,7 +111,6 @@ export interface PluginPlatformOptions {
   restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
   /** Whether an action a plugin calls is registered and ready in this project (`services.actions.availability`). */
   dependencyCheck?: PluginDependencyCheck;
-  scheduler?: PluginHostExecutorOptions["scheduler"];
   /** Stands in for the Home's project catalog behind `services.projects` (S-96), for a test that has no Home. */
   projects?: PluginHostExecutorOptions["projects"];
   /** Shared system registry plus the trusted project identity for this activation. */
@@ -263,7 +262,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const executor = new PluginHostExecutor({
     installations: installations.client, record: installId => records.get(installId),
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
-    projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
+    projectLibrary: projectLibraryOf(options),
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
     ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),

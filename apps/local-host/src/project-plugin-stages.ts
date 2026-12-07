@@ -14,7 +14,6 @@ import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
-import { projectPluginDatabaseRefusal } from "./project-plugin-databases.js";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { activeLocale, runWithRegisteredText, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { pluginViewText } from "./plugin-host-services.js";
@@ -134,13 +133,12 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
   if (!contribution) {
     const active = platform?.supervisor.state(pluginId);
     const running = active?.status === "running" && active.install_id && platform?.runtime.get(active.install_id).state === "running";
-    const refusal = homeDirectory ? projectPluginDatabaseRefusal(store.db, pluginId) : null;
     const record = active?.install_id ? platform?.runtime.get(active.install_id) : undefined;
     const partitionCode = state.partitions?.failure(pluginId)?.code;
     const code = partitionCode ?? record?.last_error_code;
-    const upgradeRefusal = refusal instanceof ActionError ? refusal : code ? { code } : undefined;
+    const upgradeRefusal = code ? { code } : undefined;
     const upgrade = homeDirectory && upgradeRefusal ? describePluginTablesRefusal(homeDirectory, pluginId, store.path, upgradeRefusal) : undefined;
-    if (upgrade) return { ...unavailableStage(state, entry, refusal?.message ?? ""), restart: null,
+    if (upgrade) return { ...unavailableStage(state, entry, ""), restart: null,
       upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.project_plugin_id }) : null } };
     return unavailableStage(state, entry, projectPluginProblem(state, store, pluginId)?.reason
       ?? uiText.text(active?.status === "starting" ? "workbench.project-plugin-stages.starting" : running

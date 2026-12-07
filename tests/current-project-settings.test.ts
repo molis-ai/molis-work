@@ -1,4 +1,4 @@
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 import { SqlitePluginEventsRepository, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository,
   SqlitePluginRuntimeRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import assert from "node:assert/strict";
@@ -126,7 +126,7 @@ test("B4: composing project repositories cannot repair a database outside its ba
   const db = openTestSqlite(":memory:");
   try {
     db.exec("PRAGMA user_version = 9");
-    new AttentionModule(db, { exists: () => false });
+    new AttentionDispositions(db);
     new SqlitePluginEventsRepository(db);
     new SqlitePluginPrivateStorage(db);
     new SqlitePluginRuntimeReleaseArtifactRepository(db);

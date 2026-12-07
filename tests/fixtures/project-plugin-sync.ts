@@ -1,9 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ensureStorageSpace, bindDatabaseSpace, type StorageSpace } from '@molis-ai/molis-work-storage';
-import { writeProjectRoot } from '@molis-ai/molis-work-module-projects';
-import { LocalProjectDatabase, openPartitionPluginDatabase, openPluginProjectLibrary, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { ensureStorageSpace, type StorageSpace } from '@molis-ai/molis-work-storage';
+import { openPartitionPluginDatabase, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
 import type { PluginManifest, PluginStartContext, PluginSyncBinding, PluginHostServices } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 interface SyncFixtureInput {
@@ -12,22 +11,8 @@ interface SyncFixtureInput {
   collectionId: string; authorize?(permission?: string): void; services?: Partial<PluginHostServices>;
 }
 
-/** Real verified project library and Runtime sync admission; only the business test writer bypasses the plugin client. */
-export function projectPluginSyncFixture(input: SyncFixtureInput) {
-  const home = input.home ?? mkdtempSync(join(tmpdir(), 'project-plugin-sync-'));
-  ensureStorageSpace(home, input.space);
-  const path = join(home, 'fixture-project.db'), store = new LocalProjectDatabase(path), db = store.db;
-  bindDatabaseSpace(db, input.space);
-  writeProjectRoot(db, input.projectId, '2026-10-18T00:00:00.000Z');
-  const owner = syncOwner(input, home, (check, instance) => {
-    const library = openPluginProjectLibrary({db, path}, input.manifest, check, instance, home);
-    return {library, services: {project_database: library.client, sync: library.sync}, close() { library.close(); store.close(); }};
-  });
-  return {...owner, db, store};
-}
-
 /**
- * The same over a plugin that keeps its own library in each partition (`databases.partition`): the library the Host lends that partition's
+ * Verified partition library and Runtime sync admission (`databases.partition`): the library the Host lends that partition's
  * instance as `services.database` (`openPartitionPluginDatabase`), in the project's partition under `home`.
  */
 export function partitionPluginSyncFixture(input: SyncFixtureInput) {

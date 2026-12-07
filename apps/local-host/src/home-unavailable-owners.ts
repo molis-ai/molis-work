@@ -123,13 +123,8 @@ export function describeUnavailable(refusal: StoreRefusal): UnavailableOwner | u
 
 /** A plugin's own tables, refused by the plugin's own version and upgrade checks (`packages/plugin-runtime`). */
 const PLUGIN_TABLE_REASON: Readonly<Record<string, UnavailableReason>> = {
-  "plugin.project_database.upgrade_failed": "upgrade_failed",
-  "plugin.project_database.upgrade_out_of_scope": "upgrade_failed",
-  "plugin.project_database.upgrade_nondeterministic": "upgrade_failed",
   "plugin.upgrade_validation_failed": "upgrade_failed",
   "plugin.home_database.version_mismatch": "upgrade_failed",
-  "plugin.project_database.version_mismatch": "upgrade_failed",
-  "plugin.project_database.store_too_new": "store_too_new",
   "plugin.upgrade_activation_failed": "upgrade_activation_failed",
 };
 

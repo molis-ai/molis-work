@@ -8,12 +8,11 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, runLocalPluginDevelopment, isProjectPluginDatabaseRefusal, molisWorkHostProjectReference, openPartitionPluginLibrary, openProjectPluginDatabases, partitionPluginScope, pluginSyncDatabaseDeclaration, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, runLocalPluginDevelopment, molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_ACTIONS, CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { FEED_ITEM_ACTIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import type { PluginProjectDatabaseRecord, PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { SCHEDULE_ACTIONS, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { ensureStorageSpace, personalStorageSpace, describeSqliteSchema } from "@molis-ai/molis-work-storage";
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
@@ -27,8 +26,6 @@ import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding
  * the way a different build or a hand edit would.
  */
 const OTHERS = [CODING_PLUGIN_ID, FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
-/** The others that declare tables in the project's library; Coding's are in its own library and the project's never opens them. */
-const LIBRARY_OTHERS = [FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
 /** The directory lists only what the caller may call, so the person asking holds what these plugins' actions need. */
 const PERMISSIONS = [...new Set([...CODING_ACTIONS, ...FEED_ITEM_ACTIONS, ...FEED_SOURCE_ACTIONS, ...SCHEDULE_ACTIONS].flatMap(definition => definition.action.permissions)), "goals:read", "goals:write"];
 
@@ -146,7 +143,6 @@ for(const personal of [false,true]) for (const { change, sql } of cases) {
 
     const store = new LocalProjectDatabase(databasePath);
     try {
-      for (const other of LIBRARY_OTHERS) assert.ok("record" in store.pluginDatabases.get(other)!, `${other} was opened as usual`);
       assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM project_root").get()?.n, 1, "the library itself opens, the project's root in it");
     } finally { store.close(); }
 
@@ -167,31 +163,3 @@ for(const personal of [false,true]) for (const { change, sql } of cases) {
     assert.deepEqual(library(databasePath, goalsPath), before, "the refusal repairs nothing, recreates nothing and records nothing");
   });
 }
-
-test("PLIB-14 SQLD-04: only the platform's own refusal stops one plugin; a temporary SQLite error surfaces instead of being recorded as a refusal, and it is told by SQLite's result code", () => {
-  // As node:sqlite raises it: every failure is ERR_SQLITE_ERROR, and SQLite's own code (5, busy) is beside it.
-  const busy = () => Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
-  const db: PluginRuntimeDatabase = { exec: () => undefined, prepare: () => ({ get: () => undefined, all: () => [], run: () => undefined }) };
-  const sharedManifest = { ...goalsManifest, databases: { project: { version: 1, schema: GOALS_DATABASE.schema, read_permission: "storage:private", write_permission: "storage:private" } } };
-  const record: PluginProjectDatabaseRecord = { plugin_id: GOALS_PLUGIN_ID, version: 1, objects: [], created_at: "2026-10-23T00:00:00.000Z" };
-  const refused = openProjectPluginDatabases(db, "/tmp/probe.db", [sharedManifest], () => { throw new ActionError("plugin.project_database.version_mismatch", "another version"); });
-  const refusal = refused.get(GOALS_PLUGIN_ID);
-  assert.ok(refusal && "error" in refusal, "the declaration's own refusal is recorded against that plugin only");
-  assert.throws(() => openProjectPluginDatabases(db, "/tmp/probe.db", [sharedManifest], () => { throw busy(); }), /database is locked/, "a temporary SQLite error that stays is thrown, not turned into a plugin refusal");
-  assert.throws(() => openProjectPluginDatabases(db, "/tmp/probe.db", [sharedManifest], () => { throw new TypeError("bad open"); }), /bad open/, "so is a programming error");
-  let attempts = 0;
-  const retried = openProjectPluginDatabases(db, "/tmp/probe.db", [sharedManifest], () => {
-    attempts += 1;
-    if (attempts < 3) throw busy();
-    return record;
-  }).get(GOALS_PLUGIN_ID);
-  assert.ok(retried && "record" in retried, "a moment of SQLite contention is retried and the plugin opens, as the library would on the next attempt");
-  assert.equal(attempts, 3, "two transient answers were tried again before the third opened it");
-  attempts = 0;
-  assert.throws(() => openProjectPluginDatabases(db, "/tmp/probe.db", [sharedManifest], () => { attempts += 1; throw new Error("SQLITE_BUSY: database is locked"); }), /SQLITE_BUSY/);
-  assert.equal(attempts, 1, "an error that only says busy in its words is not SQLite's answer, and is not tried again");
-  const opened = openProjectPluginDatabases(db, "/tmp/probe.db", [sharedManifest], () => record).get(GOALS_PLUGIN_ID);
-  assert.ok(opened && "record" in opened, "an open plugin keeps its record");
-  assert.equal(isProjectPluginDatabaseRefusal(new ActionError("plugin.project_database.version_mismatch", "x")), true, "the platform's refusal prefix is recognized");
-  assert.equal(isProjectPluginDatabaseRefusal(busy()), false, "anything else is not");
-});

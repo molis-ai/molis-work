@@ -165,32 +165,6 @@ CREATE TABLE attention_dispositions (
       at TEXT NOT NULL,
       PRIMARY KEY (project_id, owner_plugin_uuid, entry_id)
     );
-CREATE TABLE attention_entries (
-      project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
-      entry_id TEXT NOT NULL,
-      owner_plugin_uuid TEXT NOT NULL,
-      subject_type TEXT NOT NULL,
-      subject_id TEXT NOT NULL,
-      reason TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
-      detail_json TEXT NOT NULL DEFAULT '{}',
-      revision INTEGER NOT NULL DEFAULT 1,
-      incarnation TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      completed_at TEXT,
-      PRIMARY KEY (project_id, entry_id)
-    );
-CREATE TABLE attention_events (
-      event_id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      entry_id TEXT NOT NULL,
-      owner_plugin_uuid TEXT NOT NULL,
-      type TEXT NOT NULL,
-      subject_type TEXT NOT NULL,
-      subject_id TEXT NOT NULL,
-      at TEXT NOT NULL
-    );
 CREATE TABLE attention_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
 CREATE TABLE attention_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE attention_replica_extras (key TEXT PRIMARY KEY, json TEXT NOT NULL);
@@ -797,35 +771,6 @@ CREATE TABLE plugin_notifications (
       last_error_code TEXT,
       UNIQUE (sender_install_id, sender_generation, key)
     );
-CREATE TABLE plugin_overview_rows (
-  install_id TEXT NOT NULL CHECK (length(install_id) BETWEEN 1 AND 200),
-  kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),
-  row_id TEXT NOT NULL CHECK (length(row_id) > 0),
-  title TEXT NOT NULL CHECK (length(title) > 0),
-  status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),
-  due_at TEXT,
-  remind_at TEXT,
-  priority INTEGER CHECK (priority IS NULL OR priority BETWEEN 0 AND 3),
-  tags_json TEXT,
-  starts_at TEXT,
-  ends_at TEXT,
-  all_day INTEGER CHECK (all_day IS NULL OR all_day IN (0, 1)),
-  time_zone TEXT,
-  level TEXT CHECK (level IS NULL OR level IN ('info', 'warning', 'urgent')),
-  source TEXT,
-  occurred_at TEXT,
-  summary TEXT,
-  state TEXT,
-  waiting INTEGER CHECK (waiting IS NULL OR waiting IN (0, 1)),
-  started_at TEXT,
-  reports_to TEXT CHECK (reports_to IS NULL OR reports_to = 'assistant'),
-  missed_at TEXT,
-  needs_json TEXT,
-  open_surface TEXT,
-  open_id TEXT,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (install_id, kind, row_id)
-);
 CREATE TABLE plugin_port_artifact_bindings (
       project_id TEXT NOT NULL,
       target_plugin_id TEXT NOT NULL,
@@ -863,12 +808,6 @@ CREATE TABLE plugin_private_values (
       item_key TEXT NOT NULL,
       item_value TEXT NOT NULL,
       PRIMARY KEY (install_id, item_key)
-    );
-CREATE TABLE plugin_project_databases (
-      plugin_id TEXT PRIMARY KEY,
-      version INTEGER NOT NULL CHECK (version >= 1),
-      tables_json TEXT NOT NULL,
-      created_at TEXT NOT NULL
     );
 CREATE TABLE process_items_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
 CREATE TABLE process_items_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
@@ -932,13 +871,6 @@ CREATE TABLE project_runtime_setting_receipts (
     PRIMARY KEY (project_id, actor_id, request_id)
   );
 CREATE TABLE project_runtime_settings (project_id TEXT PRIMARY KEY, runtime_id TEXT, revision INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE schedule_action_bindings (
-  job_id TEXT PRIMARY KEY REFERENCES schedule_jobs(job_id) ON DELETE CASCADE,
-  install_id TEXT NOT NULL,
-  installation_generation TEXT NOT NULL,
-  action_version INTEGER NOT NULL CHECK (action_version > 0),
-  enclosing_plugins TEXT
-);
 CREATE TABLE schedule_conversation_tasks (
       task_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -968,23 +900,6 @@ CREATE TABLE schedule_conversation_turns (
       created_at TEXT NOT NULL,
       FOREIGN KEY (task_id) REFERENCES schedule_conversation_tasks(task_id)
     );
-CREATE TABLE schedule_jobs (
-      job_id TEXT PRIMARY KEY,
-      plugin_id TEXT NOT NULL,
-      capability_id TEXT NOT NULL,
-      object_ref TEXT NOT NULL,
-      title TEXT NOT NULL,
-      recurrence_kind TEXT NOT NULL CHECK (recurrence_kind IN ('once', 'interval')),
-      interval_ms INTEGER,
-      next_due_at TEXT NOT NULL,
-      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-      lease_until TEXT,
-      lease_token TEXT,
-      last_wakeup_id TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE (plugin_id, capability_id, object_ref)
-    );
 CREATE TABLE schedule_missed_runs (
     run_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('task', 'operation', 'reminder')),
     ref TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL,
@@ -1001,16 +916,6 @@ CREATE TABLE schedule_plugin_reminders (
     id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, installation_id TEXT,
     record_json TEXT NOT NULL
   );
-CREATE TABLE schedule_wakeups (
-      wakeup_id TEXT PRIMARY KEY,
-      job_id TEXT NOT NULL,
-      due_at TEXT NOT NULL,
-      started_at TEXT NOT NULL,
-      finished_at TEXT,
-      status TEXT NOT NULL CHECK (status IN ('ok', 'failed', 'plugin_unavailable')),
-      detail TEXT,
-      FOREIGN KEY (job_id) REFERENCES schedule_jobs(job_id)
-    );
 CREATE TABLE signal_events (
       event_id TEXT PRIMARY KEY,
       signal_id TEXT NOT NULL,
@@ -1135,12 +1040,6 @@ CREATE INDEX acceptance_decisions_by_subject ON acceptance_decisions (subject_no
 CREATE INDEX acceptance_goal_idx ON acceptance_criteria(goal_id);
 CREATE INDEX acceptance_replica_changes_key ON acceptance_replica_changes(key);
 CREATE INDEX artifacts_replica_changes_key ON artifacts_replica_changes(key);
-CREATE UNIQUE INDEX attention_entries_owned_subject_idx
-      ON attention_entries(project_id, owner_plugin_uuid, subject_type, subject_id, reason);
-CREATE INDEX attention_entries_owner_idx
-      ON attention_entries(project_id, owner_plugin_uuid, entry_id);
-CREATE INDEX attention_events_project_entry_idx
-      ON attention_events(project_id, entry_id, at, event_id);
 CREATE INDEX attention_replica_changes_key ON attention_replica_changes(key);
 CREATE INDEX context_edges_source_idx ON context_edges
     (scope_kind, scope_id, relation_type, json_extract(source_json, '$.module'), json_extract(source_json, '$.id'));
@@ -1209,7 +1108,6 @@ CREATE UNIQUE INDEX plugin_events_board_sequence ON plugin_events (project_id, s
 CREATE INDEX plugin_events_board_type_source
       ON plugin_events (project_id, event_type_id, type_version, source_plugin_id, sequence);
 CREATE INDEX plugin_notifications_pending ON plugin_notifications (project_id, created_at) WHERE delivered_at IS NULL;
-CREATE INDEX plugin_overview_rows_remind ON plugin_overview_rows(remind_at) WHERE remind_at IS NOT NULL;
 CREATE INDEX process_items_replica_changes_key ON process_items_replica_changes(key);
 CREATE INDEX project_approval_rules_order ON project_approval_rules(project_id, rule_order, id);
 CREATE INDEX project_approval_rules_scope ON project_approval_rules(project_id, scope_json, state, id);
@@ -1222,8 +1120,6 @@ CREATE INDEX schedule_conversation_tasks_enabled_idx
       ON schedule_conversation_tasks(enabled, updated_at);
 CREATE INDEX schedule_conversation_turns_task_idx
       ON schedule_conversation_turns(task_id, created_at);
-CREATE INDEX schedule_jobs_due_idx
-      ON schedule_jobs(enabled, next_due_at);
 CREATE INDEX schedule_plugin_reminders_owner ON schedule_plugin_reminders(plugin_id, installation_id);
 CREATE INDEX signal_events_project_source_idx
       ON signal_events(source_id, at, event_id);
@@ -1272,12 +1168,6 @@ CREATE TRIGGER process_items_sync_version_update AFTER UPDATE ON artifact_versio
 CREATE TRIGGER attention_attention_dispositions_delete AFTER DELETE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_insert AFTER INSERT ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_update AFTER UPDATE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER attention_attention_entries_delete AFTER DELETE ON attention_entries BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER attention_attention_entries_insert AFTER INSERT ON attention_entries BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER attention_attention_entries_update AFTER UPDATE ON attention_entries BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER attention_attention_events_delete AFTER DELETE ON attention_events BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER attention_attention_events_insert AFTER INSERT ON attention_events BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER attention_attention_events_update AFTER UPDATE ON attention_events BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER home_layouts_delete AFTER DELETE ON home_layouts BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_layouts',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
 CREATE TRIGGER home_layouts_insert AFTER INSERT ON home_layouts BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_layouts',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
 CREATE TRIGGER home_layouts_update AFTER UPDATE ON home_layouts BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_layouts',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
@@ -1473,10 +1363,6 @@ INSERT INTO events VALUES(50,'0fc8c18e-4b3e-4606-8896-c093be12c247','goalboard-v
 INSERT INTO events VALUES(52,'gevt-c95f5272-aecb-438f-97ce-3099d460e09e','goalboard-v1-demo','migration:36','goal.event_state.concern_opened','goal_work_event','gevt-c95f5272-aecb-438f-97ce-3099d460e09e','迁入完成阻塞：共享输入记录仍有遗漏','{"operation":"concern_opened","concern_id":"imported-risk:MIXED-OWNER:mixed-shared-risk","title":"共享输入记录仍有遗漏","statement":"共享输入记录仍有遗漏；缺失记录全部补齐","scope":{"requirement_ids":[],"event_ids":[],"concern_ids":[],"action":"complete"},"blocks_closure":true}','2026-10-04T20:13:22.265Z');
 INSERT INTO events VALUES(53,'gevt-61a86ff3-2c9a-4d93-bff4-011633fc7971','goalboard-v1-demo','migration:36','goal.event_state.concern_opened','goal_work_event','gevt-61a86ff3-2c9a-4d93-bff4-011633fc7971','迁入完成阻塞：共享输入记录仍有遗漏','{"operation":"concern_opened","concern_id":"imported-risk:OLD-HUMAN:mixed-shared-risk","title":"共享输入记录仍有遗漏","statement":"共享输入记录仍有遗漏；缺失记录全部补齐","scope":{"requirement_ids":[],"event_ids":[],"concern_ids":[],"action":"complete"},"blocks_closure":true}','2026-10-04T20:13:22.265Z');
 INSERT INTO events VALUES(54,'gevt-c4f971ca-d215-46ff-91a2-a894b68b69e5','goalboard-v1-demo','migration:36','goal.event_state.concern_opened','goal_work_event','gevt-c4f971ca-d215-46ff-91a2-a894b68b69e5','迁入完成阻塞：付款记录存在遗漏，结果未确认','{"operation":"concern_opened","concern_id":"imported-risk:OLD-RISK:legacy-completion-risk","title":"付款记录存在遗漏，结果未确认","statement":"付款记录存在遗漏，结果未确认；全部付款记录可读取","scope":{"requirement_ids":[],"event_ids":[],"concern_ids":[],"action":"complete"},"blocks_closure":true}','2026-10-04T20:13:22.265Z');
-INSERT INTO plugin_project_databases VALUES('1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',1,'["acceptance_criteria","acceptance_goal_idx","boards","goal_event_agreements","goal_event_applied_decisions","goal_event_applied_decisions_goal_idx","goal_event_closures","goal_event_closures_goal_idx","goal_event_concerns","goal_event_concerns_goal_idx","goal_event_config_versions","goal_event_configs","goal_event_decision_requests","goal_event_decision_requests_goal_idx","goal_event_progress_summaries","goal_event_progress_summaries_goal_idx","goal_event_requirement_bindings","goal_event_state_owners","goal_event_types","goal_event_types_goal_idx","goal_event_work_status","goal_relations","goal_requirement_links","goal_trash_one_open_per_goal","goal_trash_records","goal_trash_records_goal_idx","goal_trash_relation_records","goal_trash_relation_records_relation_idx","goal_tree_item_effects","goal_tree_item_effects_proposal_idx","goal_tree_proposal_items","goal_tree_proposal_items_project_idx","goal_tree_proposal_items_proposal_idx","goal_tree_proposals","goal_tree_proposals_project_idx","goal_tree_proposals_supersedes_idx","goal_work_events","goal_work_events_goal_seq_idx","goals","goals_archive_idx","goals_current_directory_idx","goals_ready_idx","goals_trash_idx","input_bindings","input_bindings_active_goal_idx","relations_from_idx","relations_to_idx","sync_b62d7ad0f1b67df61dc50a73cd68_aggregate_editor_versions","sync_b62d7ad0f1b67df61dc50a73cd68_context","sync_b62d7ad0f1b67df61dc50a73cd68_context_delete","sync_b62d7ad0f1b67df61dc50a73cd68_context_insert","sync_b62d7ad0f1b67df61dc50a73cd68_context_update","sync_b62d7ad0f1b67df61dc50a73cd68_journal","sync_b62d7ad0f1b67df61dc50a73cd68_replica_changes","sync_b62d7ad0f1b67df61dc50a73cd68_replica_changes_key","sync_b62d7ad0f1b67df61dc50a73cd68_replica_conflicts","sync_b62d7ad0f1b67df61dc50a73cd68_replica_extras","sync_b62d7ad0f1b67df61dc50a73cd68_replica_heads","sync_b62d7ad0f1b67df61dc50a73cd68_replica_outbox","sync_b62d7ad0f1b67df61dc50a73cd68_replica_reasserts","sync_b62d7ad0f1b67df61dc50a73cd68_replica_resolutions","sync_b62d7ad0f1b67df61dc50a73cd68_replica_state","sync_b62d7ad0f1b67df61dc50a73cd68_track_0_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_0_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_0_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_10_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_10_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_10_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_11_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_11_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_11_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_12_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_12_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_12_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_13_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_13_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_13_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_14_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_14_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_14_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_15_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_15_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_15_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_16_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_16_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_16_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_17_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_17_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_17_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_18_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_18_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_18_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_19_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_19_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_19_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_1_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_1_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_1_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_20_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_20_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_20_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_21_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_21_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_21_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_22_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_22_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_22_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_23_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_23_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_23_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_2_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_2_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_2_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_3_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_3_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_3_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_4_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_4_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_4_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_5_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_5_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_5_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_6_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_6_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_6_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_7_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_7_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_7_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_8_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_8_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_8_update","sync_b62d7ad0f1b67df61dc50a73cd68_track_9_delete","sync_b62d7ad0f1b67df61dc50a73cd68_track_9_insert","sync_b62d7ad0f1b67df61dc50a73cd68_track_9_update"]','2026-11-03T17:48:08.342Z');
-INSERT INTO plugin_project_databases VALUES('41df8c2c-f1c7-4cd6-8f20-e59848760bc1',1,'["inbox_scene_bindings"]','2026-11-03T17:48:08.342Z');
-INSERT INTO plugin_project_databases VALUES('4bf2ba62-9fbf-4992-afb8-a439d8224336',1,'["schedule_conversation_tasks","schedule_conversation_tasks_enabled_idx","schedule_conversation_turns","schedule_conversation_turns_task_idx","schedule_missed_runs","schedule_operation_occurrences","schedule_operations","schedule_plugin_reminders","schedule_plugin_reminders_owner","sync_a29e9249f39c9c9c08d406eb37f3_aggregate_editor_versions","sync_a29e9249f39c9c9c08d406eb37f3_context","sync_a29e9249f39c9c9c08d406eb37f3_replica_changes","sync_a29e9249f39c9c9c08d406eb37f3_replica_changes_key","sync_a29e9249f39c9c9c08d406eb37f3_replica_conflicts","sync_a29e9249f39c9c9c08d406eb37f3_replica_extras","sync_a29e9249f39c9c9c08d406eb37f3_replica_heads","sync_a29e9249f39c9c9c08d406eb37f3_replica_outbox","sync_a29e9249f39c9c9c08d406eb37f3_replica_reasserts","sync_a29e9249f39c9c9c08d406eb37f3_replica_resolutions","sync_a29e9249f39c9c9c08d406eb37f3_replica_state","sync_a29e9249f39c9c9c08d406eb37f3_track_0_delete","sync_a29e9249f39c9c9c08d406eb37f3_track_0_insert","sync_a29e9249f39c9c9c08d406eb37f3_track_0_update","sync_a29e9249f39c9c9c08d406eb37f3_track_1_delete","sync_a29e9249f39c9c9c08d406eb37f3_track_1_insert","sync_a29e9249f39c9c9c08d406eb37f3_track_1_update"]','2026-11-03T17:48:08.342Z');
-INSERT INTO plugin_project_databases VALUES('04e96c4f-993a-405f-8b01-d65d1b47ef51',1,'["feed_item_events","feed_item_events_project_item_idx","feed_items","feed_items_project_signal_idx","feed_items_project_source_external_idx","feed_items_project_updated_idx","feed_materials","feed_materials_project_item_idx","feed_missed_pulls","feed_out_rules","feed_out_rules_project_enabled_idx","feed_source_runs","feed_source_runs_project_source_idx","feed_sources","feed_sources_project_updated_idx","listener_deliveries","listener_deliveries_recovery_idx","listener_instances","signal_events","signal_events_project_source_idx","signal_revisions","signals","signals_project_source_observed_idx","source_events","source_events_project_source_idx","sync_061d56ba1ed3d2fee926330c0745_aggregate_editor_versions","sync_061d56ba1ed3d2fee926330c0745_context","sync_061d56ba1ed3d2fee926330c0745_replica_changes","sync_061d56ba1ed3d2fee926330c0745_replica_changes_key","sync_061d56ba1ed3d2fee926330c0745_replica_conflicts","sync_061d56ba1ed3d2fee926330c0745_replica_extras","sync_061d56ba1ed3d2fee926330c0745_replica_heads","sync_061d56ba1ed3d2fee926330c0745_replica_outbox","sync_061d56ba1ed3d2fee926330c0745_replica_reasserts","sync_061d56ba1ed3d2fee926330c0745_replica_resolutions","sync_061d56ba1ed3d2fee926330c0745_replica_state","sync_061d56ba1ed3d2fee926330c0745_track_0_delete","sync_061d56ba1ed3d2fee926330c0745_track_0_insert","sync_061d56ba1ed3d2fee926330c0745_track_0_update","sync_061d56ba1ed3d2fee926330c0745_track_1_delete","sync_061d56ba1ed3d2fee926330c0745_track_1_insert","sync_061d56ba1ed3d2fee926330c0745_track_1_update","sync_3a20b05f2f687b57636be36d9431_aggregate_editor_versions","sync_3a20b05f2f687b57636be36d9431_context","sync_3a20b05f2f687b57636be36d9431_replica_changes","sync_3a20b05f2f687b57636be36d9431_replica_changes_key","sync_3a20b05f2f687b57636be36d9431_replica_conflicts","sync_3a20b05f2f687b57636be36d9431_replica_extras","sync_3a20b05f2f687b57636be36d9431_replica_heads","sync_3a20b05f2f687b57636be36d9431_replica_outbox","sync_3a20b05f2f687b57636be36d9431_replica_reasserts","sync_3a20b05f2f687b57636be36d9431_replica_resolutions","sync_3a20b05f2f687b57636be36d9431_replica_state","sync_3a20b05f2f687b57636be36d9431_track_0_delete","sync_3a20b05f2f687b57636be36d9431_track_0_insert","sync_3a20b05f2f687b57636be36d9431_track_0_update","sync_3a20b05f2f687b57636be36d9431_track_1_delete","sync_3a20b05f2f687b57636be36d9431_track_1_insert","sync_3a20b05f2f687b57636be36d9431_track_1_update","sync_3a20b05f2f687b57636be36d9431_track_2_delete","sync_3a20b05f2f687b57636be36d9431_track_2_insert","sync_3a20b05f2f687b57636be36d9431_track_2_update","sync_3a20b05f2f687b57636be36d9431_track_3_delete","sync_3a20b05f2f687b57636be36d9431_track_3_insert","sync_3a20b05f2f687b57636be36d9431_track_3_update","sync_3a20b05f2f687b57636be36d9431_track_4_delete","sync_3a20b05f2f687b57636be36d9431_track_4_insert","sync_3a20b05f2f687b57636be36d9431_track_4_update","sync_3a20b05f2f687b57636be36d9431_track_5_delete","sync_3a20b05f2f687b57636be36d9431_track_5_insert","sync_3a20b05f2f687b57636be36d9431_track_5_update","sync_c84d4c4e5cf33c0cd25515d359db_aggregate_editor_versions","sync_c84d4c4e5cf33c0cd25515d359db_context","sync_c84d4c4e5cf33c0cd25515d359db_replica_changes","sync_c84d4c4e5cf33c0cd25515d359db_replica_changes_key","sync_c84d4c4e5cf33c0cd25515d359db_replica_conflicts","sync_c84d4c4e5cf33c0cd25515d359db_replica_extras","sync_c84d4c4e5cf33c0cd25515d359db_replica_heads","sync_c84d4c4e5cf33c0cd25515d359db_replica_outbox","sync_c84d4c4e5cf33c0cd25515d359db_replica_reasserts","sync_c84d4c4e5cf33c0cd25515d359db_replica_resolutions","sync_c84d4c4e5cf33c0cd25515d359db_replica_state","sync_c84d4c4e5cf33c0cd25515d359db_track_0_delete","sync_c84d4c4e5cf33c0cd25515d359db_track_0_insert","sync_c84d4c4e5cf33c0cd25515d359db_track_0_update"]','2026-11-03T17:48:08.342Z');
 INSERT INTO artifacts_replica_state VALUES(1,'431a38eb69234c693a767ff33794b307',0,0);
 INSERT INTO process_items_replica_state VALUES(1,'2c0a11f976e5836609af66b0143a2a25',0,0);
 INSERT INTO project_approval_rules VALUES('legacy-explicit-human','goalboard-v1-demo','{"kind":"object","owner":{"kind":"plugin","plugin_id":"1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"},"subject":{"id":"OLD-POLICY","kind":"goal"}}',1,1,1,'active','migration-user','2026-09-10T07:03:28.561Z','用户明确要求完成前亲自验收',NULL,NULL,NULL);

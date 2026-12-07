@@ -118,7 +118,6 @@ test("RAC-2360 RAC-496 Feed opens its own WAL partition library with its declare
   const projectFile = join(home, "project.db");
   const opened = new LocalProjectDatabase(projectFile);
   try {
-    assert.equal(opened.pluginDatabases.has(FEED_PLUGIN_ID), false, "Feed is no longer opened inside molis-work.db");
     const mainObjects = statementsOf(opened.db as never);
     assert.deepEqual(MOVED_TABLES.filter(name => name in mainObjects), [], "molis-work.db has none of Feed's tables");
   } finally { opened.close(); }

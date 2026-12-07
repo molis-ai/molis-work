@@ -296,10 +296,8 @@ function verifyInstalledHomeLibrary(
  * The rows of a project's own library of a plugin (`databases.partition`): `<project root>/libraries/<plugin_uuid>.db`, read-only. The file is that
  * project's alone, so no row is filtered by a project column; a project in which the plugin never opened has nothing to export.
  */
-function readPartitionLibraryItems(homeDirectory: string, discovered: DiscoveredPluginData,
+function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManifest,
   tables: readonly string[], projectId: string): TableItems {
-  const manifest = discovered.builtinManifest;
-  if (!discovered.builtin || !manifest) throw new ActionError("actions.forbidden", "第三方插件的分区独立库暂不支持导出");
   const scope = partitionPluginScope(homeDirectory, projectId, manifest.plugin_uuid, installIdentity(manifest));
   const file = scope.assertOwnPath(scope.libraryPath());
   if (!existsSync(file)) return [];
@@ -316,7 +314,7 @@ function readSectionSnapshot(
   projectDb: SqliteDatabase | undefined,
   carriesFiles: boolean,
 ): PluginDataSectionSnapshot {
-  const dbDecl = section.scope === "home" ? manifest.databases?.home : manifest.databases?.project ?? manifest.databases?.partition;
+  const dbDecl = section.scope === "home" ? manifest.databases?.home : manifest.databases?.partition;
   const files = carriesFiles ? readOwnerFileSnapshots(homeDirectory, discovered, manifest, section, projectId) : [];
   const fileFields = files.length > 0 ? { files } : {};
   if (!dbDecl) {
@@ -329,8 +327,7 @@ function readSectionSnapshot(
   const tables = (section.tables.length > 0 ? section.tables : [...permitted]).filter(table => permitted.has(table));
   if (section.scope === "project") {
     if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
-    const items = manifest.databases?.project ? readTableItems(projectDb, tables, projectId)
-      : readPartitionLibraryItems(homeDirectory, discovered, tables, projectId);
+    const items = readPartitionLibraryItems(homeDirectory, manifest, tables, projectId);
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
       items, ...fileFields,
@@ -473,7 +470,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
           return {
             sections: selected.flatMap(entry => discoveredSections(entry).map(({ manifest, section }) => {
               if (section.tables.length > 0) return section;
-              const dbDecl = section.scope === "home" ? manifest.databases?.home : manifest.databases?.project ?? manifest.databases?.partition;
+              const dbDecl = section.scope === "home" ? manifest.databases?.home : manifest.databases?.partition;
               return dbDecl ? { ...section, tables: allowedTables(dbDecl) } : section;
             })),
           };

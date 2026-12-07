@@ -188,7 +188,6 @@ export class ProjectDeletionService {
  */
 export function webProjectDeletionPorts(web: {
   isPanelAlive(panelId: string): boolean;
-  projectSchedules: Map<string, unknown>;
   webViewCache: Map<string, unknown>;
   localHost: Pick<MolisWorkLocalHost, "closeProject" | "synchronization">;
 }): ProjectDeletionPorts {
@@ -196,7 +195,6 @@ export function webProjectDeletionPorts(web: {
     isPanelAlive: panelId => web.isPanelAlive(panelId),
     isProjectBusy: databasePath => web.localHost.synchronization.isProjectBusy(databasePath),
     async releaseProject(databasePath) {
-      web.projectSchedules.delete(databasePath);
       web.webViewCache.delete(databasePath);
       await web.localHost.closeProject(databasePath);
     },

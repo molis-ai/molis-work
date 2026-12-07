@@ -313,8 +313,8 @@ export interface PluginManifest {
   integrations?: readonly import("./plugin-integrations.js").PluginIntegrationDeclaration[];
   /** Exclusive ids of pure source presentations supplied by this integration. */
   source_presentations?: readonly string[];
-  /** kept jobs and commands the platform may wake for this installation. */
-  background?: { jobs: readonly import("./plugin-background.js").PluginJobDeclaration[]; wakeups?: readonly import("./plugin-scheduler.js").PluginWakeupDeclaration[] };
+  /** kept jobs for this installation (`services.background.keep`). */
+  background?: { jobs: readonly import("./plugin-background.js").PluginJobDeclaration[] };
   /** Stable setting entries and the declaring owner’s read and write actions. */
   settings_entries?: import("./settings.js").SettingsDeclaration;
   /** A content pack's Blueprint files. The default is blueprint.json; this lists the translated editions. */

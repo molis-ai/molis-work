@@ -20,7 +20,6 @@ import { readHolders, type InstallHolders } from "./plugin-holders.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
-import { forgetMainOverviewRows } from "./plugin-overview-service.js";
 
 export interface PluginHostExecutorOptions {
   project_id: string;
@@ -62,11 +61,8 @@ export interface PluginHostExecutorOptions {
    * library at the scope's `<partition root>/libraries/<plugin_uuid>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
-  /**
-   * The project's library, where a plugin whose Manifest declares `databases.project` gets its own tables
-   * (`services.project_database`); absent or `null`: none, and such a plugin does not start.
-   */
-  projectLibrary?: import("./plugin-project-library.js").ProjectLibrary | null;
+  /** The partition's main SQLite library, used for atomic artifact pinning (`withArtifactRootStore`) and platform services. */
+  projectLibrary?: import("./plugin-artifact-row-library.js").ProjectLibrary | null;
   installations?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin").PluginInstallationClient, "list" | "get">;
   /** Stands in for the Home's project catalog behind `services.projects` (S-96); absent: the catalog of `home` is read. */
   projects?: import("@molis-ai/molis-work-plugin-runtime").PluginProjectsPort;
@@ -76,7 +72,6 @@ export interface PluginHostExecutorOptions {
   sourcePullGit?: import("./builtin-drivers.js").ResearchGit;
   /** Test seam for `services.sourcePull.connector`: the Home's integration registry, with providers of the test's own. Production never passes it. */
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
-  scheduler?: import("@molis-ai/molis-work-service-scheduler").ScheduleService;
   /**
    * The installation's record as the Runtime's repository holds it now. An activation's jobs read it before every write
    * (`services.background.keep`, PG-038); without it a job is refused, never trusted.
@@ -142,8 +137,6 @@ export class PluginHostExecutor implements PluginExecutor {
     }
     // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
-    // Its rows in the partition's overview summary table are the platform's, like an authorization: they go on every uninstall (V17).
-    if (this.options.projectLibrary?.db) forgetMainOverviewRows(this.options.projectLibrary.db, record.install_id);
   }
 
   prepareReinstall(record: PluginInstanceRecord): void {

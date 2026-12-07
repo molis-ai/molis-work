@@ -122,15 +122,15 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
   } });
 }
 
-/** A dual-library plugin still reaches each collection through its declared library owner. */
-export function combinePluginSyncLibraries(manifest: PluginManifest, home?: PluginSyncClient, project?: PluginSyncClient): PluginSyncClient | undefined {
-  if (!home && !project) return undefined;
+/** A library plugin reaches each collection through its declared library owner. */
+export function combinePluginSyncLibraries(manifest: PluginManifest, library?: PluginSyncClient): PluginSyncClient | undefined {
+  if (!library) return undefined;
   const select = (id: string) => {
     const collection = manifest.sync?.collections.find(row => row.id === id);
-    const declared = (['home', 'project', 'partition'] as const).filter(scope => manifest.databases?.[scope]);
+    const declared = (['home', 'partition'] as const).filter(scope => manifest.databases?.[scope]);
     const scope = collection?.database ?? (declared.length === 1 ? declared[0] : undefined);
-    // A partition's own library is opened where a Home library is (`services.database`), so its collections come through the same client.
-    const client = scope === 'home' || scope === 'partition' ? home : scope === 'project' ? project : undefined;
+    // Both Home and partition libraries open via `services.database`, so their collections come through the same client.
+    const client = scope === 'home' || scope === 'partition' ? library : undefined;
     if (!collection || !client) throw new ActionError('actions.forbidden', '当前实例没有这个同步集合所属的库');
     return client;
   };

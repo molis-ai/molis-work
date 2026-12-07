@@ -1,8 +1,6 @@
 import { givenService } from "./plugin-declared-services.js";
 import { realpathSync } from "node:fs";
-import { pluginOverviewFor } from "./plugin-overview-service.js";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
-import { mainOverviewLibrary, overviewWriteJoiner } from "./partition-platform-services.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { combinePluginSyncLibraries } from './plugin-sync-library.js';
 import { savedHistoryFor } from "./saved-history-host.js";
@@ -12,12 +10,11 @@ import { pluginNotificationsFor } from "./plugin-notification-service.js";
 import { pluginInstallationsFor } from "./plugin-installation-directory.js";
 import { pluginProjectsFor } from "./plugin-projects-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
-import { pluginSchedulerFor } from "./plugin-scheduler-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { pluginErrors, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginProjectDatabase, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
@@ -36,9 +33,7 @@ import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "
 import { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
 import { openInstalledPluginLibrary } from "./installed-plugin-libraries.js";
-import { openPluginProjectLibrary } from "./plugin-project-library.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
-import { withArtifactJoin } from "./plugin-artifact-join.js";
 import { artifactRootStore } from "./plugin-artifact-row-library.js";
 import { withArtifactRootStore } from "./plugin-artifact-row-transaction.js";
 import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
@@ -107,8 +102,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     }, active: () => active, draw: draw => runWithPluginText(context, draw) });
   let disposeArtifacts = () => {};
   let library: ReturnType<typeof openPluginDatabase> | undefined;
-  let projectLibrary: ReturnType<typeof openPluginProjectLibrary> | undefined;
-  let background: ReturnType<typeof pluginBackgroundFor>, scheduler: ReturnType<typeof pluginSchedulerFor>, agents: ReturnType<typeof pluginAgentsFor>;
+  let background: ReturnType<typeof pluginBackgroundFor>, agents: ReturnType<typeof pluginAgentsFor>;
   let withdrawAgentDefinitions: (() => void) | undefined;
   let withdrawCaller: (() => void) | undefined, withdrawPages: (() => void) | undefined;
   let directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
@@ -127,8 +121,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       void vcs?.dispose();
     } finally {
       try {
-        withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
-        predecessor?.dispose(); disposeArtifacts(); library?.close(); projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();
+        withdrawPages?.(); directory?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
+        predecessor?.dispose(); disposeArtifacts(); library?.close(); withdrawAgentDefinitions?.(); ui.dispose();
       } finally {
         withdrawText?.();
       }
@@ -150,7 +144,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       author: () => { const scope = currentPluginInvocation(); return inPluginInstance(scope, context) ? (scope!.caller.audit_actor_id ?? scope!.caller.actor_id) : undefined; } });
     disposeArtifacts = artifactService.dispose;
     library = openDeclaredLibrary(options, definition, context, assertActive);
-    projectLibrary = openProjectTables(options, definition, context, assertActive);
     const ownerFiles = pluginOwnerFilesFor(options, definition, context, assertActive);
     // A plugin that declares files and is given none does not start without them (RAC-308).
     givenService(definition, manifest.owner_files, ownerFiles, "主人文件");
@@ -171,8 +164,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
         project_id: options.project_id, actor_id: options.actor_id, person_level: manifest.databases?.partition !== undefined,
         assertCurrent: () => { assertActive(); context.requireGrant(DIRECTORY_READ_PERMISSION); } }) : undefined;
-    scheduler = pluginSchedulerFor(manifest, context, projectLibrary?.client, options.scheduler, assertActive, {
-      client: options.actions.client, plugin_caller: pluginCaller, provider_id: providerId, record: () => options.record?.(context.install_id) ?? null });
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // The terminal may open in the instance's own declared files.
     terminal = pluginTerminalFor({ home: options.home?.directory, storedAllows: () => options.home?.storedServiceAllows(), allowSpace: options.project_id ?? null, manifest, context, ownerFiles: ownerFiles?.client, assertActive });
@@ -183,8 +174,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const images = projectImageGenerationFor(options, definition, context, assertActive);
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
-      scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
-      database: library?.client, contextLedger: library?.contextLedger, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+      agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync),
+      database: library?.client, contextLedger: library?.contextLedger, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
       localTools: pluginLocalToolsFor(definition, context, assertActive),
@@ -226,7 +217,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
           withdrawPages?.();
           predecessor?.dispose();
           directory?.dispose();
-          scheduler?.dispose();
           agents?.dispose();
           background?.close();
           withdrawCaller?.();
@@ -299,31 +289,16 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
   return library.installed ? openInstalledPluginLibrary(directory, library.installed, library.declaration, open) : open();
 }
 
-/**
- * The plugin's own tables in the project's library, when its Manifest declares them (`databases.project`). Unlike a library in
- * the Home, the declaration is the plugin's own: the platform makes the tables and checks them against the ledger when the
- * plugin starts, and checks every statement against them after. Every call follows the same rules as a library in the Home.
- */
-function openProjectTables(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
-  if (!definition.manifest.databases?.project) return undefined;
-  if (!options.projectLibrary) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了项目库，但这个插件平台没有项目库`);
-  return openPluginProjectLibrary(options.projectLibrary, definition.manifest, permission => { assertActive(); context.requireGrant(permission); }, context, options.home?.directory);
-}
-
-/** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the project's reference edges. */
+/** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the plugin's reference edges. */
 function projectServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext,
-  database: PluginProjectDatabase | undefined, ownDatabase: PluginDatabase | undefined, ownContextLedger: SessionParts["contextLedger"], assertActive: () => void) {
-  const ports = { project_id: options.project_id, actor_id: options.actor_id, connection: options.projectLibrary?.db, journal: options.projectLibrary?.journal?.writer,
+  ownDatabase: PluginDatabase | undefined, ownContextLedger: SessionParts["contextLedger"], assertActive: () => void) {
+  const ports = { project_id: options.project_id, actor_id: options.actor_id, connection: options.projectLibrary?.db,
     ...(ownContextLedger ? { contextLedger: ownContextLedger } : {}) };
   const record = () => options.record?.(context.install_id) ?? null;
   const home = options.home?.directory;
-  const attention = pluginAttentionFor(manifest, context, database, ports, home, assertActive, record);
-  const contextLedger = pluginContextLedgerFor(manifest, context, ownContextLedger ? ownDatabase : database, ports, assertActive, record);
-  // The rows are the instance's own installation's (`pluginOverviewFor` checks it on every write), so one joiner serves them all.
-  const joiner = home ? overviewWriteJoiner(home, options.project_id, context.install_id,
-    () => mainOverviewLibrary(home, options.project_id, context.install_id, manifest)) : undefined;
-  const overview = pluginOverviewFor(manifest, context, database, ports.connection, assertActive, record, hooks => joiner?.(hooks));
-  return { ...(attention ? { attention } : {}), ...(contextLedger ? { contextLedger } : {}), ...(overview ? { overview } : {}) };
+  const attention = pluginAttentionFor(manifest, context, ports, home, assertActive, record);
+  const contextLedger = pluginContextLedgerFor(manifest, context, ownContextLedger ? ownDatabase : undefined, ports, assertActive, record);
+  return { ...(attention ? { attention } : {}), ...(contextLedger ? { contextLedger } : {}) };
 }
 
 /** `services.scenes` (PG-032 P1, S-89) and `services.judgments` (P2, S-90): the plugin's own consumption scenes and their judgment ledger, in the project the activation runs in. */
@@ -363,10 +338,7 @@ interface SessionParts {
   readonly ownerFiles: import("@molis-ai/molis-work-contracts/platform/plugin").PluginOwnerFilesClient | undefined;
   /** Read-only access to the superseded plugin's partition library and owner files (`pluginPredecessorFor`, S14). */
   readonly predecessor: import("@molis-ai/molis-work-contracts/platform/plugin").PluginPredecessorClient | undefined;
-  /** The plugin's own tables in the project's library, if its Manifest declares them (`openProjectTables`). */
-  readonly project_database: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectDatabase | undefined;
   readonly agents: import("@molis-ai/molis-work-contracts/platform/plugin").PluginAgentClient | undefined;
-  readonly scheduler: import("@molis-ai/molis-work-contracts/platform/plugin").PluginScheduleClient | undefined;
   /** The Host's text model (`pluginModelFor`); every call asks the permission service, and only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
   /** The instance's image connections, from its Manifest's `image_generation` (`projectImageGenerationFor`). */
@@ -396,7 +368,7 @@ interface SessionParts {
 function artifactDatabaseServices(options: PluginHostExecutorOptions, context: PluginStartContext, parts: SessionParts) {
   const { artifactService, assertActive, database, artifactRows } = parts, { project_id: projectId, projectLibrary, home } = options;
   const record = () => options.record?.(context.install_id) ?? null;
-  const artifacts = withArtifactJoin(artifactService.client, artifactService.writer, parts.project_database, context, projectId, assertActive, record);
+  const artifacts = artifactService.client;
   if (!database || !artifactRows || !projectLibrary || !home?.assertStorageOwner) return { database, artifacts };
   const store = artifactRootStore(projectLibrary, artifactRows, projectId), catalog = pluginCatalogFor(home.directory);
   if (!store || !catalog) return { database, artifacts };
@@ -439,9 +411,9 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
         }
       } } : {}),
 
-      notifications: pluginNotificationsFor(manifest, context, parts.project_database, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations),
+      notifications: pluginNotificationsFor(manifest, context, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations),
       installations: pluginInstallationsFor(manifest, context, options.project_id, options.installations, assertActive),
-      ...projectServices(options, manifest, context, parts.project_database, database, parts.contextLedger, assertActive),
+      ...projectServices(options, manifest, context, database, parts.contextLedger, assertActive),
       ...sceneServices(options, manifest, context, assertActive),
       storage: options.privateStorageFor(context, manifest),
       artifacts,
@@ -452,8 +424,6 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(database === undefined ? {} : { database }),
       ...(parts.ownerFiles === undefined ? {} : { ownerFiles: parts.ownerFiles }),
       ...(parts.predecessor === undefined ? {} : { predecessor: parts.predecessor }),
-      ...(parts.project_database === undefined ? {} : { project_database: parts.project_database }),
-      ...(parts.scheduler === undefined ? {} : { scheduler: parts.scheduler }),
       ...(parts.agents === undefined ? {} : { agents: parts.agents }),
       ...(parts.model === undefined ? {} : { model: parts.model }),
       ...(parts.imageGeneration === undefined ? {} : { imageGeneration: parts.imageGeneration }),

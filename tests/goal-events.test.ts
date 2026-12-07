@@ -11,9 +11,10 @@ import {
   GoalsModule,
 } from "./fixtures/goals-modules.js";
 import { createGoalsApplication } from "@molis-ai/molis-work-plugin-goals";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { ownedPartitionAttention } from "./fixtures/goal-application.js";
 
 import type {
   GoalEventFieldDefinition,
@@ -498,8 +499,8 @@ test("a project keeps its Goals and journal across reopening, and a fresh projec
     const freshPath = join(freshDir, "fresh.db");
     const fresh = new LocalProjectDatabase(freshPath);
     try {
-      assert.ok(fresh.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'goal_work_events'").get());
       const module = openModule(fresh);
+      assert.ok(fresh.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'goal_work_events'").get());
       writeProjectRoot(fresh.db, BOARD, "2026-10-20T00:00:00.000Z");
       module.commands.initializeBoard({
         project_id: BOARD, actor_id: "user-1", idempotency_key: "fresh-board",
@@ -677,7 +678,7 @@ function eventApp({ module, store }: { module: GoalsModule<unknown>; store: Loca
     goals: { commands: module.commands, lifecycle: module.lifecycle, planning: module.planning, query: module.query, events: module.events },
     governance: { provenance: governance.provenance, query: governance.query, records: governance.records, decisions: governance.decisions,
       eventDecisions: governance.eventDecisions },
-    attention: new AttentionModule(store.db, { exists: () => false }),
+    attention: ownedPartitionAttention(store),
     clock: () => new Date(),
   }).goalEvents;
 }

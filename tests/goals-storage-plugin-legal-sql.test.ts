@@ -8,7 +8,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { GoalsModule } from "./fixtures/goals-modules.js";
 import { GovernanceCollaborationModule } from "./fixtures/goals-modules.js";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 
 // PG-094 S9-1 / RAC-794: executed reads/writes and refusals use the production SQL guard; previews undo through a savepoint handle.
 
@@ -79,7 +79,7 @@ test("RAC-284 the statement check the modules run under refuses a statement on t
     assert.throws(() => db.prepare("SELECT COALESCE(MAX(seq), 0) AS cursor FROM events WHERE project_id = ?").get("board-legal"));
     assert.throws(() => db.prepare("INSERT INTO idempotency_records (project_id, actor_id, operation, idempotency_key, request_hash, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run("board-legal", "user-1", "op", "key", "hash", "{}", "2026-10-24T00:00:00.000Z"));
-    assert.throws(() => db.prepare("SELECT * FROM attention_entries").all(), { code: "plugin.project_database.statement_refused" }, "another owner's table");
+    assert.throws(() => db.prepare("SELECT * FROM context_edges").all(), undefined, "platform technical table is refused");
     assert.throws(() => db.exec("DELETE FROM goals"), /exec is not a plugin statement/, "exec is not a plugin statement");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM goals").get() as { n: number }).n, 1, "the refused exec ran nothing");
   } finally { dispose(); }
@@ -95,14 +95,15 @@ test("RAC-284 supported all/get/run preserve real reads, committed writes and tr
     assert.equal(result.changes, 1);
     assert.deepEqual(read.get(), { updated_at: "committed" });
     assert.deepEqual(read.all(), [{ updated_at: "committed" }]);
-    assert.deepEqual(store.db.prepare("SELECT updated_at FROM boards WHERE id = 1").get(), { updated_at: "committed" });
+    const goalsDb = (partitionGoalsStoreFor(store) ?? store).db;
+    assert.deepEqual(goalsDb.prepare("SELECT updated_at FROM boards WHERE id = 1").get(), { updated_at: "committed" });
 
     assert.throws(() => db.transaction(() => {
       update.run("rolled-back");
       assert.deepEqual(read.get(), { updated_at: "rolled-back" });
       throw new Error("rollback fixture write");
     }).immediate(), /rollback fixture write/);
-    assert.deepEqual(store.db.prepare("SELECT updated_at FROM boards WHERE id = 1").get(), { updated_at: "committed" });
+    assert.deepEqual(goalsDb.prepare("SELECT updated_at FROM boards WHERE id = 1").get(), { updated_at: "committed" });
   } finally { dispose(); }
 });
 

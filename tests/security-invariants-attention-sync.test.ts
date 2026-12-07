@@ -8,45 +8,43 @@ import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import {ATTENTION_SCHEMA_SQL,AttentionModule,attentionContentReplicationDefinition} from '@molis-ai/molis-work-module-attention-resumption';
+import {ATTENTION_SCHEMA_SQL,AttentionDispositions,attentionContentDigest,attentionContentReplicationDefinition} from '@molis-ai/molis-work-module-attention-resumption';
 import {bindDatabaseSpace,personalStorageSpace,createProjectContentReplicaFactory,installProjectReplicaJournal,replicaSchemaSql,type ReplicaDatabase,type ReplicaInputValue,type ReplicaOutputValue} from '@molis-ai/molis-work-storage';
 
+const DIGEST = attentionContentDigest({ subject_type: 'feed_item', subject_id: 'missing-on-new-device', reason: 'manual', detail: { source_id: 'saved-source' }, status: 'open' });
+const AT = '2026-11-08T00:00:00.000Z';
+
 function fixture(){
- const db=openTestSqlite(':memory:');db.pragma('foreign_keys=ON');db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY);INSERT INTO project_root VALUES('project');CREATE TABLE boards(project_id TEXT PRIMARY KEY);INSERT INTO boards VALUES('project')");let effects=0;
+ const db=openTestSqlite(':memory:');db.pragma('foreign_keys=ON');db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY);INSERT INTO project_root VALUES('project');CREATE TABLE boards(project_id TEXT PRIMARY KEY);INSERT INTO boards VALUES('project')");
  db.exec(ATTENTION_SCHEMA_SQL);
- const owner=new AttentionModule(db,{exists:()=>true},{eventSink(){effects++;}});
+ const owner=new AttentionDispositions(db);
  const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare<ReplicaInputValue[],Record<string,ReplicaOutputValue>>(sql)};
  const space=personalStorageSpace('https://auth.example','work','user');bindDatabaseSpace(port,space);
  db.exec(replicaSchemaSql('attention'));
  const definition=attentionContentReplicationDefinition();installProjectReplicaJournal(port,'attention',[definition],['project']);
  const replica=createProjectContentReplicaFactory([definition],'attention','project_attention')(port,{spaceId:space.spaceId,projectId:'project',title:'Test',authorize(){}});
- return {db,owner,replica,effects:()=>effects};
+ return {db,owner,replica};
 }
-const create=(f:ReturnType<typeof fixture>)=>f.owner.commands.create({project_id:'project',entry_id:'entry',owner_plugin_uuid:FEED_PLUGIN_ID,subject_type:'feed_item',subject_id:'missing-on-new-device',reason:'manual',detail:{source_id:'saved-source'}}).entry;
+const record=(f:ReturnType<typeof fixture>, status: 'open' | 'done' | 'dismissed' = 'done', seenRevision = 1, at = AT)=>
+  f.owner.record('project', FEED_PLUGIN_ID, 'entry', { status, seen_revision: seenRevision, seen_incarnation: 'inc-1', content_digest: DIGEST, by: 'user', at });
 
-test('S-132 PCSYNC-14/22 Inbox restores references and fixed history without invoking subject or judgment effects',t=>{
- const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.db.close()));const first=create(a);a.owner.commands.setStatus('project',first.entry_id,'done',first.revision);
+test('S-132 PCSYNC-14/22 Inbox dispositions restore handling without invoking subject or judgment effects, and isolate invalid rows',t=>{
+ const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.db.close()));record(a, 'done');
  const mutation=a.replica.next()!;assert.ok(mutation);b.replica.receive({...mutation,revision:1});
- const value=b.owner.query.get('project','entry');assert.equal(value.status,'done');assert.equal(value.subject_id,'missing-on-new-device');assert.deepEqual(value.detail,{source_id:'saved-source'});assert.equal(b.owner.events.list('project').length,2);assert.equal(b.effects(),0);assert.equal(b.replica.next(),null,'remote restore is not a local modification');
- const before=b.owner.query.list('project'),events=b.owner.events.list('project');
- let revision=1;for(const change of [(r:Record<string,unknown>)=>{r.project_id='other';},(r:Record<string,unknown>)=>{r.status='running';},(r:Record<string,unknown>)=>{r.reason='bad reason!';},(r:Record<string,unknown>)=>{r.completed_at=null;}]){
-  const wire=structuredClone(mutation.value) as {facts:{attention_content:{attention_entries:Record<string,unknown>[]}}};change(wire.facts.attention_content.attention_entries[0]!);
-  b.replica.receive({key:mutation.key,operationId:crypto.randomUUID(),base:1,value:wire,revision:++revision});assert.equal(b.replica.counts().conflicts,1,'invalid content is isolated, not adopted');assert.throws(()=>b.replica.resolve(mutation.key,'remote',revision));assert.deepEqual(b.owner.query.list('project'),before);assert.deepEqual(b.owner.events.list('project'),events);assert.equal(b.effects(),0);
+ const value=b.owner.get('project', FEED_PLUGIN_ID, 'entry');assert.equal(value?.status,'done');assert.equal(value?.seen_incarnation,'inc-1');assert.equal(value?.content_digest,DIGEST);assert.equal(b.replica.next(),null,'remote restore is not a local modification');
+ const before=b.owner.list('project');
+ let revision=1;for(const change of [(r:Record<string,unknown>)=>{r.project_id='other';},(r:Record<string,unknown>)=>{r.status='running';},(r:Record<string,unknown>)=>{r.seen_revision=0;},(r:Record<string,unknown>)=>{r.content_digest='not-hex';}]){
+  const wire=structuredClone(mutation.value) as {facts:{attention_content:{attention_dispositions:Record<string,unknown>[]}}};change(wire.facts.attention_content.attention_dispositions[0]!);
+  b.replica.receive({key:mutation.key,operationId:crypto.randomUUID(),base:1,value:wire,revision:++revision});assert.equal(b.replica.counts().conflicts,1,'invalid content is isolated, not adopted');assert.throws(()=>b.replica.resolve(mutation.key,'remote',revision));assert.deepEqual(b.owner.list('project'),before);
  }
- // User 12-05 (「同意拆掉（推荐）」): a body copied into the entry's detail is the person's own content and syncs like the rest.
- const c=fixture();t.after(()=>c.db.close());
- const copied=structuredClone(mutation.value) as {facts:{attention_content:{attention_entries:Record<string,unknown>[]}}};copied.facts.attention_content.attention_entries[0]!.detail_json='{"body":"copied content"}';
- c.replica.receive({...mutation,value:copied,revision:1});
- assert.equal(c.replica.counts().conflicts,0,'copied content is adopted, not isolated');assert.deepEqual(c.owner.query.get('project','entry').detail,{body:'copied content'},'and reads back as it was sent');assert.equal(c.effects(),0);assert.equal(c.replica.next(),null);
 });
-test('S-132 PCSYNC-15/17 equal numeric revisions cannot let a stale editor overwrite an adopted Inbox branch',t=>{
- const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.db.close()));create(a);create(b);a.owner.commands.setStatus('project','entry','done',1);b.owner.commands.setStatus('project','entry','dismissed',1);
- const shown=b.owner.query.get('project','entry');assert.equal(shown.revision,2);const mutation=a.replica.next()!;b.replica.receive({...mutation,revision:1});assert.equal(b.replica.counts().conflicts,1);
- b.replica.resolve(mutation.key,'remote',1);const adopted=b.owner.query.get('project','entry');assert.equal(adopted.status,'done');assert.ok(adopted.revision>shown.revision);
- const before=b.owner.events.list('project');assert.throws(()=>b.owner.commands.setStatus('project','entry','open',shown.revision),{code:'attention.revision_conflict'});assert.deepEqual(b.owner.query.get('project','entry'),adopted);assert.deepEqual(b.owner.events.list('project'),before);
+test('S-132 PCSYNC-15/17 conflicting disposition branches require explicit resolution instead of silent overwrite',t=>{
+ const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.db.close()));record(a, 'done', 1, '2026-11-08T00:01:00.000Z');record(b, 'dismissed', 1, '2026-11-08T00:02:00.000Z');
+ const mutation=a.replica.next()!;b.replica.receive({...mutation,revision:1});assert.equal(b.replica.counts().conflicts,1);
+ b.replica.resolve(mutation.key,'remote',1);const adopted=b.owner.get('project', FEED_PLUGIN_ID, 'entry');assert.equal(adopted?.status,'done');assert.equal(b.replica.next(),null,'adopting remote produces no echo');
 });
 
-test('PSD-01 S-132 two retired plugin declarations are rejected and the platform still transfers an Attention item', async t => {
+test('PSD-01 S-132 two retired plugin declarations are rejected and the platform still transfers Attention dispositions', async t => {
   const declarers = PLATFORM_PLUGIN_REGISTRATIONS.filter(row => row.manifest.sync?.collections.some(c => c.sections)).slice(0, 2);
   assert.equal(new Set(declarers.map(row => row.manifest.plugin_uuid)).size, 2);
   for (const { manifest } of declarers) {
@@ -63,17 +61,17 @@ test('PSD-01 S-132 two retired plugin declarations are rejected and the platform
   assert.equal(selection.plugin_uuid, 'system.attention');
   await source.sync.save({ ...source.sync.policy(), selections: [selection] });
   const entryId = '44c-current-attention';
-  function withAttention<T>(side: typeof source, use: (owner: AttentionModule, projectId: string) => T): T {
+  function withAttention<T>(side: typeof source, use: (owner: AttentionDispositions, projectId: string) => T): T {
     const project = side.project(), db = new LocalProjectDatabase(project.database_path);
-    try { return use(new AttentionModule(db.db, { exists: () => true }), project.project_id); }
+    try { return use(new AttentionDispositions(db.db), project.project_id); }
     finally { db.close(); }
   }
-  const original = withAttention(source, (owner, project_id) => owner.commands.create({ project_id, entry_id: entryId, owner_plugin_uuid: GOALS_PLUGIN_ID, reason: 'manual', subject_type: 'goal', subject_id: '44c-review' }).entry);
+  withAttention(source, (owner, project_id) => owner.record(project_id, GOALS_PLUGIN_ID, entryId, { status: 'done', seen_revision: 2, seen_incarnation: 'inc-44c', content_digest: DIGEST, by: 'alice', at: AT }));
   await source.sync.run(); await target.sync.run();
   assert.equal(source.sync.status().error, null); assert.equal(target.sync.status().error, null);
-  const copy = withAttention(target, (owner, projectId) => owner.query.get(projectId, entryId));
-  assert.equal(copy?.subject_id, original.subject_id);
-  assert.equal(copy?.revision, original.revision);
+  const copy = withAttention(target, (owner, projectId) => owner.get(projectId, GOALS_PLUGIN_ID, entryId));
+  assert.equal(copy?.status, 'done');
+  assert.equal(copy?.seen_revision, 2);
 });
 
 /** One device's copy of an owner's own library, behind the collection the platform adds to the owner's sync (batch 113 item 20). */

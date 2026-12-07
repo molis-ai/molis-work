@@ -49,10 +49,9 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     if (!release) return [];
     const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
     const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...words };
-    // A package's own tables are in the project library (`databases.project`) or in the partition's own library of it (`databases.partition`,
-    // batch 109-3); either one that stopped over an upgrade draws the card.
+    // A package's own tables live in its own partition library (`databases.partition`).
     const tables = release.packaged.manifest.databases;
-    if ((item.state === 'disabled' || item.state === 'crashed') && item.last_error_code && (tables?.project || tables?.partition) &&
+    if ((item.state === 'disabled' || item.state === 'crashed') && item.last_error_code && tables?.partition &&
         release.packaged.manifest.ui.views?.some(view => view.slot === 'stage')) {
       const failure = installed.recoveryErrors.get(item.plugin_id);
       const code = item.last_error_code;

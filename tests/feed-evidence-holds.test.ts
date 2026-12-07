@@ -11,10 +11,10 @@ import { FEED_CONTENT_LEDGER_BATCH, FEED_FORGET_BATCH, createConnectionWatch, ke
   type FeedReconcilePorts } from "@molis-ai/molis-work-plugin-feed";
 import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { assembleFeedApplication, feedOwnedAttention, FEED_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
+import { assembleFeedApplication, FEED_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, fromProjectConnection, SignalsModule, SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 
 // RAC-494, RAC-1016, FI-C-06 and FI-C-07: Feed's holds on the bodies its sources retained. Since batch 109 they are the platform's evidence
@@ -259,12 +259,11 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
   t.after(() => db.close());
   db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root (project_id) VALUES ('proj-a');");
   db.exec(FEED_DATABASE.schema);
-  db.exec(ATTENTION_SCHEMA_SQL);
   db.exec(CONTEXT_LEDGER_SCHEMA);
-  const sql = fromProjectConnection(db), attention = new AttentionModule(db, { exists: () => true });
+  const sql = fromProjectConnection(db), attention = ownedFeedPartitionAttention(db);
   const ledgerPort = feedLedgerPort(createContextLedger(db, { authorize: () => true }));
-  const feedStore = new FeedModule(sql, feedOwnedAttention(attention), { ledger: ledgerPort });
-  const feed = assembleFeedApplication({ sql, ledger: ledgerPort, attention: () => feedOwnedAttention(attention), subscribeInboxCreated: () => {}, appendEvent: () => {} });
+  const feedStore = new FeedModule(sql, attention, { ledger: ledgerPort });
+  const feed = assembleFeedApplication({ sql, ledger: ledgerPort, attention: () => attention, subscribeInboxCreated: () => {}, appendEvent: () => {} });
   const sources = new SourcesModule(sql), signals = new SignalsModule(sql), at = "2026-11-26T10:00:00.000Z";
   const [refActive, refShared, refUnassigned, refSignal] = ["active body", "shared body", "sourceless body", "signal body"].map(body => f.evidence.write(body).contentRef) as [string, string, string, string];
   const saveSource = (sourceId: string) => sources.commands.save({ project_id: "proj-a", source_id: sourceId, kind: "manual", definition_id: null, sync_kind: "manual", name: sourceId,

@@ -6,11 +6,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:f
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, mainOverviewLibrary, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { createPluginRuntimeReleaseArtifact, parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -24,6 +24,7 @@ import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-file
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { DATASET_ACTION_PERMISSIONS, datasetActions, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { SCHEDULE_PLUGIN_ID as SCHEDULE } from "@molis-ai/molis-work-plugin-schedule";
 import { jellyActions, jellyManifest } from "@molis-ai/molis-work-plugin-jelly";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
@@ -249,7 +250,7 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
       const library = join(partitionRoot(home, a), "libraries", `${PLUGIN}.db`);
       assert.equal(existsSync(library), true, "its library is A's own");
       const check = new DatabaseSync(library, { readOnly: true });
-      try { assert.deepEqual(check.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(row => row.name), ["molis_storage_space", "notes"]); }
+      try { assert.deepEqual(check.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(row => row.name), ["context_edges", "events", "idempotency_records", "molis_storage_space", "notes", "sqlite_sequence"]); }
       finally { check.close(); }
       assert.equal(existsSync(join(partitionRoot(home, b), "libraries")), false, "nothing in B");
       const installed = installs.db.prepare("SELECT install_id FROM plugin_runtime_installs").all().map(row => row.install_id);
@@ -599,7 +600,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
   } finally { t.mock.timers.reset(); }
 });
 
-test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers only reminders younger than seven days, once", async t => {
+test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers due reminders without backfilling missed ones", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Sleeping calendar", ["jelly"]);
   const assembly = existingPartitionPluginHost(f.home);
   assert.ok(assembly?.services);
@@ -618,7 +619,9 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers only r
   assert.ok(registry.entries({ partition_id: project.project_id }).items.some(entry => entry.entry_key === "overview:refresh"));
   await f.host.closeProject(project.reference);
   await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(dayAt(99) + "T09:55:00.000Z") });
+  // Jump to day 95 09:55 UTC: day 92 is 3 days overdue (missed past RUN_MISSED_GRACE_MS -> expired, not backfilled per user 2026-12-06 §5.3),
+  // while day 95 is due now and delivered once.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(dayAt(95) + "T09:55:00.000Z") });
   try {
     await assembly.services.timer.fire();
     assert.deepEqual(registry.entries({ partition_id: project.project_id }).items.filter(row => row.source === "overview").map(row => row.entry_key), ["event:" + keys[1]]);
@@ -756,9 +759,9 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
 
     second.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
     await until("the open partition starts its member once the catalog is bound", () => startedIn().includes(DATASET));
-    // A round queues behind the one binding started, so this returns once that one has finished starting the member.
+    // A round queues behind the one binding started, so this returns once that one has finished starting the members (Dataset + default-enabled Schedule).
     await second.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id));
-    assert.deepEqual(startedIn(), [DATASET], "only the member starts");
+    assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort(), "only the enabled members start");
     assert.ok((await enabledIn()).includes(DATASET));
     await second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {});
     assert.deepEqual(dueIn(), [a.project_id]);
@@ -783,7 +786,7 @@ test("UPP-21 a failed round when the catalog is bound converges on the next requ
     assert.equal(refreshOpen.mock.callCount(), 1);
     assert.deepEqual(startedIn(), [], "the failed round started nothing");
     await list();
-    assert.deepEqual(startedIn(), [DATASET], "the next request read membership again and started the member");
+    assert.deepEqual(startedIn().sort(), [DATASET, SCHEDULE].sort(), "the next request read membership again and started the members");
     assert.equal(refreshOpen.mock.callCount(), 1, "nothing retried the binding round on its own");
   } finally { await second.close(); }
 });
@@ -811,7 +814,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
     try { return runtime.store.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => JSON.stringify({ table, row })); }
     catch (error) { if (/no such table/u.test(String(error))) return []; throw error; }
   }));
-  assert.deepEqual(startedIn(), [DATASET]);
+  assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort());
   const enabledBefore = await enabledIn(), wiringBefore = await wiringRows();
   assert.ok(enabledBefore.includes(DATASET));
 
@@ -821,7 +824,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
 
   assert.deepEqual(await host.refresh(a.project_id), [], "a round with unknown membership switches nothing");
   assert.deepEqual(await f.host.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id)), []);
-  assert.deepEqual(startedIn(), [DATASET], "the running member is not stopped");
+  assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort(), "the running members are not stopped");
   assert.deepEqual(await enabledIn(), enabledBefore, "and still counted enabled");
   assert.equal(disabled.mock.callCount(), 0, "nothing was disabled: no due entry or overview row is dropped");
   assert.deepEqual(dueIn(), [a.project_id]);
@@ -831,7 +834,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
   await host.assembly.stopPlugin("partition-main", a.project_id);
   await host.refresh(a.project_id);
   assert.ok(host.assembly.started("partition-main", a.project_id), "the group is up again");
-  assert.deepEqual(await enabledIn(), [DATASET], "the new group instance enables no shipped plugin; only the member that was already running is");
+  assert.deepEqual(await enabledIn(), [DATASET, SCHEDULE].sort(), "the new group instance enables no shipped plugin; only the members that were already running are");
   assert.equal(disabled.mock.callCount(), 0);
   assert.deepEqual(dueIn(), [a.project_id]);
   assert.deepEqual(await wiringRows(), wiringBefore);
@@ -1174,8 +1177,8 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     await projB.close();
   }
 
-  // Real services.project_database isolation: each partition's plugin instance only sees its own partition's molis-work.db tables.
-  const projDecl: PluginDatabaseDeclaration = {
+  // Real services.database partition isolation: each partition's plugin instance only sees its own partition's library.
+  const projDecl: PartitionPluginDatabaseDeclaration = {
     version: 1,
     schema: "CREATE TABLE pitems (item_id TEXT PRIMARY KEY, owner_partition TEXT NOT NULL);",
     read_permission: "pitems:read", write_permission: "pitems:write",
@@ -1183,7 +1186,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const writeItem: ActionDefinition<{ id: string }, string[]> = {
     capability_id: "com.example.pitems.write", version: 1, operation: "command",
     action: {
-      title: "写项目表", description: "写入分区主库插件表", kind: "operation", effect: "local_write", scope: "project",
+      title: "写分区表", description: "写入分区独立库插件表", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["pitems:read", "pitems:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
     },
@@ -1198,11 +1201,11 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
         { permission: "pitems:write", reason: "write" },
       ],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-      actions: [writeItem], databases: { project: projDecl },
+      actions: [writeItem], databases: { partition: projDecl },
     },
     async start(context) {
-      const pdb = context.services?.project_database;
-      assert.ok(pdb, "project_database is bound");
+      const pdb = context.services?.database;
+      assert.ok(pdb, "database is bound");
       return {
         kind: "app", views: [], actions: [bindActionHandler(writeItem, async (input, caller) => {
           await pdb.transaction(caller.beforeEffect, tx => {
@@ -1217,8 +1220,9 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const storeB = new LocalProjectDatabase(partitionRoot(home, b) + "/molis-work.db");
   const actionsA = pluginActions(storeA, a), actionsB = pluginActions(storeB, b);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
-  const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: actionsA, home: null, inProcess: { admit: new Set([projDef]) } });
-  const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: actionsB, home: null, inProcess: { admit: new Set([projDef]) } });
+  const homeSide = { directory: home, completeText: () => null };
+  const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: actionsA, home: homeSide, partitionScope: partitionPluginScope(home, a, projDef.manifest.plugin_uuid, projDef.manifest.plugin_uuid), inProcess: { admit: new Set([projDef]) } });
+  const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: actionsB, home: homeSide, partitionScope: partitionPluginScope(home, b, projDef.manifest.plugin_uuid, projDef.manifest.plugin_uuid), inProcess: { admit: new Set([projDef]) } });
   try {
     await platA.start([{ definition: projDef }]);
     await platB.start([{ definition: projDef }]);
@@ -1379,15 +1383,22 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   const a = await home.createProject("总览 A", ["todo", "goals"]), b = await home.createProject("总览 B", ["todo", "goals"]);
   for (const project of [a, b]) await home.host.actionClient(project.reference).invoke(
     runtimePerson(TODO_ACTION_PERMISSIONS, project.project_id), todoActions.create, { title: project.project_id });
-  // Two "waiting on you" entries of the kind Goals declares, written where it keeps them (the shared table), one per project, and one
+  // Two "waiting on you" entries of the kind Goals declares, written in Goals' own partition library, one per project, and one
   // already done that is not shown.
   const goals = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const { ATTENTION_TABLE_SQL } = await import("@molis-ai/molis-work-contracts/platform/plugin");
+  const { bindDatabaseSpace } = await import("@molis-ai/molis-work-storage");
+  const space = ensureStorageSpace(home.home);
   for (const [project, entry, status] of [[a, "wait-a", "open"], [b, "wait-b", "in_progress"], [a, "done-a", "done"]] as const) {
-    const db = new DatabaseSync(project.database_path);
+    const file = partitionPluginScope(home.home, project.project_id, goals, goals).libraryPath();
+    mkdirSync(dirname(file), { recursive: true });
+    const db = new DatabaseSync(file);
     try {
-      db.prepare(`INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, detail_json, revision, incarnation, created_at, updated_at, completed_at)
-        VALUES (?, ?, ?, 'goal_decision', ?, 'goal_decision', ?, '{}', 1, 'incarnation-1', '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z', ?)`)
-        .run(project.project_id, entry, goals, `subject-${entry}`, status, status === "done" ? "2026-11-26T09:00:00.000Z" : null);
+      db.exec(`PRAGMA journal_mode=WAL; ${ATTENTION_TABLE_SQL.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS ")}`);
+      bindDatabaseSpace(db, space);
+      db.prepare(`INSERT INTO molis_attention_entries (entry_id, subject_type, subject_id, reason, status, detail_json, revision, incarnation, created_at, updated_at, completed_at)
+        VALUES (?, 'goal_decision', ?, 'goal_decision', ?, '{}', 1, 'incarnation-1', '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z', ?)`)
+        .run(entry, `subject-${entry}`, status, status === "done" ? "2026-11-26T09:00:00.000Z" : null);
     } finally { db.close(); }
   }
   // Written past the owner, so the overview is told as an owner's write tells it.
@@ -1441,31 +1452,36 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   ] as const) await assert.rejects(client.invoke(caller as ActionCallContext, read, {}), (error: ActionError) => error.code === "actions.forbidden" || error.code === "actions.unavailable", label);
 });
 
-test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewLibrary, and overview index reject symlink escapes across partitions", async () => withPartitions(async (home, a, b) => {
-  const mainManifest = { plugin_uuid: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", databases: { project: {} }, overview_projection: { kinds: ["background_task"] } } as never;
+test("UPP-06 S-partition-isolation AP-01 partitionOverviewLibraries, attentionOverviewLibrary, and overview index reject symlink escapes across partitions", async () => withPartitions(async (home, a, b) => {
+  const codingId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const partManifest = { plugin_uuid: codingId, databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "r", write_permission: "w" } }, overview_projection: { kinds: ["background_task"] } } as never;
   const dbBPath = join(partitionRoot(home, b), "molis-work.db");
   const dbB = new LocalProjectDatabase(dbBPath);
+  dbB.close();
+  const codingLibB = openPartitionPluginLibrary(partitionPluginScope(home, b, codingId, "coding-install"), home, { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "r", write_permission: "w" });
   try {
-    dbB.db.prepare(`INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, detail_json, revision, incarnation, created_at, updated_at)
-      VALUES (?, 'secret-b', '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', 'goal', 'g-b', 'needs_decision', 'open', '{}', 1, 'incarnation-1', '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z')`).run(b);
-    dbB.db.prepare(`INSERT INTO plugin_overview_rows (install_id, kind, row_id, title, state, waiting, updated_at)
-      VALUES ('coding-install', 'background_task', 's-b', 'B 的秘密任务', 'running', 0, '2026-11-26T09:00:00.000Z')`).run();
-  } finally { dbB.close(); }
+    codingLibB.writer.prepare(`INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, state, waiting, updated_at)
+      VALUES ('background_task', 's-b', 'B 的秘密任务', 'running', 0, '2026-11-26T09:00:00.000Z')`).run();
+  } finally { codingLibB.close(); }
+  const codingLibBPath = partitionPluginScope(home, b, codingId, "coding-install").libraryPath();
+  const codingLibAPath = partitionPluginScope(home, a, codingId, "coding-install").libraryPath();
+  mkdirSync(dirname(codingLibAPath), { recursive: true });
+  rmSync(codingLibAPath, { force: true });
+  symlinkSync(codingLibBPath, codingLibAPath);
 
   // Replace A's molis-work.db with a symlink pointing to B's molis-work.db.
   const dbAPath = join(partitionRoot(home, a), "molis-work.db");
   rmSync(dbAPath, { force: true });
   symlinkSync(dbBPath, dbAPath);
 
-  assert.throws(() => mainOverviewLibrary(home, a, "coding-install", mainManifest), forbidden, "mainOverviewLibrary rejects symlinked molis-work.db");
   assert.throws(() => attentionOverviewLibrary(home, a), forbidden, "attentionOverviewLibrary rejects symlinked molis-work.db");
-  const resolved = partitionOverviewLibraries(home, [a, b].map(partition_id => ({ partition_id, plugins: [{ install_id: "coding-install", manifest: mainManifest }] })));
-  assert.deepEqual(resolved.map(library => library.partition_id), [b], "partitionOverviewLibraries skips symlinked main library in A");
+  const resolved = partitionOverviewLibraries(home, [a, b].map(partition_id => ({ partition_id, plugins: [{ install_id: "coding-install", manifest: partManifest }] })));
+  assert.deepEqual(resolved.map(library => library.partition_id), [b], "partitionOverviewLibraries skips symlinked partition library in A");
 
   // Defense in depth: even if a library descriptor with A's symlinked path reaches readLibrary or readOverview directly, it is refused and returns null/empty.
   const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
   try {
-    assert.equal(index.readLibrary({ partition_id: a, install_id: "coding-install", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", path: dbAPath, kinds: ["background_task"], table: "main" }), null);
+    assert.equal(index.readLibrary({ partition_id: a, install_id: "coding-install", plugin_id: codingId, path: codingLibAPath, kinds: ["background_task"] }), null);
   } finally { index.close(); }
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("never woken"); } } });
   try {
@@ -1573,14 +1589,19 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   });
   assert.deepEqual(liveRecheck?.items, [], "partition removed before recheck delivers zero rows");
 
-  // AP-06: disabling a main-DB plugin (Schedule) clears both search.db overview_rows and <partition>/molis-work.db plugin_overview_rows.
+  // AP-06: disabling a partition-DB plugin (Schedule) clears its overview_rows in search.db.
   const { scheduleManifest } = await import("@molis-ai/molis-work-plugin-schedule");
   const scheduleInstallId = installIdentity(scheduleManifest);
-  const mainDb = new DatabaseSync(a.reference.storage_key);
+  const scheduleLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, scheduleManifest.plugin_uuid, scheduleInstallId), f.home, scheduleManifest.databases!.partition!);
   try {
-    mainDb.prepare(`INSERT INTO plugin_overview_rows (install_id, kind, row_id, title, due_at, updated_at)
-      VALUES (?, 'scheduled_run', 'stale-schedule-1', '旧定时运行', '2026-11-27T09:00:00.000Z', '2026-11-26T10:00:00.000Z')`).run(scheduleInstallId);
-  } finally { mainDb.close(); }
+    const db = scheduleLib.writer;
+    const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
+      all: (sql: string, values: readonly unknown[] = []) => db.prepare(sql).all(...(values as never[])) as never,
+      run: (sql: string, values: readonly unknown[] = []) => db.prepare(sql).run(...(values as never[])), savepoint: () => { throw new Error("unused"); } };
+    db.exec("BEGIN");
+    overviewRows(tx as never).upsert("scheduled_run", { row_id: "stale-schedule-1", title: "旧定时运行", due_at: "2026-11-27T09:00:00.000Z", updated_at: "2026-11-26T10:00:00.000Z" });
+    db.exec("COMMIT");
+  } finally { scheduleLib.close(); }
   partitionChanged(f.home, a.project_id, scheduleInstallId);
   const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["scheduled_run"], page_size: 50 });
   assert.ok(beforeDisable?.items.some(row => row.install_id === scheduleInstallId && row.row_id === "stale-schedule-1"));
@@ -1594,11 +1615,6 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     },
   });
   assert.ok(afterDisable && !afterDisable.items.some(row => row.install_id === scheduleInstallId), "removing just the installation during the read drops its rows");
-  const verifyMain = new DatabaseSync(a.reference.storage_key, { readOnly: true });
-  try {
-    assert.deepEqual(verifyMain.prepare("SELECT row_id FROM plugin_overview_rows WHERE install_id = ?").all(scheduleInstallId), [],
-      "disabling main-DB plugin Schedule clears plugin_overview_rows in molis-work.db");
-  } finally { verifyMain.close(); }
   const verifySearch = openOverviewIndex({ homeDirectory: f.home, partitionRoot });
   try {
     assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["scheduled_run"], page_size: 50 }).items.filter(row => row.install_id === scheduleInstallId), [],

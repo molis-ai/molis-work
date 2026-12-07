@@ -14,7 +14,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
@@ -360,16 +360,16 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" }));
   assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), internal, "reopening registers actions and retains the real business state");
 
-  const attention = new AttentionModule(library.db, { exists: () => true });
-  const owner = listedBody.items[0]!.owner_plugin_uuid;
+  const feedDb = feedDatabaseOf(library.db, project.project_id);
+  const attention = ownedFeedPartitionAttention(feedDb);
   const addedKeys = Array.from({ length: 53 }, (_, i) => attention.commands.create({ project_id: project.project_id,
-    owner_plugin_uuid: owner, subject_type: "feed_item", subject_id: "page-material-" + i, reason: "manual" }).entry.entry_id);
+    subject_type: "feed_item", subject_id: "page-material-" + i, reason: "manual" }).entry.entry_id);
   const expectedIds = [...internal.items.map(entry => entry.entry_id), ...addedKeys].sort();
   const first = await (await webFetch(`${origin}${prefix}/api/plugins/${inboxManifest.plugin_uuid}/entries`)).json() as Page<InboxActionEntry>;
   assert.deepEqual(first.items.map(entry => entry.entry_id), expectedIds.slice(0, 50));
   assert.ok(first.next_cursor);
   const anchor = first.items.at(-1)!;
-  attention.commands.deleteSubject(project.project_id, anchor.subject_type, anchor.subject_id, owner);
+  attention.commands.deleteSubject(project.project_id, anchor.subject_type, anchor.subject_id);
   const restUrl = `${origin}${prefix}/api/plugins/${inboxManifest.plugin_uuid}/entries?` + new URLSearchParams({ cursor: first.next_cursor, page_size: "5" });
   const rest = await (await webFetch(restUrl)).json() as Page<InboxActionEntry>;
   assert.deepEqual(rest.items.map(entry => entry.entry_id), expectedIds.slice(50), "the HTTP cursor survives deletion of its last row");
@@ -402,14 +402,15 @@ function insertFeedItem(project: { database_path: string; project_id: string }, 
   const store = new LocalProjectDatabase(project.database_path);
   const now = "2026-09-14T10:00:00.000Z";
   try {
-    store.db.prepare(`
+    const feedDb = feedDatabaseOf(store.db, project.project_id);
+    feedDb.prepare(`
       INSERT OR IGNORE INTO feed_sources (
         source_id, kind, name, description, status, enabled, item_count,
         origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
       ) VALUES ('source-inbox-plugin', 'rss', '测试 RSS', '测试来源', 'active', 1, 1,
         'molis_work', ?1, 'completed', NULL, ?1, ?1)
     `).run(now);
-    store.db.prepare(`
+    feedDb.prepare(`
       INSERT INTO feed_items (
         item_id, source_id, kind, title, summary, body,
         source_kind, source_label, external_id, url, origin_status, priority,

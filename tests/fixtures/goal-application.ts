@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { listProjectRoots, partitionOfDatabasePath, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -184,7 +183,7 @@ export class GoalProjectApplication {
     readonly goalsStore: LocalSqliteStorage = partitionGoalsStoreFor(store) ?? store,
   ) {
     if (!this.goalsStore.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='boards'").get()) {
-      this.goalsStore.db.exec(GOALS_DATABASE.schema);
+      this.goalsStore.db.exec(GOALS_DATABASE.schema.replace(/CREATE (TABLE|INDEX) (?!IF NOT EXISTS)/g, "CREATE $1 IF NOT EXISTS "));
       if (this.goalsStore !== this.store) this.goalsStore.db.exec(PLUGIN_JOURNAL_SCHEMA_SQL);
     }
     const journal = owned ? ownedJournal(this.goalsStore) : this.goalsStore;
@@ -204,12 +203,7 @@ export class GoalProjectApplication {
     this.goalsModule = goalsModule;
     this.goalAcknowledgements = goalsModule.acknowledgements;
     this.goals = { commands: goalsModule.commands, lifecycle: goalsModule.lifecycle, planning: goalsModule.planning };
-    const attention = this.goalsStore !== this.store
-      ? ownedPartitionAttention(this.goalsStore)
-      : new AttentionModule(this.store.db,
-        { exists: (projectId, subjectType, subjectId) => subjectType === "goal_decision" && this.goalsModule.query.getGoal(projectId, subjectId) !== null },
-        { eventSink: event => { this.goalsStore.appendEvent({ eventId: `event-${randomUUID()}`, projectId: event.project_id, actorId: LOCAL_PERSON_ACTOR_ID,
-          objectType: "inbox_entry", objectId: event.entry_id, type: event.type, reason: event.reason, payload: event.payload, at: event.at }); } });
+    const attention = ownedPartitionAttention(this.goalsStore);
     const application = createGoalsApplication({ goals: { ...this.goals, query: goalsModule.query, events: goalsModule.events }, governance: this.governance, attention, clock: this.clock,
       requirementsHung: (goal, requirements) => { this.hanging.push({ project_id: goal.project_id, goal_id: goal.goal_id, requirements }); } });
     this.goalEvents = application.goalEvents;
@@ -313,7 +307,7 @@ export const personCaller = (projectId: string) => ({ project_id: projectId, act
 const NO_EVIDENCE = { artifactReadable: async () => false, checkRun: async () => "none" as const, stopped: () => false };
 
 const applications = new WeakMap<LocalProjectDatabase, GoalProjectApplication>();
-function ownedPartitionAttention(goalsStore: LocalSqliteStorage) {
+export function ownedPartitionAttention(goalsStore: Pick<LocalSqliteStorage, "db">) {
   const sql = {
     get: (statement: string, parameters: readonly unknown[] = []) => goalsStore.db.prepare(statement).get(...(parameters as never[])),
     all: (statement: string, parameters: readonly unknown[] = []) => goalsStore.db.prepare(statement).all(...(parameters as never[])),
@@ -367,7 +361,7 @@ function partitionGoalsStorePath(store: LocalProjectDatabase, projectId?: string
   }
   return null;
 }
-function partitionGoalsStoreFor(store: LocalProjectDatabase, projectId?: string): LocalSqliteStorage | null {
+export function partitionGoalsStoreFor(store: LocalProjectDatabase, projectId?: string): LocalSqliteStorage | null {
   let candidate = partitionGoalsStorePath(store, projectId);
   if (!candidate) {
     const file = store.db.name;

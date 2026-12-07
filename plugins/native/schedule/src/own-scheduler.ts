@@ -135,8 +135,8 @@ export function createOwnScheduleJobs(
     now?: () => Date;
     onDueChange?: (change: ScheduleDueChange) => void;
     afterCommit?: (effect: () => void) => void;
-    /** Skip declared-wakeup check when used directly in isolated unit fixtures with custom capabilities. */
-    allowAnyCapability?: boolean;
+    /** Custom wakeup capability check for isolated unit fixtures (defaults to Schedule's own declared wakeups). */
+    hasCapability?: (capabilityId: string) => boolean;
   } = {},
 ): OwnScheduleJobs {
   const now = options.now ?? (() => new Date());
@@ -148,18 +148,18 @@ export function createOwnScheduleJobs(
 
   const mustRow = (jobId: string): JobRow => {
     const row = readRow(jobId);
-    if (!row) throw scheduleErrors.job_not_found("定时提醒不存在");
+    if (!row) throw scheduleErrors.job_not_found("定时任务不存在");
     return row;
   };
 
   const abortRunning = (jobId: string, reason: string) => {
     const controller = executing.get(jobId);
-    if (controller) afterCommit(() => controller.abort(new Error(reason)));
+    if (controller) afterCommit(() => controller.abort(scheduleErrors.job_invalid(reason)));
   };
 
   return {
     list() {
-      const rows = db.prepare("SELECT * FROM schedule_jobs ORDER BY enabled DESC, next_due_at ASC").all() as JobRow[];
+      const rows = db.prepare("SELECT * FROM schedule_jobs ORDER BY enabled DESC, next_due_at ASC, rowid ASC").all() as JobRow[];
       return rows.map(toRecord);
     },
     get(jobId) {
@@ -172,8 +172,8 @@ export function createOwnScheduleJobs(
     register(input) {
       const pluginId = normalizeIdentity(input.plugin_id || SCHEDULE_PLUGIN_ID, "插件身份");
       const capabilityId = normalizeIdentity(input.capability_id, "执行接口");
-      if (!options.allowAnyCapability && !DECLARED_WAKEUPS.has(capabilityId)) {
-        throw scheduleErrors.job_invalid("定时任务未声明此唤醒");
+      if (!(options.hasCapability ? options.hasCapability(capabilityId) : DECLARED_WAKEUPS.has(capabilityId))) {
+        throw scheduleErrors.job_invalid("定时任务未声明此执行接口");
       }
       const objectRef = normalizeObjectRef(input.object_ref);
       const title = normalizeTitle(input.title);

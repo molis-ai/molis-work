@@ -11,7 +11,8 @@ import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -427,12 +428,10 @@ test("out-rule CRUD rejects an empty match and can disable a rule", () => {
 
 test("Attention records an Inbox entry for a failed 成果 output", () => {
   const db = openTestSqlite(":memory:");
-  db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root (project_id) VALUES ('board');");
-  db.exec(ATTENTION_SCHEMA_SQL);
-  const attention = new AttentionModule(db, { exists: () => true });
+  db.exec(ATTENTION_TABLE_SQL);
+  const attention = ownedFeedPartitionAttention(db);
   const created = attention.commands.create({
     project_id: "board",
-    owner_plugin_uuid: FEED_PLUGIN_ID,
     subject_type: "feed_item",
     subject_id: "item-new",
     reason: "artifact_out_failed",

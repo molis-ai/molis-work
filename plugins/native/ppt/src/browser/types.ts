@@ -82,6 +82,8 @@ export interface PptState {
   savedRev: number;
   saveRun: Promise<Ppt | null> | null;
   saveError: unknown;
+  /** Deck id observed removed from this partition while a save of it was still in flight. */
+  removedId: string | null;
   busy: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;

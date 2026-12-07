@@ -140,9 +140,12 @@ export function createGoalsPlugin(): PluginDefinition {
       readMaterial: (caller, ref) => directory.invoke<MaterialsReadResult>(READ_MATERIAL, { ref, mode: "head" }, controlOf(caller)),
       pinned: (caller, versions) => directory.invoke<MaterialsPinnedResult>(READ_PINNED, { versions }, controlOf(caller)),
     };
+    const batchReader = createGoalsPresentationBatchReader(sqlite);
     const handlers = createGoalsActionHandlers({ events: application.goalEvents, acknowledgements: goals.acknowledgements, projectId,
       board: { initializeBoard },
-      collection: { snapshot, events, goals: application.goalQueries, inputs, eventWork: application.goalEvents },
+      collection: { snapshot, events, goals: application.goalQueries, inputs, eventWork: application.goalEvents, batchReader,
+        listActivePolicyBindings: targetProjectId => goals.query.listActivePolicyBindings(targetProjectId) },
+      batchReader,
       readSearchHeaders: goals.query.searchHeaders,
       readGoal: goalId => application.goalQueries.getGoal(projectId, goalId),
       readContract: goalId => application.goalQueries.readGoalContract(projectId, goalId),
@@ -239,10 +242,10 @@ export function createGoalsPlugin(): PluginDefinition {
     return { kind: "app", sync: syncBindings(context), views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
       actions: [...running, demoSeedBinding, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
-        { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, createGoalsPresentationBatchReader(sqlite)),
+        { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),
         // 「建成目标」 is Goals' own create, in its own write window; the next step is a read like the presentation values.
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,
-          window.read, ready)],
+          window.read, ready, batchReader)],
       routes: goalsRoutes({ actions: request => ({ discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution) }) }) };
   }, async health() { return problem ? { ok: false, message: problem } : { ok: true, message: "Goals 已接通" }; } };
 }

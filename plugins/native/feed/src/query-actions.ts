@@ -94,6 +94,7 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
   stage: {
     sourceCatalog(): readonly FeedSourceCatalogView[];
     sourcePresentations?(sources: FeedDirectorySnapshot["sources"]): Promise<Readonly<Record<string, SourcePresentation>>>;
+    sourceMessages?(sourceIds: readonly string[]): Readonly<Record<string, readonly string[]>>;
     recommendations: FeedRuleJudgmentSelection["recommendations"];
     inboxEntries(caller: ActionExecutionContext): Promise<readonly AttentionEntryRecord[]>;
     promoteAvailable(caller: ActionExecutionContext): Promise<boolean>;
@@ -106,14 +107,19 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
   return [
     bind(feedQueryActions.stage, async (input, caller) => {
       const current = snapshot(routePage({ ...input, filter: input.filter ?? JSON.stringify({ status: "active" }) }), earlierRunsInput(input.runs));
-      const [connector_auth, { recommendations }, attention_entries] = await Promise.all([
-        ports.authStatus(), ports.stage.recommendations(caller, new Set(current.items.map(row => row.item_id))), ports.stage.inboxEntries(caller),
+      const [connector_auth, { recommendations }, attention_entries, source_presentations] = await Promise.all([
+        ports.authStatus(),
+        ports.stage.recommendations(caller, new Set(current.items.map(row => row.item_id))),
+        ports.stage.inboxEntries(caller),
+        current.sources.length && ports.stage.sourcePresentations ? ports.stage.sourcePresentations(current.sources) : Promise.resolve({}),
       ]);
-      const source_presentations = current.sources.length ? await ports.stage.sourcePresentations?.(current.sources) ?? {} : {};
       await caller.beforeEffect();
       const suggested = new Map(recommendations.map(row => [row.item_id, row.suggested_behavior_ids]));
+      const source_messages = ports.stage.sourceMessages
+        ? ports.stage.sourceMessages(current.sources.map(source => source.source_id))
+        : Object.fromEntries(current.sources.map(source => [source.source_id, feed.reads.page(projectId, { source_id: source.source_id, limit: 3, offset: 0, sort: "newest" }).map(item => item.title)]));
       return { snapshot: { ...current, items: current.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
-        source_messages: Object.fromEntries(current.sources.map(source => [source.source_id, feed.reads.page(projectId, { source_id: source.source_id, limit: 3, offset: 0, sort: "newest" }).map(item => item.title)])),
+        source_messages,
         source_catalog: ports.stage.sourceCatalog(), connector_auth, attention_entries, source_presentations, rule_authoring_here: projectId === PERSONAL_SPACE_PROJECT_ID };
     }),
     bind(feedQueryActions.reader, async (input, caller) => {

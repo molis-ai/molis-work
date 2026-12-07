@@ -343,7 +343,7 @@ test("Feed reader keeps one title, tracks read state, collapses and retries a fa
   assert.deepEqual(await evaluate<boolean[]>(`[...document.querySelectorAll('[data-feed-stage-workspace] [data-retry-feed-detail]')].filter(b=>b.checkVisibility()).map(b=>b===document.querySelector('${retry}'))`),[true]);
   await click(retry);
   await b.evaluate('window.__holdFeedAttention=false');
-  await waitFor(`document.querySelector('[data-feed-detail="${item.item_id}"] .feed-rich-content')`);
+  await waitFor(`document.querySelector('[data-feed-detail="${item.item_id}"][data-feed-detail-read=read] .feed-rich-content')`);
   assert.equal(await evaluate<string>("window.__firstDetailAfterRetry"),'the press','the retry itself loads the detail again');
   assert.ok(feed.getFeedItem(DEMO_PROJECT_ID,item.item_id).read_at);
   assert.equal(await evaluate(`document.querySelector('${row}').getAttribute('aria-expanded')`),'true');

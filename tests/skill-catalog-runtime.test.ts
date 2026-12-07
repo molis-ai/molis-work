@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { PermissionConsentLedger, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult, type SkillResourceContent, type SkillSceneChoice, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
-import { HomeConsentLedger, homeAgentDefinitions, hostTextProblems, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, homeAgentDefinitions, hostTextProblems, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
@@ -143,16 +143,24 @@ test("SKC-09 N42–N44: a body read of many references does not reopen the conse
     const listed = (await h.client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills
       .filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.equal(listed.length, 20);
-    const use = Object.getOwnPropertyDescriptor(HomeConsentLedger.prototype, "use");
-    assert.ok(use, "the ledger's per-call open is on the prototype, so this test can count it");
-    let opens = 0;
-    Object.defineProperty(HomeConsentLedger.prototype, "use", { configurable: true,
-      value(this: unknown, ...args: unknown[]) { opens += 1; return (use.value as ((this: unknown, ...inner: unknown[]) => unknown)).apply(this, args); } });
+    const consents = Object.getOwnPropertyDescriptor(PermissionConsentLedger.prototype, "consents");
+    const loadPackage = Object.getOwnPropertyDescriptor(PluginPackageStore.prototype, "load");
+    assert.ok(consents, "PermissionConsentLedger.consents is on the prototype, so this test can count consent reads");
+    assert.ok(loadPackage, "PluginPackageStore.load is on the prototype, so this test can count package archive loads");
+    let consentReads = 0, packageLoads = 0;
+    Object.defineProperty(PermissionConsentLedger.prototype, "consents", { configurable: true,
+      value(this: unknown, ...args: unknown[]) { consentReads += 1; return (consents.value as ((this: unknown, ...inner: unknown[]) => unknown)).apply(this, args); } });
+    Object.defineProperty(PluginPackageStore.prototype, "load", { configurable: true,
+      value(this: unknown, ...args: unknown[]) { packageLoads += 1; return (loadPackage.value as ((this: unknown, ...inner: unknown[]) => unknown)).apply(this, args); } });
     try {
       const read = await h.client.invoke(person, ref(skillCatalogActions.readBodies), { refs: listed.map(row => row.ref) }) as { results: SkillBodyReadResult[] };
       assert.equal(read.results.length, 20);
-      assert.ok(opens <= 1, `the ledger was opened ${opens} times for 20 references; a read path must not reopen it per reference`);
-    } finally { Object.defineProperty(HomeConsentLedger.prototype, "use", use); }
+      assert.ok(consentReads <= 1, `the consent ledger was queried ${consentReads} times for 20 references; a read path must not re-query it per reference`);
+      assert.ok(packageLoads <= 1, `the package archive was loaded ${packageLoads} times for 20 references; a read path must not reload it per reference`);
+    } finally {
+      Object.defineProperty(PermissionConsentLedger.prototype, "consents", consents);
+      Object.defineProperty(PluginPackageStore.prototype, "load", loadPackage);
+    }
   } finally { await h.close(); }
 });
 

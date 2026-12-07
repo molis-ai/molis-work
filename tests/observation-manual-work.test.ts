@@ -22,7 +22,11 @@ test("EC-01 OCL-05: each manual save of a document keeps that save's own words, 
   const layer = home.host.observation!.layer; layer.flush();
   // The Home's own evidence key, as the Host opens it: the bodies are sealed at rest.
   const keys = observationKeys(createLazyFileSecretStore(home.home), () => true);
-  const calls = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && record.detail.action?.toString().startsWith("pages."));
+  const allPagesCalls = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && record.detail.action?.toString().startsWith("pages."));
+  // Shell invalidation checks read the changed document (`pages.subject.read`) under `system_check`, kept separate from the person's real work.
+  const checks = allPagesCalls.filter(record => record.source_class === "system_check");
+  assert.deepEqual([...new Set(checks.map(record => `${record.detail.action} ${record.detail.operation}`))], checks.length ? ["pages.subject.read@1 query"] : []);
+  const calls = allPagesCalls.filter(record => record.source_class !== "system_check");
   assert.deepEqual(calls.map(record => [record.detail.action, record.outcome, record.entry, record.source_class]),
     [["pages.create@1", "succeeded", "workbench", "real"], ["pages.get@1", "succeeded", "workbench", "real"], ["pages.update@1", "succeeded", "workbench", "real"]]);
   assert.ok(calls.every(record => record.actor.actor_id === person.actor_id && record.project_id === project.project_id));

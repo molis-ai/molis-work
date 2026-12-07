@@ -62,6 +62,7 @@ test("configureMemberActions fails closed for viewer on third-party command or u
   const { writeFile } = await import("node:fs/promises");
   const home = await mkdtemp(join(tmpdir(), "continuity-viewer-fail-closed-"));
   const tokenFile = join(home, "control-token");
+  const switches: boolean[] = [];
   const posted: Array<{ capability_id: string; enabled: boolean }> = [];
   await writeFile(tokenFile, "a".repeat(48), "utf8");
   const server = createServer((req, res) => {
@@ -79,8 +80,9 @@ test("configureMemberActions fails closed for viewer on third-party command or u
     const chunks: Buffer[] = [];
     req.on("data", chunk => chunks.push(chunk));
     req.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { capability_id: string; enabled: boolean };
-      posted.push({ capability_id: body.capability_id, enabled: body.enabled });
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { client_switch?: boolean; capability_id?: string; enabled?: boolean };
+      if (typeof body.client_switch === "boolean") switches.push(body.client_switch);
+      else posted.push({ capability_id: body.capability_id!, enabled: body.enabled! });
       res.end(JSON.stringify({ ok: true }));
     });
   });
@@ -96,6 +98,7 @@ test("configureMemberActions fails closed for viewer on third-party command or u
         { capability_id: "thirdparty.unknown.write", version: 1, provider_id: "3f7aec5c-88da-4fb1-b64a-3b73ac2ddc8a" },
       ],
     });
+    assert.deepEqual(switches, [true]);
     assert.deepEqual(posted, [
       { capability_id: "thirdparty.states.read", enabled: true },
       { capability_id: "thirdparty.progress.record", enabled: false },

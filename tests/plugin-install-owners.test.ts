@@ -52,10 +52,13 @@ test("RAC-380 a stored record's publisher_trust decides nothing: forged to \"hos
   }
 });
 
-test("RAC-383 an owned definition never runs in the sandbox", () => {
-  const sandboxed = definition(manifest(), "sandbox"), runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([sandboxed]) });
-  assert.throws(() => runtime.install({ definition: sandboxed, deployment: "local" }), code("plugin.grant_denied"));
+test("RAC-383 an owned definition never runs as an installed code package", () => {
+  const packaged = { ...definition(manifest(), "sandbox"), package_digest: "a".repeat(64) }, runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]) });
+  assert.throws(() => runtime.install({ definition: packaged, deployment: "local" }), code("plugin.grant_denied"));
   assert.equal(runtime.list().length, 0);
+  // Shipped built-ins run in the same confined ExtensionHost (`execution: "sandbox"`, without `package_digest`, 113-5 ② / C-10).
+  const shipped = definition(manifest(), "sandbox");
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([shipped]) }).install({ definition: shipped, deployment: "local" }).install.execution, "sandbox");
   assert.equal(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: definition(manifest(), "sandbox"), deployment: "local", grants: [] }).install.execution, "sandbox");
 });
 

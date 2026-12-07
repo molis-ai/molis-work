@@ -36,6 +36,7 @@ export function declaresAttentionSync(manifest: PluginManifest): boolean {
 
 function attentionCollection(projectId: string, declaration: PluginAttentionDeclaration): PluginSyncCollectionDefinition {
   return {
+    statusScope: "library",
     tracking: ATTENTION_SYNC_COLLECTION.tracking!,
     create(db, context) {
       const decode = (key: string): string => {

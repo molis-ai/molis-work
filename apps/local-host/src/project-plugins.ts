@@ -264,7 +264,7 @@ export function declarePartitionPlugins(home: string): void {
   const fixtures = fixtureDeclarationsFor(home, "project");
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
-  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...projectPluginEntries(), ...fixtures].filter(({ definition }) =>
+  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...projectPluginEntries(home), ...fixtures].filter(({ definition }) =>
     !sandboxFixtures.has(definition)));
 }
 
@@ -274,7 +274,7 @@ export function declarePartitionPlugins(home: string): void {
  * reading the Home's one install table. Closing the partition stops all of them.
  */
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
-  const all = [...projectPluginEntries(), ...projectFixtureEntries(ports.homeDirectory)];
+  const all = [...projectPluginEntries(ports.homeDirectory), ...projectFixtureEntries(ports.homeDirectory)];
   const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) {
     record.error = "项目插件按分区运行，需要 Home 目录";
@@ -372,7 +372,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
 
 /** The definitions a partition may run, in any of its instances: the build's and the Host's fixtures, looked up by plugin id. */
 function partitionSources(ports: ProjectPluginPorts): (pluginId: string) => PluginPlatformEntry | undefined {
-  return pluginId => [...projectPluginEntries(), ...projectFixtureEntries(ports.homeDirectory)].find(entry => entry.definition.manifest.plugin_uuid === pluginId);
+  return pluginId => [...projectPluginEntries(ports.homeDirectory), ...projectFixtureEntries(ports.homeDirectory)].find(entry => entry.definition.manifest.plugin_uuid === pluginId);
 }
 
 /** Whether the instance's Runtime holds this installation (its lifecycle is the instance's to recover), not a start refused before installing. */
@@ -429,11 +429,12 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
 }
 
 /**
- * The built-in plugins every partition may run, before fixtures and refusals: each registration's `project_runtime` (PG-067). Independent
- * companions start together so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
+ * The built-in plugins every partition may run, before fixtures and refusals: each registration's `project_runtime` (PG-067),
+ * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
+ * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */
-function projectPluginEntries(): PluginPlatformEntry[] {
+function projectPluginEntries(homeDirectory?: string): PluginPlatformEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry),
+    ...registeredNativePlugin(entry, homeDirectory),
   }));
 }

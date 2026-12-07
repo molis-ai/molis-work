@@ -2,6 +2,7 @@ import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { hostLog } from "./host-log.js";
+import { isInstalledPackage } from "./installed-release.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -190,8 +191,8 @@ export function readHomePluginInstallations(
       try {
         const shipped = shippedManifest?.(record.plugin_id);
         const manifest = readPluginReleaseManifest(db, record)
-          ?? (record.execution === "sandbox" ? packages.installedManifest(record) : undefined)
-          ?? (record.execution === "host" ? shipped ?? null : null);
+          ?? (isInstalledPackage(record) ? packages.installedManifest(record) : undefined)
+          ?? (!isInstalledPackage(record) ? shipped ?? null : null);
         return manifest ? [{ install_id: record.install_id, state: record.state, manifest }] : [];
       } catch (error) {
         if (!selection.availableOnly) throw error;

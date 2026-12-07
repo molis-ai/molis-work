@@ -4,7 +4,7 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import { readSqlStatementShape, runLibraryTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction,
-  PluginSqlRow, PluginSqlValue,
+  PluginProjectRowTransaction, PluginSqlRow, PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginActionCurrent, assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { ProjectJournalBinding } from "./plugin-project-journal.js";
@@ -72,12 +72,17 @@ export interface PluginDatabaseWrites {
   prepare(): void;
   /** The checks after it, and the whole transaction around the synchronous `write`, in this one turn. */
   writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T;
+  /** Optional pinned-artifact row transaction bridged alongside `writeNow` when `withArtifactRootStore` wraps a client. */
+  writeProjectRow?<T>(id: string, write: (row: PluginProjectRowTransaction) => T): Promise<T>;
 }
 
 const databaseWrites = new WeakMap<object, PluginDatabaseWrites>();
 
 /** The write halves of a client `pluginDatabaseClient` made; nothing for any other value. */
 export function pluginDatabaseWrites(value: object): PluginDatabaseWrites | undefined { return databaseWrites.get(value); }
+
+/** Register write halves for a wrapped database client (such as `withArtifactRootStore`) so the ExtensionHost bridge forwards them. */
+export function registerDatabaseWrites(database: object, writes: PluginDatabaseWrites): void { databaseWrites.set(database, writes); }
 
 /** How many compiled statements each connection of a client keeps (`prepared`). */
 const KEPT_STATEMENTS = 64;

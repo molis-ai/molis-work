@@ -19,11 +19,11 @@ const send = (message: FromExtensionHost) => { process.send?.(message); };
 const workers = new Map<string, Running>();
 const workerFile = new URL("./worker.js", import.meta.url);
 
-function load(plugin: string, entry: string): void {
+function load(plugin: string, entry: string, textProvider?: unknown): void {
   if (workers.has(plugin)) return;
   const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
   const { port1, port2 } = new MessageChannel();
-  const start: WorkerStart = { entry, signal, mailslot: port1 };
+  const start: WorkerStart = { entry, signal, mailslot: port1, ...(textProvider === undefined ? {} : { textProvider }) };
   // `env: {}`: the worker sees no variables, the same as the process.
   const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env: {} });
   workers.set(plugin, { worker, signal, mailslot: port2 });
@@ -40,7 +40,7 @@ function load(plugin: string, entry: string): void {
 process.on("message", (message: ToExtensionHost) => {
   switch (message.t) {
     case "load":
-      load(message.plugin, message.entry);
+      load(message.plugin, message.entry, message.textProvider);
       return;
     case "unload":
       void workers.get(message.plugin)?.worker.terminate();

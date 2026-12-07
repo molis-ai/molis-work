@@ -28,9 +28,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The package directories `pnpm workspace:build` always built (the same filters as `workspace:clean` and `workspace:typecheck`).
 const PACKAGE_ROOTS = ["apps/", "packages/", "modules/", "horizontal/", "plugins/", "tooling/plugin-cli"];
 const SHARED_INPUTS = ["pnpm-lock.yaml", "tsconfig.base.json", "tsconfig.package.json", "tsconfig.json", "scripts/client-literals.mjs"];
-// Subdirectories under a package's dist/ populated by post-build steps (scripts/build-bundled-drafts.mjs) rather than its own build script.
+// Subdirectories under a package's dist/ populated by post-build steps (scripts/build-bundled-drafts.mjs, scripts/build-builtin-plugins.mjs) rather than its own build script.
 const EXTERNAL_DIST_SUBDIRS = new Map([
-  ["apps/local-host", new Set(["system-skills", "bundled-plugins"])],
+  ["apps/local-host", new Set(["system-skills", "bundled-plugins", "builtin-plugins"])],
 ]);
 const RECORDS = path.join(root, "node_modules", ".cache", "molis-work-build", "records.json");
 const USAGE = "usage: build-workspace.mjs [--clean] [--jobs <n>] [--dry-run]";

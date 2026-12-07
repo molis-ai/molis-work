@@ -112,9 +112,11 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
     ...shippedParts().flatMap((entry): DeclaredOwner[] => {
       const partition = entry.manifest.databases?.partition;
       if (!partition) return [];
-      // A partition's own library (U2): its file and journals, so the confirmation lists the plugin and nothing of it outlives the project.
+      // A partition's own library (U2): its file and journals live inside the project directory, so deletion removes them (and lists the
+      // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
+      // not wipe the newly seeded libraries just promoted into place.
       const text = registeredBuiltinText(entry.manifest);
-      return [{ id: entry.project_plugin_id, order: partition.deletion?.order,
+      return [{ id: entry.project_plugin_id, order: partition.deletion?.order, survivesRebuild: true,
         ...partition.deletion ? projectDataLabel(partition.deletion.label, entry.manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", entry.manifest, text),
         clear: async (projectId: string) => {
           const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, entry.manifest.plugin_uuid);

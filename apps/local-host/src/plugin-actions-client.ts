@@ -41,6 +41,9 @@ export function commandFromPluginPage(caller: Pick<ActionCallContext, "validate_
 
 /** Controls issued to the plugin by this Host expire with their original request. */
 const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillSelection[]; original_action?: ActionReference }>();
+/** Whether `value` is a Host-issued routed request control (`projectRouteControl`), used to preserve identity across the ExtensionHost IPC bridge. */
+export const isRoutedControl = (value: unknown): value is PluginExecutionControl =>
+  typeof value === "object" && value !== null && routedControls.has(value as PluginExecutionControl);
 const ended = () => new ActionError("actions.cancelled", "这次请求已经结束，不能再在这个项目里调用");
 
 /**

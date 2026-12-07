@@ -263,7 +263,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
           throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
-        if (expected.scope !== "project" || !record || record.execution !== "sandbox" || record.install_id !== expected.install_id
+        if (expected.scope !== "project" || !record || !isInstalledPackage(record) || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation
           || record.manifest_digest !== expected.manifest_digest)
           throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");

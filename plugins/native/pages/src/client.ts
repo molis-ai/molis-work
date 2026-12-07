@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 
+const EDITOR = readFileSync(new URL("./pages-editor.js", import.meta.url), "utf8").trim();
+const CLIENT = readFileSync(new URL("./pages-client.js", import.meta.url), "utf8").trim();
+
 /**
- * The Pages page's client, as the workbench mounts it: a factory `(host) => …`. Its code is the type-checked TypeScript in
- * `src/browser/` (tsconfig.browser.json), bundled by esbuild into `dist/pages-client.js` when the package builds, already
- * wrapped in the factory (the build's banner and footer), whose `host` the bundle's entry (`src/browser/factory.ts`) uses. This reads it.
- * The editor is the other script of the page (`dist/pages-editor.js`, from `src/editor-browser.ts`); this client uses it through `window`.
+ * The Pages page's self-contained client bundle, as the workbench mounts it: evaluates the ProseMirror editor
+ * kernel (`dist/pages-editor.js`, from `src/editor-browser.ts`), exposes `globalThis.MolisWorkPagesEditor`, and
+ * returns the `(host) => …` factory (`dist/pages-client.js`, from `src/browser/factory.ts`).
  */
-export const PAGES_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./pages-client.js", import.meta.url), "utf8").trim();
+export const PAGES_CLIENT_FACTORY_SCRIPT = `(() => { ${EDITOR}; globalThis.MolisWorkPagesEditor = MolisWorkPagesEditor; return ${CLIENT}; })()`;

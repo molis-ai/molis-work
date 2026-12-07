@@ -27,13 +27,21 @@ const PROMISE = "molis.extension_host.promise";
  * service's name; the worker rebuilds the plugin-facing object from it (`worker-adapters.ts`).
  */
 export const BRIDGE = "molis.extension_host.bridge";
+/** An AbortSignal, sent as either a live signal id or an already-aborted marker (`peer.ts`). */
+const SIGNAL = "molis.extension_host.signal";
+/** An opaque Host-issued token naming a live synchronous transaction handle (`host-adapters.ts` / `worker-adapters.ts`). */
+const HANDLE = "molis.extension_host.handle";
 
 /**
  * How this side sends the services that cross as a form of their own: given a value, the plain object to send in its place (functions
  * and data, encoded as any other), or nothing. Only the Host sets it (`host-adapters.ts`); the worker sends no service.
  */
-let bridgeOf: (value: object) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
+let bridgeOf: (value: object, binding: unknown) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
 export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
+
+/** How this side maps a bridged transaction handle object back to its opaque Host-issued token (`worker-adapters.ts`). */
+let handleOf: (value: object) => string | undefined = () => undefined;
+export function sendHandlesAs(find: typeof handleOf): void { handleOf = find; }
 
 /**
  * How this side tells a handle whose functions outlive the call it is sent in: the promise its life ends with, or nothing. Only the
@@ -58,6 +66,10 @@ const isRef = (value: unknown): value is FunctionRef => typeof value === "object
   && Object.keys(value).length === ((value as Record<string, unknown>)[ASYNC] === true ? 2 : 1);
 const isPromise = (value: unknown): value is { readonly [PROMISE]: number } => typeof value === "object" && value !== null
   && typeof (value as Record<string, unknown>)[PROMISE] === "number" && Object.keys(value).length === 1;
+const isSignal = (value: unknown): value is { readonly [SIGNAL]: number | { readonly aborted: true; readonly reason: unknown } } =>
+  typeof value === "object" && value !== null && Object.hasOwn(value, SIGNAL) && Object.keys(value).length === 1;
+const isHandle = (value: unknown): value is { readonly [HANDLE]: string } => typeof value === "object" && value !== null
+  && typeof (value as Record<string, unknown>)[HANDLE] === "string" && Object.keys(value).length === 1;
 const isAsyncFunction = (fn: unknown) => Object.prototype.toString.call(fn) === "[object AsyncFunction]";
 
 /** The reference number `value` is, if it is a reference. */
@@ -70,9 +82,12 @@ export class FunctionTable<Binding> {
   #next = 0;
   /** How this side sends a promise found in a value, and the number it names it by (set by the peer that owns the table). */
   sendPromise?: (promise: PromiseLike<unknown>, binding: Binding) => number;
+  /** How this side sends a live AbortSignal found in a value, and the number it names it by (set by the peer that owns the table). */
+  sendSignal?: (signal: AbortSignal, binding: Binding) => number;
   /** The binding for a handle sent under `binding` that lives until `until` settles (set by the side that keeps such handles). */
   outlive?: (binding: Binding, until: PromiseLike<unknown>) => Binding;
   readonly #entries = new Map<number, { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding }>();
+  readonly #cleanups = new Map<Binding, Set<() => void>>();
 
   add(fn: (...args: unknown[]) => unknown, self: unknown, binding: Binding): FunctionRef {
     const ref = ++this.#next;
@@ -80,10 +95,22 @@ export class FunctionTable<Binding> {
     return isAsyncFunction(fn) ? { [REF]: ref, [ASYNC]: true } : { [REF]: ref };
   }
 
+  onDrop(binding: Binding, cleanup: () => void): void {
+    let list = this.#cleanups.get(binding);
+    if (!list) this.#cleanups.set(binding, list = new Set());
+    list.add(cleanup);
+  }
+
   get(ref: number): { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding } | undefined { return this.#entries.get(ref); }
   delete(ref: number): void { this.#entries.delete(ref); }
   /** Forget every function handed out under `binding` (its call ended, or the activation stopped). */
-  drop(binding: Binding): void { for (const [ref, entry] of this.#entries) if (entry.binding === binding) this.#entries.delete(ref); }
+  drop(binding: Binding): void {
+    for (const [ref, entry] of this.#entries) if (entry.binding === binding) this.#entries.delete(ref);
+    const list = this.#cleanups.get(binding);
+    if (!list) return;
+    this.#cleanups.delete(binding);
+    for (const cleanup of list) cleanup();
+  }
   get size(): number { return this.#entries.size; }
 }
 
@@ -102,9 +129,22 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
   if (value instanceof Error) return sendError(value);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
+  const handle = handleOf(value);
+  if (handle !== undefined) return { [HANDLE]: handle };
+  if (typeof AbortSignal !== "undefined" && value instanceof AbortSignal) {
+    if (value.aborted) {
+      const out = { [SIGNAL]: { aborted: true as const, reason: encode(value.reason, table, binding, seen) } };
+      seen.set(value, out);
+      return out;
+    }
+    if (!table.sendSignal) throw new TypeError("An AbortSignal cannot be sent as a value");
+    const out = { [SIGNAL]: table.sendSignal(value, binding) };
+    seen.set(value, out);
+    return out;
+  }
   const until = table.outlive && lifetimeOf(value);
   if (until) binding = table.outlive!(binding, until);
-  const bridge = bridgeOf(value);
+  const bridge = bridgeOf(value, binding);
   if (bridge) {
     const out: Record<string, unknown> = { [BRIDGE]: bridge.tag };
     seen.set(value, out);
@@ -156,34 +196,43 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
  */
 export function decode(value: unknown, stub: (ref: number, async: boolean) => (...args: unknown[]) => unknown,
   adapt: (tag: string, bridged: Record<string, unknown>) => unknown = (_tag, bridged) => bridged,
-  awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); }, seen = new Map<object, unknown>()): unknown {
+  awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); },
+  aborting: (signal: number) => AbortSignal = () => { throw new TypeError("An AbortSignal cannot be received here"); },
+  resolveHandle: (token: string) => unknown = () => ({}),
+  seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (isRef(value)) return stub(value[REF], value[ASYNC] === true);
   if (isPromise(value)) return awaiting(value[PROMISE]);
+  if (isHandle(value)) return resolveHandle(value[HANDLE]);
+  if (isSignal(value)) {
+    const marker = value[SIGNAL];
+    if (typeof marker === "number") return aborting(marker);
+    return AbortSignal.abort(decode(marker.reason, stub, adapt, awaiting, aborting, resolveHandle, seen));
+  }
   if (isSentError(value)) return receiveError(value);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
   if (Array.isArray(value)) {
     const out: unknown[] = [];
     seen.set(value, out);
-    for (const item of value) out.push(decode(item, stub, adapt, awaiting, seen));
+    for (const item of value) out.push(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
     return out;
   }
   if (value instanceof Map) {
     const out = new Map<unknown, unknown>();
     seen.set(value, out);
-    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, seen), decode(item, stub, adapt, awaiting, seen));
+    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, aborting, resolveHandle, seen), decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
     return out;
   }
   if (value instanceof Set) {
     const out = new Set<unknown>();
     seen.set(value, out);
-    for (const item of value) out.add(decode(item, stub, adapt, awaiting, seen));
+    for (const item of value) out.add(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
     return out;
   }
   const out: Record<string, unknown> = {};
   seen.set(value, out);
-  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, seen);
+  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, aborting, resolveHandle, seen);
   const tag = out[BRIDGE];
   if (typeof tag !== "string") return out;
   delete out[BRIDGE];

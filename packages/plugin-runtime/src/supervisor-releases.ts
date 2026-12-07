@@ -16,12 +16,13 @@ export type OwnsDefinition = (definition: PluginDefinition) => boolean;
  * engine these branches serve is retired in X-5a.)
  */
 export async function persistReleaseArtifact(entry: PluginSupervisorEntry, owns: OwnsDefinition, repository?: PluginRuntimeReleaseArtifactRepository, assertCurrent?: () => void): Promise<void> {
-  if (!entry.releaseArtifact) return;
+  const owned = owns(entry.definition);
+  if (!entry.releaseArtifact && !(owned && repository)) return;
   if (!repository) throw Object.assign(new Error("Native 插件 Runtime 发行物存储未装配"), { code: "plugin.release_store_unavailable" });
   const manifest = entry.definition.manifest;
   const digest = pluginManifestDigest(manifest);
   if (repository.get(manifest.plugin_uuid, digest)) return;
-  const source = owns(entry.definition) ? undefined : await entry.releaseArtifact.capture();
+  const source = owned ? undefined : await entry.releaseArtifact!.capture();
   assertCurrent?.();
   repository.save(createPluginRuntimeReleaseArtifact(manifest, source));
 }
@@ -61,12 +62,13 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
   const manifest = candidate.definition.manifest;
   const installed = installs.find(record => record.plugin_id === manifest.plugin_uuid
     && record.state !== "uninstalled");
-  if (!installed || !candidate.releaseArtifact) return candidate;
+  if (!installed) return candidate;
 
   if (directlyUsable(manifest, owns(candidate.definition), installed)) {
     await persistReleaseArtifact(candidate, owns, repository, assertCurrent);
     return candidate;
   }
+  if (!candidate.releaseArtifact) return candidate;
 
   if (!repository) {
     throw codedError("plugin.release_store_unavailable", "Native 插件需要恢复已安装版本，但 Runtime 发行物存储未装配");

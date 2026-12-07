@@ -10,6 +10,7 @@ import {
 import {
   installIdentity, pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase,
 } from "@molis-ai/molis-work-plugin-runtime";
+import { isInstalledPackage } from "./installed-release.js";
 import { describeSqliteBaseline, openHomeSqliteFile, pluginLibraryFile, readDatabaseSpace, readStorageSpace, snapshotFileStat, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
@@ -89,7 +90,7 @@ export function loadVerifiedManifest(
   let manifest: PluginManifest | undefined = row.state === "uninstalled"
     ? new SqlitePluginRuntimeReleaseArtifactRepository(db).get(row.plugin_id, row.manifest_digest)?.manifest
     : installedPluginManifest(db, row.install_id)?.manifest;
-  if (!manifest && row.execution === "sandbox") {
+  if (!manifest && isInstalledPackage(row)) {
     try {
       const candidate = packages.load(row.plugin_id, row.package_digest).packaged.manifest;
       if (candidate && pluginManifestDigest(candidate) === row.manifest_digest) {
@@ -124,7 +125,7 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
       const candidate: DiscoveredScopeRecord = {
         manifest,
         pluginId: row.plugin_id,
-        ...(row.execution === "sandbox" ? { sandboxInstallId: row.install_id } : {}),
+        ...(isInstalledPackage(row) ? { sandboxInstallId: row.install_id } : {}),
         active: row.state !== "uninstalled",
         updatedAt: row.updated_at,
         installId: row.install_id,

@@ -9,6 +9,7 @@ import { createAggregateReplica, createAggregateCopy, createSqliteReplica, creat
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
+import { outlivesCall } from './extension-host/handle-lifetimes.js';
 
 /** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */
 export interface PluginSyncLibraryPort {
@@ -29,8 +30,17 @@ export interface PluginSyncLibraryPort {
   retain(collectionId: string, transaction: import('@molis-ai/molis-work-contracts/platform/plugin').PluginDatabaseTransaction, key: string, value: unknown): void;
 }
 
+type PassiveSyncSample = NonNullable<ReturnType<typeof passiveSyncRevisions.get>>;
+const syncLibraryRevisions = new WeakMap<PluginSyncClient, Map<string, PassiveSyncSample>>();
+
+/** Passive status-revision probe captured for a collection built through `sync` (used when `binding.replica` crosses the ExtensionHost). */
+export function passiveSyncLibraryRevision(sync: PluginSyncClient | undefined, collectionId: string): PassiveSyncSample | undefined {
+  return sync ? syncLibraryRevisions.get(sync)?.get(collectionId) : undefined;
+}
+
 /** Retaining this service or an adapter never retains a login lease. Every operation reads its current authority scope. */
 export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient {
+  const collectionRevisions = new Map<string, PassiveSyncSample>();
   const authority = (collectionId: string, write = false) => {
     port.assertActive();
     const collection = port.manifest.sync?.collections.find(row => row.id === collectionId);
@@ -50,8 +60,13 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     context.authorize();
     return result;
   };
-  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
-    const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => run(create(db, context)), write);
+  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>, until: Promise<void>) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
+    const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => {
+      let end!: () => void;
+      const done = new Promise<void>(resolve => { end = resolve; });
+      try { return run(create(db, context, done)); }
+      finally { end(); }
+    }, write);
     const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);
     const { databasePath, readPermission } = port;
     const required = [readPermission];
@@ -87,6 +102,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
       inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => call(a => a.restoreRecovery!(id, choice, revision), true),
     };
     passiveSyncRevisions.set(replica, sample);
+    collectionRevisions.set(collectionId, sample);
     return replica;
   };
   const businessReader = (authorize: () => void) => {
@@ -96,18 +112,29 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
   const dependencies = (definitions: readonly SyncAggregateDefinition[], authorize: () => void): readonly SyncAggregateDefinition[] => definitions.map<SyncAggregateDefinition>(definition => ({...definition,
     ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize))} : {}),
   }));
+  const scopedBusinessDatabase = (authorize: () => void, until: Promise<void>): PluginSyncBusinessDatabase => {
+    const business = port.businessDatabase(authorize);
+    return outlivesCall({
+      exec(sql: string) { business.exec(sql); },
+      prepare(sql: string) { return outlivesCall(business.prepare(sql), until); },
+    }, until);
+  };
   const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
-  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
-    return adapter(collectionId, (db, context) => {
-      const owner = definition.create(port.businessDatabase(context.authorize), { ...context, actorId: port.actorId() });
+  const service = createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
+    return adapter(collectionId, (db, context, until) => {
+      const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));
       return createSqliteReplica(db, { ...owner, authorize: context.authorize, conflictState: context.conflictState });
     }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
   }, collectionCopy(collectionId, definition, direction) {
     const strategy = definition.copy;
     if (!strategy) throw new ActionError('actions.input_invalid', '此集合没有声明本机复制内容');
     const call = <T>(run: (owner: ReturnType<typeof createCollectionCopy>) => T, write = false): T => use(collectionId, (db, context) => {
-      const owner = definition.create(port.businessDatabase(context.authorize), {...context, actorId: port.actorId()});
-      return run(createCollectionCopy(db, businessReader(context.authorize), owner, strategy, {...context, direction}));
+      let end!: () => void;
+      const done = new Promise<void>(resolve => { end = resolve; });
+      try {
+        const owner = definition.create(scopedBusinessDatabase(context.authorize, done), outlivesCall({ ...context, actorId: port.actorId() }, done));
+        return run(createCollectionCopy(db, businessReader(context.authorize), owner, strategy, {...context, direction}));
+      } finally { end(); }
     }, write);
     return {kinds: [strategy.kind], read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
       references: asset => call(owner => owner.references(asset)), fork: (asset, identity) => call(owner => owner.fork(asset, identity)), apply: asset => call(owner => owner.apply(asset), true)};
@@ -120,6 +147,8 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
       apply: asset => call(owner => owner.apply(asset), true),
     };
   } });
+  syncLibraryRevisions.set(service, collectionRevisions);
+  return service;
 }
 
 /** A library plugin reaches each collection through its declared library owner. */
@@ -134,7 +163,7 @@ export function combinePluginSyncLibraries(manifest: PluginManifest, library?: P
     if (!collection || !client) throw new ActionError('actions.forbidden', '当前实例没有这个同步集合所属的库');
     return client;
   };
-  return Object.freeze({
+  const combined = Object.freeze({
     sections: (id, definition) => select(id).sections(id, definition),
     collection: (id, definition) => select(id).collection(id, definition),
     collectionCopy: (id, definition, direction) => select(id).collectionCopy(id, definition, direction),
@@ -142,4 +171,7 @@ export function combinePluginSyncLibraries(manifest: PluginManifest, library?: P
     copy: (id, definitions, direction) => select(id).copy(id, definitions, direction),
     retain: (id, transaction, key, value) => select(id).retain(id, transaction, key, value),
   } satisfies PluginSyncClient);
+  const revisions = syncLibraryRevisions.get(library);
+  if (revisions) syncLibraryRevisions.set(combined, revisions);
+  return combined;
 }

@@ -27,6 +27,9 @@ const homebrewCellars = ["/opt/homebrew/Cellar", "/usr/local/Cellar"];
 /** The bundled ExtensionHost (`extension-host.js`, `worker.js`), alone in its own directory: the build puts nothing else there. */
 export const EXTENSION_HOST_DIRECTORY = fileURLToPath(new URL("../../dist/extension-host-process/", import.meta.url));
 
+/** The bundled built-in plugins (`<plugin_uuid>/index.mjs`), alone in their own directory: the build puts nothing else there. */
+export const BUILTIN_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/builtin-plugins/", import.meta.url));
+
 /**
  * `cwd` is the ExtensionHost's own directory, a code root: Node lets a worker read under the process's working directory whatever
  * `--allow-fs-read` says, so the working directory must be somewhere the plugin code may read anyway.
@@ -37,9 +40,9 @@ const unavailable = (reason: string) => new ActionError("extension_host.runtime_
   `Plugins cannot start with this Node.js installation. ${reason} Use the official Node.js build from nodejs.org and restart Molis Work.`,
   { kind: "unavailable" });
 
-/** The code roots of a Home: the ExtensionHost itself, and the plugin packages the Home installed. */
-export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY): string[] {
-  return [directory, join(home, "plugin-packages")];
+/** The code roots of a Home: the ExtensionHost itself, the shipped built-in plugin bundles, and the plugin packages the Home installed. */
+export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY, builtins = BUILTIN_PLUGINS_DIRECTORY): string[] {
+  return [directory, builtins, join(home, "plugin-packages")];
 }
 
 const within = (path: string, root: string) => {
@@ -147,11 +150,20 @@ export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION
 }
 
 /**
- * The command that starts the ExtensionHost confined, reading only `roots` (checked with `assertCodeRoots` first). Only macOS has
- * Seatbelt; elsewhere plugins that need the ExtensionHost do not start, as before it.
+ * The command that starts the ExtensionHost confined, reading only `roots` (checked with `assertCodeRoots` first).
+ * - On macOS (`darwin`): Seatbelt `sandbox-exec` + Node `--permission` + `--no-addons` + empty env (double confinement).
+ * - On Linux (`linux`, user approval #19, 2026-12-06): Node `--permission` + `--no-addons` + empty env so Linux CI runs the
+ *   exact same single ExtensionHost process as macOS.
+ * - On all other platforms (e.g. `win32`): fails closed with `extension_host.unsupported_platform`.
  */
 export async function extensionHostLaunch(roots: readonly string[], directory = EXTENSION_HOST_DIRECTORY): Promise<ExtensionHostLaunch> {
-  if (process.platform !== "darwin") throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS", { kind: "unavailable" });
-  const { node, libraries } = await inspectNodeRuntime(process.execPath);
-  return { command: "/usr/bin/sandbox-exec", args: ["-p", seatbeltProfile({ node, libraries, roots }), node, ...confinedNodeArgs(roots, directory)], cwd: directory };
+  if (process.platform === "darwin") {
+    const { node, libraries } = await inspectNodeRuntime(process.execPath);
+    return { command: "/usr/bin/sandbox-exec", args: ["-p", seatbeltProfile({ node, libraries, roots }), node, ...confinedNodeArgs(roots, directory)], cwd: directory };
+  }
+  if (process.platform === "linux") {
+    const node = await fs.realpath(process.execPath);
+    return { command: node, args: confinedNodeArgs(roots, directory), cwd: directory };
+  }
+  throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { kind: "unavailable" });
 }

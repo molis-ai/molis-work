@@ -7,6 +7,8 @@ import type {
 import {
   assertCapturedPluginActionCurrent, currentPluginAction, insideOpenPluginCall, pluginInvocationReadOnly, runInPluginAction,
 } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginDatabaseWrites, registerDatabaseWrites } from "./plugin-database-client.js";
+import { aliasPluginDatabaseOwner } from "./plugin-transaction.js";
 
 /** The storage owner binds the project and exposes only the selected row on the live joined connection. */
 export interface ArtifactRootStore {
@@ -127,37 +129,47 @@ function openRowHandle(active: WeakMap<Handle, State>, row: ArtifactRootRow, wri
 /** Adds the Home row path to the normal clients. Ordinary Home and Feed transactions keep their existing bindings. */
 export function withArtifactRootStore(database: PluginDatabase, artifacts: PluginArtifactClient, writer: WriterFactory, store: ArtifactRootStore, authority: Authority) {
   const active = new WeakMap<Handle, State>(), control = originalAuthority(authority, store);
-  return {
-    database: Object.freeze<PluginDatabase>({ ...database,
-      async transactionProjectRow<T>(id: string, write: (tx: PluginProjectRowTransaction) => T): Promise<T> {
-        if (typeof id !== "string" || id.length === 0) throw new ActionError("actions.input_invalid", "固定成果需要源记录 ID");
-        const scope = control.start();
-        const checkAfterWait = () => {
-          if (currentPluginAction() !== scope || !insideOpenPluginCall()) throw forbidden();
-          control.check(scope);
+  const wrappedDatabase = Object.freeze<PluginDatabase>({ ...database,
+    async transactionProjectRow<T>(id: string, write: (tx: PluginProjectRowTransaction) => T): Promise<T> {
+      if (typeof id !== "string" || id.length === 0) throw new ActionError("actions.input_invalid", "固定成果需要源记录 ID");
+      const scope = control.start();
+      const checkAfterWait = () => {
+        if (currentPluginAction() !== scope || !insideOpenPluginCall()) throw forbidden();
+        control.check(scope);
+        authority.assertOwner();
+      };
+      await scope.caller.beforeEffect();
+      checkAfterWait();
+      await authority.assertProject();
+      checkAfterWait();
+      const caller = { ...scope.caller, allowed_effects: narrowAllowedEffects(scope.caller.allowed_effects, READ_ONLY_EFFECTS), query_only: true as const,
+        beforeEffect: async () => { throw forbidden(); }, retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined };
+      let result!: T;
+      runInPluginAction({ ...scope, caller }, () => {
+        store.transaction(id, row => {
+          const tx = openRowHandle(active, row, writer, scope, id, () => control.check(scope));
+          let raw: T;
+          try { raw = write(tx.handle); } finally { tx.close(); }
+          // Getters on plugin-owned results run under the read-only scope after the write handles expired.
+          result = structuredClone(requireSynchronous(raw, "固定成果事务必须同步完成"));
           authority.assertOwner();
-        };
-        await scope.caller.beforeEffect();
-        checkAfterWait();
-        await authority.assertProject();
-        checkAfterWait();
-        const caller = { ...scope.caller, allowed_effects: narrowAllowedEffects(scope.caller.allowed_effects, READ_ONLY_EFFECTS), query_only: true as const,
-          beforeEffect: async () => { throw forbidden(); }, retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined };
-        let result!: T;
-        runInPluginAction({ ...scope, caller }, () => {
-          store.transaction(id, row => {
-            const tx = openRowHandle(active, row, writer, scope, id, () => control.check(scope));
-            let raw: T;
-            try { raw = write(tx.handle); } finally { tx.close(); }
-            // Getters on plugin-owned results run under the read-only scope after the write handles expired.
-            result = structuredClone(requireSynchronous(raw, "固定成果事务必须同步完成"));
-            authority.assertOwner();
-            tx.finish();
-          });
+          tx.finish();
         });
-        return result;
-      },
-    }),
+      });
+      return result;
+    },
+  });
+  aliasPluginDatabaseOwner(wrappedDatabase, database);
+  const baseWrites = pluginDatabaseWrites(database);
+  if (baseWrites) {
+    registerDatabaseWrites(wrappedDatabase, {
+      prepare: baseWrites.prepare,
+      writeNow: baseWrites.writeNow,
+      writeProjectRow: (id, write) => wrappedDatabase.transactionProjectRow!(id, write),
+    });
+  }
+  return {
+    database: wrappedDatabase,
     artifacts: Object.freeze<PluginArtifactClient>({ ...artifacts,
       join<T>(tx: Handle, write: (writer: PluginArtifactWriter) => T): T {
         const state = active.get(tx);

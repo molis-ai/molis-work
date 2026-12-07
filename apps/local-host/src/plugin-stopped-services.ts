@@ -1,6 +1,8 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inertAfterStop, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
+import { pluginDatabaseWrites, registerDatabaseWrites } from "./plugin-database-client.js";
+import { aliasPluginDatabaseOwner } from "./plugin-transaction.js";
 
 /**
  * BL-411: the context one activation's plugin is given, whose services do nothing for code the plugin left running once the
@@ -16,5 +18,11 @@ export function servicesUntilStopped(context: PluginStartContext, stopped: () =>
       hostLog.warn("plugins", "stopped_service_call", undefined, { plugin_id: context.plugin_id, install_id: context.install_id, service: call.service, method: call.method });
     }
   });
+  // `inertAfterStop` clones `services.database` into a new frozen object; carry its ExtensionHost write-halves and transaction owner alias across.
+  if (context.services.database && services.database) {
+    aliasPluginDatabaseOwner(services.database, context.services.database);
+    const writes = pluginDatabaseWrites(context.services.database);
+    if (writes) registerDatabaseWrites(services.database, writes);
+  }
   return Object.freeze({ ...context, services });
 }

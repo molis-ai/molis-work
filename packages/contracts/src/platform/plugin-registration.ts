@@ -86,8 +86,6 @@ export interface PluginWorkbenchRegistration {
   readonly clientServed?: true;
   /** Browser dependencies prepared before this factory mounts. */
   readonly clientAssets?: readonly string[];
-  /** Built-in asset routes served from package specifiers under this plugin's own package (e.g. `{ "/assets/...": "<pkg>/editor" }`). */
-  readonly clientAssetSpecifiers?: Readonly<Record<string, string>>;
   readonly settingsClient?: string;
   /**
    * The rules of the settings pages this plugin's settings contributions draw. The settings sheet carries them, and so does the

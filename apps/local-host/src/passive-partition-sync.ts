@@ -1,4 +1,5 @@
 import { syncOwnerConnection } from './sync-owner-connections.js';
+import { passiveSyncLibraryRevision } from './plugin-sync-library.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
@@ -77,7 +78,7 @@ export function passivePartitionSync(
         })
         .find((row) => row.collection_id === collection.id);
       if (!binding) throw new ActionError("actions.plugin_unavailable", "分区插件没有提供这个同步集合");
-      observe = passiveSyncRevisions.get(binding.replica);
+      observe = passiveSyncRevisions.get(binding.replica) ?? passiveSyncLibraryRevision(library.sync, collection.id);
       const result = run(binding);
       if (result instanceof Promise) {
         pending = true;

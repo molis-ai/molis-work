@@ -1,8 +1,11 @@
 import { build } from "esbuild";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definitionOrigin, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleRead, type PluginLocaleReader, type PluginSupervisorEntry } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleRead, type PluginSupervisorEntry } from "@molis-ai/molis-work-plugin-runtime";
+import { homeExtensionHost } from "./extension-host/home-extension-host.js";
+import { builtinCodeDefinition } from "./installed-code-definition.js";
 import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
 interface NativeReleaseBundle {
@@ -97,20 +100,19 @@ export function registerHostCode<Definition extends PluginDefinition>(definition
 }
 
 /**
- * The entry's Runtime definition is the only way to reach its released files. An archived module never looks up current files. The
- * definition it creates is the one the Host's build owns (`registeredByHost`); a definition restored from an archive is not. That
- * never stops a registry entry: owned code always runs as this build (`directlyUsable`) and its code is never captured
- * (`persistReleaseArtifact`), so the Supervisor never restores it.
+ * Every shipped built-in plugin runs inside the Home's single confined ExtensionHost via `builtinCodeDefinition` (113-5 ②, SLIM-07 / C-10),
+ * registered by object identity as code owned by this build (`registerHostCode`) with no `package_digest`.
  */
-export function registeredNativePlugin(entry: { create: () => PluginDefinition; package_name: string; factory_export: string },
-  afterRestore?: (definition: PluginDefinition) => void) {
-  const definition = registerHostCode(entry.create()), manifest = definition.manifest, read = registeredPluginLocaleFiles(entry.package_name, manifest);
-  const readers = new WeakMap<PluginDefinition, PluginLocaleReader | null>([[definition, pluginLocaleReader(manifest, read)]]);
-  const releaseArtifact = nativePluginReleaseArtifact<() => PluginDefinition>(entry.package_name, entry.factory_export, (factory, saved) => {
-    const restored = factory();
-    readers.set(restored, pluginLocaleReader(restored.manifest, saved));
-    afterRestore?.(restored);
-    return restored;
-  }, { manifest, read });
-  return { definition, releaseArtifact, localePacks: (current: PluginDefinition) => readers.get(definitionOrigin(current)) ?? null };
+export function registeredNativePlugin(
+  entry: { manifest: PluginManifest; create: () => PluginDefinition; package_name: string; factory_export: string },
+  homeDirectory?: string,
+) {
+  const manifest = entry.manifest;
+  const host = homeDirectory
+    ? () => homeExtensionHost(homeDirectory)
+    : () => Promise.reject(new ActionError("actions.plugin_unavailable", "项目插件按分区运行，需要 Home 目录"));
+  const definition = registerHostCode(builtinCodeDefinition(manifest, { host }));
+  const read = registeredPluginLocaleFiles(entry.package_name, manifest);
+  const reader = pluginLocaleReader(manifest, read);
+  return { definition, localePacks: (current: PluginDefinition) => definitionOrigin(current) === definition ? reader : null };
 }

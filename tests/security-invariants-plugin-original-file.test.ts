@@ -40,13 +40,14 @@ const importFile = (env: { origin: string; token: string; prefix: string }, prob
 async function serve(t: TestContext, probes: Probe[]) {
   const env = await serveHomeRuntime(t, { pluginFixtures: { project: probes.map(probe => probe.definition) } });
   const space = await env.project("原始文件"), prefix = `/projects/${space.project_id}`;
-  let platform!: Awaited<ReturnType<typeof grantPartitionFixture>>["platform"];
-  for (const probe of probes) ({ platform } = await grantPartitionFixture(env.host, space, probe.id, probe.permissions));
+  const platforms = new Map<string, Awaited<ReturnType<typeof grantPartitionFixture>>["platform"]>();
+  for (const probe of probes) platforms.set(probe.id, (await grantPartitionFixture(env.host, space, probe.id, probe.permissions)).platform);
+  const platform = platforms.get(probes.at(-1)!.id)!;
   const files = realpathSync(mkdtempSync(join(tmpdir(), "originals-")));
   t.after(() => rmSync(files, { recursive: true, force: true }));
   const file = (name: string, content: string) => { const target = join(files, name); mkdirSync(join(target, ".."), { recursive: true }); writeFileSync(target, content); return target; };
   const read = (probe: Probe, key: string, max?: number) => env.host.actionClient(space.reference).invoke(person(probe.permissions, space.project_id), probe.original, max === undefined ? { key } : { key, max }) as Promise<{ text: string; length: number }>;
-  return { ...env, space, prefix, platform, files, file, read, installId: (probe: Probe) => platform.supervisor.state(probe.id)!.install_id! };
+  return { ...env, space, prefix, platform, files, file, read, installId: (probe: Probe) => (platforms.get(probe.id) ?? platform).supervisor.state(probe.id)!.install_id! };
 }
 
 test("S-45 an action that does not name materials:original keeps and reads no file, and one that names it reads on its partition's default", { timeout: 60_000 }, async t => {

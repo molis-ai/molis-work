@@ -318,9 +318,10 @@ test("a Plugin names the websites it uses in the side panel browser as exact ori
   const directory = await mkdtemp(join(tmpdir(), "side-panel-sites-"));
   try {
     const manifestPath = join(directory, "manifest.json");
-    writeFileSync(manifestPath, JSON.stringify(manifest([sites])));
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest([sites]), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] }));
+    writeFileSync(join(directory, "index.mjs"), "export default {};\n");
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
-    const valid = spawnSync(process.execPath, [cli, "validate", manifestPath], { cwd: directory, encoding: "utf8" });
+    const valid = spawnSync(process.execPath, [cli, "pack", directory, join(directory, "out.json")], { cwd: directory, encoding: "utf8" });
     assert.equal(valid.status, 0, valid.stderr);
     assert.deepEqual(JSON.parse(valid.stdout).browser_sites, ["https://shop.example.com", "http://localhost:8080"]);
   } finally { await rm(directory, { recursive: true, force: true }); }

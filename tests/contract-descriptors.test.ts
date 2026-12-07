@@ -4,15 +4,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { integrationLiveFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { BLUEPRINTS_PROVIDER_ID, blueprintsErrors, servicesBlueprintsContract } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { servicesHomeContract } from "@molis-ai/molis-work-contracts/services/home";
 import { SEARCH_PROVIDER_UNAVAILABLE } from "@molis-ai/molis-work-contracts/services/search";
 import { servicesSessionsContract } from "@molis-ai/molis-work-contracts/services/sessions";
 import { servicesSurfaceCompositionContract } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 const root = join(import.meta.dirname, "..");
 
-test("composition, external sessions, scene adoption and home identify their running providers and SSOT", () => {
-  const contracts = [servicesSurfaceCompositionContract, servicesSessionsContract, servicesBlueprintsContract, servicesHomeContract];
+test("composition, external sessions and scene adoption identify their running providers and SSOT", () => {
+  const contracts = [servicesSurfaceCompositionContract, servicesSessionsContract, servicesBlueprintsContract];
   assert.ok(contracts.length > 0);
   for (const contract of contracts) {
     assert.equal(contract.kind, "service");

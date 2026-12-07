@@ -734,3 +734,24 @@ test("SEC: async work started inside a synchronous transaction callback inherits
   assert.equal(result.after, "parent-alive");
   assert.equal(result.leakedCode, "extension_host.call_refused");
 });
+
+test("SEC: callable function properties (such as RetainedActionAuthority.assertCurrent) cross ExtensionHost IPC and expire with their call", async () => {
+  let heldAfter: ((...args: unknown[]) => unknown) & { assertCurrent?: () => unknown } | undefined;
+  const { definition } = await load(`export default {
+    async useAuthority(retain, receive) {
+      const authority = retain();
+      const asyncResult = await authority();
+      const syncResult = authority.assertCurrent();
+      const echoed = await receive(authority);
+      return { asyncResult, syncResult, echoed, hasProto: Object.hasOwn(authority, "constructor") };
+    },
+  };`);
+  const retain = () => Object.assign(async () => "validated", { assertCurrent: () => "current" });
+  const receive = async (authority: ((...args: unknown[]) => unknown) & { assertCurrent?: () => unknown }) => {
+    heldAfter = authority;
+    return [await authority(), authority.assertCurrent?.()];
+  };
+  const out = await definition.useAuthority(retain, receive) as { asyncResult: string; syncResult: string; echoed: unknown[]; hasProto: boolean };
+  assert.deepEqual(out, { asyncResult: "validated", syncResult: "current", echoed: ["validated", "current"], hasProto: false });
+  assert.throws(() => heldAfter?.assertCurrent?.(), { code: "extension_host.call_refused" });
+});

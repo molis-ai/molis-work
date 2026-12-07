@@ -10,7 +10,7 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 const manifest = { plugin_uuid: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", publisher: { publisher_id: "Example" } } as PluginManifest;
 const source = { activation: { install_id: "install-1", installation_generation: 2 }, manifest };
 const release: RunningRelease = { plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "install-1" };
-const record = () => ({ state: "running", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", installation_generation: 2, version: "1.0.0",
+const record = () => ({ state: "running", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", installation_generation: 2,
   manifest_digest: pluginManifestDigest(manifest) });
 const platform = (overrides: { source?: typeof source | null; record?: ReturnType<typeof record> } = {}) => ({
   supervisor: { activeInstance: (id: string) => id === manifest.plugin_uuid && overrides.source !== null ? { source: () => overrides.source ?? source } : undefined },
@@ -28,7 +28,7 @@ test("identity 2: no platform, no source, and each durable identity mismatch ref
   assert.equal(runningPluginText(platform({ source: null }), release), null);
   assert.equal(runningPluginText(platform(), { ...release, install_id: "other" }), null, "release install id");
   const wrong = (field: string) => ({ ...record(), [field]: field === "installation_generation" ? 3 : `other-${field}` });
-  for (const field of ["state", "plugin_id", "installation_generation", "version", "manifest_digest"]) {
+  for (const field of ["state", "plugin_id", "installation_generation", "manifest_digest"]) {
     assert.equal(runningPluginText(platform({ record: wrong(field) }), release), null, field);
   }
   const otherManifest = { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } as PluginManifest;

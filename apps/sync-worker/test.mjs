@@ -43,8 +43,9 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal((await call('/v1/policy','wrong-app')).status,403);
     const space=personalStorageSpace('http://127.0.0.1:8787','work','alice');
     const selection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:'documents'};
-    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[],unexpected:true},'PUT')).status,400);
-    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{...selection,future:true}]},'PUT')).status,400);
+    // Decision 70 / server/src/sync/README.md: a selection without `plugin_uuid` is refused with 400 (unknown extra fields are tolerated).
+    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[{collection_id:'documents'}]},'PUT')).status,400);
+    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{collection_id:'missing-uuid'}]},'PUT')).status,400);
     const homes=[join(root,'a'),join(root,'b')];homes.forEach(h=>{ensureStorageSpace(h,space);prepareSyncTestHome(h);});
     const withStore=(i,run)=>{const s=openPagesStore(homes[i],project.project_id);try{return run(s);}finally{s.close();}};
     let revoked=false;

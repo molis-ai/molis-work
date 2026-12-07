@@ -17,7 +17,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   assertAuthority();
   const pluginId = release.pluginId, verb = '升级', off = record.state === 'disabled';
   const earlier = c.releaseFor(pluginId), next = c.definition(release);
-  const epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
+  let epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
   const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
   const same = (expected: PluginInstanceRecord, requireState = true) => {
     const current = c.recordFor(pluginId);
@@ -45,6 +45,14 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;
   try {
+    // A package installed in another partition (e.g. project-scoped in B) has no prior entry in this partition's fresh per-partition supervisor:
+    // register the verified earlier release here before moving it so the supervisor owns the transition and rollback.
+    if (!off && earlier && !c.platform.supervisor.manifest(pluginId)) {
+      const priorDef = c.definition(earlier);
+      c.platform.runtime.register(priorDef);
+      await c.platform.start([{ definition: priorDef, grants: record.grants }], { assertCurrent: assertAuthority });
+      epoch = c.platform.supervisor.generation(pluginId);
+    }
     const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, previousManifest, grants: next.manifest.permissions.map(item => item.permission) });
     const current = c.recordFor(pluginId);
     if (ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id

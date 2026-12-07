@@ -5,11 +5,10 @@ import path from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry } from "@molis-ai/molis-work-service-scheduler";
-import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
 import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import {
-  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE,
+  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openEvidenceLedger, openHomeSqliteFile, openOverviewIndex, openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE,
   type DerivedIndex, type LibraryTransactionHooks,
 } from "@molis-ai/molis-work-storage";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
@@ -424,7 +423,7 @@ export function forgetInstallationPlatformRecords(home: string, installId: strin
 const evidenceContent = (home: string) => runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }));
 
 export function forgetRetainedPlatformRecords(home: string, installId: string, partition: string | undefined, installedElsewhere: boolean): void {
-  ifStore(home, EVIDENCE_STORE, () => {
+  ifStore(home, "home", () => {
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { install_id: installId, ...partition === undefined ? {} : { partition_id: partition } }); } finally { ledger.close(); }
   });
@@ -489,7 +488,7 @@ export function forgetPartitionPlatformRecords(home: string, partitionId: string
       try { index.removePartition(partitionId); } finally { index.close(); }
     });
   }
-  ifStore(home, EVIDENCE_STORE, () => {
+  ifStore(home, "home", () => {
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { partition_id: partitionId }); } finally { ledger.close(); }
   });

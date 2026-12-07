@@ -1,7 +1,7 @@
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorsStore } from "./connectors-store.js";
-import { ConnectorProtocolStore } from "@molis-ai/molis-work-service-connector-host";
-export { ConnectorProtocolStore, CONNECTOR_AUTH_TTL_MS, type ConnectorProtocolConfiguration, type ConnectorAuthorizationSession } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorProtocolStore } from "./connectors/index.js";
+export { ConnectorProtocolStore, CONNECTOR_AUTH_TTL_MS, type ConnectorProtocolConfiguration, type ConnectorAuthorizationSession } from "./connectors/index.js";
 
 export function withConnectorProtocols<T>(home: string, operation: (store: ConnectorProtocolStore) => T): T;
 export function withConnectorProtocols<T>(home: string, operation: (store: ConnectorProtocolStore) => T, existingOnly: true): T | undefined;

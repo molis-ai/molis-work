@@ -4,7 +4,7 @@ import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { pluginBindingScope, type ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope, type ConnectorConnectionStore } from "./connectors/index.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { assertSourceAccountMethod, currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveApiConnection } from "./connector-access.js";

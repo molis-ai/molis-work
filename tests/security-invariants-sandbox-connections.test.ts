@@ -8,7 +8,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { code, codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
 // S-60 for `services.connections` (PG-017 P2; S-57 is the service itself): an installed code package sends requests through the account the

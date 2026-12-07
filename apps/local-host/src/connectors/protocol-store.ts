@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 type Database = Pick<DatabaseSync, "prepare" | "exec">;
 
 export const CONNECTOR_AUTH_TTL_MS = 10 * 60_000;

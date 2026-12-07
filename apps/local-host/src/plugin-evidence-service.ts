@@ -2,8 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
-import { openEvidenceLedger, type EvidenceHolder, type EvidenceLedger } from "@molis-ai/molis-work-service-evidence";
-import { createEvidenceContentStore, runWithMolisWorkHome, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, openEvidenceLedger, runWithMolisWorkHome, type EvidenceContentStore, type EvidenceHolder, type EvidenceLedger } from "@molis-ai/molis-work-storage";
 
 const refsOf = (value: readonly string[], what: string): string[] => {
   if (!Array.isArray(value) || !value.every(ref => typeof ref === "string")) {
@@ -13,7 +12,7 @@ const refsOf = (value: readonly string[], what: string): string[] => {
 };
 
 /**
- * `services.evidence` (specs/unified-partition-plugins §5, S-98, batch 109): the platform's evidence ledger (`horizontal/evidence`) for one
+ * `services.evidence` (specs/unified-partition-plugins §5, S-98, batch 109; SLIM-05 in packages/storage home.db): the platform's evidence ledger for one
  * instance of a plugin the Host runs itself, in one partition; each call asks the permission service for `evidence:collect` (batch 113 P3). The holder is the
  * partition and installation the Host started the instance for, plus the key the plugin names; the plugin never names the partition or
  * the installation, so it reaches only its own holds.

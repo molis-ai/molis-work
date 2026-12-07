@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { EVIDENCE_COLLECT_PERMISSION, openEvidenceLedger, type EvidenceHolder } from "@molis-ai/molis-work-service-evidence";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_COLLECT_PERMISSION, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runWithMolisWorkHome, sqliteErrorName, type EvidenceContentStore, type EvidenceHolder } from "@molis-ai/molis-work-storage";
 import { FEED_CONTENT_LEDGER_BATCH, FEED_FORGET_BATCH, createConnectionWatch, keepFeedReconcile, releaseHeldHistory, type FeedApplication, type FeedHistoryReleasePorts,
   type FeedReconcilePorts } from "@molis-ai/molis-work-plugin-feed";
 import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,8 +17,9 @@ import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 
 // RAC-494, RAC-1016, FI-C-06 and FI-C-07: Feed's holds on the bodies its sources retained. Since batch 109 they are the platform's evidence
-// ledger's (`horizontal/evidence`, reached through `services.evidence`, S-98): a holder is a partition, Feed's installation and a source.
+// ledger's (now in `packages/storage` `home/home.db`, reached through `services.evidence`, S-98): a holder is a partition, Feed's installation and a source.
 // What the ledger decides is proven here against the real ledger; what Feed does with it (batches, retries) against Feed's own code.
+registerHomeTables(EVIDENCE_HOME_TABLES);
 
 test("QEA-08 connection waits release abort listeners after changes and cancellation without losing a pending change", async () => {
   const watch = createConnectionWatch(), stop = new AbortController();
@@ -50,7 +50,7 @@ function fixture(t: TestContext) {
   const ledger = openEvidenceLedger(home);
   t.after(() => { ledger.close(); rmSync(home, { recursive: true, force: true }); });
   const rows = () => {
-    const db = new DatabaseSync(homeSqlitePath(home, "evidence"), { readOnly: true });
+    const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     try {
       return db.prepare("SELECT content_ref, partition_id, holder_key FROM evidence_holds ORDER BY content_ref, partition_id, holder_key").all() as
         Array<{ content_ref: string; partition_id: string; holder_key: string }>;
@@ -229,7 +229,7 @@ test("RAC-494: a hold cannot enter while a release deletes files, so a body is w
   const x = f.evidence.write("shared body").contentRef;
   f.ledger.hold(holder("p1", "s1"), [x]);
   // While p1's release is deleting, p2's hold tries from another connection to the same ledger: the write lock is taken, so it cannot begin.
-  const other = new DatabaseSync(homeSqlitePath(f.home, "evidence"), { timeout: 0 });
+  const other = new DatabaseSync(homeSqlitePath(f.home, "home"), { timeout: 0 });
   t.after(() => other.close());
   let during: unknown;
   const watching = { collect(input: { candidates: Iterable<string>; isReferenced(ref: string): boolean }) {

@@ -16,11 +16,10 @@ import {
   partitionPluginScope, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
-import { openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, openOverviewIndex, registerHomeTables, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
@@ -30,6 +29,7 @@ import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { observed } from "./fixtures/observation-block.js";
 
 const A = { install_id: "todo-install", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", partition_id: "personal" };
+registerHomeTables(EVIDENCE_HOME_TABLES);
 const B = { ...A, partition_id: "project-b" };
 const ref = (n: number) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`;
 
@@ -184,7 +184,7 @@ test("the evidence ledger: a body held in any partition is kept; only the platfo
 test("a partition's deletion takes its due entries and evidence holds; an uninstall takes them there, and never creates a library nobody wrote", async () => withHome(home => {
   forgetPartitionPlatformRecords(home, "project-a");
   forgetInstallationPlatformRecords(home, A.install_id, "project-a", { dataGoes: true, installedElsewhere: false });
-  for (const store of ["due-registry", "evidence", "person-settings", "search"]) assert.equal(existsSync(homeSqlitePath(home, store)), false, `${store} is not made by a cleanup`);
+  for (const store of ["due-registry", "home", "person-settings", "search"]) assert.equal(existsSync(homeSqlitePath(home, store)), false, `${store} is not made by a cleanup`);
   const due = openDueRegistry(home), ledger = openEvidenceLedger(home);
   try {
     due.register({ ...A, partition_id: "project-a" }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" });

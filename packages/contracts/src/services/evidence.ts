@@ -1,5 +1,5 @@
 /**
- * The platform's evidence ledger (`horizontal/evidence`, specs/unified-partition-plugins §5, batch 106): who holds which body of the Home's
+ * The platform's evidence ledger (`packages/storage` `home/home.db` `evidence_holds`, SLIM-05 / batch 106): who holds which body of the Home's
  * shared evidence pool. A hold is keyed by the body's reference, the partition and installation the Host stamps from the trusted context,
  * and the plugin's own holder key; collection carries {@link EVIDENCE_COLLECT_PERMISSION} (S-98 as rewritten) and deletes only a body
  * no partition or installation holds.

@@ -16,7 +16,7 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { captureHostLog, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, homeIntegrationRegistry, LocalProjectDatabase, openHomePluginStore, openPartitionPluginLibrary, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -74,9 +74,9 @@ function evidenceSeam(home: string) {
     return { hold: (key, refs) => call(() => evidence.hold(key, refs))(), reclaim: (key, refs) => call(() => evidence.reclaim(key, refs))(),
       release: (key, candidates) => call(() => evidence.release(key, candidates))() };
   };
-  const ledger = () => new DatabaseSync(join(home, "evidence", "evidence.db"));
+  const ledger = () => new DatabaseSync(join(home, "home", "home.db"));
   const read = <T>(run: (db: DatabaseSync) => T, empty: T): T => {
-    if (!existsSync(join(home, "evidence", "evidence.db"))) return empty;
+    if (!existsSync(join(home, "home", "home.db"))) return empty;
     const db = ledger();
     try { return run(db); } finally { db.close(); }
   };

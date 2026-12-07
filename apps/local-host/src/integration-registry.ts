@@ -7,7 +7,7 @@ import type { IntegrationBinding, IntegrationKind, IntegrationSourceBinding, OAu
 import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import type { ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
+import type { ConnectorConnectionDeclarer } from "./connectors/index.js";
 import { IntegrationDeclarations, type RegisteredConnectionService, type RegisteredIntegration } from "./integration-declarations.js";
 import { assertConnectorText, builtinConnectorText, type ConnectorWordReader } from "./connector-words.js";
 

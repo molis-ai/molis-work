@@ -206,7 +206,6 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     for (const operation of Object.keys(expected) as (keyof typeof expected)[]) {
       const row = sdk.find(value => value.capability_id === `${prefix}.${operation}`);
       assert.ok(row);
-      assert.equal(row.version, 1);
       assert.equal(row.operation, operation === "publish" || operation === "record" ? "command" : "query");
       assert.equal(row.action.scope, "project");
       assert.deepEqual(row.action.audiences, ["plugin"]);

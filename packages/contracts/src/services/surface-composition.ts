@@ -199,7 +199,7 @@ const REQUEST_SCHEMA = { type: "object", required: ["slot"], properties: { slot:
 const ACTION_SCHEMA = { type: "object", required: ["ref", "primary"], properties: { ref: text, primary: { type: "boolean" },
   provider_id: text, prepared_input: { type: "object", additionalProperties: text }, consequence: { type: "array", items: { enum: SURFACE_CONSEQUENCES }, uniqueItems: true } },
   if: { properties: { ref: { enum: SURFACE_GENERIC_OPERATIONS } } }, then: { not: { required: ["provider_id"] } },
-  else: { required: ["provider_id"], properties: { ref: { pattern: "^[^@\\s]+@[1-9]\\d*$" } } } };
+  else: { required: ["provider_id"], properties: { ref: { pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$" } } } };
 const NOTICE_SCHEMA = { type: "object", required: ["reason"], properties: {
   reason: OWNED_TEXT_REF_SCHEMA, next: { ...ACTION_SCHEMA, required: [...ACTION_SCHEMA.required, "provider_id"] },
 } };
@@ -220,7 +220,7 @@ const INSTALLATION = { type: "object", required: ["scope", "install_id", "instal
 export const PROJECT_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "project" } } } as const;
 const HOME_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "home" } } };
 const CARD_ACTION = { type: "object", required: ["ref", "provider_id", "primary"], properties: {
-  ref: { ...ACTION_SCHEMA.properties.ref, ...ACTION_SCHEMA.else.properties.ref }, provider_id: ACTION_SCHEMA.properties.provider_id,
+  ref: { ...ACTION_SCHEMA.properties.ref, ...ACTION_SCHEMA.else.properties.ref, not: { enum: SURFACE_GENERIC_OPERATIONS } }, provider_id: ACTION_SCHEMA.properties.provider_id,
   primary: ACTION_SCHEMA.properties.primary, consequence: ACTION_SCHEMA.properties.consequence,
 } };
 const START_SCHEMA = { oneOf: [
@@ -278,7 +278,6 @@ export const surfaceCompositionActions = {
   /** Deterministic in the first slice: no model is called. Concurrent because it waits for each owner's values action. */
   compose: {
     capability_id: "surfaces.compose",
-    version: 1,
     operation: "query",
     action: { title: "组合操作面", description: "按调用方、位置和对象排出该显示哪些东西、各用什么形态、显示哪些字段、带哪些操作；不含对象字段的值或预备输入（首页上插件在概况里交的开头几句话照原样带上）；不调用模型",
       kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
@@ -287,7 +286,6 @@ export const surfaceCompositionActions = {
   /** The person's own layout, so only the person corrects it. Committed from the corrections revision the description gave. */
   correct: {
     capability_id: "surfaces.correct",
-    version: 1,
     operation: "command",
     action: { title: "纠正操作面", description: "记住你在这个位置换的形态、移走或固定的东西，下次先照这个排；只影响你自己",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -364,7 +362,6 @@ const HOME_CUSTOM_PAGE_ASSET_SCHEMA = { type: "object", required: ["asset_id", "
 export const homeCustomPageActions = {
   read: {
     capability_id: "surfaces.home-custom-pages.read",
-    version: 1,
     operation: "query",
     action: { title: "读首页自定义网页块", description: "读取本项目首页自定义网页块的 HTML/CSS/JS 内容",
       kind: "query", scope: "project", effect: "read", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
@@ -373,7 +370,6 @@ export const homeCustomPageActions = {
   } as ActionDefinition<{ asset_id?: string }, { assets: HomeCustomPageAsset[] }>,
   save: {
     capability_id: "surfaces.home-custom-pages.save",
-    version: 1,
     operation: "command",
     action: { title: "保存首页自定义网页块", description: "保存或更新首页自定义网页块，立即生效",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
@@ -385,7 +381,6 @@ export const homeCustomPageActions = {
   } as ActionDefinition<{ asset_id?: string; title: string; html: string; css: string; js: string }, { asset: HomeCustomPageAsset }>,
   delete: {
     capability_id: "surfaces.home-custom-pages.delete",
-    version: 1,
     operation: "command",
     action: { title: "删除首页自定义网页块", description: "删除指定的首页自定义网页块",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
@@ -402,7 +397,6 @@ export const homeCustomPageActions = {
 export const homeLayoutActions = {
   read: {
     capability_id: "surfaces.home-layout.read",
-    version: 1,
     operation: "query",
     action: { title: "读首页排法", description: "读你在这个项目首页的排法：块的顺序、哪些隐藏、各显示几条；没排过就是默认排法",
       kind: "query", scope: "project", effect: "read", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
@@ -410,21 +404,18 @@ export const homeLayoutActions = {
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
   save: {
     capability_id: "surfaces.home-layout.save",
-    version: 1,
     operation: "command",
     action: { ...homeLayoutAction("调整首页", "把你在这个项目首页的排法存成这一份，立即生效；原来那份留作撤销，只影响你自己"),
       input_schema: inputSchemaFor<{ layout: HomeLayout }>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA } }) },
   } as ActionDefinition<{ layout: HomeLayout }, HomeLayoutState>,
   undo: {
     capability_id: "surfaces.home-layout.undo",
-    version: 1,
     operation: "command",
     action: { ...homeLayoutAction("撤销首页调整", "把首页退回上一次的排法；再撤销一次就回到刚才那份"),
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
   reset: {
     capability_id: "surfaces.home-layout.reset",
-    version: 1,
     operation: "command",
     action: { ...homeLayoutAction("首页恢复默认", "把首页恢复成默认排法；原来那份留作撤销"),
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },

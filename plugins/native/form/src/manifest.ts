@@ -58,8 +58,8 @@ export const formManifest: PluginManifest = {
   ],
   artifacts: {
     produces: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION, title: "问卷", title_text: { key: "form.artifacts.type-title" },
-      preview: { capability_id: "form.artifacts.preview", version: 1 }, pin: { capability_id: "form.artifacts.pin", version: 1 },
-      compare: { capability_id: "form.artifacts.compare", version: 1 } }],
+      preview: { capability_id: "form.artifacts.preview" }, pin: { capability_id: "form.artifacts.pin" },
+      compare: { capability_id: "form.artifacts.compare" } }],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },

@@ -18,7 +18,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
   const permissions = ["storage:private", read, write], contexts: PluginStartContext[] = [];
   const owner_files: PluginOwnerFilesDeclaration = { entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: read, write_permission: write };
   const action = (suffix: string, operation: "query" | "command", required: string[]): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation,
+    capability_id: `${name}.${suffix}`, operation,
     action: { title: suffix, description: "Exercise the owner's files through the real action scope", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope,
       audiences: ["user"], permissions: required, subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" } },
   });

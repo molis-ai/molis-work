@@ -43,8 +43,8 @@ export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id: s
   return sources.flatMap(([manifest, project_plugin_id]) => {
     const action = manifest.actions?.find(item => intakeMaterial(item.action.intake, kind));
     if (!action) return [];
-    const own = (ref: { capability_id: string; version: number }) => {
-      const found = manifest.actions?.find(item => item.capability_id === ref.capability_id && item.version === ref.version);
+    const own = (ref: { capability_id: string }) => {
+      const found = manifest.actions?.find(item => item.capability_id === ref.capability_id);
       return found && { ...found, provider_id: manifest.plugin_uuid } as ActionDefinition;
     };
     const material = intakeMaterial(action.action.intake, "drafts"), get = material && own(material.get), keep = material && own(material.keep);

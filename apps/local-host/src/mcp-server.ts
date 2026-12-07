@@ -241,7 +241,7 @@ export class LocalMcpServer {
       actionToolName: molisWorkActionToolName,
       ...(locale ? { locale } : {}),
       authorized_actions: this.actionServiceUrl ? discovered.map(view => ({ capability_id: view.capability_id,
-        version: view.version, provider_id: view.provider.provider_id })) : localGrants,
+        provider_id: view.provider.provider_id })) : localGrants,
     });
     if (actionServiceError) {
       this.catalogCache = undefined;
@@ -337,7 +337,7 @@ export class LocalMcpServer {
       const listed = entry.action;
       const instanceId = fromCache ? cached!.instanceId : this.catalogCache?.instanceId;
       const actions = await this.authorizedActions(runtimeCall, wanted => wanted === name && listed
-        ? { capability_id: listed.capability_id, version: listed.version, provider_id: listed.provider.provider_id } : undefined, instanceId);
+        ? { capability_id: listed.capability_id, provider_id: listed.provider.provider_id } : undefined, instanceId);
       try {
         return await actions.ports.callTool(name, arguments_, callContext);
       } catch (error) {

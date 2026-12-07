@@ -21,7 +21,7 @@ An edit takes effect in one call. Batch changes, scope clears and session clears
 
 ## 历史恢复与原编辑决定
 
-`memory.history@1`只公开历史正文、分类、绝对期限与快照完整性，不返回canonical快照。完整历史恢复仍采用所选快照的正文、元数据及来源；SDK的停用状态与原因不变，可信Session沿原规则保留当前分类、绑定和期限。页面展示这些事实，点选历史版本立即恢复并提供撤销；缺快照或非法旧分类不能拼出一次“完整恢复”。本人仅采用旧文字时沿现update，只改正文，不加载旧库或推测旧分类。
+`memory.history`只公开历史正文、分类、绝对期限与快照完整性，不返回canonical快照。完整历史恢复仍采用所选快照的正文、元数据及来源；SDK的停用状态与原因不变，可信Session沿原规则保留当前分类、绑定和期限。页面展示这些事实，点选历史版本立即恢复并提供撤销；缺快照或非法旧分类不能拼出一次“完整恢复”。本人仅采用旧文字时沿现update，只改正文，不加载旧库或推测旧分类。
 
 update和restore的SDK子操作使用原`change:<id>`保存的确认版本；父操作保存后、子操作保存前失败，也不能在重试时改用后来版本。restore另在现无正文父marker固定所选历史版号，同操作不得换版；缺少这份原决定时拒绝猜测。已提交SDK原命令仍可核对并补唯一历史/变动，合法完整恢复与合并撤销沿用原主人。Backend/ledger可替换，原版本、权限、Session、到期及遗忘边界不能配置关闭；用户选择由App取得，不增加SDK状态、数据库或正文副本。对应故障及页面验证结果记录在原Memory spec，测试绿色不代替真人验收。
 
@@ -134,7 +134,7 @@ recreate 撤销按原 changeId 在现 operation marker 中保留短创建号；�
 
 ### 本人明确续期
 
-沿 spec §13「B3 首片短合同」，到期正式记忆由本人选择新的绝对 UTC 期限，经 `memory.change@1` → `MemoryEdits` → AgentHost 的 SDK `renew` 提交。续期历史记录本人和新期限。SDK 要求写入的期限晚于当前时刻，续期的变动记录返回 `undoable: false`。原 ref、确认版本、操作号与期限固定；不修改正文、分类、出处或 paused/disabled，也不恢复墓碑。App 本片拒绝 Session 续期和混合编辑，不默认延长时间。
+沿 spec §13「B3 首片短合同」，到期正式记忆由本人选择新的绝对 UTC 期限，经 `memory.change` → `MemoryEdits` → AgentHost 的 SDK `renew` 提交。续期历史记录本人和新期限。SDK 要求写入的期限晚于当前时刻，续期的变动记录返回 `undoable: false`。原 ref、确认版本、操作号与期限固定；不修改正文、分类、出处或 paused/disabled，也不恢复墓碑。App 本片拒绝 Session 续期和混合编辑，不默认延长时间。
 
 SDK 已提交而历史事务失败时，保留原操作，重试或重开后由 SDK 核原输入再补唯一历史；后继版本不能代替原回执。按 SDK 原 S1 合同，所选新期限已过时原续期请求仍拒绝，不能通过重算期限补账。新期限、当前授权、分类/保留和取消门不可跳过。设置页沿现日期输入、确认和原请求重试；日期与确认由本人决定，没有新库、后台恢复或可替换写主人。直接验证为 `tests/memory-renewal.test.ts`、`tests/memory-renewal-http.test.ts`、`tests/memory-settings-renewal.e2e.test.ts`，使用临时 Home 和真实 SDK/SQLite/HTTP。
 
@@ -290,7 +290,7 @@ SDK `get` 本身不核来源。形成登记在精确 get 后复用原 `beforeEff
 
 ### 本人 Session 管理后端实施合同
 
-沿根 Memory V0 已冻结的 A4-M 合同，业务 Coding/Assistant 身份只读映射到原执行 Session；单次绑定、Host 当前身份/控制、canonical 分类 CAS 和固定清理是同一条链。本轮接通受保护 HTTP、write@1/change@1、memory.session.clear@1、operations@1；分类与候选/history/page只消费已核同Session身份。清除用现SDK session selection完整扫描，原无正文计划在本次写观察下冻结，先接受所有 exact 组再清理，取消/未知/缺计划分别保留可重试或需对账状态，不改选、不补建Session。原related、C→M后仅M改Session的候选保留及Home恢复语义不变。
+沿根 Memory V0 已冻结的 A4-M 合同，业务 Coding/Assistant 身份只读映射到原执行 Session；单次绑定、Host 当前身份/控制、canonical 分类 CAS 和固定清理是同一条链。本轮接通受保护 HTTP、write@1/change@1、memory.session.clear、operations@1；分类与候选/history/page只消费已核同Session身份。清除用现SDK session selection完整扫描，原无正文计划在本次写观察下冻结，先接受所有 exact 组再清理，取消/未知/缺计划分别保留可重试或需对账状态，不改选、不补建Session。原related、C→M后仅M改Session的候选保留及Home恢复语义不变。
 
 写主人和精确路径清单在本次仓外交接；新合同文件承载完整Session DTO与strict clear动作，不新增package或公开subpath。活控制仅留Host，MemoryCaller只带已核可序列化身份；授权、CAS、固定tuple和来源/遗忘屏障不可配置，Backend仍走现可装配Port，用户入口交另一个UI写手。此轮不改UI、Storage协议/表、SDK/vendor/lock、HomeRestore生产或门禁。先公开Port/真实临时Home红例，再验证两真实业务Session、绑定交错、越权、分页/历史、同canonical分类、归档写拒绝、候选-only/多scope、部分接受零清理、未知回执/重启/缺计划及原related控制。工程证据不替代页面旅程或用户验收。
 

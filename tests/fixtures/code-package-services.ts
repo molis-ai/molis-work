@@ -33,7 +33,7 @@ export default {
 /** An action definition of the plugin's, as the Runtime holds it when it runs one of its handlers. */
 export function serviceAction(id: string, options: { operation?: "query" | "command"; permissions?: string[]; scheduling?: "concurrent" | "serial" } = {}): ActionDefinition {
   const operation = options.operation ?? "command";
-  return { capability_id: id, version: 1, operation, action: { title: id, description: "probe", scope: "project", kind: operation === "query" ? "query" : "operation",
+  return { capability_id: id, operation, action: { title: id, description: "probe", scope: "project", kind: operation === "query" ? "query" : "operation",
     effect: operation === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
     permissions: options.permissions ?? [], scheduling: options.scheduling ?? "concurrent", input_schema: { type: "object" } } } as ActionDefinition;
 }

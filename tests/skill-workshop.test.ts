@@ -23,7 +23,7 @@ import { observed } from "./fixtures/observation-block.js";
 // effect beside the form, and keeps nothing; 「告诉助理怎么改」 only returns fields. A copy of a general Skill remembers its source and is
 // told of the source's newer version without being changed (BL-166). Only the person reaches any of this (S-skill-authoring).
 
-const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAuthoredFields =>
   ({ name, description: `用户要${name}时使用。`, applies_to: "assistant", body: `# ${name}\n\n1. 先问清楚。\n2. 再动手。`, ...extra });
 const refused = (code: string, field?: string) => (error: unknown) => error instanceof ActionError && error.code === code
@@ -72,7 +72,7 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
     return body as Result;
   };
   const save = (input: SkillAuthoredSaveRequest) => post<SkillAuthoredSaveResult>("skills/authored/save", input);
-  const call = <Result>(context: ActionCallContext, action: { capability_id: string; version: number }, input: object) => client.invoke(context, ref(action), input) as Promise<Result>;
+  const call = <Result>(context: ActionCallContext, action: { capability_id: string }, input: object) => client.invoke(context, ref(action), input) as Promise<Result>;
   const catalog = async () => (await call<{ skills: SkillCatalogEntry[] }>(person, skillCatalogActions.list, {})).skills;
   const mine = async () => (await catalog()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   const cases = async (skillId: string) => (await call<{ cases: SkillCase[] }>(person, skillWorkshopActions.listCases, { scope: "project", skill_id: skillId })).cases;
@@ -280,9 +280,9 @@ test("PWA-83 the try's own action call is recorded as a trial, not as real work"
     await h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
     h.host.observation!.layer.flush();
     const calls = observed(h.host.observation!.layer, db => readRecords(db, { fact: "action.call" }))!.value;
-    const trial = calls.find(record => record.detail.action === "skills.trials.run@1");
+    const trial = calls.find(record => record.detail.action === "skills.trials.run");
     assert.equal(trial?.source_class, "trial", "the try's action.call is a trial; the model calls' source scope does not reach the kernel exit");
-    assert.ok(calls.filter(record => record.detail.action === "skills.trials.run@1").every(record => record.source_class === "trial"));
+    assert.ok(calls.filter(record => record.detail.action === "skills.trials.run").every(record => record.source_class === "trial"));
   } finally { await h.close(); }
 });
 
@@ -306,7 +306,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
       skills: [{ id: "weekly", version: 2, name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker，再按负责人分组。\n" }] }));
     assert.deepEqual((await own()).based_on, { source: copy.source });
     assert.doesNotMatch((await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: (await own()).ref })).body, /再按负责人分组/u, "the copy in use is not changed");
-    const kit = await h.call<{ entries: Array<{ entry_id: string; version: { label: string; change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report", version: 1 }, {});
+    const kit = await h.call<{ entries: Array<{ entry_id: string; version: { label: string; change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report" }, {});
     const reported = kit.entries.find(item => item.entry_id.endsWith(`/${saved.skill_id}`));
     assert.equal(reported?.version.label, "");
     assert.equal(reported?.version.change, undefined);

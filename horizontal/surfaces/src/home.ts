@@ -41,9 +41,9 @@ const installation = (plugin: HomePlugin): SurfaceInstallationRef => {
   const { scope, install_id, home: { installation_generation, manifest_digest } } = plugin;
   return { scope, install_id, installation_generation, manifest_digest };
 };
-const refOf = (target: { capability_id: string; version: number }) => target.capability_id + "@" + target.version;
+const refOf = (target: { capability_id: string }) => target.capability_id;
 const matchesReference = (target: ExactActionReference, view: ActionView) =>
-  target.capability_id === view.capability_id && target.version === view.version && target.provider_id === view.provider.provider_id;
+  target.capability_id === view.capability_id && target.provider_id === view.provider.provider_id;
 const usable = (view: ActionView) => view.availability.available && actionReachesAudience(view.action, "user");
 
 function scopedViews(views: readonly ActionView[], plugin: HomePlugin, ref: string): ActionView[] {

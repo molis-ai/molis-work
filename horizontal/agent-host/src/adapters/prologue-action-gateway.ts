@@ -47,12 +47,11 @@ export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change |
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { declare?(view: ActionView): void };
 /** `beside`: any other fields written next to the identity, which are not the capability's input. */
-interface CapabilityArgs { capability_id: string; version: number; provider_id: string; input?: unknown; beside: string[] }
+interface CapabilityArgs { capability_id: string; provider_id: string; input?: unknown; beside: string[] }
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
     capability_id: view.capability_id,
-    version: view.version,
     provider_id: view.provider.provider_id,
     ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
     provider: view.provider.title,
@@ -124,10 +123,10 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
   };
 }
 
-type Identity = Pick<CapabilityArgs, "capability_id" | "version" | "provider_id">;
-/** One exact identity as the round saw it offered: capability, version and provider together. */
-const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id, args.version]);
-const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+type Identity = Pick<CapabilityArgs, "capability_id" | "provider_id">;
+/** One exact identity as the round saw it offered: capability and provider together. */
+const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id]);
+const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 type CapabilityRank = { available: boolean; score: number; key: string };
 const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
@@ -172,11 +171,9 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
 function notOffered(views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): string {
   const agents = views.filter(row => row.capability_id === args.capability_id && row.action.audiences.includes("agent"));
   const seen = offered.has(identityKey(args));
-  const other = agents.find(row => row.provider.provider_id === args.provider_id && row.version !== args.version);
-  if (other) return `That capability is not offered here${seen ? " any more" : ""} at version ${args.version}; nothing ran. Its provider now offers version ${other.version}: read its input_schema with find-capabilities and, if the person still wants this, submit it again (they will be asked to confirm).`;
   if (seen) return "That capability is not offered here any more (switched off for you, removed, or no longer offered to agents); nothing ran. Do not use a different capability to do the same thing: tell the person it was not done and why, and let them decide.";
   const providers = [...new Set(agents.map(row => JSON.stringify(row.provider.provider_id)))];
-  if (providers.length) return `Provider ${JSON.stringify(args.provider_id)} offers no capability with that id; nothing ran. It is offered here by provider ${providers.join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, version, provider_id) it returns.`;
+  if (providers.length) return `Provider ${JSON.stringify(args.provider_id)} offers no capability with that id; nothing ran. It is offered here by provider ${providers.join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, provider_id) it returns.`;
   return "No capability with that exact identity is offered here (this round never found it; it may not exist under that name); nothing ran. Look it up with find-capabilities and use the identity it returns.";
 }
 
@@ -184,9 +181,8 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
   for (const field of ["capability_id", "provider_id"] as const) {
     if (typeof args[field] !== "string" || !args[field]) throw new ActionError("actions.reference_invalid", `${field} must be a non-empty string from find-capabilities. Nothing ran.`);
   }
-  if (!Number.isSafeInteger(args.version)) throw new ActionError("actions.reference_invalid", "version must be a JSON integer from find-capabilities, for example 1, not the string \"1\". Correct that field; nothing ran.");
-  const { capability_id: _id, version: _version, provider_id: _provider, input, ...beside } = args;
-  return { capability_id: args.capability_id as string, version: args.version as number, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
+  const { capability_id: _id, provider_id: _provider, input, ...beside } = args;
+  return { capability_id: args.capability_id as string, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
 }
 
 /**
@@ -202,7 +198,7 @@ function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
 function fitsContract(client: AgentActionClient, view: ActionView, args: CapabilityArgs): () => Promise<boolean> {
   return async () => {
     if (!client.check) return false;
-    try { await client.check({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, gatewayInput(view, args)); return true; }
+    try { await client.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, args)); return true; }
     catch { return false; }
   };
 }
@@ -238,7 +234,7 @@ function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?
 async function invokeGatewayAction(client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
   review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>): Promise<string> {
   try {
-    const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
     const result = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
@@ -337,12 +333,10 @@ export function resolveSkillHandleInput(
     return structuredClone(found);
   };
   if (reference.capability_id === skillCatalogActions.readBodies.capability_id
-    && reference.version === skillCatalogActions.readBodies.version
     && Array.isArray(record.refs)) {
     return { ...record, refs: record.refs.map(resolveOne) };
   }
   if (reference.capability_id === skillCatalogActions.readResource.capability_id
-    && reference.version === skillCatalogActions.readResource.version
     && typeof record.ref === "string") {
     return { ...record, ref: resolveOne(record.ref) };
   }
@@ -374,7 +368,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(GATEWAY_TOOLS.find, "Search capabilities in this scope by provider or name. Returns identities, effects and input schemas, with unavailable matches last. Pass next_cursor with the same query to read the next page. A null next_cursor ends the results.",
       { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." },
         cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1, description: "Number of matches to return on this page." } }, required: ["query"] }, "read"),
-    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id}@${skillCatalogActions.readResource.version} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
+    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "external_send"),
@@ -436,7 +430,7 @@ export function prologueActionGateway(
   const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal);
   const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
-    const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, version: args.version, provider_id: args.provider_id });
+    const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
       const views = await gateway.client.discover();
       throw new ActionError("actions.missing", notOffered(views, args, offered));
@@ -458,7 +452,7 @@ export function prologueActionGateway(
         name: string;
         official: boolean;
         summary?: string;
-        capabilities: Array<{ capability_id: string; version: number; title: string; available: boolean }>;
+        capabilities: Array<{ capability_id: string; title: string; available: boolean }>;
       }>();
       for (const view of page.items) {
         known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
@@ -478,7 +472,6 @@ export function prologueActionGateway(
         }
         group.capabilities.push({
           capability_id: view.capability_id,
-          version: view.version,
           title: view.action.title,
           available: view.availability.available,
         });
@@ -502,11 +495,11 @@ export function prologueActionGateway(
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
       const parsed = parseCapability(call);
-      const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, version: parsed.version, provider_id: parsed.provider_id });
+      const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
       if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.missing", "That capability is not available here; nothing was suggested. Search again with find-capabilities.");
       try {
         const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!({ ...offerWords(args),
-          reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
+          reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
         return JSON.stringify({ offered: recorded.offer_id, note: "Shown to the person as a button; nothing has run. Do not call change-capability for the same thing unless they ask you to." });
       } catch (error) { throw await inputRefusal(error, view.action.input_schema, fitsContract(gateway.client, view, parsed)); }
     }),
@@ -674,7 +667,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   let parsed: CapabilityArgs;
   try { parsed = parseCapability((input ?? {}) as Record<string, unknown>); } catch (error) { return INVALID_INPUT + (error as Error).message; }
   const views = await gateway.client.discover();
-  const view = views.find(row => row.capability_id === parsed.capability_id && row.version === parsed.version && row.provider.provider_id === parsed.provider_id);
+  const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
   if (!view || !view.action.audiences.includes("agent")) return notOffered(views, parsed, offered ?? new Set());
   known?.add(view.capability_id); offered?.add(offeredKey(view));
   if (!view.availability.available) return `${view.availability.code}: ${view.availability.reason}; nothing was done.`;
@@ -687,7 +680,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const sent = capabilityInput(view, parsed.input);
   try {
     if (isGatewayChange(toolName) && review) await review.calls.prepare(review.origin, toolName, input, view, gatewayInput(view, parsed), gateway.client, toolName === GATEWAY_TOOLS.direct);
-    else await gateway.client.check?.({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
+    else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
   catch (error) {
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
@@ -763,7 +756,7 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown) 
       { value: [reviewText(isIrreversible(effect) ? "value.irreversible" : "value.reversible")] }),
     ...inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),
-    reviewField("能力", `${view.action.description}（${view.capability_id}@${view.version}，${view.provider.provider_id}）`, "capability", { format: "exact" }),
+    reviewField("能力", `${view.action.description}（${view.capability_id}，${view.provider.provider_id}）`, "capability", { format: "exact" }),
   ]);
 }
 

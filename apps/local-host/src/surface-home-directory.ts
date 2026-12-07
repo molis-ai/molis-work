@@ -55,9 +55,9 @@ export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entr
 }
 
 const projectEnable = { kind: "project_installation", action: { capability_id: pluginControlActions.enable.capability_id,
-  version: pluginControlActions.enable.version, provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
+  provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
 /** A removed native plugin comes back through Projects' own membership write (batch 20), not through its installation. */
-const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id, version: projectPluginActions.set.version,
+const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id, 
   provider_id: PROJECT_WORKSPACE_PROVIDER_ID } as const;
 
 function homeMembership(ports: DirectoryPorts) {
@@ -84,14 +84,14 @@ function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["s
   stage: Route | undefined) {
   const forms = (manifest?.presentation?.overview?.start ?? []).flatMap(declaration => {
     // The form a starting point opens is its action's own (contract-design §2.4): the overview names the action, the intake says how it starts.
-    const intake = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.version === declaration.version)?.action.intake;
+    const intake = manifest?.actions?.find(item => item.capability_id === declaration.capability_id)?.action.intake;
     const open = intake && "start" in intake ? intake.start?.open : undefined;
     if (!open || !stage || stage.view_id !== open.view_id) return [];
     let action: ExactActionReference | undefined;
     if (stage.kind !== "package" && stage.owner.view.descriptor.surfaces?.some(surface => surface.surface_id === open.panel
       && surface.target_slot_id === "workbench.overlay" && surface.format === "declarative-html")) {
-      const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.version === declaration.version && item.action.scope === scope);
-      if (target) action = { capability_id: target.capability_id, version: target.version,
+      const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.action.scope === scope);
+      if (target) action = { capability_id: target.capability_id, 
         provider_id: resolveActionProviderId(record) };
     }
     return action ? [{ ...open, action }] : [];

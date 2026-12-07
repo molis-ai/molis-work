@@ -8,9 +8,9 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const PROJECT = "project-stop-token";
-const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
+const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "prov-functions", title: "要不要处理" };
 /** An owner's own undo command a step can carry. */
-const UNDO = { capability_id: "inbox.item.discard", version: 1, provider_id: "prov-inbox" };
+const UNDO = { capability_id: "inbox.item.discard", provider_id: "prov-inbox" };
 
 /** A run of the real handlers and store against fake content stations, a fake judgment rule and a receiver that can be made to fail. */
 async function setup() {
@@ -21,7 +21,7 @@ async function setup() {
   const content = {
     stations: async () => ["feed", "pages", "inbox"].map(plugin => ({ plugin, label: plugin, icon: "x", supported: true, can_start_blank: false, receives: true })),
     resolveStation: async (station: { plugin: string }) => ({ ...station, content: { provider_id: `prov-${station.plugin}`, actions: {
-      list: { capability_id: `${station.plugin}.l`, version: 1 }, read: { capability_id: `${station.plugin}.r`, version: 1 }, receive: { capability_id: `${station.plugin}.v`, version: 1 } } } }),
+      list: { capability_id: `${station.plugin}.l` }, read: { capability_id: `${station.plugin}.r` }, receive: { capability_id: `${station.plugin}.v` } } } }),
     listStartItems: async () => [],
     createBlank: async () => { throw new Error("no blank starts here"); },
     read: async (item: { item_id: string }) => ({ title: `T ${item.item_id}`, body: `body of ${item.item_id}`, source: null, url: null }),
@@ -34,11 +34,11 @@ async function setup() {
       return { plugin, item_id: `${plugin}-${step}`, title: payload.title };
     },
   };
-  const judgment = { capability_id: RULE.capability_id, version: RULE.version, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
+  const judgment = { capability_id: RULE.capability_id, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
   const ports = {
     ...ownWorkflowsStores(run => run(store)), content: () => content, invalidate: (target: InvalidateTarget) => { state.announced.push(target); }, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
-      discover: async () => [judgment, { capability_id: UNDO.capability_id, version: UNDO.version, provider: { provider_id: UNDO.provider_id }, operation: "command", availability: { available: true }, action: {} }],
+      discover: async () => [judgment, { capability_id: UNDO.capability_id, provider: { provider_id: UNDO.provider_id }, operation: "command", availability: { available: true }, action: {} }],
       check: async () => {},
       invoke: async (reference: { capability_id: string }) => {
         if (reference.capability_id !== UNDO.capability_id) return { status: "ok", function_key: "worth-handling", data: { choice: state.choice }, confidence: 0.9 };

@@ -107,7 +107,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const queueWait = new Promise<void>(resolve => { releaseQueue = resolve; });
     const stopReady = new Promise<void>(resolve => { stopEntered = resolve; });
     stopWait = new Promise<void>(resolve => { releaseStop = resolve; });
-    const blocker = { capability_id: "fixture.hold", version: 1, operation: "command" as const, action: { title: "Hold", description: "Hold the project's line",
+    const blocker = { capability_id: "fixture.hold", operation: "command" as const, action: { title: "Hold", description: "Hold the project's line",
       kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     local.registerAction(blocker, async () => { queueEntered(); await queueWait; });
     const holding = local.actionClient(project).invoke(hostOwnCall(project), blocker, {}); await queueReady;

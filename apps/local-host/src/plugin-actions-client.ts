@@ -166,8 +166,8 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   dependencyCheck?: PluginDependencyCheck;
 }): PluginActionClient {
   const required = (manifest.actions ?? []).flatMap(action => action.action.required_actions ?? [])
-    .map(reference => ({ capability_id: reference.capability_id, version: reference.version, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }));
-  const sameAction = (left: ActionReference, right: ActionReference) => left.capability_id === right.capability_id && left.version === right.version;
+    .map(reference => ({ capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }));
+  const sameAction = (left: ActionReference, right: ActionReference) => left.capability_id === right.capability_id;
   // The Plugin's call to an action of its own. Its final check also asks the original caller of the action the Plugin made this
   // call in (`outer`): the action it calls writes in its own handler, under its own scope, so without this a cancelled or revoked
   // outer call would still write (S-18). Outside every action (discovery, `start`, a route) there is no outer caller to ask.
@@ -238,7 +238,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     const input = action && scope.originalInput?.(action);
     const refs = action && scope.namedSkills?.(action);
     const named: ActionNamedSkills | undefined = action?.provider_id !== undefined && refs ? Object.freeze({ install_id: context.install_id,
-      action: Object.freeze({ capability_id: action.capability_id, version: action.version, provider_id: action.provider_id }), from: "page" as const, refs }) : undefined;
+      action: Object.freeze({ capability_id: action.capability_id, provider_id: action.provider_id }), from: "page" as const, refs }) : undefined;
     return { ...(scope.original_file?.install_id === context.install_id ? { original_file: scope.original_file } : {}),
       original_input: input?.install_id === context.install_id ? input : undefined, named_skills: named };
   };
@@ -263,7 +263,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   const routedActions = (scope: ReturnType<typeof callScope>, definition: ActionDefinition,
     outer: ReturnType<typeof currentPluginInvocation>) => {
     if (!scope.caller) return bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer),
-      ...offered(scope, { capability_id: definition.capability_id, version: definition.version, provider_id: ownProvider }) }));
+      ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }) }));
     const caller = scope.caller;
     // The plugin answers for its own action's permissions. What a nested call adds is the person's to hold, checked by the person's own
     // caller, only when the plugin holds `actions:delegate`: it reaches those targets as the person through its directory anyway (user
@@ -274,7 +274,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       for (const permission of [...definition.action.permissions, ...(delegates ? [] : permissions)]) context.requireGrant(permission);
       assertCapturedPluginActionCurrent(outer, context);
     };
-    return bindActionClient(scope.client, () => ({ ...caller, ...offered(scope, { capability_id: definition.capability_id, version: definition.version, provider_id: ownProvider }), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
+    return bindActionClient(scope.client, () => ({ ...caller, ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
       validate_authority: async reference => {
         check();
         if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
@@ -331,7 +331,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
       return passed(outer, definition, await bindActionClient(scope.client, () => dependencyCaller(projectId, outer,
-        own ? { capability_id: own.capability_id, version: own.version, provider_id: providerId } : undefined)).invoke(pinned, input, trustedControl, transport));
+        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined)).invoke(pinned, input, trustedControl, transport));
     }),
   };
 }

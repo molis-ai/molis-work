@@ -107,7 +107,7 @@ test("RAC-328 Images' generated images are written through ownerFiles under a de
   const permission = imagesManifest.permissions.find(item => item.permission === "images:files:write");
   assert.ok(permission, "the Manifest declares it, so installing grants it");
   assert.deepEqual(imagesManifest.owner_files, { entries: [{ name: "assets", kind: "directory" }], read_permission: "images:read", write_permission: "images:files:write" });
-  assert.equal(imagesActions.start.version, 1); assert.equal(imagesActions.delete.version, 1);
+  assert.equal(imagesActions.start.capability_id, "images.jobs.start"); assert.equal(imagesActions.delete.capability_id, "images.jobs.delete");
   for (const action of [imagesActions.start, imagesActions.delete]) assert.ok(action.action.permissions.includes("images:files:write"), action.capability_id);
   for (const [name, action] of Object.entries(imagesActions)) {
     if (action !== imagesActions.start && action !== imagesActions.delete) assert.equal(action.action.permissions.includes("images:files:write"), false, `${name} writes no files`);

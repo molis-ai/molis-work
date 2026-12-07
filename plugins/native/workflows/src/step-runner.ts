@@ -22,7 +22,7 @@ export interface RunScope {
 interface WorkflowActionField { readonly name: string; readonly type: string; readonly required: boolean; readonly title?: string; readonly enum?: readonly (string | number | boolean)[] }
 /** A registered command a workflow step can run: grouped by provider, filled by mapping. */
 export interface WorkflowActionChoice {
-  readonly ref: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly ref: { readonly capability_id: string; readonly provider_id: string };
   readonly title: string;
   readonly description: string;
   readonly group: string;
@@ -52,7 +52,7 @@ export function workflowActionChoices(directory: readonly ActionView[]): Workflo
       || view.capability_id.startsWith("workflows.")) return [];
     const fields = fieldsOf(view);
     if (!fields) return [];
-    return [{ ref: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, title: view.action.title,
+    return [{ ref: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, title: view.action.title,
       description: view.action.description, group: view.provider.title, fields, available: view.availability.available,
       ...(view.availability.available ? {} : { reason: view.availability.reason }) }];
   });
@@ -82,7 +82,7 @@ export function reachFor(ports: Pick<WorkflowsActionPorts, "actions">, caller: A
   const all = () => views ??= reach.discover();
   return {
     all,
-    find: async (ref: ActionReference) => (await all()).find(row => row.capability_id === ref.capability_id && row.version === ref.version && row.provider.provider_id === ref.provider_id),
+    find: async (ref: ActionReference) => (await all()).find(row => row.capability_id === ref.capability_id && row.provider.provider_id === ref.provider_id),
     invoke: (ref: ActionReference & { provider_id: string }, input: unknown) => reach.invoke(ref, input),
     check: (ref: ActionReference & { provider_id: string }, input: unknown) => reach.check(ref, input),
   };
@@ -100,7 +100,7 @@ export async function resolveAction(reach: Reach, station: WorkflowStation & { a
   const ref = station.action.ref;
   const view = await reach.find(ref);
   const choice = view && workflowActionChoices([view])[0];
-  if (!choice) throw workflowsErrors.unavailable(`动作「${station.action.title}」v${ref.version} 已不可用或不再接受流程调用；原引用已保留，请重新选择`);
+  if (!choice) throw workflowsErrors.unavailable(`动作「${station.action.title}」已不可用或不再接受流程调用；原引用已保留，请重新选择`);
   const stops = workflowIrreversibleStepRefusal(view.action.effect);
   if (stops) throw workflowsErrors.unavailable(`动作「${station.action.title}」暂不可用：${stops}`);
   if (!choice.available) throw workflowsErrors.unavailable(`动作「${station.action.title}」暂不可用：${choice.reason}`);
@@ -167,6 +167,6 @@ export async function runActionStep(scope: RunScope, caller: ActionExecutionCont
   const declared = declaredUndo(view, result);
   const command = declared ? await reach.find(declared.reference) : undefined;
   const undo = declared && command?.availability.available && !isIrreversible(command.action.effect) ? declared : null;
-  return { instance, arrived: { plugin: "action", item_id: `${choice.ref.capability_id}@${choice.ref.version}:${attempt.key}`, title: target.action.title },
+  return { instance, arrived: { plugin: "action", item_id: `${choice.ref.capability_id}:${attempt.key}`, title: target.action.title },
     arrival: { payload: attempt.output, result: result ?? null, ...(presentation ? { result_presentation: presentation } : {}), ...(undo ? { undo } : {}) } };
 }

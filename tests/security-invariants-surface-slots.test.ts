@@ -139,7 +139,7 @@ test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted re
 
 test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page deadline; a timeout says so, and no proof never opens", async t => {
   const kind = "kept_object", subject = { kind, id: "kept-1" }, caller: ActionCallContext = { actor_id: "local-person", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-  const definition = defineSubjectContextAction("kept.read", 1, kind, "Kept", []);
+  const definition = defineSubjectContextAction("kept.read", kind, "Kept", []);
   const reader: ActionView = { ...definition, action: { ...definition.action, execution: { cost: "none" } }, availability: { available: true },
     provider: { provider_id: "kept-owner", plugin_install_id: "kept-owner", plugin_id: "kept-owner", title: "Kept", kind: "plugin", project_id: "project-a" } };
   // The owner answers when the test says so: each read waits on a promise the test settles.

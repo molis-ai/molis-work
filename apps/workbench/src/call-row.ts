@@ -12,7 +12,6 @@ export interface CallRowView {
   /** In a lookup: the number that was asked for, when the row holds several operations. */
   matched_call_id?: string;
   capability_id: string;
-  version: number;
   /** `unknown` when the call ran against no definition this project can see; its title is then only the id it asked for. */
   operation: "command" | "query" | "unknown";
   title: string;
@@ -62,6 +61,6 @@ export function renderCallRow(row: CallRowView, p: CallText, where?: { label: st
     + (!row.ok && !row.refused && row.message ? `<p>${uiText("workbench.call-row.reason-failure")}${uiText("common.punctuation.label-separator")}${e(row.message)}</p>` : "")
     + `<p>${renderCallIdButton(row.matched_call_id ?? row.call_id, p)}</p>`
     + (where ? `<p>${e(where.label)}${where.href ? ` · <a href="${e(where.href)}">${uiText("workbench.call-row.view-call-history")}</a>` : ""}</p>` : "")
-    + `<details class="capability-contract"><summary>${uiText("workbench.call-row.technical-details")}</summary><p><code>${e(row.capability_id)}@${row.version}</code>${actor}</p>`
+    + `<details class="capability-contract"><summary>${uiText("workbench.call-row.technical-details")}</summary><p><code>${e(row.capability_id)}</code>${actor}</p>`
     + (!row.ok && row.code ? `<p>${uiText("workbench.call-row.error-code")}${uiText("common.punctuation.label-separator")}${e(row.code)}</p>` : "") + "</details></article>";
 }

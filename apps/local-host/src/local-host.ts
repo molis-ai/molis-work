@@ -75,8 +75,8 @@ export class LocalHost<Runtime> {
       withRuntime: (project, operation) => this.withRuntime(project, operation),
       discoverActions: (caller, select) => this.availability.discover(caller, select),
       checkActionAvailability: (caller, capability) => this.availability.check(caller, capability),
-      queueScene: (project, id, version, operation) => project
-        ? this.line.enqueue(project, { capability_id: `scene.${id}`, version }, operation, true)
+      queueScene: (project, id, _version, operation) => project
+        ? this.line.enqueue(project, { capability_id: `scene.${id}` }, operation, true)
         : this.homeLine.run(operation, "step"),
       stepClient: project => project ? this.actionClient(project, true) : this.homeActionClient(true),
     };
@@ -134,7 +134,7 @@ export class LocalHost<Runtime> {
     };
     return { registerProvider, presentationSystemActions: () => this.capabilities.descriptors(descriptor => descriptor.action?.scope === (project ? "project" : "home")
       && descriptor.action_provider?.kind === "system" && (!descriptor.action_provider.project_id || descriptor.action_provider.project_id === project?.project_id)
-      && !isMcpToolCapability(descriptor.capability_id)).map(({ capability_id, version }) => ({ capability_id, version })) };
+      && !isMcpToolCapability(descriptor.capability_id)).map(({ capability_id }) => ({ capability_id })) };
   }
 
   /** The same registration instance that permits dispatch without a project runtime. */
@@ -336,7 +336,7 @@ export class LocalHost<Runtime> {
             return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
           }
           return resolution.kind === "refused" && resolution.code === "actions.missing"
-            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}@${capability.version}` }
+            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}` }
             : resolutionAvailability(resolution);
         }
         const definition = resolution.descriptor;

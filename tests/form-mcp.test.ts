@@ -43,7 +43,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
     service: new LocalActionGatewayClient({ url: web!.origin, homeDirectory: home, clientId, projectId, controlToken: web!.controlToken }),
     context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }) });
   // W4-6-07 RAC-633-MIG-01 N26: the reset keeps every current tool at version 1.
-  const tool = (name: string) => `form.${name}__v1`;
+  const tool = (name: string) => `form.${name}`;
   const answer = async (client: Tool, name: string, args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: tool(name), arguments: args } }, client);
     return reply!.result as { isError: boolean; content: Array<{ text: string }>; structuredContent?: unknown };

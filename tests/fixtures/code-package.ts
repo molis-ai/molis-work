@@ -29,9 +29,9 @@ function declaredActions(): NonNullable<PluginManifest["actions"]> {
   // A caller needs no permission of its own: the private storage the code reads and writes is the installation's grant, not the caller's.
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: [] } as const;
   return [
-    { capability_id: PACKAGE_ACTIONS.list, version: 1, operation: "query", action: { ...common, local_id: "notes.list", title: "List notes", description: "Read the notes this plugin keeps.",
+    { capability_id: PACKAGE_ACTIONS.list, operation: "query", action: { ...common, local_id: "notes.list", title: "List notes", description: "Read the notes this plugin keeps.",
       kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, output_schema: { type: "array", items: note } } },
-    { capability_id: PACKAGE_ACTIONS.add, version: 1, operation: "command", action: { ...common, local_id: "notes.add", title: "Add a note", description: "Keep one more note.",
+    { capability_id: PACKAGE_ACTIONS.add, operation: "command", action: { ...common, local_id: "notes.add", title: "Add a note", description: "Keep one more note.",
       kind: "operation", effect: "local_write", input_schema: { type: "object", properties: { text: { type: "string", maxLength: 200 } }, required: ["text"] },
       output_schema: { type: "boolean" } } },
   ];

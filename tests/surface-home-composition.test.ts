@@ -18,7 +18,7 @@ const denied = { available: false, code: "actions.forbidden", reason: "no permis
 const emptyInput = { type: "object", properties: {} } as const;
 const at = "2026-11-08T08:00:00Z";
 const subject = (kind: string, id: string): ActionSubject => ({ kind, id });
-const target = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
+const target = ({ capability_id }: ActionDefinition) => ({ capability_id });
 const exact = (view: ActionView) => ({ ...target(view), provider_id: view.provider.provider_id });
 const ownerId = (name: string) => testPluginUuid("io.molis.work." + name);
 const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups.find(group => group.owner_plugin_id === owner.plugin_id)!;
@@ -35,7 +35,7 @@ function ownedView(plugin: SurfacePlugin, definition: ActionDefinition, availabi
 }
 
 function command(id: string, schema: ActionDefinition["action"]["input_schema"] = emptyInput, effect: ActionDefinition["action"]["effect"] = "local_write"): ActionDefinition {
-  return { capability_id: id, version: 1, operation: "command", action: { kind: "operation", effect, title: id, description: id,
+  return { capability_id: id, operation: "command", action: { kind: "operation", effect, title: id, description: id,
     scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: schema } };
 }
 
@@ -44,8 +44,8 @@ function systemView(id: string, providerId: string): ActionView {
 }
 
 const readers = (plugin: SurfacePlugin, kind: string) => [
-  ownedView(plugin, defineSubjectContextAction(kind + ".read", 1, kind, "Read", [], plugin.scope)),
-  ownedView(plugin, definePresentationValuesAction(kind + ".values", 1, [kind], "Values", [], plugin.scope)),
+  ownedView(plugin, defineSubjectContextAction(kind + ".read", kind, "Read", [], plugin.scope)),
+  ownedView(plugin, definePresentationValuesAction(kind + ".values", [kind], "Values", [], plugin.scope)),
 ];
 function object(kind: string, actions?: PresentationObject["actions"]): PresentationObject {
   return { kind, fields: [{ key: "title", role: "title" }, { key: "stage", role: "status" }, { key: "edge", role: "relation" }],
@@ -54,7 +54,7 @@ function object(kind: string, actions?: PresentationObject["actions"]): Presenta
 }
 
 function overview(name: string, plugin: SurfacePlugin, objects: PresentationObject[] = [], options: Omit<PresentationOverviewDeclaration, "capability_id" | "version"> = {}) {
-  const definition = definePresentationOverviewAction(name + ".overview", 1, "Overview", [], plugin.scope);
+  const definition = definePresentationOverviewAction(name + ".overview", "Overview", [], plugin.scope);
   plugin.presentation = { objects, overview: { ...target(definition), ...options } };
   return ownedView(plugin, definition);
 }
@@ -114,7 +114,7 @@ test("SCS-07 SCS-08 home is personal before reads and ranks visible current cata
 test("SCS-08: a dual owner's identical provider and action refs cannot mix Home and project field reads", async () => {
   const personal = installation("shared", 0, { scope: "home" }), local = installation("shared", 0);
   const owner = personal.plugin_id;
-  const view = (plugin: SurfacePlugin) => ownedView(plugin, definePresentationValuesAction("shared.values", 1, ["note"], "Values", [], plugin.scope), available, owner);
+  const view = (plugin: SurfacePlugin) => ownedView(plugin, definePresentationValuesAction("shared.values", ["note"], "Values", [], plugin.scope), available, owner);
   const home = view(personal), project = view(local);
   const batch = [
     { action: home, subject: subject("note", "personal-note"), fields: ["title"] },
@@ -181,15 +181,15 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
     open: { kind: "stage", installation: readyRelease, view_id: "stage" },
     summary: { owner: ready.plugin_id, key: "notes.home.empty" }, note: { owner: ready.plugin_id, key: "notes.home.note" },
     start: [
-      { kind: "form", ...startForm, installation: readyRelease, action: { ref: "notes.create@1", provider_id: ready.install_id, primary: true } },
-      { kind: "invoke", installation: readyRelease, action: { ref: "notes.remove@1", provider_id: ready.install_id, primary: false, consequence: ["external", "irreversible"] } },
+      { kind: "form", ...startForm, installation: readyRelease, action: { ref: "notes.create", provider_id: ready.install_id, primary: true } },
+      { kind: "invoke", installation: readyRelease, action: { ref: "notes.remove", provider_id: ready.install_id, primary: false, consequence: ["external", "irreversible"] } },
     ],
   });
   assert.deepEqual([card(result, plain).state, Object.keys(card(result, plain).plugin_card!)], ["undeclared", ["open"]]);
   assert.deepEqual([card(result, failed).state, card(result, failed).plugin_card], ["unreadable", {}]);
   assert.equal(card(result, nativeOff).state, "disabled");
   assert.deepEqual(card(result, nativeOff).plugin_card?.enable, {
-    kind: "project_membership", expected_revision: "members-r7", action: { ref: "projects.plugins.set@1", provider_id: "system.projects", primary: true },
+    kind: "project_membership", expected_revision: "members-r7", action: { ref: "projects.plugins.set", provider_id: "system.projects", primary: true },
     installation: { ...readyRelease, install_id: "native-off-project", manifest_digest: "digest-native-off" },
   });
   assert.equal(card(result, signedOff).plugin_card?.enable?.kind, "project_installation");
@@ -212,7 +212,7 @@ test("SCS-07 SCS-09 SCS-11 SCS-17 one authorised object pass deduplicates Attent
   const a = subject("note", "decision"), b = subject("note", "denied"), c = subject("note", "deleted"), d = subject("note", "current"), e = subject("note", "stale");
   const source = subject("entry", "origin"), sync = subject("entry", "sync-only"), spoof = subject("note", "someone-elses");
   const edit = ownedView(notes, command("notes.edit"));
-  const noteOverview = overview("notes", notes, [object("note", [{ ref: "notes.edit@1", primary: true }])]);
+  const noteOverview = overview("notes", notes, [object("note", [{ ref: "notes.edit", primary: true }])]);
   const feedOverview = overview("feed", feed, [object("entry")]);
   const values: Array<{ view: string; input: PresentationValuesInput }> = [];
   const relations: ActionSubject[][] = [];
@@ -357,7 +357,7 @@ test("SCS-09 shared home batches split at 50 subjects or the union of 32 rule fi
   const fields = (prefix: string) => Array.from({ length: 17 }, (_, index) => ({ key: prefix + index, role: "relation" as const }));
   const declaration = (kind: string): PresentationObject => ({ kind, fields: [{ key: "title", role: "title" }, ...fields(kind)], forms: { row: { fields: ["title"] } } });
   const summary = overview("notes", notes, [declaration("note"), declaration("ticket")]);
-  const shared = ownedView(notes, definePresentationValuesAction("notes.values", 1, ["note", "ticket"], "Values", []));
+  const shared = ownedView(notes, definePresentationValuesAction("notes.values", ["note", "ticket"], "Values", []));
   const h = harness([notes], [summary, readers(notes, "note")[0]!, readers(notes, "ticket")[0]!, shared], {
     attention: () => [...a.map(item => entry(notes, item)), entry(notes, b)],
   }, { overview: async () => ({ summary: { key: "notes.home.summary" }, subjects: [a[0]!, a[50]!, b], start: [] }) });
@@ -511,7 +511,7 @@ test("SCS-08 SCS-09 SCS-17 failed first row reads mark only their overview card 
     assert.deepEqual(group.items, []);
     assert.equal(group.hidden_above, undefined);
     assert.deepEqual(group.plugin_card?.summary, { owner: notes.plugin_id, key: "notes.home.summary" });
-    assert.deepEqual(group.plugin_card?.start?.map(({ kind, action }) => [kind, action.ref]), [["invoke", "notes.start@1"]]);
+    assert.deepEqual(group.plugin_card?.start?.map(({ kind, action }) => [kind, action.ref]), [["invoke", "notes.start"]]);
     assert.equal(card(result, empty).state, "ok");
     assert.equal(valuesReads, mode === "deadline" ? 0 : 1);
     if (mode === "deadline") {

@@ -57,7 +57,7 @@ function exactlyOne<T>(items: readonly T[], role: string): T {
   return items[0]!;
 }
 const permitted = CONTINUITY_BASE_ACTIONS;
-const memberPermissions = [...new Set(directoryActions.filter(view => permitted.some(action => action.capability_id === view.capability_id && action.version === view.version && action.provider_id === view.provider.provider_id)).flatMap(view => view.action.permissions))];
+const memberPermissions = [...new Set(directoryActions.filter(view => permitted.some(action => action.capability_id === view.capability_id && action.provider_id === view.provider.provider_id)).flatMap(view => view.action.permissions))];
 const guide = { artifact_id: "handoff-guide", version: 2 };
 await host.withProject(ref, async ({ artifacts }) => {
   // Reopening the QA Home keeps the version already shared with its devices.
@@ -66,7 +66,7 @@ await host.withProject(ref, async ({ artifacts }) => {
   const candidates = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.some(action => documentGenerationRoleOf(action.action) === "document.get")).flatMap(({ manifest }) =>
     manifest.artifacts.produces.flatMap(declaration => {
       const pin = declaration.pin;
-      const action = pin && manifest.actions?.find(view => view.capability_id === pin.capability_id && view.version === pin.version);
+      const action = pin && manifest.actions?.find(view => view.capability_id === pin.capability_id);
       const subjectKind = action?.action.subject_kinds[0];
       return subjectKind ? [{ producer: manifest, declaration, subjectKind }] : [];
     }));

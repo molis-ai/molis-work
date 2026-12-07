@@ -140,7 +140,7 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const h = await kitHost(t);
   const named = packOf(await h.kit(), SCHEDULE).name;
   const home = { ...h.person, project_id: null };
-  const readHomeKit = () => runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, { capability_id: kitCatalogActions.list.capability_id, version: kitCatalogActions.list.version }, {})) as Promise<KitCatalog>;
+  const readHomeKit = () => runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, { capability_id: kitCatalogActions.list.capability_id }, {})) as Promise<KitCatalog>;
   const kit = await readHomeKit();
   const header = packOf(kit, SCHEDULE);
   assert.equal(header.name, named, "named as in the project, not by its UUID");
@@ -199,8 +199,8 @@ test("CPK-03: in project scope, project A does not see a package installed only 
   const otherRef = molisWorkHostProjectReference({ databasePath: h.f.other.database_path, projectId: h.f.other.project_id });
   const otherClient = h.f.host.actionClient(otherRef);
   const otherPerson: ActionCallContext = { ...h.person, project_id: h.f.other.project_id };
-  const otherInvoke = <Output = unknown>(definition: { capability_id: string; version: number }, input: unknown) =>
-    runWithLocale("zh", () => otherClient.invoke(otherPerson, { capability_id: definition.capability_id, version: definition.version }, input)) as Promise<Output>;
+  const otherInvoke = <Output = unknown>(definition: { capability_id: string }, input: unknown) =>
+    runWithLocale("zh", () => otherClient.invoke(otherPerson, { capability_id: definition.capability_id }, input)) as Promise<Output>;
 
   // Install a project-scoped package only in project B (`h.f.other`).
   const projectPreview = await otherInvoke<{ preview_id: string }>(pluginInstallActions.preview, { bundle: contentBundle(packageAuthor()) });
@@ -242,7 +242,7 @@ test("CPK-13: an instruction naming a role its owner does not declare refuses th
 
 test("CPK-14: a Skill whose requirement is not met puts its pack in attention pointing at it; a tool two packs' roles name is one entry in both", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
-  await h.install(contentBundle(packageAuthor(), { requires: [{ capability_id: "nowhere.connection", version: 1, optional: false, reason: "需要一个连接" }] }));
+  await h.install(contentBundle(packageAuthor(), { requires: [{ capability_id: "nowhere.connection", optional: false, reason: "需要一个连接" }] }));
   const kit = await h.kit(), content = packOf(kit, CONTENT_PLUGIN_ID);
   assert.equal(content.state.kind, "attention");
   assert.deepEqual(content.state.kind === "attention" && content.state.items.map(item => item.entry), content.skills);
@@ -261,7 +261,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
   } as const;
   const NONE = { tools: [], permissions: [], connector_categories: [] };
   const makeView = (provider_id: string, plugin?: { plugin_id: string; install_id: string }): ActionView => ({
-    capability_id: `${provider_id}.kit.report`, version: 1,
+    capability_id: `${provider_id}.kit.report`, 
     provider: plugin
       ? { provider_id, title: provider_id, kind: "plugin", plugin_id: plugin.plugin_id, plugin_install_id: plugin.install_id }
       : { provider_id, title: provider_id, kind: "system" },
@@ -359,7 +359,7 @@ test("B-12 gatherKit lists only the reporters, each read anew: a grant taken bac
   const SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Notes", install_id: "i-notes", publisher_label: "Notes" } as const;
   const WORDS = { "system:builtin": { name: "Molis Work 自带", description: "内置能力" }, "system:characters": { name: "你的角色", description: "角色" } } as const;
   const reporterView = (provider_id: string, available: boolean, plugin?: boolean): ActionView => ({
-    capability_id: `${provider_id}.kit.report`, version: 1,
+    capability_id: `${provider_id}.kit.report`, 
     provider: plugin
       ? { provider_id, title: provider_id, kind: "plugin", plugin_id: PLUGIN_ID, plugin_install_id: "i-notes" }
       : { provider_id, title: provider_id, kind: "system" },

@@ -7,7 +7,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
 /** A plugin whose real action and direct route can be held across a transport or lifecycle change. */
 export function streamProbe(scope: "home" | "project" = "home") {
   const id = testPluginUuid(`com.example.stream-${scope}`), contexts: PluginStartContext[] = [];
-  const action: ActionDefinition<Record<string, never>, unknown> = { capability_id: `stream-${scope}.run`, version: 1, operation: "command",
+  const action: ActionDefinition<Record<string, never>, unknown> = { capability_id: `stream-${scope}.run`, operation: "command",
     action: { title: "Stream a result", description: "Stream a result through the real action directory", scope,
       scheduling: "concurrent", kind: "operation", effect: "local_write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" } } };

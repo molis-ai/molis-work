@@ -56,7 +56,7 @@ export async function residentManagement(t: TestContext, options: MolisWorkLocal
   const body = (input: unknown = { reference: { owner: { kind: "trusted-decision", project_id: project.project_id, scope: "project", provider_id: "management-probe" },
     id: randomUUID(), version: "1" } }) => ({
     operation: "management.invoke", home_id: createHash("sha256").update(resolve(home)).digest("hex"), database_path: project.database_path,
-    project_id: project.project_id, call_id: randomUUID(), capability: { capability_id: trustedReviewActions.read.capability_id, version: trustedReviewActions.read.version }, input });
+    project_id: project.project_id, call_id: randomUUID(), capability: { capability_id: trustedReviewActions.read.capability_id }, input });
   const post = async (input: unknown, overrides: Record<string, string | undefined> = {}) => {
     const operation = (input as { operation?: unknown } | null)?.operation;
     const response = await fetch(origin + MANAGEMENT_ROUTE, { method: "POST", headers: headers({ "x-molis-work-operation": typeof operation === "string" ? operation : undefined, ...overrides }), body: JSON.stringify(input) });

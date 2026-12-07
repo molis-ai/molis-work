@@ -15,10 +15,10 @@ const metadata: ActionMetadata = { title: "笔记", description: "保存项目�
   audiences: ["user", "mcp"], permissions: ["notes:write"], subject_kinds: ["text"], input_schema: {
     type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"],
   }, output_schema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } };
-const write = defineAction<{ text: string }, { id: number }>({ capability_id: "fixture.notes.create", version: 1, operation: "command", action: metadata },
+const write = defineAction<{ text: string }, { id: number }>({ capability_id: "fixture.notes.create", operation: "command", action: metadata },
   (context, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, actor, text) VALUES (?, ?, ?)")
     .run(context.project_id, context.actor_id, input.text).lastInsertRowid) }));
-const read = defineAction({ capability_id: "fixture.notes.list", version: 1, operation: "query", action: {
+const read = defineAction({ capability_id: "fixture.notes.list", operation: "query", action: {
   ...metadata, title: "读取笔记", description: "读取当前项目笔记", kind: "query", effect: "read", permissions: [],
   input_schema: { type: "object" },
   output_schema: { type: "array", $defs: { row: { type: "object", properties: { text: { type: "string" }, actor: { type: "string" } }, required: ["text", "actor"] } }, items: { $ref: "#/$defs/row" } },

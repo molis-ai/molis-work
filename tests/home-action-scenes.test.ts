@@ -60,7 +60,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     const dismiss = choices.find(choice => choice.offer_id === "inbox.dismiss")!.key;
     await actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" });
     denied = "inbox.entry.status";
-    const currentRule = { capability_id: "functions.rule.system_pick_home_dock", version: 1, provider_id: "system.functions" };
+    const currentRule = { capability_id: "functions.rule.system_pick_home_dock", provider_id: "system.functions" };
     const single = await scenes.discoverScenes(caller, currentRule);
     assert.equal(single.find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, false);
     const readsBefore = policyReads;
@@ -129,7 +129,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal((await actions.invoke(homeActions.readJudgment, {})).binding!.enabled, false);
     assert.equal(history().length, preserved);
 
-    const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.home`, version: 1, operation: "command", action: {
+    const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.home`, operation: "command", action: {
       title: "自带的首页判断", description: "unknown provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
       subject_kinds: ["feed_item", "inbox_entry"], input_schema: homeDockScene.input_schema, output_type: homeDockScene.result_type,
       output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [done, dismiss] } } }, required: ["status", "suggested_behavior_ids"] },
@@ -138,7 +138,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     let unknownEffect: (() => void) | undefined;
     const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: unknown.capability_id, kind: "plugin", title: "Unknown", project_id: reference.project_id },
       definitions: [unknown], handlers: [{ ...unknown, handle: (_caller, input) => { assert.match((input as { content: string }).content, /原始内容|自动材料/); unknownCalls++; unknownEffect?.(); return { status: "ok", suggested_behavior_ids: [dismiss] }; } }] });
-    const binding: ActionSceneBinding = { ...current, enabled: true, function: { capability_id: unknown.capability_id, version: 1 } };
+    const binding: ActionSceneBinding = { ...current, enabled: true, function: { capability_id: unknown.capability_id } };
     await assert.rejects(scenes.bind({ ...caller, permissions: caller.permissions.filter(p => p !== "home:write") }, binding), { code: "actions.forbidden" });
     await scenes.bind(caller, binding);
     assert.equal(withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, reference.project_id))!.function.provider_id,
@@ -215,14 +215,14 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const project = await host.withProject(reference, project => project);
     project.store.db.exec("CREATE TABLE fixture_home_judgment_notes (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, content TEXT NOT NULL)");
     project.store.db.prepare("INSERT INTO fixture_home_judgment_notes VALUES (?, 1, ?)").run(subject.id, "插件私有记录的原始正文");
-    const reader = defineSubjectContextAction("unknown.notes.read", 1, subject.kind, "原笔记", ["notes:read"]);
-    const events = defineWorkEventsAction("unknown.notes.events", 1, [subject.kind], "笔记事项", ["notes:read"]);
-    const write: ActionDefinition = { capability_id: "unknown.notes.finish", version: 1, operation: "command", action: {
+    const reader = defineSubjectContextAction("unknown.notes.read", subject.kind, "原笔记", ["notes:read"]);
+    const events = defineWorkEventsAction("unknown.notes.events", [subject.kind], "笔记事项", ["notes:read"]);
+    const write: ActionDefinition = { capability_id: "unknown.notes.finish", operation: "command", action: {
       title: "完成笔记", description: "修改插件原记录", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
       permissions: ["notes:write"], subject_kinds: [subject.kind], input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, marker: { type: "string" } }, required: ["id", "revision", "marker"] },
       output_schema: { type: "object", properties: { changed: { type: "integer" } }, required: ["changed"] } } };
-    const offerQuery = defineSubjectOffersAction("unknown.notes.offers", 1, [subject.kind], "笔记动作", ["notes:read"], [
-      { offer_id: "notes.finish", title: "完成笔记", action: { capability_id: write.capability_id, version: 1 } },
+    const offerQuery = defineSubjectOffersAction("unknown.notes.offers", [subject.kind], "笔记动作", ["notes:read"], [
+      { offer_id: "notes.finish", title: "完成笔记", action: { capability_id: write.capability_id } },
     ]);
     let marker = "original", available = true;
     const now = new Date().toISOString();
@@ -238,7 +238,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
       } }, { ...offerQuery, handle: (_caller, value) => {
         const input = value as { subject: { id: string } };
         const row = project.store.db.prepare("SELECT revision FROM fixture_home_judgment_notes WHERE id = ?").get(input.subject.id) as { revision: number } | undefined;
-        return { offers: !row || !available ? [] : [{ offer_id: "notes.finish", title: "完成笔记", action: { capability_id: write.capability_id, version: 1 }, input: { id: input.subject.id, revision: row.revision, marker } }] };
+        return { offers: !row || !available ? [] : [{ offer_id: "notes.finish", title: "完成笔记", action: { capability_id: write.capability_id }, input: { id: input.subject.id, revision: row.revision, marker } }] };
       } }, { ...reader, handle: (_caller, input) => {
         const row = project.store.db.prepare("SELECT * FROM fixture_home_judgment_notes WHERE id = ?").get((input as { subject_id: string }).subject_id) as { id: string; revision: number; content: string } | undefined;
         if (!row) throw new ActionError("actions.subject_unavailable", "笔记已不存在");
@@ -268,7 +268,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const authoredResult = await host.actionClient(reference).invoke(caller, homeActions.evaluate, { subjects: [subject] }) as { judgments: JudgmentRecord[] };
     assert.deepEqual(authoredResult.judgments[0]!.suggested_behavior_ids, [selectedKey], "authored mappings survive storage, publish, registration and real Home consumption");
     let judgmentEffect: (() => void) | undefined, calls = 0;
-    let judgment: ActionDefinition = { capability_id: "unknown.subject.judgment", version: 1, operation: "command", action: {
+    let judgment: ActionDefinition = { capability_id: "unknown.subject.judgment", operation: "command", action: {
       title: "笔记下一步", description: "按原始笔记判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
       subject_kinds: [subject.kind], input_schema: homeDockScene.input_schema, output_type: homeDockScene.result_type, output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [selectedKey] } } }, required: ["status", "suggested_behavior_ids"] },
     } };
@@ -367,13 +367,13 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
 test("saved scene bindings keep exactly the provider identity they were saved with", async () => {
   const home = await mkdtemp(join(tmpdir(), "home-binding-provider-"));
   const pinned: ActionSceneBinding = { binding_id: "home.dock:project", scene_id: HOME_DOCK_SCENE_ID, scene_version: 1, project_id: "project",
-    function: { capability_id: "unknown.judge", version: 3, provider_id: "original-plugin" }, enabled: true, title: "首页规则" };
+    function: { capability_id: "unknown.judge", provider_id: "original-plugin" }, enabled: true, title: "首页规则" };
   try {
     const saved = withFunctionsService(home, service => service.saveActionSceneBinding("board", pinned));
     const read = withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, "board"))!;
     assert.deepEqual(read.function, pinned.function); assert.equal(read.revision, saved.revision);
     assert.equal(read.title, pinned.title); assert.equal(read.enabled, true);
-    withFunctionsService(home, service => service.saveActionSceneBinding("board", { ...pinned, function: { capability_id: "functions.rule.system_pick_home_dock", version: 1 } }));
+    withFunctionsService(home, service => service.saveActionSceneBinding("board", { ...pinned, function: { capability_id: "functions.rule.system_pick_home_dock" } }));
     assert.equal(withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, "board"))!.function.provider_id, undefined,
       "an identity is never inferred from the capability name or whatever provider is installed now");
   } finally { await rm(home, { recursive: true, force: true }); }

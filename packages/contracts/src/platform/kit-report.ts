@@ -260,9 +260,9 @@ export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
  * credential. Audiences are the owner's rule, `user` at least. It declares `concurrent` like `kit.catalog.list@1` (contract-design §10):
  * on a project's serial line one slow reporter would hold up the others; it submits nothing, so no `beforeEffect`.
  */
-export function defineKitReportAction(capabilityId: string, version: number, title: string, permissions: string[],
+export function defineKitReportAction(capabilityId: string, title: string, permissions: string[],
   options: { scope?: "project" | "home"; audiences?: ActionAudience[]; title_text?: TextRef; description_text?: TextRef } = {}): ActionDefinition<KitReportInput, KitReport> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title,
+  return { capability_id: capabilityId, operation: "query", action: { title,
     ...(options.title_text ? { title_text: options.title_text } : {}),
     description: "列出这个范围里的技能、提示词、角色、工具或 MCP 条目；只读，不会连接外部服务或执行工具。",
     description_text: options.description_text ?? { key: "common.kit-report.description" },

@@ -1,6 +1,6 @@
 import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { ActionError, DOCUMENT_GENERATION_ROLES, WORKFLOW_CONTENT_VERSIONS, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -27,10 +27,10 @@ import { inboxUiContribution } from "./ui.js";
  * the action it is running, so each one is judged by that caller's own authority, never by Inbox's.
  */
 const FEED = {
-  admission: { capability_id: "feed.items.admission", version: 1 }, material: { capability_id: "feed.items.material", version: 1 },
-  content: { capability_id: "feed.items.content", version: 1 }, briefs: { capability_id: "feed.briefs.read", version: 1 },
-  admit: { capability_id: "feed.items.admit", version: 1 },
-  read: { capability_id: "feed.content.read", version: WORKFLOW_CONTENT_VERSIONS.read }, receive: { capability_id: "feed.content.receive", version: WORKFLOW_CONTENT_VERSIONS.receive },
+  admission: { capability_id: "feed.items.admission" }, material: { capability_id: "feed.items.material" },
+  content: { capability_id: "feed.items.content" }, briefs: { capability_id: "feed.briefs.read" },
+  admit: { capability_id: "feed.items.admit" },
+  read: { capability_id: "feed.content.read" }, receive: { capability_id: "feed.content.receive" },
 } as const satisfies Record<string, ActionReference>;
 
 type DocumentGeneratorRefs = Record<DocumentGenerationRole, ActionReference>;
@@ -40,7 +40,7 @@ async function discoverDocumentGeneratorRole(discover: () => Promise<readonly Ac
   let unavailable: ActionView | undefined;
   for (const view of await discover()) {
     if (documentGenerationRoleOf(view.action) !== wanted) continue;
-    if (view.availability.available) return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    if (view.availability.available) return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     unavailable ??= view;
   }
   if (unavailable && !unavailable.availability.available) throw new ActionError(unavailable.availability.code, unavailable.availability.reason);
@@ -64,7 +64,6 @@ async function discoverDocumentGenerator(discover: () => Promise<readonly Action
     if (active.availability.available) {
       return Object.fromEntries(DOCUMENT_GENERATION_ROLES.map(role => [role, {
         capability_id: group[role]!.capability_id,
-        version: group[role]!.version,
         provider_id: group[role]!.provider.provider_id,
       }])) as DocumentGeneratorRefs;
     }
@@ -147,7 +146,7 @@ export function createInboxPlugin(): PluginDefinition {
             if (current && (options?.expected_revision === undefined || options.expected_revision === current.revision)
               && current.binding_id === binding.binding_id && current.scene_version === binding.scene_version && current.project_id === binding.project_id
               && current.enabled === binding.enabled && current.title === binding.title && current.href === binding.href
-              && current.function.capability_id === binding.function.capability_id && current.function.version === binding.function.version
+              && current.function.capability_id === binding.function.capability_id
               && current.function.provider_id === binding.function.provider_id) return false;
             store.save(binding, options?.expected_revision);
             return true;

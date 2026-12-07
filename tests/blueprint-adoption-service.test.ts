@@ -95,7 +95,7 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const repair = await user.invoke(a.apply, { ...request, preview_id: repaired.preview_id, request_id: "replace-offline" });
     const applied = repair.steps[0];
     assert.ok(applied?.state === "applied" && "receipt" in applied);
-    const write = { capability_id: "projects.settings.write", version: 1 };
+    const write = { capability_id: "projects.settings.write" };
     const current = { key: "projects.runtime", layer: "project", expected_revision: applied.receipt.revision, request_id: "try-other" };
     await assert.rejects(user.invoke(write, { ...current, change: { set: "unregistered" } }), { code: "host.setting_invalid" });
     await assert.rejects(user.invoke(write, { ...current, change: { set: "unregistered" }, recovery: { undo_of: repair.adoption_id + ":engine" } }), { code: "host.setting_conflict" });
@@ -270,7 +270,7 @@ test("ONB-28/SPC-04: the Assistant keeps the setting and original receipt togeth
     const key = "assistant.lookback", provider_id = "system.assistant-settings";
     async function invoke(action: "read" | "write", input: SettingsWriteInput | { keys: string[] }) {
       const who = await running.host.localPersonContext();
-      return await running.host.homeActionClient().invoke(who, { capability_id: "assistant.preferences." + action, version: 1, provider_id }, input) as SettingsValues;
+      return await running.host.homeActionClient().invoke(who, { capability_id: "assistant.preferences." + action, provider_id }, input) as SettingsValues;
     }
     const original = (await invoke("read", { keys: [key] })).values[0]!;
     const request: SettingsWriteInput = { key, layer: "personal", request_id: "resume-assistant", expected_revision: original.revision, change: { set: { count: 3, unit: "days" } } };

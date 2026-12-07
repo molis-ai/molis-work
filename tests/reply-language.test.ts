@@ -186,7 +186,7 @@ test("FSS-71 a message from a page keeps the page's language even when the recor
 
 test("FSS-71 a card prepared again follows the page that asked, not the record another browser left", { timeout: 90_000, ...NEEDS_READ_ONLY_FOLDER }, async t => {
   const served = await servedHome(t);
-  const definition = { capability_id: "fixture.reply-language.note", version: 1, operation: "command" as const, action: {
+  const definition = { capability_id: "fixture.reply-language.note", operation: "command" as const, action: {
     title: "Save note", description: "Save a note", kind: "operation" as const, effect: "local_write" as const, scope: "home" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   served.host().actionRegistry().registerProvider({ provider: { provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94", kind: "plugin", title: "Fixture" }, definitions: [definition], handlers: [{ ...definition, async handle() { return {}; } }] });
@@ -195,7 +195,7 @@ test("FSS-71 a card prepared again follows the page that asked, not the record a
   assert.equal(readUiLocale(served.home), "en", "another browser, in English, used the Assistant last");
 
   const placed = await served.request("/api/assistant/cards", "en", { message_id: "reply-language-card", work_id: workId, source: { surface: "fixture" },
-    card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, version: 1, provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94" }, input: {} } });
+    card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94" }, input: {} } });
   assert.equal(placed.status, 200, "the card is placed");
   const { card } = await placed.json() as { card: { card_id: string } };
   const prepareAgain = async () => {

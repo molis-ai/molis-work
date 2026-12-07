@@ -51,12 +51,12 @@ const id = { type: "string", minLength: 1 } as const;
  */
 export const agentOfferActions = {
   run: {
-    capability_id: "agent.offers.run", version: 1, operation: "command",
+    capability_id: "agent.offers.run", operation: "command",
     action: { title: "执行一轮的建议", description: "人点了一张建议卡：按这一轮自己的授权，只执行那条建议点名的动作（确切的引用与版本），输入经该动作自己的检查。引用不是这条建议的、动作已关闭或合同在建议之后变了，都拒绝且什么都不执行。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "offer_id", "reference", "input"], properties: {
         runtime_id: id, session_id: id, run_id: id, offer_id: id, input: {},
-        reference: { type: "object", required: ["capability_id", "version", "provider_id"], properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id } } } },
+        reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: id, provider_id: id } } } },
       output_schema: { type: "object", required: ["output"], properties: { output: {} } } },
   } as ActionDefinition<AgentOfferRunRequest, { output: unknown }>,
 } as const;

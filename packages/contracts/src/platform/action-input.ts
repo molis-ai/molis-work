@@ -8,7 +8,7 @@ import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, Ac
 export function bindActionHandler<I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>,
   extra?: Pick<ActionHandlerBinding, "execution" | "availability">): ActionHandlerBinding {
   // `extra` first: a value that is not a literal can carry more keys than its type says, and none may rename the action.
-  return { ...extra, capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => run(input as I, caller) };
+  return { ...extra, capability_id: definition.capability_id, handle: (caller, input) => run(input as I, caller) };
 }
 
 // Action input types, read from a schema written as a literal (specs/action-input-contracts §4.2). Types only: an author installs

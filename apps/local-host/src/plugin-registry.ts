@@ -186,10 +186,10 @@ export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly 
 }
 
 /** Look up an action definition from the generated built-in plugin registry without importing the plugin package. */
-export function registeredHostAction<I = unknown, O = unknown>(capabilityId: string, version?: number): ActionDefinition<I, O> | undefined {
+export function registeredHostAction<I = unknown, O = unknown>(capabilityId: string): ActionDefinition<I, O> | undefined {
   for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
     for (const action of registration.manifest.actions ?? []) {
-      if (action.capability_id === capabilityId && (version === undefined || action.version === version)) {
+      if (action.capability_id === capabilityId) {
         return action as ActionDefinition<I, O>;
       }
     }

@@ -8,7 +8,7 @@ export function directScheduleActions(ports: ScheduleActionPorts, projectId = "s
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
-      const handler = handlers.find(row => row.capability_id === definition.capability_id && row.version === definition.version);
+      const handler = handlers.find(row => row.capability_id === definition.capability_id);
       if (!handler) throw new Error(`missing ${definition.capability_id}`);
       return await handler.handle({ actor_id: "test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, input) as Output;
     },

@@ -89,7 +89,7 @@ const allowsNull = (declared: unknown): boolean => {
   if (schema.type === "null" || Array.isArray(schema.type) && schema.type.includes("null")) return true;
   return ([schema.oneOf, schema.anyOf].find(Array.isArray) as unknown[] | undefined)?.some(allowsNull) ?? false;
 };
-const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.version === ref.version && view.provider.provider_id === ref.provider_id;
+const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id;
 
 /**
  * The one object a suggested change is about, when its action names a single kind and its input points at one:
@@ -150,7 +150,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString();
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
-    effect: view.action.effect, reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
+    effect: view.action.effect, reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
     input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>, editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
   const subject = cardSubject(view, input);

@@ -54,7 +54,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const originalSlot = await request(endpoint, { ...reserve, mount_id: 2 }, page, true);
   assert.equal(originalSlot.status, 200);
   const { slot } = await originalSlot.json() as { slot: string };
-  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: attentionEntryKey(entry) }), true,
+  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save }), { id: attentionEntryKey(entry) }), true,
     "the original signed package stores the reference");
   // The workbench opens an installed package's stage under its plugin UUID.
   const surfaceId = id;
@@ -211,7 +211,7 @@ test("IUI-02 IUI-13: an installed free reader displays its fallback only in the 
   assert.equal(framed.status, 200, html.slice(0, 200));
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
   assert.ok(page);
-  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: subjectId });
+  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save }), { id: subjectId });
   const subject = { kind, id: "original-signed-object" };
   await save(subject.id);
   const endpoint = prefix + "/api/contextual/surface-slot";

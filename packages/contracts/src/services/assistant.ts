@@ -257,7 +257,7 @@ export interface AssistantMaterial {
   kind: "selection" | "object" | "text" | "file" | "image" | "capability" | "method";
   title: string;
   /** For `capability`: the one the person picked with “/” to be used this round (its exact identity). */
-  capability?: { capability_id: string; version: number; provider_id: string; title: string };
+  capability?: { capability_id: string; provider_id: string; title: string };
   /**
    * For an object the person picked: with “@” from the system search, the hit it came from; from the project knowledge
    * picker (specs/project-knowledge PMAT-17), the piece itself. Either is only a pointer: the Host checks it again with its
@@ -798,7 +798,7 @@ export interface AssistantRoundDiagnostics {
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;
-    capability?: { capability_id: string; version: number; provider_id: string }; method?: AssistantMaterial["method"] }>;
+    capability?: { capability_id: string; provider_id: string }; method?: AssistantMaterial["method"] }>;
   usage: { input: number; output: number; cached_input: number } | null;
   /** Calls that failed or whose outcome is not known, with the tool's own name and summary. */
   failures: Array<{ tool: string; target: string; state: "failed" | "unknown"; summary: string;

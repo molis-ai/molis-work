@@ -30,7 +30,7 @@ test("AQD-04 real catalog project HTTP retains caller for Pages; copied controls
   assert.match(plainText, /Trusted HTTP query/);
   assert.equal(probe.seen.at(-1)!.actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(probe.seen.at(-1)!.audience, "user");
   assert.equal(probe.action.action.required_actions, undefined);
-  for (const reference of [pagesContentActions.read, pagesActions.get]) assert.ok(probe.seen.at(-1)!.allowed_actions?.some(item => item.capability_id === reference.capability_id && item.version === reference.version), "the real Host caller supplies both Pages references");
+  for (const reference of [pagesContentActions.read, pagesActions.get]) assert.ok(probe.seen.at(-1)!.allowed_actions?.some(item => item.capability_id === reference.capability_id), "the real Host caller supplies both Pages references");
   for (const route of ["clone", "direct"]) {
     const rejected = await request(s, `${prefix}/${route}`, { item_id: page.document.id });
     assert.notEqual(rejected.status, 200, await rejected.clone().text());

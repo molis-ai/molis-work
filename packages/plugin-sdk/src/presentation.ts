@@ -121,10 +121,10 @@ export function presentationValuesProblems(input: PresentationValuesInput, value
  * service runs it on every overview it reads and an author runs it in its tests; the output's shape is the action's schema's to check.
  */
 export function presentationOverviewProblems(declaration: PresentationOverviewDeclaration, overview: PresentationOverview): string[] {
-  const offered = new Set((declaration.start ?? []).map(entry => `${entry.capability_id}@${entry.version}`));
+  const offered = new Set((declaration.start ?? []).map(entry => `${entry.capability_id}`));
   const seen = new Set<string>();
   const starts = overview.start.flatMap((entry, index) => {
-    const key = `${entry.capability_id}@${entry.version}`;
+    const key = `${entry.capability_id}`;
     const problem = !offered.has(key) ? `start[${index}] ${key} 不在声明的 overview.start 里` : seen.has(key) ? `start[${index}] ${key} 重复` : null;
     seen.add(key);
     return problem ? [problem] : [];

@@ -88,7 +88,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     await served.grant(clientId, project.project_id, views(required));
     assert.ok((await sdk.listTools()).tools.some(tool => tool.name === name));
     const call = async <T = { judgments: JudgmentRecord[] }>(id: string, args: Record<string, unknown>): Promise<T> => {
-      const result = await sdk.callTool({ name: molisWorkActionToolName({ capability_id: id, version: 1 }), arguments: args });
+      const result = await sdk.callTool({ name: molisWorkActionToolName({ capability_id: id }), arguments: args });
       assert.notEqual(result.isError, true, JSON.stringify(result));
       return JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as T;
     };
@@ -181,7 +181,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
         summary: "原文", body: "真正执行 Feed 场景", occurredAt: new Date().toISOString(), attention: false }).item;
     });
     const semantic = await call<{ rule: FeedOutRuleRecord }>(feedRuleActions.create.capability_id, { name: "MCP 自动入箱", match: { source_id: item.source_id },
-      admission: "inbox", judgment: { capability_id: captureJudgment.capability_id, version: captureJudgment.version, provider_id: captureJudgment.provider.provider_id } });
+      admission: "inbox", judgment: { capability_id: captureJudgment.capability_id, provider_id: captureJudgment.provider.provider_id } });
     await call(feedRuleActions.evaluate.capability_id, { item_ids: [captureItem.item_id] });
     const feedResult = withFunctionsService(home, service => service.latestJudgment("feed_item", captureItem.item_id, project.project_id, "feed.capture"))!;
     assert.equal(feedResult.outcome, "ok"); assert.deepEqual(feedResult.suggested_behavior_ids, ["inbox.admit"]);

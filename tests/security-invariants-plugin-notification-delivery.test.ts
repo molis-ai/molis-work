@@ -31,7 +31,7 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   const intake = (manifest: PluginManifest) => receiving(manifest).action.intake as Record<string, unknown>;
   assert.equal(parse(() => {}), null);
   assert.deepEqual(intakeMaterial(receiving(feedManifest).action.intake, "notification"), { kind: "notification" });
-  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive", version: 1 } } }))!, /notifications 不再在 Manifest 声明/u);
+  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive" } } }))!, /notifications 不再在 Manifest 声明/u);
   const onto = (id: string) => (manifest: PluginManifest) => {
     const declared = intake(manifest);
     delete receiving(manifest).action.intake;
@@ -68,7 +68,7 @@ test("RAC-1011: the queue keeps a notification until a receiver takes it, once, 
       if (mode === "broken") throw new ActionError("feed.rule_store_down", "down");
       received.push(delivery.key); return { item_id: "item-" + delivery.key, created: true };
     } };
-    const receiver = { plugin_id: "5b0fe0f1-76b9-4ee5-b620-7a996229f020", reference: { capability_id: "receiver.take", version: 1 }, permissions: ["feed:write"] };
+    const receiver = { plugin_id: "5b0fe0f1-76b9-4ee5-b620-7a996229f020", reference: { capability_id: "receiver.take" }, permissions: ["feed:write"] };
     const delivery = createNotificationDelivery({ project_id: "p", queue, client, receivers: () => [receiver], senderName: () => "Sender" });
     const first = queue.enqueue(row("one")), again = queue.enqueue(row("one"));
     assert.equal(first.created, true); assert.equal(again.created, false); assert.equal(first.notification_id, pluginNotificationId("install-1", "g1", "one"));
@@ -114,7 +114,7 @@ test("RAC-1013: only the platform's notification service can call a receiver", a
   const delivery: PluginNotificationDelivery = { notification_id: "n", sender_plugin_id: f.id, sender_name: "Forger", sender_install_id: "i", sender_generation: "g", key: "k",
     title: "Forged", summary: "", body: "Not from the platform", open_plugin_id: f.id, created_at: new Date().toISOString() };
   const permissions = [...feedNotificationActions.receive.action.permissions];
-  const reference = { capability_id: feedNotificationActions.receive.capability_id, version: feedNotificationActions.receive.version };
+  const reference = { capability_id: feedNotificationActions.receive.capability_id };
   for (const call of [
     { actor_id: "workflow-events", audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: "workflow-events" } }, { actor_id: "web-user", audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: "web-user" } },
     { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } },
@@ -138,7 +138,7 @@ test("D0206 bounded queue drains all pages once, keeps failed rows, and retries 
       return { item_id: delivery.key, created: true };
     } };
     const delivery = createNotificationDelivery({ project_id: "p", queue, client, senderName: () => "Sender", receivers: () => [
-      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take", version: 1 }, permissions: [] },
+      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take" }, permissions: [] },
     ] });
     await delivery.flush(); assert.equal(received.size, 304); assert.equal(queue.pending("p").length, 1);
     failing = false; await delivery.flush(); assert.equal(received.size, 305); assert.equal(queue.pending("p").length, 0);
@@ -151,7 +151,7 @@ test("D0206 cancellation after receiver returns writes neither delivery nor fail
   database.exec(PLUGIN_NOTIFICATIONS_SCHEMA_SQL); queue.enqueue(row("cancelled"));
   try {
     const delivery = createNotificationDelivery({ project_id: "p", queue, signal: abort.signal, senderName: () => "Sender", receivers: () => [
-      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take", version: 1 }, permissions: [] },
+      { plugin_id: "bb81f027-47d9-46f1-94c3-f6373ae31141", reference: { capability_id: "receiver.take" }, permissions: [] },
     ], client: { discoverOne: async () => undefined, discover: () => [], invoke: async () => { abort.abort(); return { item_id: "kept", created: true }; } } });
     await assert.rejects(delivery.flush(), { name: "AbortError" });
     const stored = database.prepare("SELECT delivered_at, attempts, last_error_code FROM plugin_notifications").get();

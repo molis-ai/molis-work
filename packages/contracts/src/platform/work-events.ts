@@ -56,8 +56,8 @@ export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: id, s
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: token, title: id, icon: token }, required: ["surface", "title", "icon"] };
 export const WORK_EVENT_COLLECTION_SCHEMA = { type: "object", properties: { revision: { type: "string" }, source: WORK_EVENT_SOURCE_SCHEMA, events: { type: "array", items: WORK_EVENT_SCHEMA } }, required: ["source", "events"] };
-export function defineWorkEventsAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<WorkEventWindow, WorkEventCollection> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "从原数据提供当前窗口里值得人看到的事件及每件的打开位置，供事项线、首页与简报读取；不会执行事件上的动作。", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
+export function defineWorkEventsAction(capabilityId: string, kinds: string[], title: string, permissions: string[]): ActionDefinition<WorkEventWindow, WorkEventCollection> {
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "从原数据提供当前窗口里值得人看到的事件及每件的打开位置，供事项线、首页与简报读取；不会执行事件上的动作。", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions, subject_kinds: kinds,
     input_type: WORK_EVENTS_INPUT_TYPE, output_type: WORK_EVENTS_OUTPUT_TYPE, input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA), output_schema: WORK_EVENT_COLLECTION_SCHEMA } };
 }

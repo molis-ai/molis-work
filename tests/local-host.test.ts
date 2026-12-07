@@ -25,7 +25,7 @@ import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { hostOwnClient } from "./fixtures/principals.js";
 /** A Host action of these tests: offered to the person in a project, taking anything. */
 function hostAction<Input, Output>(capability_id: string, operation: "query" | "command", scheduling?: "concurrent"): ActionDefinition<Input, Output> {
-  return { capability_id, version: 1, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project",
+  return { capability_id, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [], input_schema: {}, ...(scheduling ? { scheduling } : {}) } };
 }
 
@@ -115,7 +115,7 @@ test("closing the Host ends its concurrent reads: close does not wait out a long
 
 test("no action can be declared as a wait", async () => {
   const host = new LocalHost<{ value: number }>({ instanceId: "transport-wait-host", runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
-  const declared = Object.assign({ capability_id: "test.transport.declared", version: 1, operation: "query",
+  const declared = Object.assign({ capability_id: "test.transport.declared", operation: "query",
     action: { title: "跟随", description: "等下一轮", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
   assert.throws(() => host.registerAction(declared, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/, "an action is a query or a command, never a wait");
@@ -232,9 +232,9 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
     const reference = molisWorkHostProjectReference({ databasePath, projectId });
     await grantGoalsMcp(served, project, "runtime:shared");
     const { project_id, actor_id, actor_kind, source_kind, ...businessInput } = intent;
-    const mcpCreated = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create__v1", businessInput)) as {
+    const mcpCreated = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create", businessInput)) as {
       goal: { goal_id: string }; observed_event_cursor: number; replayed: boolean };
-    const mcpReplay = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create__v1", businessInput)) as {
+    const mcpReplay = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create", businessInput)) as {
       goal: { goal_id: string }; replayed: boolean };
     assert.equal(mcpCreated.goal.goal_id, "shared-entry-goal");
     assert.equal(mcpReplay.replayed, true);

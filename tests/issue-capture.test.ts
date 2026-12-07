@@ -54,7 +54,7 @@ test("ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps th
   assert.deepEqual(store.read(existing.id), existing, "a capture never touches another record");
   // The contract no longer carries an edit target: a draft can only become a new record, so its undo can only take that back.
   const prepare = issuesActions.prepare, schema = prepare.action.input_schema as { properties: Record<string, unknown> };
-  assert.equal(prepare.version, 1); assert.equal(schema.properties.target, undefined); assert.ok(schema.properties.page);
+  assert.equal(prepare.capability_id, "issues.prepare"); assert.equal(schema.properties.target, undefined); assert.ok(schema.properties.page);
   await assert.rejects(drafts.prepare({ draft_id: crypto.randomUUID(), description: "x", page: { url: "x".repeat(501), title: null } }, caller), { code: "actions.input_invalid" });
 });
 
@@ -88,7 +88,7 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   assert.equal(store.read(blocked.id).version, 1);
   // Both ways of making a record say how it is taken back: the page's capture is not confirmed first, and the Assistant may make one directly when asked to.
   for (const definition of [issuesActions.capture, issuesActions.create]) {
-    assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", version: 1, input: { id: "id", expected_version: "version" } });
+    assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", expected_version: "version" } });
   }
   assert.deepEqual(issuesActions.discard.action.audiences, ["user", "agent"]); assert.equal(issuesActions.discard.action.effect, "local_write");
   assert.deepEqual(issuesActions.capture.action.audiences, ["user"], "a draft is the page's; the Assistant records with issues.create (ISSUE-53)");

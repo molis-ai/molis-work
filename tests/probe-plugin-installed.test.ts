@@ -43,7 +43,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   const states = async (host: MolisWorkLocalHost = env.host) => ((await host.actionClient(env.reference).invoke(person(env.project.project_id), ref(pluginInstallActions.installed), {})) as
     { plugins: ProjectPluginInstalledView[] }).plugins.filter(plugin => plugin.plugin_id === PROBE_ID).map(plugin => plugin.state);
   const publisher = packageAuthor();
-  const action = (capability_id: string) => ({ capability_id, version: 1, provider_id: PROBE_ID });
+  const action = (capability_id: string) => ({ capability_id, provider_id: PROBE_ID });
   const ids = [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort();
   const discovered = async (host: MolisWorkLocalHost = env.host) => {
     await host.inspectActions(caller, env.reference);

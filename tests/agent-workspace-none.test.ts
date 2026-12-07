@@ -123,7 +123,7 @@ test("no workspace is an immutable declared role and session contract, never a c
   await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", directory, title: "Bad" } as never, authority), /不能携带目录/);
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
-  for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", version: 1, provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
+  for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
     await assert.rejects(f.host.start("prologue", { ...request, ...extra } as never, authority), /不能选择/);
   }
   for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), /原会话/);

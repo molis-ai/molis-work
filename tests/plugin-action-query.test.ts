@@ -42,16 +42,16 @@ test("AQD-01/AQD-06 real Runtime delegation reads Pages content and nested get/l
 
 test("T405-FULL17-D query delegation removes stage metadata before target availability and execution", async t => {
   const s = await setup(t), views: ActionCallContext[] = [], targetsSeen: ActionCallContext[] = [];
-  const target: ActionDefinition = { capability_id: "query.target", version: 1, operation: "query", action: { title: "Nested metadata probe", description: "Keep execution and metadata separate",
+  const target: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Nested metadata probe", description: "Keep execution and metadata separate",
     kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" } } };
   s.host.actionRegistry(s.project.reference).registerProvider({ provider: { provider_id: "query-target", kind: "system", title: "Nested query" }, definitions: [target],
     handlers: [{ ...target, availability(caller) { views.push(caller); return { available: true }; }, handle(caller) { targetsSeen.push(caller); return true; } }] });
   s.probe.behavior.handle = context => context.services!.actions!.invokeQuery(target, {});
   const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
   const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
-    entry: { capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider.provider_id },
+    entry: { capability_id: entry.capability_id, provider_id: entry.provider.provider_id },
     owner: { plugin_id: s.probe.id, install_id: s.install.install_id, installation_generation: s.install.installation_generation, scope: "project" }, scenes: [],
-    actions: [{ capability_id: target.capability_id, version: 1, provider_id: "query-target" }] } };
+    actions: [{ capability_id: target.capability_id, provider_id: "query-target" }] } };
   views.length = 0; assert.equal(await s.read(original), true);
   const downstream = views.filter(caller => caller.query_only === true);
   assert.ok(downstream.length > 0, "the nested query target availability was checked");
@@ -99,7 +99,7 @@ test("AQD-02/AQD-07 no action scope, a finished inherited scope, and a different
 for (const mutation of ["source-stop", "source-grant", "target-replace", "parent-revoke", "cancel"] as const) {
   test(`AQD-02 ${mutation} while query waits prevents result delivery`, async t => {
     const s = await setup(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const target: ActionDefinition = { capability_id: "query.target", version: 1, operation: "query", action: { title: "Held query", description: "Read while authority changes", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
+    const target: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Held query", description: "Read while authority changes", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
     s.probe.target.current = target;
     const registration = { provider: { provider_id: "query-provider", title: "Query provider", kind: "system" as const }, definitions: [target], handlers: [{ ...target, handle: async () => { entered.resolve(); await release.promise; return "late content"; } }] };
     let remove = s.host.actionRegistry(s.project.reference).registerProvider(registration), active = true;
@@ -120,12 +120,11 @@ for (const mutation of ["source-stop", "source-grant", "target-replace", "parent
   });
 }
 
-for (const target of ["query.command", "query.missing", "version", "provider", "schema"] as const) test(`AQD-03 ${target} cannot redirect or alter the registered query contract`, async t => {
+for (const target of ["query.command", "query.missing", "provider", "schema"] as const) test(`AQD-03 ${target} cannot redirect or alter the registered query contract`, async t => {
   const s = await setup(t); let commands = 0;
-  const command: ActionDefinition = { capability_id: "query.command", version: 1, operation: "command", action: { title: "Command", description: "Must never execute via delegation", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" } } };
+  const command: ActionDefinition = { capability_id: "query.command", operation: "command", action: { title: "Command", description: "Must never execute via delegation", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" } } };
   s.host.actionRegistry(s.project.reference).registerProvider({ provider: { provider_id: "command", title: "Command", kind: "system" }, definitions: [command], handlers: [{ ...command, handle: () => ++commands }] });
-  if (target === "version") s.probe.target.current = { ...pagesContentActions.read, version: 999 };
-  else if (target === "provider") s.probe.target.current = { ...pagesContentActions.read, provider_id: "wrong" };
+  if (target === "provider") s.probe.target.current = { ...pagesContentActions.read, provider_id: "wrong" };
   else if (target === "schema") s.probe.target.current = { ...pagesContentActions.read, action: { ...pagesContentActions.read.action, input_schema: {} } } as typeof pagesContentActions.read;
   else s.probe.target.current = { ...command, capability_id: target, operation: "query" };
   if (target === "schema") await assert.rejects(s.client.invoke(s.caller, s.probe.action, {})); else await assert.rejects(s.read());

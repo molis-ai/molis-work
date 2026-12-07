@@ -33,7 +33,7 @@ function imageProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), declaration = { read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
-  const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
+  const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, operation: "command", action: {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
@@ -288,7 +288,7 @@ const PACKAGE_IMAGE = { read_permission: "image:read", write_permission: "image:
 
 /** A signed code package that declares image generation (S-91) and reads its own `main` slot from its code in the ExtensionHost (`fixture.images.state`). */
 function imagePackage() {
-  const state = { capability_id: "fixture.images.state", version: 1, operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
+  const state = { capability_id: "fixture.images.state", operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
     scope: "project", kind: "query", effect: "read", audiences: ["user"], permissions: [PACKAGE_IMAGE.read_permission], subject_kinds: [],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] } } };
@@ -323,7 +323,7 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets
     { "x-molis-context-page": page });
   const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", pluginImageNamespace(PACKAGE_PLUGIN_ID), slot)?.connection_id ?? null);
   /** The package's own `fixture.images.state`: its code asks `services.imageGeneration.inspect` of the project instance, as the person. */
-  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state", version: 1 }, {});
+  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state" }, {});
   // Install means grant: the declared image write is held from install. An installation narrowed without it (through the Runtime's own grant();
   // no person-facing switch exists) gets no card.
   const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);

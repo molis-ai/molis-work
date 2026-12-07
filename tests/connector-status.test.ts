@@ -50,7 +50,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
   };
   await client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id });
   const tool = (await client.discover(scope)).find(row => row.action.title === "inspect_item")!;
-  const ref = { capability_id: tool.capability_id, version: tool.version, provider_id: tool.provider.provider_id };
+  const ref = { capability_id: tool.capability_id, provider_id: tool.provider.provider_id };
   await client.invoke(scope, ref, {}); const previous = await observation(); assert.ok(previous);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), abort = new AbortController();
   t.after(() => release.resolve());
@@ -92,7 +92,7 @@ test("ASC-10 ASC-13: configuration, live checks, caller permission and actual re
   assert.deepEqual(limited.authorization.work.missing_permissions, ["connectors:records:read", "connections:use"]); assert.equal(limited.capabilities.entries[0]!.available, false);
   const disabledAction = await read(home.host, row.connection_id, { ...caller, allowed_actions: [{ ...connectorManagementActions.list, provider_id: "system.connectors" }] });
   assert.equal(disabledAction.authorization.work.state, "blocked"); assert.equal(disabledAction.capabilities.entries[0]!.available, false);
-  await home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", version: 1, provider_id: "system.connectors" }, { connection_id: row.connection_id });
+  await home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", provider_id: "system.connectors" }, { connection_id: row.connection_id });
   assert.deepEqual((await read(home.host, row.connection_id)).authorization.service.scopes, ["notifications", "read:user"]);
   await home.host.homeActionClient().invoke(caller, connectorRecordActions.read, { connection_id: row.connection_id });
   assert.equal(businessReads, 1);
@@ -187,7 +187,7 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   assert.equal(checked.authorization.service.state, "not-required"); assert.equal(checked.capabilities.state, "callable");
   assert.equal(checked.last_call, undefined); assert.equal(calls, 0);
   const tool = (await client.discover(scope)).find(row => row.action.title === "inspect_item")!;
-  const ref = { capability_id: tool.capability_id, version: tool.version, provider_id: tool.provider.provider_id };
+  const ref = { capability_id: tool.capability_id, provider_id: tool.provider.provider_id };
   await client.invoke(scope, ref, {});
   const success = await status(); assert.equal(success.last_call?.outcome, "succeeded"); assert.equal(calls, 1);
   await assert.rejects(client.invoke({ ...scope, permissions: ["connectors:management:read"] }, ref, {}));
@@ -224,7 +224,7 @@ test("ASC-10 ASC-25: changing credentials during an account read rejects the old
   const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   t.mock.method(globalThis, "fetch", async () => { entered.resolve(); await release.promise; return reply({ login: "old-account" }); });
-  const refused = assert.rejects(home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", version: 1, provider_id: "system.connectors" }, { connection_id: row.connection_id }), { code: "connector.account.disconnected" });
+  const refused = assert.rejects(home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", provider_id: "system.connectors" }, { connection_id: row.connection_id }), { code: "connector.account.disconnected" });
   await entered.promise;
   withConnectorConnections(home.home, store => store.replaceToken(row.connection_id, "fixture-replacement-secret"));
   release.resolve(); await refused;

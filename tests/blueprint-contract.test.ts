@@ -13,13 +13,13 @@ const draftOptions = { source: "draft" } as const;
 function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOptions) {
   const text = (name: string): TextRef => options.source === "draft" ? { literal: name } : { key: `notes.${name}` };
   const capability: Extract<BlueprintProposal, { kind: "capability" }> = { kind: "capability", requires: {
-    capability_id: "future-plugin.publish", version: 7, optional: true, reason: "Publish a copy",
+    capability_id: "future-plugin.publish", optional: true, reason: "Publish a copy",
   } };
   const skill = { kind: "skill", skill: { pack: "74de4257-5505-4bb9-ab36-716512d925ac", skill_id: "find-input" }, state: "manual" } satisfies BlueprintProposal;
   const editor: RoleTemplate = {
     title: text("role.editor"), instructions: "Prepare a draft.", materials: text("role.materials"),
     outputs: text("role.outputs"), works_with: ["reviewer"], host_tools: null,
-    action_tools: [{ capability_id: "future-plugin.search", version: 5, provider_id: "system.connectors#mcp:future" }],
+    action_tools: [{ capability_id: "future-plugin.search", provider_id: "system.connectors#mcp:future" }],
   };
   const reviewer: RoleTemplate = { title: text("role.reviewer"), instructions: "Review the draft.", works_with: ["editor"] };
   const setting = { kind: "setting", key: "future-setting", value: { view: { title: "Fixed", instructions: "Fixed", body: ["Fixed"], count: 0 } } } satisfies BlueprintProposal;
@@ -116,7 +116,7 @@ test("SPC-C03: each proposal checks its own fields and reuses role and bounded J
     [skill.skill, "skill_id", "Find_Input", "$.parts[1].proposal.skill.skill_id"],
     [skill, "state", "off", "$.parts[1].proposal.state"],
     [editor, "instructions", "x".repeat(20_001), "$.parts[2].proposal.template.instructions"],
-    [editor, "action_tools", [{ capability_id: "future-plugin.search", version: 1 }], "$.parts[2].proposal.template.action_tools"],
+    [editor, "action_tools", [{ capability_id: "future-plugin.search" }], "$.parts[2].proposal.template.action_tools"],
     [setting, "key", "  ", "$.parts[4].proposal.key"],
     [setting, "value", undefined, "$.parts[4].proposal.value"],
     [setting, "value", { invalid: Infinity }, "$.parts[4].proposal.value"],
@@ -232,7 +232,7 @@ test("SPC-C05: each structural difference names the translation file and first d
   const { blueprint } = fixture();
   const changes: ReadonlyArray<readonly [(translation: ReturnType<typeof fixture>) => void, string]> = [
     [draft => { draft.capability.requires.reason = "A translated reason"; }, "$.parts[0].proposal.requires.reason"],
-    [draft => { draft.capability.requires.version++; }, "$.parts[0].proposal.requires.version"],
+    [draft => { draft.capability.requires.capability_id = "other.capability"; }, "$.parts[0].proposal.requires.capability_id"],
     [draft => { draft.skill.skill.skill_id = "alternative-input"; }, "$.parts[1].proposal.skill.skill_id"],
     [draft => { delete draft.editor.materials; }, "$.parts[2].proposal.template.materials"],
     [draft => { draft.reviewer.outputs = { key: "notes.role.new-output" }; }, "$.parts[3].proposal.template.outputs"],

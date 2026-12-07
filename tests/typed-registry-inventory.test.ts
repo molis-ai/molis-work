@@ -25,7 +25,7 @@ const directoryEntries = Object.values(projectDirectoryActions);
 const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results,
   gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 const keys = (entries: readonly HostCapabilityDescriptor[]) => entries.filter(entry => !entry.action)
-  .map(({ capability_id, version, operation }) => `${capability_id}@${version}:${operation}`).sort();
+  .map(({ capability_id, operation }) => `${capability_id}:${operation}`).sort();
 
 test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals through actions", async () => {
   const home = await mkdtemp(join(tmpdir(), "typed-registry-inventory-"));
@@ -76,7 +76,7 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
       project_id: ref.project_id, permissions: ["goals:read", "goals:write"] };
     const directory = await host.actionClient(ref).discover(caller);
     for (const definition of Object.values(goalPluginActions)) {
-      assert.ok(directory.some(entry => entry.capability_id === definition.capability_id && entry.version === definition.version), definition.capability_id);
+      assert.ok(directory.some(entry => entry.capability_id === definition.capability_id), definition.capability_id);
       assert.ok(!host.status().capabilities.some(entry => !entry.action && entry.capability_id === definition.capability_id), definition.capability_id);
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

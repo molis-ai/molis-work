@@ -47,7 +47,7 @@ test("113 P 0a PW-6 PW-4 the permission service, not the Manifest, gates the pro
     assert.equal(own.project_id, a);
     assert.equal(own.directories.filter(item => item.default).length, 1);
     const registered = host.status().capabilities;
-    assert.ok(registered.some(row => row.capability_id === get.capability_id && row.version === 1 && row.action));
+    assert.ok(registered.some(row => row.capability_id === get.capability_id && row.action));
     for (const id of ["projects.workspaces.list", "projects.settings.workspaces.read", "projects.settings.browsing-workspace.read", "projects.settings.browsing-workspace.select"]) {
       assert.ok(!registered.some(row => row.capability_id === id || row.capability_id === id + ".v1"), `${id} is not registered`);
     }

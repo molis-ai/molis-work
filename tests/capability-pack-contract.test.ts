@@ -23,7 +23,7 @@ const context = (audience: ActionCallContext["audience"], permissions: string[] 
   ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions });
 const person = context("user");
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version });
+const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id });
 
 /** One provider answering every definition with `answer`, and the calls that reached it. */
 function serving(definitions: ActionDefinition[], answer: () => unknown) {
@@ -31,7 +31,7 @@ function serving(definitions: ActionDefinition[], answer: () => unknown) {
   const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   const calls: unknown[] = [];
   service.registerProvider({ provider: { provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记", kind: "system" }, definitions,
-    handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: definition.version,
+    handlers: definitions.map(definition => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionCallContext, input: unknown) => { calls.push(input); return answer(); } })) });
   return { service, calls, settled };
 }
@@ -60,14 +60,14 @@ const entries: KitReportedEntry[] = [
   { ...common, entry_id: "mine", kind: "role", ref: { kind: "personal", character_id: "c1" }, role: { subagent: false, host_tools: [] } },
   { ...common, entry_id: "member", kind: "role", ref: { kind: "project", member_id: "m1" }, role: { subagent: true, host_tools: [] } },
   { ...common, entry_id: "run-command", kind: "tool", ref: { tool: "run-command" }, tool: { origin: "runtime", writes: true }, usage: { kind: "not_counted" } },
-  { ...common, entry_id: "search", kind: "mcp", ref: { part: "action_tool", action: { capability_id: "mcp.search", version: 1 } },
+  { ...common, entry_id: "search", kind: "mcp", ref: { part: "action_tool", action: { capability_id: "mcp.search" } },
     mcp: { server_enabled: true, health: "connected", action_available: false }, usage: { kind: "last_only", last_at: "2026-11-08T00:00:00.000Z" } },
   { ...common, entry_id: "outbound", kind: "mcp", ref: { part: "outbound", client_id: "codex-1" },
     mcp: { granted_to: [{ client_id: "codex-1", title: "Codex", external_tool: "codex" }] }, source: { kind: "outbound", title: "Molis Work" }, pack: "system:builtin" },
 ];
 
 test("CPK-12: a reporter is one query found by its two types: the person's at least, read-only, run beside the others", () => {
-  const reporter = defineKitReportAction("notes.kit.report", 1, "笔记的能力包条目", ["notes:read"]);
+  const reporter = defineKitReportAction("notes.kit.report", "笔记的能力包条目", ["notes:read"]);
   assert.deepEqual(inspectActionDeclarations([reporter], undefined), []);
   assert.equal(reporter.operation, "query");
   assert.deepEqual({ kind: reporter.action.kind, scope: reporter.action.scope, effect: reporter.action.effect, audiences: reporter.action.audiences,
@@ -76,9 +76,9 @@ test("CPK-12: a reporter is one query found by its two types: the person's at le
   { kind: "query", scope: "home", effect: "read", audiences: ["user"], scheduling: "concurrent", input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE });
   assert.deepEqual([KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE], ["molis.kit-report.input.v1", "molis.kit-report.output.v1"]);
   // An owner may open it to more audiences; the person stays one of them, and optional title_text/description_text carry localized keys.
-  assert.deepEqual(defineKitReportAction("notes.kit.report", 1, "x", [], { scope: "project", audiences: ["agent", "user"] }).action.audiences, ["user", "agent"]);
+  assert.deepEqual(defineKitReportAction("notes.kit.report", "x", [], { scope: "project", audiences: ["agent", "user"] }).action.audiences, ["user", "agent"]);
   assert.deepEqual(reporter.action.description_text, { key: "common.kit-report.description" });
-  const localizedReporter = defineKitReportAction("notes.kit.report", 1, "笔记的能力包条目", ["notes:read"], {
+  const localizedReporter = defineKitReportAction("notes.kit.report", "笔记的能力包条目", ["notes:read"], {
     title_text: { key: "notes.kit-report.title" },
     description_text: { key: "notes.kit-report.description" },
   });
@@ -90,7 +90,7 @@ test("CPK-12: a reporter is one query found by its two types: the person's at le
 });
 
 test("XD-01 CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, each kind with its own fields", async () => {
-  const reporter = defineKitReportAction("notes.kit.report", 1, "笔记的能力包条目", ["notes:read"]);
+  const reporter = defineKitReportAction("notes.kit.report", "笔记的能力包条目", ["notes:read"]);
   let answer: unknown = { entries };
   const { service, calls, settled } = serving([reporter], () => answer);
   assert.deepEqual(await service.invoke(person, reference(reporter), {}), { entries });
@@ -136,9 +136,9 @@ test("CPK-09: kit.catalog.list is the person's alone, reads only, and gathers co
   const list = kitCatalogActions.list as ActionDefinition;
   assert.deepEqual(inspectActionDeclarations([list], undefined), []);
   assert.equal(KIT_PROVIDER_ID, "system.kit");
-  assert.deepEqual({ id: `${list.capability_id}@${list.version}`, operation: list.operation, scope: list.action.scope, effect: list.action.effect,
+  assert.deepEqual({ id: `${list.capability_id}`, operation: list.operation, scope: list.action.scope, effect: list.action.effect,
     scheduling: list.action.scheduling, audiences: list.action.audiences, permissions: list.action.permissions },
-  { id: "kit.catalog.list@1", operation: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: ["kit:read"] });
+  { id: "kit.catalog.list", operation: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: ["kit:read"] });
   const catalog: KitCatalog = { packs: [], entries: [], issues: [] };
   const { service, calls } = serving([list], () => catalog);
   for (const audience of ["agent", "plugin", "mcp", "workflow"] as const) {
@@ -192,7 +192,7 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
 test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact references, never who named them", async () => {
   // An executor publishes every role at once; only run.start is called here.
   const executor = defineWorkExecutorActions(Object.fromEntries(WORK_EXECUTOR_ROLES.map(role => [role,
-    { capability_id: `notes.${role}`, version: 1, title: role, description: role, permissions: [] }])) as Record<WorkExecutorRole, WorkExecutorActionOptions>);
+    { capability_id: `notes.${role}`, title: role, description: role, permissions: [] }])) as Record<WorkExecutorRole, WorkExecutorActionOptions>);
   const start = executor["run.start"];
   const { service, calls } = serving(Object.values(executor) as ActionDefinition[], () => ({ run_id: "r1" }));
   await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要" });
@@ -200,7 +200,7 @@ test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact reference
   assert.equal(calls.length, 2);
   // The named list is the Host's, bound in the call context (`ActionCallContext.named_skills`): one in the input, or a round's Skill reads,
   // is dropped before the executor, which gets the task as if neither were there.
-  for (const extra of [{ named_skills: { install_id: "inst-1", action: { capability_id: "notes.run.start", version: 1, provider_id: "p" }, from: "host", refs: [ref] } },
+  for (const extra of [{ named_skills: { install_id: "inst-1", action: { capability_id: "notes.run.start", provider_id: "p" }, from: "host", refs: [ref] } },
     { skill_round: { consumer: "coding", named: [ref] } }]) {
     await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", ...extra });
     assert.deepEqual(calls.at(-1), { session_id: "s1", task: "整理纪要" }, Object.keys(extra).join());

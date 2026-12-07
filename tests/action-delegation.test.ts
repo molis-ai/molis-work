@@ -26,7 +26,7 @@ const action: ActionMetadata = {
   audiences: ["user", "agent"], permissions: [], subject_kinds: ["document"], delegation: declaration,
   input_schema: inputSchema,
 };
-const definition = (metadata: unknown = action) => ({ capability_id: "notes.update", version: 1, operation: "command", action: metadata });
+const definition = (metadata: unknown = action) => ({ capability_id: "notes.update", operation: "command", action: metadata });
 
 test("APR-07/08: actual field presence extracts every effect, including empty strings and false, without authorizing it", () => {
   assert.deepEqual(inspectActionDeclarations([definition()], undefined), []);
@@ -118,7 +118,7 @@ test("APR-07: declaration checks reject hidden effects and ambiguous input shape
     { ...inputSchema, properties: { ...inputSchema.properties, id: { type: ["string", "null"] } } },
   ]) {
     const metadata = { ...action, input_schema };
-    assert.throws(() => defineAction({ capability_id: "notes.update", version: 1, operation: "command", action: metadata }, () => null), /delegation/);
+    assert.throws(() => defineAction({ capability_id: "notes.update", operation: "command", action: metadata }, () => null), /delegation/);
     assert.deepEqual(extractActionDelegation(metadata, { id: "d1", body: "text" }), { state: "confirmation-required", reason: "invalid-declaration" });
   }
   assert.doesNotThrow(() => parsePluginManifest(declarationManifest({ actions: [definition()] })));

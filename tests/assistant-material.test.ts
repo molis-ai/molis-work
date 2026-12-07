@@ -18,10 +18,10 @@ test("new material that shares a Goal with a live work raises one merged notice;
   const notes = new Map([["n1", ["g-q4"]]]);
   const feed: Array<WorkEvent & { goal_ids: string[] }> = [];
   const onGoals = (ids: readonly string[]) => ids.map(id => ({ kind: "goal", id }));
-  const goalReader = defineSubjectContextAction("fixture.goal.read", 1, "goal", "目标", []);
-  const noteReader = defineSubjectContextAction("fixture.note.read", 1, "note", "笔记", []);
-  const itemReader = defineSubjectContextAction("fixture.item.read", 1, "feed_item", "Feed 条目", []);
-  const events = defineWorkEventsAction("fixture.feed.events", 1, ["feed_item"], "Feed 首页事项", []);
+  const goalReader = defineSubjectContextAction("fixture.goal.read", "goal", "目标", []);
+  const noteReader = defineSubjectContextAction("fixture.note.read", "note", "笔记", []);
+  const itemReader = defineSubjectContextAction("fixture.item.read", "feed_item", "Feed 条目", []);
+  const events = defineWorkEventsAction("fixture.feed.events", ["feed_item"], "Feed 首页事项", []);
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", kind: "plugin", title: "Feed" }, definitions: [goalReader, noteReader, itemReader, events], handlers: [
     { ...goalReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: goals.get(id)!, content: "", attached_to: onGoals([id]) }); } },
     { ...noteReader, handle: (_c, input) => { const id = (input as { subject_id: string }).subject_id; return subjectContext({ subject: { kind: "note", id }, revision: "1", title: id, content: "", attached_to: onGoals(notes.get(id) ?? []) }); } },
@@ -106,8 +106,8 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project-ambiguous", storage_key: "memory:project-ambiguous" };
   let readerCalls = 0;
-  const noteReaderA = defineSubjectContextAction("fixture.notes_a.read", 1, "note", "笔记 A", []);
-  const noteReaderB = defineSubjectContextAction("fixture.notes_b.read", 1, "note", "笔记 B", []);
+  const noteReaderA = defineSubjectContextAction("fixture.notes_a.read", "note", "笔记 A", []);
+  const noteReaderB = defineSubjectContextAction("fixture.notes_b.read", "note", "笔记 B", []);
   local.actionRegistry(project).registerProvider({
     provider: { provider_id: "daf89e6f-7119-4b0c-84e2-6ccae64852e5", kind: "plugin", title: "Notes A" },
     definitions: [noteReaderA],
@@ -158,7 +158,7 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
       provider: "Notes B",
       capability_title: "Update",
       effect: "local_write",
-      reference: { capability_id: "fixture.notes_b.update", version: 1, provider_id: "a646f043-3206-4169-9db1-0bc6816cba31" },
+      reference: { capability_id: "fixture.notes_b.update", provider_id: "a646f043-3206-4169-9db1-0bc6816cba31" },
       input: {},
       input_schema: { type: "object" },
       editable: [],

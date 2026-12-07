@@ -10,7 +10,7 @@ import { EXECUTOR_MODES, roleViews } from "./fixtures/work-executor-fake.js";
 // specs/visual-ui-experience VUX-08/09, the user's 2026-10-20 decision ②: the Assistant's 工作环境 and 连接与工具 are read
 // from each owner's own public read, as the person, when the panel asks; nothing is kept. These are those owners' reads,
 // answering in their contracts' shapes.
-const view = (capability_id: string, provider: string, available = true, reason = ""): ActionView => ({ capability_id, version: 1,
+const view = (capability_id: string, provider: string, available = true, reason = ""): ActionView => ({ capability_id, 
   provider: { provider_id: provider, title: provider === "system.connectors" ? "连接" : provider },
   action: { title: capability_id, audiences: ["user", "agent"] }, availability: available ? { available: true } : { available: false, code: "x", reason } }) as ActionView;
 

@@ -51,7 +51,7 @@ export interface SearchHit {
   project_id: string | null;
   plugin_id: string;
   plugin_title: string;
-  source: { capability_id: string; version: number; provider_id: string };
+  source: { capability_id: string; provider_id: string };
   title: string;
   snippet: string;
   /** [start, end) offsets of matched text inside `snippet`. */
@@ -131,7 +131,7 @@ const sourceStatus = { type: "object", properties: { plugin_id: text, title: tex
   state: { enum: ["ready", "indexing", "stale", "failed", "unavailable", "disabled"] }, reason: nullableText, indexed_at: nullableText, entries: { type: "integer", minimum: 0 } },
   required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"] };
 const hit = { type: "object", properties: { hit_id: { type: "string", minLength: 1 }, subject: ACTION_SUBJECT_SCHEMA, project_id: nullableText, plugin_id: text, plugin_title: text,
-  source: { type: "object", properties: { capability_id: text, version: { type: "integer", minimum: 1 }, provider_id: text }, required: ["capability_id", "version", "provider_id"] },
+  source: { type: "object", properties: { capability_id: text, provider_id: text }, required: ["capability_id", "provider_id"] },
   title: text, snippet: text, highlights: { type: "array", items: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2 } },
   revision: text, updated_at: nullableText, open: { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] },
   locator: { type: "object", properties: { field: { enum: ["title", "summary", "content"] }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 0 }, text },
@@ -150,20 +150,20 @@ const metadata = {
  */
 export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
   { offer_id: "find", title: "在项目里查找", intent: "understand", apply: "result", hint: "在本项目与个人资料里查找这个词还出现在哪里",
-    action: { capability_id: "search.query", version: 1 }, granularities: ["word"] },
+    action: { capability_id: "search.query" }, granularities: ["word"] },
 ];
 
 /** `search.query` input for a selected word; pure. */
 export function prepareSearchFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const word = input.fragment.granularity === "word" ? (input.fragment.targets[0]?.text ?? "").trim() : "";
   if (!word || word.length > 40) return [];
-  return [{ offer_id: "find", title: "在项目里查找", action: { capability_id: "search.query", version: 1, provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
+  return [{ offer_id: "find", title: "在项目里查找", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
 }
 
 /** Registered once by the Host as `system.search`; every entry reaches them through the shared directory. */
 export const searchActions = {
-  fragmentOffers: defineFragmentOffersAction("search.fragment.offers", 1, [FRAGMENT_ANY_OBJECT], "选中的词可以查找的地方", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
-  query: { capability_id: "search.query", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
+  fragmentOffers: defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的词可以查找的地方", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
+  query: { capability_id: "search.query", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "搜索内容", description: "在当前项目与个人范围里搜索已接入插件的真实内容，返回对象引用、所属插件、摘要与打开位置；只返回调用者当前可读取的来源。",
     input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
       kinds: { type: "array", items: token }, plugins: { type: "array", items: token }, cursor: nullableText,
@@ -171,7 +171,7 @@ export const searchActions = {
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, hits: { type: "array", items: hit }, next_cursor: nullableText, sources,
       projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, searched: { type: "boolean" } }, required: ["project_id", "title", "searched"] } } },
       required: ["status", "hits", "next_cursor", "sources"] } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
-  open: { capability_id: "search.open", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
+  open: { capability_id: "search.open", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "打开搜索结果", description: "按原提供方重新核对搜索结果的对象仍存在且可读，返回当前打开位置；对象已删除时说明并移出索引。不修改业务数据。",
     input_schema: { type: "object", properties: { hit_id: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["hit_id"] },
     output_schema: { anyOf: [
@@ -179,7 +179,7 @@ export const searchActions = {
         required: ["state", "hit_id", "subject", "open", "title", "revision"] },
       { type: "object", properties: { state: { enum: ["missing", "unavailable"] }, hit_id: text, reason: text }, required: ["state", "hit_id", "reason"] },
     ] } } } as ActionDefinition<SearchOpenRequest, SearchOpenResponse>,
-  references: { capability_id: "search.references", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
+  references: { capability_id: "search.references", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     audiences: ["user", "plugin"] as ("user" | "plugin")[],
     title: "查找可引用的对象", description: "按种类在当前项目里查找调用者现在能读取的对象，供回答需要对象的问题时挑选；每一个都已向对象所属插件重新读取过。只读。",
     input_schema: { type: "object", properties: { kinds: { type: "array", minItems: 1, uniqueItems: true, items: token },
@@ -187,11 +187,11 @@ export const searchActions = {
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, candidates: { type: "array", items: { type: "object",
       properties: { kind: text, id: text, label: text, revision: text, plugin_title: text, snippet: text }, required: ["kind", "id", "label", "revision", "plugin_title", "snippet"] } } },
       required: ["status", "candidates"] } } } as ActionDefinition<SearchReferencesRequest, SearchReferencesResponse>,
-  status: { capability_id: "search.status", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
+  status: { capability_id: "search.status", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "搜索索引状态", description: "查看当前范围内各插件的索引状态：已就绪、首次索引中、读取失败或已停用。",
     input_schema: { type: "object", properties: { scope } },
     output_schema: { type: "object", properties: { sources }, required: ["sources"] } } } as ActionDefinition<{ scope?: SearchScope }, SearchStatusResponse>,
-  rebuild: { capability_id: "search.rebuild", version: 1, operation: "command", action: { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user"] as ("user")[],
+  rebuild: { capability_id: "search.rebuild", operation: "command", action: { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user"] as ("user")[],
     permissions: [SEARCH_MANAGE_PERMISSION], title: "重建搜索索引", description: "删除当前范围的搜索索引并按各插件原数据重新建立；不修改任何业务数据。",
     input_schema: { type: "object", properties: { scope } },
     output_schema: { type: "object", properties: { cleared: { type: "integer", minimum: 0 }, sources }, required: ["cleared", "sources"] } } } as ActionDefinition<SearchRebuildRequest, SearchRebuildResponse>,
@@ -204,7 +204,6 @@ export interface SearchIndexSourceRecord {
   project_id: string | null;
   provider_id: string;
   capability_id: string;
-  version: number;
   plugin_id: string;
   title: string;
   /** Collection revision of the last complete pass; null before the first one finishes. */
@@ -288,8 +287,8 @@ export interface SearchIndexPort {
 }
 
 /** Stable key of one source registration in one scope. */
-export function searchSourceKey(input: { project_id: string | null; provider_id: string; capability_id: string; version: number }): string {
-  return JSON.stringify([input.project_id ?? "", input.provider_id, input.capability_id, input.version]);
+export function searchSourceKey(input: { project_id: string | null; provider_id: string; capability_id: string }): string {
+  return JSON.stringify([input.project_id ?? "", input.provider_id, input.capability_id]);
 }
 
 /**

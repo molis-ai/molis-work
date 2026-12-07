@@ -38,9 +38,9 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       cwd: realpathSync(home.home), environment_names: ["SERVICE_KEY"] };
     let authorization = "";
     const latest = "继续接入，但接好后只读取库存，不要创建或保存 Pages 文档";
-    const call = (name: string, capability_id: string, provider_id: string, input: unknown, version = 1) => ({ name, input: { capability_id, version, provider_id, input } });
+    const call = (name: string, capability_id: string, provider_id: string, input: unknown) => ({ name, input: { capability_id, provider_id, input } });
     const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
-    const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE }, 1);
+    const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE });
     // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
     if (scenario === "read-only") steps.push([6, { name: "board-open", input: { node: "setup" } }]);
@@ -84,7 +84,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
         return scenario === "read-only" ? SOURCE : { name: "find-capabilities", input: { query: "Pages 新建文档" } };
       }
       if (stage === 3) return scenario === "recover"
-        ? call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, body: { type: "doc", content: [{ type: "not_a_pages_node" }] } }, 1) : page();
+        ? call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, body: { type: "doc", content: [{ type: "not_a_pages_node" }] } }) : page();
       if (stage === 4) return scenario === "recover" ? "来源已经读到，Pages 拒绝了正文格式；没有保存文档。" : "已把库存保存到 Pages。";
       if (stage === 5) {
         assert.ok(JSON.stringify(body.messages).includes(SOURCE), "the original resource result survives Host restart in this work");
@@ -174,7 +174,7 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   const { capabilities: available } = await home.web.get<{ capabilities: { capability_id: string; expected: string }[] }>(capabilities);
   const expected = available.find(row => row.capability_id === "connectors.authorization.read")?.expected;
   assert.ok(expected);
-  await home.web.post(capabilities, { capability_id: "connectors.authorization.read", version: 1, provider_id: "system.connectors", enabled: false, expected });
+  await home.web.post(capabilities, { capability_id: "connectors.authorization.read", provider_id: "system.connectors", enabled: false, expected });
   const nextText = "撤回读取权限后再看本轮情况";
   await home.web.post(prefix + "/api/assistant/send", { work_id: sent.work.work_id, text: nextText, request_id: crypto.randomUUID() });
   await settled(3);

@@ -72,7 +72,7 @@ const fixtureActions = (lookup: boolean, prefix = 'installedfixture'): Record<st
 });
 
 /** The fixture's action `operation` (`save`, `read`, `schedule`, `lookup`) as the Host offers it under the installation's provider. */
-const fixtureAction = (release: { pluginId: string }, operation: string) => ({ capability_id: 'installedfixture.' + operation, version: 1, provider_id: release.pluginId });
+const fixtureAction = (release: { pluginId: string }, operation: string) => ({ capability_id: 'installedfixture.' + operation, provider_id: release.pluginId });
 
 /** A partition library with the overview table, and the action that adds a task row to it through the plugin's own database service. */
 const OVERVIEW_PERMISSIONS = ['installedfixture:overview-read', 'installedfixture:overview-write'];
@@ -99,7 +99,7 @@ function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, 
       ...(overview ? { databases: overview.databases, overview_projection: overview.overview_projection } : {}),
       ...(options.ownerFiles ? { owner_files: { entries: [{ name: 'notes', kind: 'directory' }], read_permission: OWNER_FILES[0], write_permission: OWNER_FILES[1] } } : {}),
       capabilities: { provides: [] },
-      actions: Object.entries(actions).map(([capability_id, action]) => ({ capability_id, version: 1, operation: action.operation, action: {
+      actions: Object.entries(actions).map(([capability_id, action]) => ({ capability_id, operation: action.operation, action: {
         title: capability_id, description: 'Fixture', scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp', 'plugin'], permissions: [], subject_kinds: [],
         kind: action.operation === 'query' ? 'query' : 'operation', effect: action.operation === 'query' ? 'read' : 'local_write',
         input_schema: action.input, output_schema: { type: 'string' } } })) } as PluginManifest;
@@ -157,7 +157,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
   let dispose = () => {}, calls = 0;
   const register = () => {
     dispose();
-    const definition: ActionDefinition = { capability_id: 'fixture.lookup', version: 1, operation: 'query', action: { title: 'Lookup', description: 'Fixture', kind: 'query', effect: "read", scope: 'project',
+    const definition: ActionDefinition = { capability_id: 'fixture.lookup', operation: 'query', action: { title: 'Lookup', description: 'Fixture', kind: 'query', effect: "read", scope: 'project',
       audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'null' }, output_schema: { type: 'string' } } };
     dispose = host.actionRegistry(fixture.ref).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [definition],
       handlers: [{ ...definition, handle: () => { calls++; return 'looked up'; } }] });
@@ -964,8 +964,8 @@ async function packageInstallFixture() {
     user_action: { source: 'management' as const, conversation_ref: 't2-first:install', message_ref: 't2-first:confirm' } };
   const confirm = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);
-    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle }) as { preview_id: string };
-    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
+    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
+    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
   };
   const control = async () => (await openedByHost(host, reference)).withProject(reference, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: DEMO_PROJECT_ID } }));

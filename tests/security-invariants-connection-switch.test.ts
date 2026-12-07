@@ -16,7 +16,7 @@ import { LocalHostHttpClient, isLocalHostHttpError } from "@molis-ai/molis-work-
 import { openTestHome } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
-const switchAction = defineConnectorUsagesSwitchAction("example.connection.switch", 1, "换用账号", ["connectors:management:write"], "home");
+const switchAction = defineConnectorUsagesSwitchAction("example.connection.switch", "换用账号", ["connectors:management:write"], "home");
 
 test("S-108 RAC-2940 only the person reaches a consumer's switch: Agent, MCP, workflow and plugin callers are refused", () => {
   const others: ActionAudience[] = ["agent", "mcp", "workflow", "plugin"];
@@ -97,7 +97,7 @@ test("S-108 RAC-2943 a model provider takes the new key only for the address tha
 
 test("S-108 RAC-2941 the page hears a consumer's refusal as its usage and code only: free text or a credential the consumer adds is not passed on", { timeout: 60_000 }, async t => {
   const { home, a, b } = await modelHome(t);
-  const consumer = { capability_id: "example.connection.switch", version: 1, provider: { provider_id: "system.example", title: "示例", kind: "system" },
+  const consumer = { capability_id: "example.connection.switch", provider: { provider_id: "system.example", title: "示例", kind: "system" },
     availability: { available: true }, action: switchAction.action };
   const stub = {
     discover: async () => [consumer],
@@ -174,7 +174,7 @@ test("S-108 RAC-2946 a consumer switch called directly does every check itself: 
     store.declarers.pin(pinned!.connection_id, { plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "install-other", plugin_title: "Other" });
   });
   const direct = (consumer: typeof modelProviderSwitch, from: string, to: string, caller: ActionCallContext = user) =>
-    client.invoke(caller, { capability_id: consumer.capability_id, version: consumer.version, provider_id: "system.connectors" }, { from_connection_id: from, to_connection_id: to }) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
+    client.invoke(caller, { capability_id: consumer.capability_id, provider_id: "system.connectors" }, { from_connection_id: from, to_connection_id: to }) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
   for (const consumer of [modelProviderSwitch, connectorPluginSlotSwitch]) {
     for (const audience of ["agent", "mcp"] as const) await assert.rejects(direct(consumer, a.connection_id, b.connection_id, { ...user, audience }), code("actions.forbidden"), `${consumer.capability_id} for ${audience}`);
     await assert.rejects(direct(consumer, a.connection_id, image.connection_id), code("connector.switch.service_mismatch"));
@@ -189,12 +189,12 @@ test("S-108 RAC-2946 a consumer switch called directly does every check itself: 
 
 test("S-108 RAC-2947 a switch a plugin declares is never called: it goes into failed until the platform can tell a nested call (BL-1045)", { timeout: 30_000 }, async t => {
   const { home, a, b } = await slotHome(t);
-  const pluginConsumer = { capability_id: "example.connection.switch", version: 1, provider: { provider_id: "0fabadf2-c747-4678-a152-e7d7d729cb1e", title: "Example" },
+  const pluginConsumer = { capability_id: "example.connection.switch", provider: { provider_id: "0fabadf2-c747-4678-a152-e7d7d729cb1e", title: "Example" },
     action: { input_type: CONNECTOR_USAGES_SWITCH_INPUT_TYPE, output_type: CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE }, availability: { available: true } };
   const client = { discover: async () => [pluginConsumer], invoke: async () => assert.fail("a plugin's switch is not called") };
   const aggregate = connectorAccountActionProvider(home, () => {}, undefined, undefined, () => client as never).handlers.find(entry => entry.capability_id === connectorUsagesSwitchAction.capability_id)!;
   const report = await aggregate.handle({ ...user, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id });
-  assert.deepEqual(report, { results: [], failed: [{ capability_id: "example.connection.switch", version: 1, provider_id: "0fabadf2-c747-4678-a152-e7d7d729cb1e", code: "connector.switch.consumer_unsupported" }] });
+  assert.deepEqual(report, { results: [], failed: [{ capability_id: "example.connection.switch", provider_id: "0fabadf2-c747-4678-a152-e7d7d729cb1e", code: "connector.switch.consumer_unsupported" }] });
 });
 
 // ASC-59: the settings page reaches where a connection is used, and the switch, only through the routes that call the same two actions as

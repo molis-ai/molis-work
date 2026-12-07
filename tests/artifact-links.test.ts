@@ -125,7 +125,7 @@ function linkedVersion(t: { after(fn: () => void): void }, sources: readonly Art
 }
 const notesSource: ArtifactProducerSource = { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", name: "Notes", surface: "notes",
   artifacts: { produces: [], consumes: [], links: [{ kind: "note.cites", role: "output" }] },
-  actions: [defineArtifactLinkSubjectsAction("notes.artifacts.link_subjects", 1, "笔记", ["notes:read"])] } as ArtifactProducerSource;
+  actions: [defineArtifactLinkSubjectsAction("notes.artifacts.link_subjects", "笔记", ["notes:read"])] } as ArtifactProducerSource;
 const declarers = () => [...artifactProducerSources().filter(source => source.plugin_id === GOALS), notesSource];
 
 test("RAC-2081: a second Plugin's linking object is listed under that Plugin with the name it gives, never as a Goal or by Goals' naming", async t => {
@@ -179,19 +179,19 @@ test("RAC-2087: a Plugin with more linking objects than one call takes is asked 
 });
 
 test("RAC-2086: the link-subjects contract is recognised by its types, and the Host finds Goals' as the one declarer that has it", () => {
-  const definition = defineArtifactLinkSubjectsAction("notes.artifacts.link_subjects", 1, "笔记", ["notes:read"]);
+  const definition = defineArtifactLinkSubjectsAction("notes.artifacts.link_subjects", "笔记", ["notes:read"]);
   assert.equal(isArtifactLinkSubjectsAction(definition.action), true);
   assert.equal(isArtifactReferrersAction(definition.action), false);
   assert.deepEqual(definition.action.permissions, ["notes:read"]);
   assert.deepEqual(definition.action.input_schema.required, ["ids"]);
   assert.deepEqual(definition.action.audiences, ["user", "agent", "workflow", "mcp"], "it reaches every audience artifacts.links does, since it is asked as that caller");
   const found = artifactLinkSubjectActions(artifactProducerSources());
-  assert.deepEqual([...found].map(([pluginId, action]) => [pluginId, action.capability_id, action.version]), [[GOALS, "goals.artifacts.link_subjects", 1]]);
+  assert.deepEqual([...found].map(([pluginId, action]) => [pluginId, action.capability_id]), [[GOALS, "goals.artifacts.link_subjects"]]);
   assert.deepEqual([...artifactLinkSubjectActions([notesSource])].map(([pluginId]) => pluginId), ["0420c694-8c8b-4234-8a69-735df17e0c58"]);
 });
 
 // RAC-2089: the Host's half of the naming. A port is given a client that records what it is asked, or fails the way a caller is refused.
-const declarer = () => new Map([["0420c694-8c8b-4234-8a69-735df17e0c58", { capability_id: "notes.artifacts.link_subjects", version: 1 }]]);
+const declarer = () => new Map([["0420c694-8c8b-4234-8a69-735df17e0c58", { capability_id: "notes.artifacts.link_subjects" }]]);
 const caller = { ...person, audience: "mcp" as const } as never;
 
 test("RAC-2089 the Host asks the declaring plugin pinned as provider, about the asked ids only, and keeps only those", async () => {
@@ -201,7 +201,7 @@ test("RAC-2089 the Host asks the declaring plugin pinned as provider, about the 
     return { objects: [{ id: "N1", title: "Field notes", open: { surface: "notes", id: "N1" } }, { id: "N9", title: "Not asked", open: { surface: "notes", id: "N9" } }] };
   } } as never, declarer);
   const named = await port("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], caller);
-  assert.deepEqual(calls, [[{ capability_id: "notes.artifacts.link_subjects", version: 1, provider_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }, { ids: ["N1"] }]],
+  assert.deepEqual(calls, [[{ capability_id: "notes.artifacts.link_subjects", provider_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }, { ids: ["N1"] }]],
     "pinned to the declaring plugin, so another installation that registered the same capability id is never asked");
   assert.deepEqual([...named], [["N1", { title: "Field notes", open: { surface: "notes", id: "N1" } }]]);
   assert.deepEqual([...await port("example.other", ["X1"], caller)], [], "a plugin without the action is not asked");
@@ -240,7 +240,7 @@ test("RAC-2493 a refusal is told by its kind, not by its code: the same code wit
 // RAC-2705 (T-113 二审增量 ①): the audience that reads 「被谁引用」 is passed on, so a workflow caller is answered as the workflow
 // caller. There is no independent test entry for a workflow caller after #1552, so this goes through the same port and action as the
 // MCP case, in process, without inventing a Host entry.
-const notesDeclarer = () => new Map([["0420c694-8c8b-4234-8a69-735df17e0c58", { capability_id: "notes.artifacts.link_subjects", version: 1 }]]);
+const notesDeclarer = () => new Map([["0420c694-8c8b-4234-8a69-735df17e0c58", { capability_id: "notes.artifacts.link_subjects" }]]);
 const workflowCaller: ActionCallContext = { ...person, audience: "workflow" };
 const notesRow = { id: "N1", title: "Note N1", role: "output", proposal: false, open: { surface: "notes", id: "N1" } };
 const notesIdRow = { id: "N1", title: "N1", role: "output", proposal: false, open: { surface: "notes", id: "N1" } };

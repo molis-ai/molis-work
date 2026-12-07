@@ -139,6 +139,6 @@ test("PG094-09: a Goal document read keeps its one refusal copy, and an unreacha
 test("PCL-10: the framed client asks the platform to record the two protected Goals decisions by their contract descriptors", () => {
   // The framed client bundle does not carry the contract, so src/browser/decision-actions.ts keeps a copy; it must stay the contract's.
   for (const action of [goalEntryActions.decide, goalEntryActions.treeDecide]) {
-    assert.ok(FRAMED_CLIENT.includes(`capability_id:${JSON.stringify(action.capability_id)},version:${action.version}`), action.capability_id + " is sent as the contract names it");
+    assert.ok(FRAMED_CLIENT.includes(`capability_id:${JSON.stringify(action.capability_id)}`), action.capability_id + " is sent as the contract names it");
   }
 });

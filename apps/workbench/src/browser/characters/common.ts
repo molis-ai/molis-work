@@ -25,7 +25,7 @@ export function partsOf(root: HTMLElement): { find: FindPart; q: Part } {
 }
 
 /** An exact action reference, as a Character keeps it. */
-export interface ActionRef { capability_id: string; version: number; provider_id: string }
+export interface ActionRef { capability_id: string; provider_id: string }
 export interface SnapshotFile { path: string; bytes?: number | null }
 export interface SnapshotRule { path: string; scope: string; content: string; condition?: string | null }
 export interface SnapshotSkill {

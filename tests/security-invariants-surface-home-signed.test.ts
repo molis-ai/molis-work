@@ -54,7 +54,7 @@ async function fixture(t: TestContext, distinctForms = false, objectCard = false
     const reader = { ...caller, permissions: ["storage:private"] };
     const view = (await client.discover(reader)).find(entry => entry.provider.plugin_id === owner && entry.capability_id === id);
     assert.ok(view?.availability.available, id + " is offered in the project");
-    return client.invoke(reader, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+    return client.invoke(reader, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
   };
   const notes = () => call(PACKAGE_ACTIONS.list, {});
   const keep = (text: string) => call(PACKAGE_ACTIONS.add, { text });

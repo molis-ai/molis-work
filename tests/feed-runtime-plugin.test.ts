@@ -111,7 +111,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
   async start() {
-    const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, version: definition.version,
+    const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionExecutionContext, input: unknown) => handle(input as Record<string, unknown>) });
     return { kind: "app", actions: [
       bind(contract, input => {
@@ -595,8 +595,8 @@ function fakes() {
     try { return body(); } finally { bound = false; }
   } };
   const write = (what: string) => { if (!bound) throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); log.push("write:" + what); };
-  const command: ActionDefinition = { capability_id: "t.command", version: 1, operation: "command", action: standIn<ActionDefinition["action"]>({}) };
-  const query: ActionDefinition = { capability_id: "t.query", version: 1, operation: "query", action: standIn<ActionDefinition["action"]>({}) };
+  const command: ActionDefinition = { capability_id: "t.command", operation: "command", action: standIn<ActionDefinition["action"]>({}) };
+  const query: ActionDefinition = { capability_id: "t.query", operation: "query", action: standIn<ActionDefinition["action"]>({}) };
   const context = standIn<ActionExecutionContext>({ actor_id: "person", audit_actor_id: "audited", beforeEffect: async () => { log.push("before"); } });
   return { log, database, ports, write, command, query, context, bound: () => bound };
 }
@@ -605,8 +605,8 @@ test("RAC-509 writing() commits a handler's synchronous part after beforeEffect,
   const { log, database, ports, write, command, query, context, bound } = fakes();
   const writer = createFeedWriter(database, ports);
   const [wrapped, read] = writer.writing([command, query], [
-    { capability_id: "t.command", version: 1, handle: () => { write("one"); return "done"; } },
-    { capability_id: "t.query", version: 1, handle: () => bound() },
+    { capability_id: "t.command", handle: () => { write("one"); return "done"; } },
+    { capability_id: "t.query", handle: () => bound() },
   ]) as [ActionHandlerBinding, ActionHandlerBinding];
   assert.equal(await wrapped.handle(context, {}), "done");
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:one", "commit"]);
@@ -615,7 +615,7 @@ test("RAC-509 writing() commits a handler's synchronous part after beforeEffect,
 
 test("RAC-509 writing() does not let a handler write after it awaited; what it did before is already committed, what it tries after fails", async () => {
   const { log, database, ports, write, command, context } = fakes();
-  const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", version: 1, handle: () => {
+  const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: () => {
     write("first"); return Promise.resolve().then(() => { write("second"); return "unreachable"; });
   } }]);
   await assert.rejects(wrapped!.handle(context, {}), { code: "actions.execution_failed" });
@@ -624,7 +624,7 @@ test("RAC-509 writing() does not let a handler write after it awaited; what it d
 
 test("RAC-509 writing() rolls back what a handler wrote when it fails in its synchronous part, and surfaces nothing unobserved", async () => {
   const { log, database, ports, write, command, context } = fakes();
-  const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", version: 1, handle: () => { write("first"); throw new ActionError("feed.invalid_transition", "refused"); } }]);
+  const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: () => { write("first"); throw new ActionError("feed.invalid_transition", "refused"); } }]);
   await assert.rejects(wrapped!.handle(context, {}), { code: "feed.invalid_transition" });
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:first", "rollback"]);
 });
@@ -632,7 +632,7 @@ test("RAC-509 writing() rolls back what a handler wrote when it fails in its syn
 test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back synchronous failures in feed.items.inbox and feed.items.admit", async () => {
   const { log, database, ports, write, command, context } = fakes();
   assert.throws(
-    () => createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", version: 1, handle: async () => "bad" }]),
+    () => createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: async () => "bad" }]),
     { code: "actions.execution_failed" },
   );
   const fakeFeed = standIn<FeedApplication>({
@@ -1113,8 +1113,7 @@ test("RAC-2664 feed.sources.update@1 changes a source's own fields only: an acco
   const f = await connecting(t), account = f.connect();
   f.bind(account.connection_id);
   const who = caller(CONFIGURE), update = (input: unknown) => f.client.invoke(who.context, feedSourceActions.update, input);
-  assert.equal(feedSourceActions.update.version, 1);
-  await assert.rejects(f.client.invoke(who.context, { ...feedSourceActions.update, version: 2 }, { source_id: f.sourceId, name: "Renamed" }), ActionError);
+  assert.equal(feedSourceActions.update.capability_id, "feed.sources.update");
   // An account named in the input is dropped before the handler (W1-b): the rename changes the source's own fields and binds nothing.
   await update({ source_id: f.sourceId, name: "Renamed", description: "Work notifications", connection_id: account.connection_id });
   const row = f.row();
@@ -1218,7 +1217,7 @@ test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the pla
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
   // 4e-2e: the platform finds the receiver by its action's declaration (an intake of notifications, batch 44), and the action is for the platform's own delivery only. W1-f: the reference names Feed as its provider, so a same-named action of another plugin never receives the delivery.
   assert.deepEqual(feedManifest.actions!.filter(action => intakeMaterial(action.action.intake, "notification")).map(action => action.capability_id), ["feed.notifications.receive"]);
-  assert.deepEqual([RECEIVER.reference, feedManifest.actions!.find(action => action.capability_id === RECEIVER.reference.capability_id)!.action.audiences], [{ capability_id: "feed.notifications.receive", version: 1, provider_id: feedManifest.plugin_uuid }, ["workflow"]]);
+  assert.deepEqual([RECEIVER.reference, feedManifest.actions!.find(action => action.capability_id === RECEIVER.reference.capability_id)!.action.audiences], [{ capability_id: "feed.notifications.receive", provider_id: feedManifest.plugin_uuid }, ["workflow"]]);
   assert.ok(RECEIVER.permissions.includes("attention:write"), "the delivery is given what admitting the item to the Inbox needs");
 });
 
@@ -1345,7 +1344,7 @@ test("RAC-1030 a Runtime Feed gives an item's retained text through the platform
 /** The scene is available to a caller who holds what it declares: its callbacks write Inbox entries and the judgment ledger, and the model answers. */
 const JUDGING = [...WRITE, "model:invoke", "attention:write", "judgments:write", "artifact:write"];
 const JUDGING_SYNC = [...SYNC, "model:invoke", "judgments:write"];
-const JUDGE = { capability_id: "feed.test.capture-judge", version: 1 };
+const JUDGE = { capability_id: "feed.test.capture-judge" };
 const JUDGE_PROVIDER = "feed-test-judgments";
 
 /** Stand-ins for what Feed does not own: a judgment the capture scene can be bound to, and the Inbox's and Home's actions that judge what Feed opens. */
@@ -1355,7 +1354,7 @@ const feedKey = (entryId: string) => attentionEntryKey({ owner_plugin_uuid: FEED
 async function judging(t: TestContext, options: { goals?: readonly string[] } = {}) {
   const f = await syncing(t, options);
   const seen = { judged: [] as string[], inbox: [] as string[][], home: [] as Array<Array<{ kind: string; id: string }>>, onJudge: async (_content: string) => {}, onInbox: async () => {} };
-  const define = (id: string, kind: "judgment" | "operation", input: object, output: object, extra: object = {}): ActionDefinition => ({ capability_id: id, version: 1, operation: "command",
+  const define = (id: string, kind: "judgment" | "operation", input: object, output: object, extra: object = {}): ActionDefinition => ({ capability_id: id, operation: "command",
     action: { title: id, description: id, kind, effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: kind === "judgment" ? ["feed_item"] : [],
       input_schema: input, output_schema: output, ...extra } as ActionDefinition["action"] });
   const judge = define(JUDGE.capability_id, "judgment", feedCaptureScene.input_schema, feedCaptureScene.result_schema, { output_type: feedCaptureScene.result_type });

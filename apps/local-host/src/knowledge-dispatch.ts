@@ -61,7 +61,7 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
   return {
     capture(subject, source, reader, state, sourceAction) {
       assertLive();
-      const exact = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+      const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
       return { subject: { ...subject }, reader: exact(reader), source: exact(sourceAction),
         accept(retained) {
           assertLive();

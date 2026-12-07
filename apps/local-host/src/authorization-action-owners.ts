@@ -82,16 +82,16 @@ type Policy = NonNullable<Awaited<ReturnType<typeof assistantActionPolicyView>>>
 export function assistantPolicyEntry(key: string, policy: Pick<Policy, "enabled" | "confirm_always" | "expected">, view?: Policy, meta?: { title: string; provider: string }): AuthorizationDetail {
   const enabled = policy.enabled, confirm = policy.confirm_always;
   return { owner: "assistant-policy", id: key, expected: policy.expected, project_id: null, title: view?.title ?? meta?.title ?? String(parsedArray(key)[0] ?? ""),
-    actor: t.text("workbench.settings-renderer.assistant"), scope: [view?.provider ?? meta?.provider ?? String(parsedArray(key)[2] ?? "")], mode: "confirm", lifetime: "ongoing", expires_at: null,
+    actor: t.text("workbench.settings-renderer.assistant"), scope: [view?.provider ?? meta?.provider ?? String(parsedArray(key)[1] ?? "")], mode: "confirm", lifetime: "ongoing", expires_at: null,
     status: enabled ? "restricted" : "revoked", source, recent_use_at: null, changes: enabled ? ["disable", ...view?.reversible && !confirm ? ["confirm" as const] : []] : [],
-    ...(view ? { action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider_id } } : {}) };
+    ...(view ? { action: { capability_id: view.capability_id, provider_id: view.provider_id } } : {}) };
 }
 
 export async function readAssistantPolicy(host: MolisWorkLocalHost, owner: AssistantStore, reference: LocalHostProjectReference | undefined, id: string,
   caller: ActionExecutionContext, change?: Extract<AuthorizationChange, { owner: "assistant-policy" }>): Promise<AuthorizationDetail> {
-  const [capability_id, version, provider_id] = parsedArray(id);
-  if (typeof capability_id !== "string" || typeof version !== "number" || typeof provider_id !== "string") throw missing();
-  const action: ExactActionReference = { capability_id, version, provider_id };
+  const [capability_id, provider_id] = parsedArray(id);
+  if (typeof capability_id !== "string" || typeof provider_id !== "string") throw missing();
+  const action: ExactActionReference = { capability_id, provider_id };
   const row = await assistantActionPolicyView(host, owner, reference, action);
   if (!row) {
     const policy = owner.policies.read(actor).forAction(id);

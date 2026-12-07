@@ -13,7 +13,7 @@ import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
 import { SURFACE_ACTION_DEFINITIONS } from "./surface-actions.js";
 import { SYSTEM_MATERIALS_DEFINITIONS } from "./system-materials-actions.js";
 
-type Identity = Pick<ActionDefinition, "capability_id" | "version">;
+type Identity = Pick<ActionDefinition, "capability_id">;
 
 /**
  * Every action the platform's own providers register after the Host is constructed, each read from the constant its provider registers

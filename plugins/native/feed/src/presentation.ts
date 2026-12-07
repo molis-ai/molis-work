@@ -5,8 +5,8 @@ import { bindPresentationValuesHandler, definePresentationOverviewAction, define
 import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedPresentationRecords } from "./store/presentation.js";
 
-const values = definePresentationValuesAction("feed.presentation.values", 1, ["feed_item", "source"], "Feed 显示字段", ["feed:read"]);
-const overview = definePresentationOverviewAction("feed.presentation.overview", 1, "Feed 首页概况", ["feed:read"]);
+const values = definePresentationValuesAction("feed.presentation.values", ["feed_item", "source"], "Feed 显示字段", ["feed:read"]);
+const overview = definePresentationOverviewAction("feed.presentation.overview", "Feed 首页概况", ["feed:read"]);
 export const feedPresentationActions = [values, overview];
 
 const fields = [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" },
@@ -19,7 +19,7 @@ export const feedPresentation = {
     { kind: "source", fields, forms, status: { field: "status", map: { active: { ring: "connected" }, paused: { ring: "paused" },
       error: { ring: "failed", attention: "failed" }, disconnected: { ring: "disconnected" } } } },
   ],
-  overview: { capability_id: overview.capability_id, version: overview.version, note: { key: "feed.presentation.note" } },
+  overview: { capability_id: overview.capability_id, note: { key: "feed.presentation.note" } },
 } as const satisfies PresentationDeclaration;
 
 const heldIn = (source: SourceRecord): PresentationHeldIn => source.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project";

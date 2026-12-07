@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-根 apps/desktop/launchers/mcp/server.ts 处理进程入口；Host 管理项目连接和调用身份。本包提供 MCP 协议（handleMcpMessage）、平台工具目录（连接工具与受信管理入口的工具）、连接工具与管理工具的分发，以及把动作目录里每个动作变成 MCP 工具的适配（`createActionMcpPorts`；名称 `molis_work_v1_action_<动作>__v<版本>` 由 `molisWorkActionToolName` 给出，产品代码里前缀只在这里出现）。Goals 与各插件的能力都经动作工具对外。
+根 apps/desktop/launchers/mcp/server.ts 处理进程入口；Host 管理项目连接和调用身份。本包提供 MCP 协议（handleMcpMessage）、平台工具目录（连接工具与受信管理入口的工具）、连接工具与管理工具的分发，以及把动作目录里每个动作变成 MCP 工具的适配（`createActionMcpPorts`；名称 `molis_work_v1_action_<动作>` 由 `molisWorkActionToolName` 给出，产品代码里前缀只在这里出现）。Goals 与各插件的能力都经动作工具对外。
 
 ## 从哪里读代码
 
@@ -77,6 +77,6 @@ node scripts/run-tests.mjs tests/host-entry-consistency.test.ts
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
 
-连接工具的附带内容与公开动作共享精确授权：`context_resolve/bind/create_and_bind` 接受 Catalog 连接后，以同一客户端调用平台 `projects.guidance.read@1` 以及项目内各已启用插件声明的接续摘要动作（`defineResumeSummaryAction`，按插件分节汇总，不再写死 Goals）。生产 launcher 使用常驻服务通道，不能回退到本地 typed Host 读取。说明或恢复摘要不可读时仍返回真实连接，对应内容为 null 并附 `project_guidance_error`/`resume_error`；不伪报空项目、不自动重新绑定。客户端或项目在等待期间改变则拒绝旧摘要。
+连接工具的附带内容与公开动作共享精确授权：`context_resolve/bind/create_and_bind` 接受 Catalog 连接后，以同一客户端调用平台 `projects.guidance.read` 以及项目内各已启用插件声明的接续摘要动作（`defineResumeSummaryAction`，按插件分节汇总，不再写死 Goals）。生产 launcher 使用常驻服务通道，不能回退到本地 typed Host 读取。说明或恢复摘要不可读时仍返回真实连接，对应内容为 null 并附 `project_guidance_error`/`resume_error`；不伪报空项目、不自动重新绑定。客户端或项目在等待期间改变则拒绝旧摘要。
 
 错误由 `formatMcpToolError` 统一为 JSON `{ error, code, details?, call_id? }`，标准动作、上下文及管理工具共用 SDK 错误体。details 保留 owner 数据但不能覆盖 code 或伪造编号；只有 Host 确实记下的操作才给 call_id。旧的「错误文本加末行 JSON」和 message 字段已退役，调用方改读现行字段。

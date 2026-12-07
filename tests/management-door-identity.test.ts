@@ -15,7 +15,7 @@ import type { TrustedReviewCommand } from "@molis-ai/molis-work-contracts/servic
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { hostOwnClient } from "./fixtures/principals.js";
 /** The retired development entry as an old caller still holding the literal would pass it: no action behind it. */
-const retiredDevelopment = { capability_id: "io.molis.work.local-host.plugin.development", version: 1, operation: "command" } as ActionDefinition<unknown, unknown>;
+const retiredDevelopment = { capability_id: "io.molis.work.local-host.plugin.development", operation: "command" } as ActionDefinition<unknown, unknown>;
 import { managementGoals } from "./goal-management-caller.js";
 import { callerPlugin, startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";

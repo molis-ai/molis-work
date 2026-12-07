@@ -459,7 +459,7 @@ const SEARCH_STUB = `(() => {
   };
 })()`;
 const searchHit = (id: string, title: string, plugin: string) => ({ hit_id: id, subject: { kind: NOTE_KIND, id }, project_id: null, plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b", plugin_title: plugin,
-  source: { capability_id: "composernotes.search", version: 1, provider_id: "composernotes" }, title, snippet: title, highlights: [], revision: "r7", updated_at: null, open: null,
+  source: { capability_id: "composernotes.search", provider_id: "composernotes" }, title, snippet: title, highlights: [], revision: "r7", updated_at: null, open: null,
   locator: { field: "title", offset: 0, length: title.length, text: title } });
 
 test("UIV-14 §3.3: `@` in the text is the system search inside the component; a hit goes to the strip with its plugin and the `@words` come out", { timeout: 120_000 }, async (t) => {
@@ -505,7 +505,7 @@ test("UIV-14 §3.3: `@` in the text is the system search inside the component; a
   await page.click("[data-composer-send]");
   await page.wait("document.querySelector('.mw-composer__input').value === ''");
   assert.deepEqual(mount.sent.at(-1)!.materials, [{ kind: "material", ref: { subject: { kind: NOTE_KIND, id: "n2" }, pin: { mode: "current", read_revision: "r7" } }, title: "访谈提纲",
-    source: { capability_id: "composernotes.search", version: 1, provider_id: "composernotes" },
+    source: { capability_id: "composernotes.search", provider_id: "composernotes" },
     search: { hit_id: "n2", snippet: "访谈提纲", plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b", plugin_title: "测试笔记" } }], "the hit goes as a pinned reference, read again by its owner at send");
 });
 

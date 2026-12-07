@@ -103,12 +103,12 @@ test('adoption resumes after the summary action fails without replacing imported
     // person importing their own materials, kept apart from work they do there later.
     const records = hosts.get(dir)!.observation!; records.layer.flush();
     const calls = observed(records.layer, db => readRecords(db, { fact: 'action.call', project_id: resumed.project_id }))!.value;
-    const imports = calls.filter(record => String(record.detail.action).startsWith('pages.onboarding.documents@'));
+    const imports = calls.filter(record => String(record.detail.action) === 'pages.onboarding.documents');
     assert.ok(imports.length >= 2, calls.map(record => record.detail.action).join(' '));
     // The shell proves who may hear each change it delivers by reading the changed document (`pages.subject.read`); that proof is the
     // platform checking itself, recorded as `system_check`, and is no more the person's real work than the import is.
     const checks = calls.filter(record => record.source_class === 'system_check');
-    assert.deepEqual([...new Set(checks.map(record => `${record.detail.action} ${record.detail.operation}`))], checks.length ? ['pages.subject.read@1 query'] : []);
+    assert.deepEqual([...new Set(checks.map(record => `${record.detail.action} ${record.detail.operation}`))], checks.length ? ['pages.subject.read query'] : []);
     assert.deepEqual([...new Set(calls.filter(record => record.source_class !== 'system_check').map(record => record.source_class))], ['imported']);
     assert.equal(store.list().length, 2);
     assert.equal(store.get(source.id).title, 'User edited source');

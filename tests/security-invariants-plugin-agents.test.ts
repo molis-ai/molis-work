@@ -16,7 +16,7 @@ import { asideReply } from "./fixtures/ending-review.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";
-const run: ActionDefinition = { capability_id: "awaited-agent.run", version: 1, operation: "command", action: {
+const run: ActionDefinition = { capability_id: "awaited-agent.run", operation: "command", action: {
   title: "Run", description: "Run a declared role", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [grant, "storage:private"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" },
 } };

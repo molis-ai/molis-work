@@ -35,18 +35,18 @@ export function notesPlugin() {
     /** Hold the reply after the source has written so another action can change the arrangement. */
     afterCreate: undefined as (() => Promise<void>) | undefined,
   };
-  const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", [READ]);
-  const memoReader = defineSubjectContextAction("notes.memo.read", 1, "memo", "便签", [READ]);
-  const values = definePresentationValuesAction("notes.presentation.values", 1, ["note"], "笔记显示字段", [READ]);
-  const create = defineItemCreateAction("notes.items.create", 1, { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: [WRITE] });
-  const related = defineItemRelatedAction("notes.items.related", 1, { kind: "note", title: "笔记的相关", description: "读取和笔记相关的对象。", permissions: [READ] });
-  const next = defineItemNextAction("notes.items.next", 1, { kind: "note", title: "笔记的下一步", description: "读取笔记的下一步。", permissions: [READ] });
+  const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", [READ]);
+  const memoReader = defineSubjectContextAction("notes.memo.read", "memo", "便签", [READ]);
+  const values = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记显示字段", [READ]);
+  const create = defineItemCreateAction("notes.items.create", { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: [WRITE] });
+  const related = defineItemRelatedAction("notes.items.related", { kind: "note", title: "笔记的相关", description: "读取和笔记相关的对象。", permissions: [READ] });
+  const next = defineItemNextAction("notes.items.next", { kind: "note", title: "笔记的下一步", description: "读取笔记的下一步。", permissions: [READ] });
   const presentation = { objects: [{
     kind: "note",
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "due_at", role: "due_at" }, { key: "happened_at", role: "happened_at" }],
     status: { field: "status", map: { open: { ring: "running" }, review: { ring: "answer", attention: "needs_acceptance" }, done: { ring: "done" } } },
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status"] } },
-    item: { create: "notes.items.create@1", related: "notes.items.related@1", next: "notes.items.next@1" },
+    item: { create: "notes.items.create", related: "notes.items.related", next: "notes.items.next" },
   }] } as const satisfies PresentationDeclaration;
   const definition: PluginDefinition = { manifest: { plugin_uuid: NOTES_PLUGIN_ID, name: "notes", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

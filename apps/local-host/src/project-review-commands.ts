@@ -20,7 +20,7 @@ const stale = () => new ActionError("actions.conflict", "待审对象、范围�
 const fullId = (owner: TrustedReviewReference["owner"], action: ExactActionReference, requestId: string, roundId?: string) =>
   JSON.stringify([
     ...("install_id" in owner ? [owner.install_id, owner.installation_generation] : ["system", owner.provider_id]),
-    action.capability_id, action.version, action.provider_id, requestId, ...(roundId ? [roundId] : []),
+    action.capability_id, action.provider_id, requestId, ...(roundId ? [roundId] : []),
   ]);
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 const MAX_DRAFTS = 100;
@@ -180,14 +180,14 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
   entry.assertCurrent();
   const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
-  const row = rows.find(view => view.capability_id === lookup.action.capability_id && view.version === lookup.action.version
+  const row = rows.find(view => view.capability_id === lookup.action.capability_id
     && view.provider.provider_id === lookup.action.provider_id && view.action.scope === "project"
     && (view.provider.kind === "system" || view.provider.project_id === project.project_id && view.provider.kind === "plugin")
     && view.action.requires_trusted_decision === true);
   if (!row?.action.trusted_decision_request) throw missing();
   const reader = { ...row.action.trusted_decision_request, provider_id: row.provider.provider_id };
   if (row.provider.kind === "system") {
-    const related = rows.find(view => view.capability_id === reader.capability_id && view.version === reader.version
+    const related = rows.find(view => view.capability_id === reader.capability_id
       && view.provider.provider_id === reader.provider_id && view.provider.kind === "system");
     if (!related) throw missing();
     const owner = { kind: "trusted-decision", scope: "project", project_id: project.project_id, provider_id: row.provider.provider_id } as const;
@@ -201,7 +201,7 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
       targetOwner, assertCurrent };
   }
   if (!row.provider.plugin_id || !row.provider.plugin_install_id) throw missing();
-  const related = rows.find(view => view.capability_id === reader.capability_id && view.version === reader.version
+  const related = rows.find(view => view.capability_id === reader.capability_id
     && view.provider.provider_id === reader.provider_id && view.provider.plugin_install_id === row.provider.plugin_install_id);
   if (!related) throw missing();
   const installations = await host.projectActionInstallations(project), install = installations?.get(row.provider.plugin_install_id);
@@ -307,9 +307,9 @@ function reviewLookup(reference: TrustedReviewReference): TrustedReviewLookup {
   const ownerMatches = Array.isArray(parts) && ("install_id" in reference.owner
     ? parts[0] === reference.owner.install_id && parts[1] === reference.owner.installation_generation
     : parts[0] === "system" && parts[1] === reference.owner.provider_id);
-  if (!Array.isArray(parts) || (parts.length !== 6 && parts.length !== 7) || !ownerMatches) throw missing();
-  const [, , capability_id, version, provider_id, request_id] = parts;
-  const lookup = { action: { capability_id, version, provider_id }, request_id };
+  if (!Array.isArray(parts) || (parts.length !== 5 && parts.length !== 6) || !ownerMatches) throw missing();
+  const [, , capability_id, provider_id, request_id] = parts;
+  const lookup = { action: { capability_id, provider_id }, request_id };
   assertActionInput(TRUSTED_REVIEW_LOOKUP_SCHEMA, lookup);
   return lookup;
 }

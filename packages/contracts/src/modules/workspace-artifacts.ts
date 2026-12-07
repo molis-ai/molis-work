@@ -582,7 +582,7 @@ const workspaceRead = (title: string, description: string, input: Record<string,
   input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
 });
 export const workspaceReadActions = {
-  file: { capability_id: "projects.workspace.files.read", version: 1, operation: "query",
+  file: { capability_id: "projects.workspace.files.read", operation: "query",
     action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
       { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
         max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },

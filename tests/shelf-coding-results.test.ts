@@ -121,7 +121,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
   const { startContext, CODING_PLUGIN, SHELF_PLUGIN } = await import("./fixtures/coding-results.js");
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const view = {
-    capability_id: codingResultDocument.capability_id, version: codingResultDocument.version, operation: codingResultDocument.operation,
+    capability_id: codingResultDocument.capability_id, operation: codingResultDocument.operation,
     provider: { provider_id: CODING_PLUGIN, kind: "plugin" as const, title: "Coding", plugin_id: CODING_PLUGIN, project_id: PROJECT_ID },
     action: codingResultDocument.action, availability: { available: true as const },
   };
@@ -133,7 +133,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
     invoke: async () => { throw new Error("unused"); },
     dependencies: {
       discover: async () => [view],
-      discoverOne: async (reference: { capability_id: string; version: number }) => actionViewFor([view], reference),
+      discoverOne: async (reference: { capability_id: string }) => actionViewFor([view], reference),
       check: async () => {},
       invoke: async () => ({
         reference: { artifact_id: "forged-other-artifact", version: 99 },

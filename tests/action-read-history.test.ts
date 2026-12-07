@@ -71,7 +71,7 @@ test("Coding state propagates workspace permission and availability failures", a
   const ref = molisWorkHostProjectReference({ databasePath: copy, projectId: DEMO_PROJECT_ID });
   const base = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   try {
-    const state = (await host.inspectActions(base, ref)).find(view => view.capability_id === "coding.state" && view.version === 1);
+    const state = (await host.inspectActions(base, ref)).find(view => view.capability_id === "coding.state");
     assert.ok(state);
     const caller = { ...base, permissions: state.action.permissions };
     for (const code of ["actions.forbidden", "actions.connection_unavailable"]) {
@@ -84,7 +84,7 @@ test("Coding state propagates workspace permission and availability failures", a
   // With no Home catalog wired, nothing can answer the project's folders: the state says so instead of showing none.
   const bare = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
-    const state = (await bare.inspectActions(base, ref)).find(view => view.capability_id === "coding.state" && view.version === 1);
+    const state = (await bare.inspectActions(base, ref)).find(view => view.capability_id === "coding.state");
     assert.ok(state);
     await assert.rejects(bare.actionClient(ref).invoke({ ...base, permissions: state.action.permissions }, state, {}),
       { code: "actions.service_unavailable", message: "项目目录服务尚未装配" });

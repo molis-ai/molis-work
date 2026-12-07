@@ -138,8 +138,8 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
     if (!isRecord(title) || Object.keys(title).length !== 1 || typeof title.key !== "string" || !title.key) problems.push(`reviews.kinds 里 ${entry.kind} 的 title_text 只能写 { key }`);
     if (typeof entry.writes_workspace !== "boolean") problems.push(`reviews.kinds 里 ${entry.kind} 要写 writes_workspace（true 或 false）`);
     const reconcile = entry.reconcile_action;
-    if (reconcile !== undefined && (!isRecord(reconcile) || typeof reconcile.capability_id !== "string" || !Number.isSafeInteger(reconcile.version) || Object.keys(reconcile).length !== 2)) {
-      problems.push(`reviews.kinds 里 ${entry.kind} 的 reconcile_action 只能写 { capability_id, version }`);
+    if (reconcile !== undefined && (!isRecord(reconcile) || typeof reconcile.capability_id !== "string" || Object.keys(reconcile).length !== 1)) {
+      problems.push(`reviews.kinds 里 ${entry.kind} 的 reconcile_action 只能写 { capability_id }`);
     }
     if (!permissions.has(PLUGIN_REVIEW_PERMISSION_PREFIX + entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 要在 permissions 里声明 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${entry.kind}`);
   }

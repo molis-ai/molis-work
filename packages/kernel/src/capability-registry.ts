@@ -28,15 +28,14 @@ interface RegisteredCapability<Context> {
 
 function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabilityDescriptor {
   const capabilityId = definition.capability_id.trim();
-  if (!capabilityId || !Number.isInteger(definition.version) || definition.version < 1) {
-    throw kernelErrors.capability_invalid("Capability 必须有非空 ID 和正整数版本");
+  if (!capabilityId) {
+    throw kernelErrors.capability_invalid("Capability 必须有非空 ID");
   }
   if (definition.operation !== "query" && definition.operation !== "command") {
     throw kernelErrors.capability_invalid("Capability operation 必须是 query 或 command");
   }
   return {
     capability_id: capabilityId,
-    version: definition.version,
     operation: definition.operation,
     ...(definition.action ? { action: structuredClone(definition.action) } : {}),
     ...(definition.action_provider ? { action_provider: structuredClone(definition.action_provider) } : {}),
@@ -44,12 +43,12 @@ function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabil
   };
 }
 
-type RegistryReference = Pick<HostCapabilityDescriptor, "capability_id" | "version" | "action_provider">;
-/** One registration is one provider's version of one capability in one scope (batch 113 W1-f): same-named actions of two providers never meet. */
+type RegistryReference = Pick<HostCapabilityDescriptor, "capability_id" | "action_provider">;
+/** One registration is one provider's capability in one scope (batch 113 W1-f): same-named actions of two providers never meet. */
 function capabilityKey(descriptor: RegistryReference): string {
-  return JSON.stringify([descriptor.action_provider?.provider_id ?? null, descriptor.capability_id, descriptor.version, descriptor.action_provider?.project_id ?? null]);
+  return JSON.stringify([descriptor.action_provider?.provider_id ?? null, descriptor.capability_id, descriptor.action_provider?.project_id ?? null]);
 }
-const identityKey = (reference: { readonly capability_id: string; readonly version: number }) => JSON.stringify([reference.capability_id, reference.version]);
+const identityKey = (reference: { readonly capability_id: string }) => reference.capability_id;
 
 /** Provider-neutral registry. It owns routing, never business facts. */
 export class CapabilityRegistry<Context> {
@@ -74,8 +73,8 @@ export class CapabilityRegistry<Context> {
    * name no provider. Reserved identities are refused to plugins (`SYSTEM_IDENTITY_REASON`), and until the platform registers one a
    * call to it is `actions.missing`, answered by nobody. The Host reserves them before any provider registers.
    */
-  reserve(identities: Iterable<{ readonly capability_id: string; readonly version: number }>): void {
-    for (const identity of identities) this.systemIdentities.add(identityKey({ capability_id: identity.capability_id.trim(), version: identity.version }));
+  reserve(identities: Iterable<{ readonly capability_id: string }>): void {
+    for (const identity of identities) this.systemIdentities.add(identityKey({ capability_id: identity.capability_id.trim() }));
   }
 
   /** Monotonic counter bumped whenever any capability is registered or withdrawn. */
@@ -108,7 +107,7 @@ export class CapabilityRegistry<Context> {
       throw kernelErrors.capability_duplicate(`Capability 已注册: ${key}`);
     }
     if (!system && this.systemIdentities.has(identity)) {
-      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}@${descriptor.version}`);
+      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}`);
     }
     if (system) {
       for (const taken of siblings) if (taken.action_provider?.kind !== "system") this.withdraw(taken);
@@ -150,7 +149,7 @@ export class CapabilityRegistry<Context> {
   }
 
   /** Registrations of this identity withdrawn because a system provider holds it (`resolveAction`'s refusal reads it). */
-  withdrawn(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[] {
+  withdrawn(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[] {
     return this.withdrawals.get(identityKey(reference)) ?? [];
   }
 
@@ -167,7 +166,7 @@ export class CapabilityRegistry<Context> {
   }
 
   /** Every registration of this identity and version, of any provider and scope (`resolveAction` reads it). */
-  candidates(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[] {
+  candidates(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[] {
     return this.byIdentity.get(identityKey(reference)) ?? [];
   }
 
@@ -241,7 +240,7 @@ export class CapabilityRegistry<Context> {
   private requireCapability(context: Context, definition: HostCapabilityDescriptor): RegisteredCapability<Context> {
     // Only the key is needed: copying the whole definition (its schemas run to hundreds of KB) on every call is what the frozen
     // registration snapshot exists to avoid. The id is trimmed as at registration, so a caller's own definition still finds its entry.
-    const key = capabilityKey({ capability_id: definition.capability_id.trim(), version: definition.version, action_provider: definition.action_provider });
+    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
     const registered = this.entries.get(key);
     if (!registered || registered.descriptor.operation !== definition.operation) {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
@@ -252,7 +251,7 @@ export class CapabilityRegistry<Context> {
   }
 
   private async requireCapabilityAsync(context: Context, definition: HostCapabilityDescriptor): Promise<RegisteredCapability<Context>> {
-    const key = capabilityKey({ capability_id: definition.capability_id.trim(), version: definition.version, action_provider: definition.action_provider });
+    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
     const registered = this.entries.get(key);
     if (!registered || registered.descriptor.operation !== definition.operation) {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);

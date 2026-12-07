@@ -26,8 +26,8 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       if (method === "GET" && route === "card" && !(query.get("kind") && query.get("id"))) return { status: 200, body: { card: null } };
       const client = ports.localHost.actionClient(ports.projectRef);
       const context = await localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS);
-      const call = (definition: { capability_id: string; version: number }, input: unknown) =>
-        client.invoke(context, { capability_id: definition.capability_id, version: definition.version, provider_id: KNOWLEDGE_PROVIDER_ID }, input);
+      const call = (definition: { capability_id: string }, input: unknown) =>
+        client.invoke(context, { capability_id: definition.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, input);
       const offset = Math.max(0, Number.parseInt(query.get("offset") ?? "0", 10) || 0);
       // One read for the page: a page of cards with today's allowance, and the latest receipts.
       if (method === "GET" && route === "overview") {

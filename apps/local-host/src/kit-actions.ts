@@ -51,7 +51,7 @@ function systemPackWords(locale?: string) {
   };
 }
 
-export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", 1, "Agent 工具的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
+export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", "Agent 工具的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
 
 /**
  * Every Agent tool as a kit entry, from the Agent Host's one set (§5.1): in Molis Work's own pack, never switched, with no cheap last use.
@@ -74,7 +74,7 @@ export function agentToolsKitProvider(): ActionProviderRegistration {
 }
 
 /** The plugin install service's pack headers: only it says which installations there are and what state each is in (§4.6). */
-export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "插件的能力包条目", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
+export const pluginsKitReport = defineKitReportAction("plugins.kit.report", "插件的能力包条目", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
 
 /**
  * One header per installation the call reaches, from its install record: enabled or disabled, and those taken off with their data

@@ -421,8 +421,8 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         sessionOwner = held.owner;
         releaseSession = held.dispose;
       }
-      const call = async (definition: { capability_id: string; version: number }, input: unknown) =>
-        client.invoke(await context(), { capability_id: definition.capability_id, version: definition.version, provider_id: MEMORY_PROVIDER_ID }, input);
+      const call = async (definition: { capability_id: string }, input: unknown) =>
+        client.invoke(await context(), { capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID }, input);
       const scope = (value: unknown) => value === "project" || value === "personal" ? value : undefined;
       const preferenceView = (result: unknown) => {
         const setting = (result as SettingsValues).values[0];

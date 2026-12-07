@@ -183,10 +183,10 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
 
 function assertActions(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
-  const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}@${d.version}`));
+  const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}`));
   const actions = new Set<string>();
   for (const h of contribution.actions ?? []) {
-    const key = `${h.capability_id}@${h.version}`;
+    const key = `${h.capability_id}`;
     if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`能力 ${key} 未声明、重复或缺少处理器`);
     actions.add(key);
   }
@@ -209,11 +209,11 @@ function assertActions(manifest: PluginManifest, contribution: PluginContributio
  * order: every declared one, as redemption owes them all.
  */
 export function offeredManifest(manifest: PluginManifest, contribution: PluginContribution): PluginManifest {
-  const actions = new Set((contribution.actions ?? []).map(h => `${h.capability_id}@${h.version}`));
+  const actions = new Set((contribution.actions ?? []).map(h => `${h.capability_id}`));
   const scenes = new Set((contribution.action_scenes ?? []).map(h => `${h.scene_id}@${h.version}`));
   return {
     ...manifest,
-    ...(manifest.actions ? { actions: manifest.actions.filter(d => actions.has(`${d.capability_id}@${d.version}`)) } : {}),
+    ...(manifest.actions ? { actions: manifest.actions.filter(d => actions.has(`${d.capability_id}`)) } : {}),
     ...(manifest.action_scenes ? { action_scenes: manifest.action_scenes.filter(d => scenes.has(`${d.scene_id}@${d.version}`)) } : {}),
   };
 }

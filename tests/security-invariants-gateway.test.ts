@@ -113,7 +113,7 @@ test("S-07 the action gateway takes the number of an operation only on an invoca
   const log = () => { try { return readFileSync(join(home, "logs", "action-calls.jsonl"), "utf8"); } catch { return ""; } };
   const envelope = { home_id: homeId(home), project_id: null };
   const instance = (await (await post({ ...envelope, operation: "discover" })).json() as { instance_id: string }).instance_id;
-  const invoke = { ...envelope, operation: "invoke", instance_id: instance, capability: { capability_id: "nobody.provides.this", version: 1 }, input: {} };
+  const invoke = { ...envelope, operation: "invoke", instance_id: instance, capability: { capability_id: "nobody.provides.this" }, input: {} };
   assert.equal(log(), "", "nothing was recorded so far");
 
   // Every other spelling of a number, and a number on a discovery, is refused with the same input error, and the request does nothing.
@@ -126,7 +126,7 @@ test("S-07 the action gateway takes the number of an operation only on an invoca
   const discovery = await post({ ...envelope, operation: "discover", call_id: randomUUID() });
   assert.equal(discovery.status, 400);
   assert.equal((await discovery.json() as { code: string }).code, "actions.input_invalid");
-  const discoveryOne = await post({ ...envelope, operation: "discoverOne", capability: { capability_id: "nobody.provides.this", version: 1 }, call_id: randomUUID() });
+  const discoveryOne = await post({ ...envelope, operation: "discoverOne", capability: { capability_id: "nobody.provides.this" }, call_id: randomUUID() });
   assert.equal(discoveryOne.status, 400);
   assert.equal((await discoveryOne.json() as { code: string }).code, "actions.input_invalid");
   assert.equal(log(), "", "no call was made, so no row was written");
@@ -156,8 +156,8 @@ test("S-08 the action gateway refuses a forwarding process that names itself as 
   // The built-in Agent's id, and the shape a task's grant subject takes (specs/proactive-assistant/schedule-task-reads.md §3.1).
   for (const client_id of ["agent:prologue", "agent:task:project:install:task", "agent:"]) {
     for (const body of [{ ...envelope, client_id, operation: "discover" },
-      { ...envelope, client_id, operation: "discoverOne", capability: { capability_id: "nobody.provides.this", version: 1 } },
-      { ...envelope, client_id, operation: "invoke", instance_id: instance, call_id: randomUUID(), capability: { capability_id: "nobody.provides.this", version: 1 }, input: {} }]) {
+      { ...envelope, client_id, operation: "discoverOne", capability: { capability_id: "nobody.provides.this" } },
+      { ...envelope, client_id, operation: "invoke", instance_id: instance, call_id: randomUUID(), capability: { capability_id: "nobody.provides.this" }, input: {} }]) {
       const answer = await post(body);
       assert.equal(answer.status, 400, `${client_id} ${body.operation}`);
       assert.equal((await answer.json() as { code: string }).code, "actions.input_invalid", `${client_id} ${body.operation}`);

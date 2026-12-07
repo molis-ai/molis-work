@@ -10,14 +10,14 @@ const MCP_PROVIDERS = [
 ];
 
 test("EXR-01 an exact selection accepts every provider id the platform makes, an external MCP's #mcp: ids included", () => {
-  const refs = MCP_PROVIDERS.map(provider_id => ({ capability_id: "mcp.tool.call", version: 1, provider_id }));
+  const refs = MCP_PROVIDERS.map(provider_id => ({ capability_id: "mcp.tool.call", provider_id }));
   assert.deepEqual(parseExactActionReferences(refs), refs);
-  assert.deepEqual(parseExactActionReferences([{ capability_id: "goals.create", version: 2, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }]),
-    [{ capability_id: "goals.create", version: 2, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }]);
+  assert.deepEqual(parseExactActionReferences([{ capability_id: "goals.create", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }]),
+    [{ capability_id: "goals.create", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }]);
 });
 
 test("EXR-01 a Character's exact action_tools carry an external MCP provider through the content parser", () => {
-  const action_tools = MCP_PROVIDERS.map(provider_id => ({ capability_id: "mcp.tool.call", version: 1, provider_id }));
+  const action_tools = MCP_PROVIDERS.map(provider_id => ({ capability_id: "mcp.tool.call", provider_id }));
   const parsed = parseCharacterContent({ character_id: "c1", title: "角色", instructions: "做事", host_tools: [], action_tools,
     source: { owner_actor_id: "actor-a", draft_revision: 1 } });
   assert.deepEqual(parsed.action_tools, action_tools);
@@ -26,14 +26,14 @@ test("EXR-01 a Character's exact action_tools carry an external MCP provider thr
 test("EXR-02 a provider id that names no provider is refused: blank, a control character, over 512 characters, not a string", () => {
   const bad: unknown[] = [" ", "", "a\nb", "a\u0000b", "p".repeat(513), 42, null, undefined, {}];
   for (const provider_id of bad) {
-    assert.throws(() => parseExactActionReferences([{ capability_id: "mcp.tool.call", version: 1, provider_id }]),
+    assert.throws(() => parseExactActionReferences([{ capability_id: "mcp.tool.call", provider_id }]),
       (error: unknown) => error instanceof ActionError && error.code === "actions.reference_invalid", String(provider_id));
   }
-  assert.equal(parseExactActionReferences([{ capability_id: "mcp.tool.call", version: 1, provider_id: "p".repeat(512) }]).length, 1);
+  assert.equal(parseExactActionReferences([{ capability_id: "mcp.tool.call", provider_id: "p".repeat(512) }]).length, 1);
 });
 
 test("EXR-03 SLIM-20-L1m exact selections keep all distinct references and validate their identities and versions", () => {
-  const ok = { capability_id: "mcp.tool.call", version: 1, provider_id: "system.connectors#mcp:c" };
+  const ok = { capability_id: "mcp.tool.call", provider_id: "system.connectors#mcp:c" };
   const refused = (value: unknown) => assert.throws(() => parseExactActionReferences(value),
     (error: unknown) => error instanceof ActionError && error.code === "actions.reference_invalid");
   refused([{ ...ok, capability_id: "mcp tool#call" }]);

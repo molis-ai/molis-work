@@ -21,7 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const idOf = (n: number) => `${n.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const callBy = (projectId: string | null = null, over: Partial<CallContext> = {}): CallContext =>
   ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: randomUUID(), ...over });
-const action = (capability_id: string, operation = "command") => ({ capability_id, version: 1, provider_id: "system.test", operation, title: capability_id, provider_title: "测试" });
+const action = (capability_id: string, operation = "command") => ({ capability_id, provider_id: "system.test", operation, title: capability_id, provider_title: "测试" });
 const refusal = (code: string, message: string) => ({ ok: false as const, code, message, refused: true as const });
 const lines = (home: string) => readFileSync(join(home, "logs/action-calls.jsonl"), "utf8").trim().split("\n");
 const logOf = async (label: string, run: (home: string, log: ActionCallLog) => void | Promise<void>): Promise<void> => {
@@ -313,7 +313,7 @@ test("the exemption also ends when the page's call returns without waiting or th
 });
 
 /** A command of a made-up plugin, and the Host's own policy: the plugins named in `closed` are "not enabled" in this project. */
-const areaAction = (capability_id: string): ActionDefinition<Record<string, never>, string> => ({ capability_id, version: 1, operation: "command",
+const areaAction = (capability_id: string): ActionDefinition<Record<string, never>, string> => ({ capability_id, operation: "command",
   action: { title: capability_id, description: "fixture", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } } });
 
@@ -473,7 +473,7 @@ test("tidying keeps the newest thousand commands that ran", () => logOf("thousan
 
 test("rows written before calls had a number are not read, and the next tidy removes them from the file", () => logOf("old", (home, log) => {
   mkdirSync(join(home, "logs"), { recursive: true });
-  const oldRow = (i: number) => JSON.stringify({ at: "2026-10-01T00:00:00.000Z", capability_id: `old.run_${i}`, version: 1, provider_id: "system.test", provider_title: "测试", title: "旧", actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true });
+  const oldRow = (i: number) => JSON.stringify({ at: "2026-10-01T00:00:00.000Z", capability_id: `old.run_${i}`, provider_id: "system.test", provider_title: "测试", title: "旧", actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true });
   writeFileSync(join(home, "logs/action-calls.jsonl"), Array.from({ length: 1990 }, (_, i) => oldRow(i)).join("\n") + "\n{torn line\n");
   assert.deepEqual(log.list(null), [], "an old row is not shown");
   assert.deepEqual(log.recent(10), []);
@@ -482,7 +482,7 @@ test("rows written before calls had a number are not read, and the next tidy rem
   assert.equal(log.list(null).length, 20);
   assert.equal(lines(home).length, 20, "the old rows and the torn line were dropped when the file was tidied");
   // A row that has a number but no kind is not a current row either.
-  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({ at: "2026-10-02T00:00:00.000Z", call_id: idOf(77), capability_id: "half.new", version: 1, actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true }) + "\n");
+  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({ at: "2026-10-02T00:00:00.000Z", call_id: idOf(77), capability_id: "half.new", actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true }) + "\n");
   assert.equal(log.list(null).length, 20);
 }));
 
@@ -506,7 +506,7 @@ test("A-04: a call refused while its providers are prepared leaves its call reco
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await host.close();
-  const reference = { capability_id: "fixture.prepare_refused", version: 1 };
+  const reference = { capability_id: "fixture.prepare_refused" };
   await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, reference, {}), { code: "host.closed" });
   const rows = host.callLog?.list(null).filter(row => row.capability_id === reference.capability_id) ?? [];
   assert.equal(rows.length, 1, "the refusal reaches the shared settlement, once");

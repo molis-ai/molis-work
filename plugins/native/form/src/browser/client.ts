@@ -81,7 +81,7 @@ const listen = (page: FormPage) => {
     if (detail?.mode === "move" && detail.object?.kind === "form" && page.sel?.id === detail.object.id) detail.settle?.push(save(page));
   }, { signal });
   document.addEventListener("molis-work:model-ready", () => {
-    void host.actionAvailability({ capability_id: "form.questions.draft", version: 1 }).then(ai => {
+    void host.actionAvailability({ capability_id: "form.questions.draft" }).then(ai => {
       if (!signal.aborted) paintModel(page, ai.available, ai.available ? null : ai.reason);
     }).catch((error: Error) => { if (!signal.aborted) showNote(page, error.message, true); });
   }, { signal });

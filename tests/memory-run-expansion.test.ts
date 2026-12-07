@@ -43,7 +43,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     return bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
       audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   };
-  const action = { capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID };
+  const action = { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
   // Project B uses the same folder as its output, set the way the settings page sets it (as the fixture does for project A).
   type Directories = { directories: Array<{ workspace_id: string; default: boolean }>; revision: string };

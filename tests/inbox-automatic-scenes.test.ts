@@ -107,7 +107,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(history().find(record => record.subject.id === attentionEntryKey(long))!.error_code, "actions.input_invalid");
     assert.equal(inputs.length, beforeLong, "invalid prepared input becomes a review state without calling the model");
 
-    const unknown: ActionDefinition = { capability_id: `fixture.${project.project_id}.local-judgment`, version: 1, operation: "command", action: {
+    const unknown: ActionDefinition = { capability_id: `fixture.${project.project_id}.local-judgment`, operation: "command", action: {
       title: "Local judgment", description: "no remote provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_type: inboxNextScene.result_type, output_schema: inboxNextScene.result_schema,
     } };
@@ -120,7 +120,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
       } }] });
     const scenes = host.sceneClient(reference);
     await scenes.bind(caller, { binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-      project_id: project.project_id, function: { capability_id: unknown.capability_id, version: 1 }, enabled: true, title: "自动核查" });
+      project_id: project.project_id, function: { capability_id: unknown.capability_id }, enabled: true, title: "自动核查" });
     const captureDefinition: ActionDefinition = { ...unknown, capability_id: unknown.capability_id + ".capture", action: { ...unknown.action,
       subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema } };
     let captureCalls = 0;
@@ -172,7 +172,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const pull = t.mock.method(globalThis, "fetch", async () => new Response(rss, { headers: { "content-type": "application/rss+xml" } }));
     const publicSources = createLocalFeedSourceService(runtime.store.db, runtime.project_id, undefined, () => now, feedOptions);
     const publicSource = publicSources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
-    publicSources.feed.outRules.create(runtime.project_id, { name: "纳入 Inbox", match: { source_id: publicSource.source_id }, admission: "inbox", judgment: { capability_id: captureDefinition.capability_id, version: 1, provider_id: captureDefinition.capability_id } });
+    publicSources.feed.outRules.create(runtime.project_id, { name: "纳入 Inbox", match: { source_id: publicSource.source_id }, admission: "inbox", judgment: { capability_id: captureDefinition.capability_id, provider_id: captureDefinition.capability_id } });
     const feedActions = bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: [...new Set([...caller.permissions, ...FEED_ACTION_PERMISSIONS])] }));
     const syncPublic = () => feedActions.invoke(feedSourceActions.sync, { source_id: publicSource.source_id, idempotency_key: "auto-public-once" });
     localFailure = true;
@@ -512,7 +512,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
   let origin = "";
   const progress: { calls: number; healthAt: number; probe?: Promise<void>; error?: unknown } = { calls: 0, healthAt: 0 };
   const definition: ActionDefinition = {
-    capability_id: "fixture.bfp." + randomUUID(), version: 1, operation: "command",
+    capability_id: "fixture.bfp." + randomUUID(), operation: "command",
     action: {
       title: "固定判断", description: "固定返回先核查", kind: "judgment", effect: "local_write",
       scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["fixture:bfp"], subject_kinds: ["inbox_entry"],
@@ -578,7 +578,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     await host.actionClient(reference).invoke(caller, inboxActions.readJudgment, {});
     await host.sceneClient(reference).bind(caller, {
       binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-      project_id: project.project_id, enabled: true, function: { capability_id: definition.capability_id, version: 1 },
+      project_id: project.project_id, enabled: true, function: { capability_id: definition.capability_id },
       title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=inbox`,
     });
 

@@ -19,11 +19,11 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 // row beside its composer are drawn by the platform's `services.interaction`, asked by Coding on what its routes answer its page.
 // The server here runs no Coding route hooks, so nothing else could have drawn them.
 const HAN = /[一-鿿]/u;
-const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
+const WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string", title: "Text" } }, required: ["text"] } } };
-const reference: ExactActionReference = { capability_id: WRITE.capability_id, version: WRITE.version, provider_id: WRITE.provider.provider_id };
+const reference: ExactActionReference = { capability_id: WRITE.capability_id, provider_id: WRITE.provider.provider_id };
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-23T00:00:30.000Z", title: "Save <b>this</b> note", summary: "Store the minutes",
   reference, input: { text: "send the minutes" }, editable: ["text"], action_digest: "digest" };
 const question: AgentPendingQuestion = { pending_id: "p1", kind: "plan-choice", prompt: "Retry <i>three</i> times or fail at once?",

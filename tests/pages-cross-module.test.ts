@@ -63,7 +63,7 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   const { item, entry } = await material(f);
   const input = { request_id: "inbox-request-1", entry_keys: [attentionEntryKey(entry)], title: "Research", instructions: "Keep boundaries" };
   const generator = (await f.bound.discover()).find(view => view.capability_id === inboxActions.generatePages.capability_id)!;
-  await assert.rejects(f.client.invoke({ ...f.caller, allowed_actions: [{ capability_id: generator.capability_id, version: generator.version, provider_id: generator.provider.provider_id }] },
+  await assert.rejects(f.client.invoke({ ...f.caller, allowed_actions: [{ capability_id: generator.capability_id, provider_id: generator.provider.provider_id }] },
     inboxActions.generatePages, input), { code: "actions.forbidden" });
   assert.equal(calls, 0);
   const provider = (await f.bound.discover()).find(view => view.capability_id === pagesActions.generate.capability_id)!.provider;

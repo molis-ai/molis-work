@@ -46,7 +46,7 @@ export const workBriefManifest: PluginManifest = {
   capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION, title: "简报", title_text: { key: "work-brief.artifacts.type-title" },
-      preview: { capability_id: briefArtifactPreview.capability_id, version: briefArtifactPreview.version } }],
+      preview: { capability_id: briefArtifactPreview.capability_id } }],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },

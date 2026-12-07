@@ -463,7 +463,7 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
   const goalSubject = (goalId: string): AcceptanceSubject => ({ provider_id: providerId, subject: { kind: "goal", id: goalId } });
   const deliver = async (goalId: string, key: string, summary: string, requirementIds: string[]): Promise<GoalsDemoAcceptanceRequest> => {
     const subject = goalSubject(goalId), version = `${key}-delivery`;
-    await act(acceptanceActions.deliver.capability_id, acceptanceActions.deliver.version, { subject, version, summary });
+    await act(acceptanceActions.deliver.capability_id, 1, { subject, version, summary });
     return { subject, version, accepts: requirementIds.map(id => ({ id, version: 1 })) };
   };
 

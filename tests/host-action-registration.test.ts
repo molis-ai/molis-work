@@ -149,7 +149,7 @@ test("PG035-06 one seam: the Host registers only actions, refuses a definition w
   const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} } });
   t.after(() => host.close());
   assert.equal(Reflect.get(host, "register"), undefined, "there is no typed seam");
-  const posing = { capability_id: "fixture.typed.posing", version: 1, operation: "query" } as ActionDefinition<[], string>;
+  const posing = { capability_id: "fixture.typed.posing", operation: "query" } as ActionDefinition<[], string>;
   assert.throws(() => host.registerAction(posing, () => "never"), { code: "actions.definition_invalid" });
 
   const root = mkdtempSync(join(tmpdir(), "host-action-seams-"));

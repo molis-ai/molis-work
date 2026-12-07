@@ -101,7 +101,7 @@ export interface SurfaceCorrectPorts extends SurfaceCallPorts {
 }
 
 export const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-export const viewRef = (view: ActionView) => `${view.capability_id}@${view.version}`;
+export const viewRef = (view: ActionView) => `${view.capability_id}`;
 export const viewKey = (view: ActionView) => JSON.stringify([viewRef(view), view.provider.provider_id]);
 export const viewRevision = (view: ActionView) => [viewKey(view), view.provider.kind, view.provider.plugin_install_id, view.provider.project_id, view.action.scope,
   view.availability.available ? true : [view.availability.code, view.availability.kind]];

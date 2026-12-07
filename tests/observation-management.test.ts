@@ -117,9 +117,9 @@ const pluginCaller = (plugin_id: string, install_id: string, extra: Partial<Acti
   ...extra,
 });
 
-const writeAction: ExitAction = { capability_id: "notes.save", version: 1, provider_id: "notes-install", operation: "command" };
-const systemWriteAction: ExitAction = { capability_id: "mcp.grant", version: 1, provider_id: "system.mcp", operation: "command" };
-const readAction: ExitAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" };
+const writeAction: ExitAction = { capability_id: "notes.save", provider_id: "notes-install", operation: "command" };
+const systemWriteAction: ExitAction = { capability_id: "mcp.grant", provider_id: "system.mcp", operation: "command" };
+const readAction: ExitAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" };
 const exitDone = (startedAt: number, endedAt: number, input: unknown, result: unknown, extra: Partial<ExitObservation> = {}): ExitObservation => ({
   invocation_id: `inv-${Math.random().toString(36).slice(2)}`,
   started_at: startedAt,
@@ -500,7 +500,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   const duringPauseQuery = await f.service.invoke(person(), observationActions.recordsQuery, { use: "lookback" });
   assert.equal(duringPauseQuery.recording.state, "paused");
   assert.equal(duringPauseQuery.recording.paused_at, "2026-11-14T12:00:00.000Z");
-  assert.ok(duringPauseQuery.records.some(r => r.fact === "action.call" && r.detail.action === "notes.save@1"));
+  assert.ok(duringPauseQuery.records.some(r => r.fact === "action.call" && r.detail.action === "notes.save"));
   const duringPauseCov = await f.service.invoke(person(), observationActions.coverageGet, { use: "lookback" });
   assert.equal(duringPauseCov.recording.paused_at, "2026-11-14T12:00:00.000Z");
 

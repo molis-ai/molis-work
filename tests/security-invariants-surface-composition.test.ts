@@ -13,8 +13,8 @@ const pluginId = "b3aeb17c-7ece-4619-958f-9323bd6d1dec";
 const note = (index: number) => ({ kind: `kind${index}`, id: `record-${index}` });
 const view = (definition: ActionDefinition): ActionView => ({ ...definition, availability: { available: true },
   provider: { provider_id: pluginId, plugin_install_id: pluginId, plugin_id: pluginId, kind: "plugin", title: "Records", project_id: "project" } });
-const readers = Array.from({ length: 7 }, (_, index) => view(defineSubjectContextAction(`records.read${index}`, 1, note(index).kind, "Read", [])));
-const values = Array.from({ length: 7 }, (_, index) => view(definePresentationValuesAction(`records.values${index}`, 1, [note(index).kind], "Values", [])));
+const readers = Array.from({ length: 7 }, (_, index) => view(defineSubjectContextAction(`records.read${index}`, note(index).kind, "Read", [])));
+const values = Array.from({ length: 7 }, (_, index) => view(definePresentationValuesAction(`records.values${index}`, [note(index).kind], "Values", [])));
 const catalog: SurfacePlugin = { plugin_id: pluginId, text_owner: pluginTextOwner({ plugin_uuid: pluginId }), install_id: pluginId, scope: "project", revision: "1", state: "running", slots: [],
   presentation: { objects: Array.from({ length: 7 }, (_, index) => object(note(index).kind)) } };
 const request = { slot: { kind: "discussion" }, subjects: Array.from({ length: 7 }, (_, index) => note(index)) } as const;
@@ -123,7 +123,7 @@ test("S-surface-composition SCS-07 SCS-17 only disabled owners contribute dedupl
 
 test("S-surface-composition SCS-04 a real plugin call does not share the person's corrections for the same project and slot", async t => {
   const slot = { kind: "conversation" } as const;
-  const read: ActionDefinition = { capability_id: "surface-probe.correction-revision", version: 1, operation: "query", action: {
+  const read: ActionDefinition = { capability_id: "surface-probe.correction-revision", operation: "query", action: {
     title: "Correction revision", description: "Read the revision visible to the installed plugin",
     scope: "project", kind: "query", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" },

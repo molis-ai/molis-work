@@ -148,7 +148,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
     await management.invoke(goalsActions.create, { goal_id, title: "插件", outcome: "不能冒充本机这个人", idempotency_key: "create" });
     const before = await management.invoke(goalsActions.snapshot, {});
     // A descriptor with no action behind it: what an old caller still holding the literal would pass.
-    const descriptors = RETIRED_GOALS_ENTRIES.map(([capability_id, operation]) => ({ capability_id, version: 1, operation }) as ActionDefinition<unknown, unknown>);
+    const descriptors = RETIRED_GOALS_ENTRIES.map(([capability_id, operation]) => ({ capability_id, operation }) as ActionDefinition<unknown, unknown>);
     const sdk = retired.actions(project_id), control = { beforeEffect: async () => {} };
     for (const descriptor of descriptors) {
       for (const availability of [typed.availability(descriptor), sdk.availability(descriptor)]) {

@@ -9,7 +9,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
   const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["materials:read", "materials:fetch"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[], concurrent = true): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
+    capability_id: `${name}.${suffix}`, operation: "command", action: {
       title: suffix, description: "材料服务的真实探针动作", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),

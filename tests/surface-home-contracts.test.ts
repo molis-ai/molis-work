@@ -16,18 +16,18 @@ const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 const NOTES_LOCALES = { default: "zh", available: ["zh"], text_prefix: "notes" };
 const words = pluginTextOwner({ plugin_uuid: owner, ui: { locales: NOTES_LOCALES } });
 const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
-const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
+const overview = definePresentationOverviewAction("notes.overview", "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
 // The start form is the start action's own (contract-design §2.4): its intake's `start.open`, and the overview names only the action.
-const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", version: 1, operation: "command", action: {
+const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", operation: "command", action: {
   scope: "project", kind: "operation", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [], title: "Create", description: "Create a note",
   input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "Create", describe: "Create a blank note", accepts: [], examples: [],
     start: { title: "Write a note", hint: "Write it down first.", open: route } },
 } }) as ActionDefinition;
 const formAction = formWith(open);
-const declaration = { capability_id: "notes.overview", version: 1,
-  start: [{ capability_id: "notes.create", version: 1 }] } satisfies PresentationOverviewDeclaration;
+const declaration = { capability_id: "notes.overview", 
+  start: [{ capability_id: "notes.create" }] } satisfies PresentationOverviewDeclaration;
 
 test("SSC-18 overview declarations require the common free read protocol and an own Manifest stage for the start form", () => {
   const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }], locales: NOTES_LOCALES },
@@ -65,7 +65,7 @@ test("SSC-18 overview declarations require the common free read protocol and an 
 const card = {
   summary: { owner, key: "notes.home.empty" },
   note: { owner: "workbench", key: "common.presentation.unreadable" },
-  start: [{ kind: "form", ...open, installation: release, action: { ref: "notes.create@1", provider_id: owner, primary: true } }],
+  start: [{ kind: "form", ...open, installation: release, action: { ref: "notes.create", provider_id: owner, primary: true } }],
   open: { kind: "stage", view_id: "stage", installation: release },
 } satisfies SurfacePluginCard;
 
@@ -78,7 +78,7 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes start routes, insta
   let answer: unknown = description([group]), calls = 0;
   const compose = surfaceCompositionActions.compose;
   service.registerProvider({ provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "Surfaces", project_id: "project" },
-    definitions: [compose], handlers: [{ capability_id: compose.capability_id, version: compose.version, handle: () => { calls++; return answer; } }] });
+    definitions: [compose], handlers: [{ capability_id: compose.capability_id, handle: () => { calls++; return answer; } }] });
   const caller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", permissions: [] };
   const home = { slot: { kind: "home" } };
   const ask = (input: unknown = home) => service.invoke(caller, compose, input);
@@ -226,7 +226,7 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
   // A start with no form is called as it is (`invoke`): its intake's start opens nothing.
   const start = { ...formAction, action: { ...formAction.action, input_schema: { type: "object", properties: {} },
     intake: { ...formAction.action.intake!, start: { title: "Write a note", hint: "Write it down first." } } } } as ActionDefinition;
-  const capability = { capability_id: start.capability_id, version: start.version };
+  const capability = { capability_id: start.capability_id };
   const startProvider = "notes-start", overviewProvider = "notes-overview";
   const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
     presentation: { objects: [], overview: { ...declaration, start: [capability] } },
@@ -274,8 +274,8 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
 
 test("SCS-09 SCS-17 only displayed object operations retain registrations after overview, including the selected placement action", { timeout: 10_000 }, async () => {
   const note = { kind: "note", id: "note-1" };
-  const reader = defineSubjectContextAction("notes.read", 1, "note", "Notes", []);
-  const values = definePresentationValuesAction("notes.values", 1, ["note"], "Note values", []);
+  const reader = defineSubjectContextAction("notes.read", "note", "Notes", []);
+  const values = definePresentationValuesAction("notes.values", ["note"], "Note values", []);
   const conversation = { ...formAction, capability_id: "notes.conversation" };
   const draft = { ...formAction, capability_id: "notes.draft" };
   const accepted = { ...formAction, capability_id: "notes.accept" };
@@ -285,13 +285,13 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
     status: { field: "stage", map: { ready: { ring: "ready" }, draft: { ring: "draft" } } },
     forms: { row: { fields: ["title"] }, card: { fields: ["title"] } },
     actions: [
-      { ref: "notes.conversation@1", when: { slots: ["conversation"] } },
-      { ref: "notes.draft@1", when: { status: ["draft"] } },
-      { ref: "notes.accept@1", when: { status: ["ready"] } },
+      { ref: "notes.conversation", when: { slots: ["conversation"] } },
+      { ref: "notes.draft", when: { status: ["draft"] } },
+      { ref: "notes.accept", when: { status: ["ready"] } },
     ],
   } as const;
   const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
-    presentation: { objects: [noteDeclaration], overview: { capability_id: overview.capability_id, version: overview.version } },
+    presentation: { objects: [noteDeclaration], overview: { capability_id: overview.capability_id } },
     home: { installation_generation: release.installation_generation, manifest_digest: release.manifest_digest, order: 0 } };
   const operations = [conversation, draft, accepted, placementActions.link];
   for (const scenario of [
@@ -326,7 +326,7 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
         : pending.then(value => {
           const row = (value as SurfaceDescription).groups[1]?.items[0];
           assert.equal(row?.form, "row");
-          assert.deepEqual(row?.actions.map(action => action.ref), ["notes.accept@1", "open", "peek"]);
+          assert.deepEqual(row?.actions.map(action => action.ref), ["notes.accept", "open", "peek"]);
         });
       releaseOverview.resolve();
       await result;
@@ -347,7 +347,7 @@ for (const selection of ["one row", "two rows together", "two rows separately"])
     const last = { ...formAction, capability_id: "notes.last" };
     const single = selection === "one row";
     const chosen = single ? [first] : [first, last];
-    const probe = definePresentationOverviewAction("notes.retained.probe", 1, "Retained directory", []);
+    const probe = definePresentationOverviewAction("notes.retained.probe", "Retained directory", []);
     let armed = false, replacements = 0;
     let stopFirst: () => void;
     let stopReplacement: (() => void) | undefined;

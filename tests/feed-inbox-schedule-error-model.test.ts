@@ -362,8 +362,8 @@ const schedulePorts = (overrides: Partial<schedulePlugin.ScheduleActionPorts>): 
   listJobs: notUsed, setEnabled: notUsed, listTasks: notUsed, pageTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, deleteTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
   ...overrides,
 });
-const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capability_id: string; version: number }): ActionHandlerBinding => {
-  const found = handlers.find(row => row.capability_id === definition.capability_id && row.version === definition.version);
+const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capability_id: string }): ActionHandlerBinding => {
+  const found = handlers.find(row => row.capability_id === definition.capability_id);
   assert.ok(found, `${definition.capability_id} is bound`);
   return found;
 };

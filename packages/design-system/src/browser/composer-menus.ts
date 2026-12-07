@@ -115,7 +115,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       drawAdd();
       const ask = (words: string, wait: number) => later(() => c.picking?.source === source, wait, () => void c.queries.latest(
         (aborted) => { const near = options.near?.(); return http()!<{ items: ComposerPickItem[] }>(route("/api/composer/pick"), { signal: aborted, body: {
-          layer: options.kind, capability_id: source.capability_id, version: source.version, provider_id: source.provider_id, query: words, limit: 20,
+          layer: options.kind, capability_id: source.capability_id, provider_id: source.provider_id, query: words, limit: 20,
           ...(near ? { near: { ...near, plugin_id: near.plugin_id || c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId } } : {}) } }); },
         (found) => { if (c.picking?.source === source) { c.picking.found = found.items; redrawPick(source); } },
         () => { if (c.picking?.source === source) { c.picking.found = c.fill(labels.unavailable, { name: `${source.provider} · ${source.title}` }); redrawPick(source); } },

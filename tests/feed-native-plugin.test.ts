@@ -394,7 +394,7 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
       source_id: "source-a",
       source_kind: null,
       admission: "inbox",
-      judgment: { capability_id: "functions.rule.deleted_one", version: 1, provider_id: "system.functions" },
+      judgment: { capability_id: "functions.rule.deleted_one", provider_id: "system.functions" },
     },
     {
       rule_id: "rule-keyword",

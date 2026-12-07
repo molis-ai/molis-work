@@ -18,7 +18,7 @@ interface McpResult { tools: Array<{ name: string }>; isError?: boolean; content
 // person's grant (the client's switch in the space it calls from, which only the person's own settings write, batch 113 BLIND-14) the way a
 // real external client meets it: nothing is visible or callable before the switch is on, only `memory.recall` reaches an MCP client, what it
 // reads follows the person's memory switches, and turning the client off (or memory.recall off) takes the tool away.
-const RECALL_TOOL = "molis_work_v1_action_memory.recall__v1";
+const RECALL_TOOL = "molis_work_v1_action_memory.recall";
 
 test("an external MCP client reads memory only through the person's grant for memory.recall, by the person's switches, and loses it when the grant is revoked", { timeout: 240_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-mcp-"));
@@ -69,7 +69,7 @@ test("an external MCP client reads memory only through the person's grant for me
   // What an MCP client can be granted of memory is memory.recall and nothing else: listing everything, writing and managing stay closed to it.
   const mcpCaller: ActionCallContext = { actor_id: "runtime:codex", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [] };
   const inspected = (await host.inspectActions(mcpCaller, reference)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
-  assert.deepEqual(inspected.map(view => [view.capability_id, view.version, view.action.permissions]), [["memory.recall", memoryActions.recall.version, ["memory:recall"]]]);
+  assert.deepEqual(inspected.map(view => [view.capability_id, view.action.permissions]), [["memory.recall", ["memory:recall"]]]);
 
   assert.equal((await record(true)).client_switch, true);
   assert.deepEqual((await codex.tools()).filter(name => name.includes("memory.")), [RECALL_TOOL], "only memory.recall appears; list, write and manage never do");

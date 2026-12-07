@@ -168,7 +168,7 @@ export class AssistantMaterialAccess {
     if (pages) noteParts.push(`${pages} 页`);
     if (chunked) noteParts.push(`共 ${chunks.length} 段`);
     if (upstreamTruncated) noteParts.push("只取了前面一部分");
-    const note = noteParts.join("，");
+    const note = noteParts.join(uiText.text("common.list.separator"));
     return {
       material_id: `file-${randomUUID()}`,
       kind: "file",

@@ -21,7 +21,7 @@ export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<
   audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND], invalidates: [],
   input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
   intake: { intake_id: "onboarding.documents", item_kind: PAGES_SUBJECT_KIND, accepts: [{ kind: "documents" }] },
-}, 1);
+});
 
 const PART_UNITS = 400_000;
 const TITLE_MAX = 80;

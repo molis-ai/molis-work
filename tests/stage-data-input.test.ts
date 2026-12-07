@@ -16,7 +16,7 @@ import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./
 type Part = Record<string, unknown>;
 
 const routesOf = (page_routes: unknown): Record<string, unknown> => declarationManifest({ ui: { contributions: [], page_routes } });
-const readAction = () => ({ capability_id: "notes.snapshot", version: 1, operation: "query", action: {
+const readAction = () => ({ capability_id: "notes.snapshot", operation: "query", action: {
   title: "读取", description: "读取舞台的数据", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" } } });
 const stageManifest = (input: unknown, page_routes: unknown = [{ route_id: "note", path: "/notes/:note_id", query: ["tab"] }]): Record<string, unknown> =>

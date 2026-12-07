@@ -21,7 +21,7 @@ function proofFor(home: string, clientId: string, body: unknown): string {
   return createMcpClientProof(home, clientId, home, typeof instance === "string" ? instance : null);
 }
 
-const save: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.gateway.save", version: 1, operation: "command", action: {
+const save: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.gateway.save", operation: "command", action: {
   title: "Save note", description: "Persistent fixture note", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"] } } };
@@ -362,7 +362,7 @@ async function residentCallIdFixture() {
   const project = await served.createProject("Call id");
   const reference = project.reference;
   const caller: ActionCallContext = { actor_id: "runtime:call-id", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:call-id" }, permissions: [] };
-  const look: ActionDefinition<Record<string, never>, { seen: number }> = { capability_id: "unknown.gateway.look", version: 1, operation: "query", action: {
+  const look: ActionDefinition<Record<string, never>, { seen: number }> = { capability_id: "unknown.gateway.look", operation: "query", action: {
     title: "Look at notes", description: "Persistent fixture read", kind: "query", effect: "read", scope: "project", audiences: ["mcp"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { seen: { type: "integer" } }, required: ["seen"] } } };
@@ -413,7 +413,7 @@ test("W3-01 D the gateway answers with the number of the row it wrote, in the he
   try {
     await gateway.discover(caller);
     const instance = (await (await send({ ...envelope, operation: "discover" })).json() as { instance_id: string }).instance_id;
-    const capability = { capability_id: save.capability_id, version: save.version };
+    const capability = { capability_id: save.capability_id };
     const id = randomUUID();
     const done = await send({ ...envelope, operation: "invoke", instance_id: instance, call_id: id, capability, input: { text: "raw" } });
     assert.equal(done.status, 200);
@@ -443,7 +443,7 @@ test("W3-01 D the gateway takes a number only on an invocation and only as the U
   try {
     await gateway.discover(caller);
     const instance = (await (await send({ ...envelope, operation: "discover" })).json() as { instance_id: string }).instance_id;
-    const invoke = { ...envelope, operation: "invoke", instance_id: instance, capability: { capability_id: save.capability_id, version: save.version }, input: { text: "refused" } };
+    const invoke = { ...envelope, operation: "invoke", instance_id: instance, capability: { capability_id: save.capability_id }, input: { text: "refused" } };
     const refusedBody = async (body: Record<string, unknown>) => {
       const response = await send(body);
       assert.equal(response.status, 400);
@@ -452,7 +452,7 @@ test("W3-01 D the gateway takes a number only on an invocation and only as the U
     await refusedBody(invoke);
     for (const call_id of ["", "not-a-uuid", "ABCDEF12-0000-4000-8000-000000000000", `${randomUUID()}x`, 7, null, [randomUUID()], { id: randomUUID() }]) await refusedBody({ ...invoke, call_id });
     await refusedBody({ ...envelope, operation: "discover", call_id: randomUUID() });
-    await refusedBody({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id, version: save.version }, call_id: randomUUID() });
+    await refusedBody({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id }, call_id: randomUUID() });
     assert.equal(ran(), 0, "no handler ran for a refused request");
     assert.deepEqual(host.callLog!.recent(100).filter(row => row.capability_id === saveView.capability_id || row.capability_id === lookView.capability_id), [], "no fixture invocation row was written");
   } finally { await stop(); }
@@ -483,14 +483,14 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
     inspectActionsCalls++; return origInspectActions.apply(this, args);
   });
   try {
-    const found = await gateway.discoverOne(caller, { capability_id: save.capability_id, version: save.version });
+    const found = await gateway.discoverOne(caller, { capability_id: save.capability_id });
     assert.equal(found?.capability_id, save.capability_id);
     assert.equal(found?.provider.provider_id, saveView.provider.provider_id);
     assert.equal(discoverCalls, 0, "discoverOne does not call ActionService.discover");
     assert.equal(inspectActionsCalls, 0, "discoverOne does not call LocalHost.inspectActions");
     assert.equal(unrelatedAvailability, 0, "unrelated provider availability is never evaluated");
 
-    assert.equal(await gateway.discoverOne(caller, { capability_id: "unknown.gateway.missing", version: 1 }), undefined);
+    assert.equal(await gateway.discoverOne(caller, { capability_id: "unknown.gateway.missing" }), undefined);
     await served.revoke(caller.actor_id, caller.project_id, [saveView]);
     discoverCalls = 0; inspectActionsCalls = 0;
     assert.equal(await gateway.discoverOne(caller, saveView), undefined, "revoked action disappears immediately from discoverOne");
@@ -500,18 +500,18 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
     discoverCalls = 0; inspectActionsCalls = 0;
     assert.equal((await gateway.discoverOne(caller, saveView))?.capability_id, save.capability_id);
 
-    const badInput = await send({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id, version: save.version }, input: {} });
+    const badInput = await send({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id }, input: {} });
     assert.equal(badInput.status, 400);
     assert.equal((await badInput.json() as { code: string }).code, "actions.input_invalid");
     const missingCap = await send({ ...envelope, operation: "discoverOne" });
     assert.equal(missingCap.status, 400);
     assert.equal((await missingCap.json() as { code: string }).code, "actions.input_invalid");
-    const stale = await send({ ...envelope, operation: "discoverOne", instance_id: "old-host", capability: { capability_id: save.capability_id, version: save.version } });
+    const stale = await send({ ...envelope, operation: "discoverOne", instance_id: "old-host", capability: { capability_id: save.capability_id } });
     assert.equal(stale.status, 409);
     assert.equal((await stale.json() as { code: string }).code, "actions.host_replaced");
     const unauthenticated = await fetch(served.origin + ACTION_GATEWAY_PATH, { method: "POST",
       headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": served.controlToken, "x-molis-work-operation": "discoverOne" },
-      body: JSON.stringify({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id, version: save.version } }) });
+      body: JSON.stringify({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id } }) });
     assert.equal(unauthenticated.status, 403);
     assert.equal(discoverCalls, 0);
     assert.equal(inspectActionsCalls, 0);

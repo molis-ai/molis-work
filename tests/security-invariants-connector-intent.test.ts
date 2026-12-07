@@ -33,7 +33,7 @@ test("S-37 Decision 70 / SLIM-04: protected token submission activates immediate
   assert.equal(current.status, "connected");
   assert.doesNotMatch(JSON.stringify(current), /fixture-direct-secret-value|connector-protocol/);
   assert.equal(withConnectorConnections(home.home, store => store.resolveToken(saved.connection.connection_id, "model-api")), "fixture-direct-secret-value");
-  await assert.rejects(home.host.homeActionClient().invoke(caller, { capability_id: "connectors.setup.resolve", version: 1 }, {}), { code: "actions.missing" });
+  await assert.rejects(home.host.homeActionClient().invoke(caller, { capability_id: "connectors.setup.resolve" }, {}), { code: "actions.missing" });
   await home.close(); await home.host.close();
   const host = new MolisWorkLocalHost({ homeDirectory: home.home }), server = { ...await serveTestHost(null, { home: home.home, host }), host };
   try {

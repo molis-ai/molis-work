@@ -233,7 +233,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
     const sample = await adoptionSample(fixture, project);
     const request = { service_id: "linear", method: "token", display_name: "Linear", expected_revision: null };
     const setup = () => fixture.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare", version: 1 }, request) as Promise<{ authorization_id: string }>;
+      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare" }, request) as Promise<{ authorization_id: string }>;
     const previous = reuse ? (await setup()).authorization_id : undefined;
     const preferences = join(fixture.home, "config", "automation-recommendations.json");
     await mkdir(preferences);

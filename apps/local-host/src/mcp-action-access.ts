@@ -58,8 +58,8 @@ export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: Acti
   const homeGrants = outsideAtHome ? (await listClientGrants(service, settingsReader(null), "action:"))
     .filter(grant => grant.subjectKey === clientSubjectKey(caller.actor_id) && grant.scope.kind === "home") : [];
   const entries: McpAccessEntry[] = catalog.map(view => {
-    const accepted = current.find(row => row.capability_id === view.capability_id && row.version === view.version && row.provider.provider_id === view.provider.provider_id);
-    return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
+    const accepted = current.find(row => row.capability_id === view.capability_id && row.provider.provider_id === view.provider.provider_id);
+    return { capability_id: view.capability_id, provider_id: view.provider.provider_id,
       ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
       title: words.titles.get(view) ?? view.action.title,
       provider_title: words.providers.get(view) ?? view.provider.title,
@@ -68,7 +68,7 @@ export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: Acti
       ...outsideAtHome ? homeState(view, homeGrants) : accessState(view, clientCheck(service, caller, view), accepted, clientSwitch === false) };
   });
   return { client_id: caller.actor_id, project_id: caller.project_id, client_switch: clientSwitch,
-    actions: catalog.map(view => current.find(row => row.capability_id === view.capability_id && row.version === view.version) ?? view), entries };
+    actions: catalog.map(view => current.find(row => row.capability_id === view.capability_id) ?? view), entries };
 }
 
 export async function mcpAccessPageModel(options: {

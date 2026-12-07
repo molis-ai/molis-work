@@ -48,7 +48,7 @@ function serverEntries(server: { owner: "project" | "connection"; id: string; la
   ];
 }
 
-export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", 1, "项目 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-mcp.title" } });
+export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", "项目 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-mcp.title" } });
 
 /** The calling project's MCP servers, each in its owner plugin's pack, from the library's safe view (never `list`, `control` or `call`). */
 export async function agentMcpKitEntries(library: AgentMcpLibrary | undefined, reach: () => Promise<readonly ScopeInstallation[]>, caller: ActionCallContext): Promise<KitReport> {
@@ -71,7 +71,7 @@ export function agentMcpKitProvider(library: () => Promise<AgentMcpLibrary | und
     handlers: [bindActionHandler(agentMcpKitReport, async (_input, caller) => agentMcpKitEntries(await library(), async () => (await scopeInstallations(source, caller)).installations, caller))] };
 }
 
-export const connectorsKitReport = defineKitReportAction("connectors.kit.report", 1, "连接 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.connectors.title" } });
+export const connectorsKitReport = defineKitReportAction("connectors.kit.report", "连接 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.connectors.title" } });
 
 /**
  * The Home's MCP connections and the tools their servers last listed (what the directory registered), in the pack of the plugin that
@@ -101,7 +101,7 @@ export function withConnectorsKitReport(registration: ActionProviderRegistration
     handlers: [...registration.handlers, bindActionHandler(connectorsKitReport, (_input, caller) => connectorsKitEntries(home, source, caller))] };
 }
 
-export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", 1, "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
+export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
 
 /**
  * Molis Work's own MCP server as each client it is open to sees it: one entry per client the person turned on somewhere (its switch in a

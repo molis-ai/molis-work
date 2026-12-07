@@ -189,14 +189,14 @@ test("SKP-10: a coding round's tool calls carry its Skill consumer and the named
   const { adapter } = recordingAdapter();
   adapter.descriptor.supports_action_tools = true;
   const host = new AgentHost(); host.register(adapter);
-  const view: never = { capability_id: "demo.read", version: 1, provider: { provider_id: "demo", title: "示例", kind: "plugin" },
+  const view: never = { capability_id: "demo.read", provider: { provider_id: "demo", title: "示例", kind: "plugin" },
     operation: "query", availability: { available: true },
     action: { title: "读", description: "", kind: "query", audiences: ["agent"], effect: "read", subject_kinds: [], permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "object" } } } as never;
   const authority = { manifest: { ...manifest, roles: [{ ...manifest.roles[0]!, workspace: "required" as const }] }, authorizedDirectories: [DIRECTORY],
     skillCatalog: { ...countingCatalog().catalog, workspaceConsumer: "coding" },
     actions: async (...args: unknown[]) => { seen.push(args); return { discover: async () => [view], invoke: async () => ({}) } as never; } };
-  await host.start("probe", { ...startRequest([]), action_tools: [{ capability_id: "demo.read", version: 1, provider_id: "demo" }] }, authority);
+  await host.start("probe", { ...startRequest([]), action_tools: [{ capability_id: "demo.read", provider_id: "demo" }] }, authority);
   const round = seen[0]?.[3] as { consumer: string; named: unknown[]; round?: string };
   assert.deepEqual({ consumer: round.consumer, named: round.named }, { consumer: "coding", named: [] }, "the round's tool calls read the catalog as that round");
   // SKL-02: the round's number is what the catalog counts its three automatic Skills against.

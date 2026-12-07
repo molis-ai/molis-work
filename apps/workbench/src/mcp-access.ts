@@ -3,7 +3,7 @@ import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 type Primitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml">;
 
 export interface McpAccessEntry {
-  capability_id: string; version: number; provider_id: string;
+  capability_id: string; provider_id: string;
   /** The Plugin whose action this is. Its declared title and description are shown as written. */
   plugin_id?: string;
   title: string; provider_title: string; description: string; kind: string;
@@ -25,7 +25,7 @@ export interface McpAccessModel {
   scope_error?: string;
 }
 const labels: Record<McpAccessEntry["status"], string> = { ungranted: "workbench.mcp-access.not-authorized", enabled: "workbench.mcp-access.authorized", disabled: "workbench.mcp-access.access-revoked", unavailable: "workbench.mcp-access.unavailable", public: "workbench.mcp-access.available-default" };
-export const mcpAccessEntryKey = (entry: Pick<McpAccessEntry, "capability_id" | "version" | "provider_id">) => JSON.stringify([entry.capability_id, entry.version, entry.provider_id]);
+export const mcpAccessEntryKey = (entry: Pick<McpAccessEntry, "capability_id" | "provider_id">) => JSON.stringify([entry.capability_id, entry.provider_id]);
 
 const tones: Partial<Record<McpAccessEntry["status"], Exclude<MwTone, "info">>> = { enabled: "success", public: "success" };
 export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "query" | "filter">, p: Primitives): string {
@@ -43,9 +43,9 @@ export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "que
         attrs: { "data-status": row.status, "data-mw-state": row.status === "enabled" || row.status === "public" ? "ready" : row.status === "ungranted" ? "reauth" : row.status === "disabled" ? "disabled" : "unavailable" } },
       action: `${row.can_enable ? action(true, "workbench.mcp-access.authorize-capability") : ""}${row.can_revoke ? action(false, "workbench.mcp-access.revoke-access") : ""}` || undefined,
       body: renderQuestionList({ rows: [
-        { question: uiText.text("workbench.mcp-access.provider"), answer: `${e(row.provider_title)} · v${row.version} · ${uiText(row.kind === "query" ? "workbench.mcp-access.query" : row.kind === "judgment" ? "workbench.mcp-access.evaluation" : "workbench.mcp-access.action")} <code>${e(row.provider_id)}</code>` },
+        { question: uiText.text("workbench.mcp-access.provider"), answer: `${e(row.provider_title)} · ${uiText(row.kind === "query" ? "workbench.mcp-access.query" : row.kind === "judgment" ? "workbench.mcp-access.evaluation" : "workbench.mcp-access.action")} <code>${e(row.provider_id)}</code>` },
         { question: uiText.text("workbench.mcp-access.required-permissions"), answer: e(row.permissions.join(", ") || uiText.text("workbench.mcp-access.no-additional-permissions")) },
-        { question: uiText.text("workbench.mcp-access.capabilities"), answer: `<code>${e(row.capability_id)}@${row.version}</code>` },
+        { question: uiText.text("workbench.mcp-access.capabilities"), answer: `<code>${e(row.capability_id)}</code>` },
       ] }),
     })}</article>`;
   }).join("") : `<div class="settings-empty"><strong>${uiText("workbench.mcp-access.no-matching-capabilities")}</strong><span>${uiText("workbench.mcp-access.adjust-search-filters-select-another-scope")}</span></div>`}`;

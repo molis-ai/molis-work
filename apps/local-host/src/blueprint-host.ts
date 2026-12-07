@@ -81,7 +81,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
         const manifest = projectScoped ? state?.manifest(provider.plugin_install_id) : host.shelf?.manifestOf(provider.plugin_id);
         declaration = manifest?.settings_entries;
         const declaredRead = declaration?.read;
-        const readScope = declaredRead && manifest?.actions?.find(action => action.capability_id === declaredRead.capability_id && action.version === declaredRead.version)?.action.scope;
+        const readScope = declaredRead && manifest?.actions?.find(action => action.capability_id === declaredRead.capability_id)?.action.scope;
         if (declaration && readScope !== (projectScoped ? "project" : "home")) continue;
         if (install?.state === "running" && install.plugin_id === provider.plugin_id && declaration)
           owner = binding(id, projectScoped, declaration, install);
@@ -89,7 +89,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       if (!declaration || !owner) continue;
       const unavailable = (action: ExactActionReference) => {
         const view = directory.find(v => v.provider.provider_id === id && v.provider.project_id === provider.project_id
-          && v.capability_id === action.capability_id && v.version === action.version);
+          && v.capability_id === action.capability_id);
         if (!view) return "当前调用无法使用这项设置";
         return view.availability.available ? undefined : view.availability.reason;
       };
@@ -103,8 +103,8 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
           const manifest = projectScoped ? state?.manifest(install.install_id) : host.shelf?.manifestOf(install.plugin_id);
           const declaration = manifest?.settings_entries;
           if (!declaration) continue;
-          const { capability_id, version } = declaration.read;
-          const read = manifest?.actions?.find(action => action.capability_id === capability_id && action.version === version);
+          const { capability_id } = declaration.read;
+          const read = manifest?.actions?.find(action => action.capability_id === capability_id);
           if (read?.action.scope !== (projectScoped ? "project" : "home")) continue;
           const provider = resolveActionProviderId(install);
           const reason = "owner_disabled";

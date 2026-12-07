@@ -231,7 +231,7 @@ test("W1-07/S-13: material is screened before it reaches a model, sent as data a
 const provider = (id: string, title: string) => ({ provider_id: id, title, plugin_id: id }) as ActionView["provider"];
 const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages");
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
-  capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
+  capability_id, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" }, ...action },
@@ -241,9 +241,9 @@ const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id:
 const IDEA_SCHEMA = { type: "object", required: ["title"], properties: { title: { type: "string", maxLength: 80 }, body: { type: "string" } } };
 function directory(options: { todoAvailable?: boolean } = {}): ActionView[] {
   return [
-    view(todo, "todo.items.create", { intake: intake("todo", { prepare: { capability_id: "todo.fragment.offers", version: 1 } }), input_schema: SCHEMA, subject_kinds: ["todo_item"] }, "command", options.todoAvailable ?? true),
-    view(todo, "todo.fragment.offers", { ...defineFragmentOffersAction("todo.fragment.offers", 1, [FRAGMENT_ANY_OBJECT], "t", [], [
-      { offer_id: "todo", title: "记成待办", intent: "advance", apply: "record", hint: "h", action: { capability_id: "todo.items.create", version: 1 } }]).action }, "query"),
+    view(todo, "todo.items.create", { intake: intake("todo", { prepare: { capability_id: "todo.fragment.offers" } }), input_schema: SCHEMA, subject_kinds: ["todo_item"] }, "command", options.todoAvailable ?? true),
+    view(todo, "todo.fragment.offers", { ...defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "t", [], [
+      { offer_id: "todo", title: "记成待办", intent: "advance", apply: "record", hint: "h", action: { capability_id: "todo.items.create" } }]).action }, "query"),
     view(pages, "lingguang.create", { intake: intake("idea", { material_field: "body" }), input_schema: IDEA_SCHEMA, subject_kinds: ["idea_item"] }),
     view(pages, "pages.insert", { attach: { attach_id: "insert", item_kind: "pages_document", title: "文档", verb: "插入到光标处", describe: "放进文档", positions: ["cursor"] },
       input_schema: { type: "object", properties: { text: {}, expected_version: {} } }, subject_kinds: ["pages_document"] }),
@@ -261,7 +261,7 @@ function recorder(views: ActionView[]) {
     invoked.push({ reference, input: input as FragmentOffersInput });
     if (reference.capability_id !== "todo.fragment.offers") throw new Error(`nothing else may be called: ${reference.capability_id}`);
     const text = (input as FragmentOffersInput).fragment.targets.map(part => part.text).join("\n");
-    return { offers: [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create", version: 1 }, summary: "记一条待办", editable: ["title", "notes", "due_date"],
+    return { offers: [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, summary: "记一条待办", editable: ["title", "notes", "due_date"],
       input: { title: text.split(/[。！？\n]/u)[0], request_id: (input as FragmentOffersInput).request_id, sources: [{ kind: "material", title: "访谈" }] } }] };
   } };
   return { actions, invoked };
@@ -289,7 +289,7 @@ test("Q02/Q03: a chosen entry is drafted from its provider's prepare, then a mod
 test("Q03: a sentence written on the plugin's own page is drafted for the entry it names", async () => {
   const views = directory();
   const { actions, invoked } = recorder(views);
-  const draft = await draftRequest({ request_id: "r4", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "周五前把方案发给 Lee" }, views,
+  const draft = await draftRequest({ request_id: "r4", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "周五前把方案发给 Lee" }, views,
     { actions, ports: ports(fake(() => ({ title: "把方案发给 Lee", due_date: "2026-10-16" })).generate), signal: live });
   assert.deepEqual([draft.key, draft.basis, draft.input, draft.kept, draft.said], [undefined, "model", { title: "把方案发给 Lee", due_date: "2026-10-16", request_id: "r4" }, "周五前把方案发给 Lee", undefined]);
   assert.equal(draft.action.provider_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
@@ -317,17 +317,17 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
     const idea = await call("/api/contextual/draft", { request_id: "r1b", key: keyOf(views, "idea"), focus });
     assert.deepEqual([idea.status, idea.body.basis, idea.body.fallback?.reason, idea.body.missing], [200, "rules", "unconfigured", ["title"]]);
 
-    const sentence = await call("/api/contextual/draft", { request_id: "r2", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "周五前把方案发给 Lee" });
+    const sentence = await call("/api/contextual/draft", { request_id: "r2", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "周五前把方案发给 Lee" });
     assert.deepEqual([sentence.status, sentence.body.basis, sentence.body.kept, sentence.body.input?.request_id], [200, "rules", "周五前把方案发给 Lee", "r2"], "a pane is not needed for a sentence");
 
     assert.deepEqual([(await call("/api/contextual/draft", { request_id: "r3", key: "intake.stale", focus })).body.code, (await call("/api/contextual/draft", { request_id: "r3", key, focus: hand({ granularity: "page" }) })).body.code],
       ["contextual.stale", "contextual.stale"]);
-    assert.equal((await call("/api/contextual/draft", { request_id: "r3", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "gone", said: "x" })).body.code, "contextual.stale");
+    assert.equal((await call("/api/contextual/draft", { request_id: "r3", action: { capability_id: "todo.items.create" }, intake_id: "gone", said: "x" })).body.code, "contextual.stale");
     const said = "x".repeat(600) + "尾";
-    const longSentence = await call("/api/contextual/draft", { request_id: "long", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said });
+    const longSentence = await call("/api/contextual/draft", { request_id: "long", action: { capability_id: "todo.items.create" }, intake_id: "todo", said });
     assert.deepEqual([longSentence.status, longSentence.body.kept], [200, said]);
     assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status,
-      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo" })).status], [400, 400]);
+      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create" }, intake_id: "todo" })).status], [400, 400]);
     assert.equal((await call("/api/contextual/draft", { request_id: "r", key, focus: hand({ targets: [{ kind: "block", text: "   " }] }) })).body.code, "contextual.empty");
 
     const at = landing(), attachKey = keyOf(views, "insert", focus, at);
@@ -341,7 +341,7 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
   await new Promise<void>(resolve => gone.listen(0, "127.0.0.1", resolve));
   try {
     const response = await fetch(`http://127.0.0.1:${(gone.address() as AddressInfo).port}/api/contextual/draft`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request_id: "r7", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "x" }) });
+      body: JSON.stringify({ request_id: "r7", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "x" }) });
     assert.deepEqual([response.status, (await response.json() as { code: string }).code], [409, "contextual.unavailable"], "a disabled plugin has no entry to draft for");
   } finally { gone.close(); }
 });

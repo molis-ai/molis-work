@@ -20,7 +20,7 @@ const refused = (code: string) => (error: unknown) => { assert.equal((error as {
 
 test("W5-01-CODING-01 the text action is a plugin-only query that reads artifacts, declared beside the untouched preview", () => {
   const { action } = codingResultDocument;
-  assert.deepEqual([codingResultDocument.capability_id, codingResultDocument.version, codingResultDocument.operation], ["coding.results.document", 1, "query"]);
+  assert.deepEqual([codingResultDocument.capability_id, codingResultDocument.operation], ["coding.results.document", "query"]);
   assert.deepEqual(action.audiences, ["plugin"], "neither the person, an Agent, a workflow nor an MCP client can pick it");
   assert.deepEqual(action.permissions, ["artifact:read"]);
   assert.equal(action.scope, "project");
@@ -29,11 +29,11 @@ test("W5-01-CODING-01 the text action is a plugin-only query that reads artifact
   assert.ok(codingManifest.actions?.some(row => Object.is(row, codingResultDocument)), "Coding declares the very definition the contract exports, not a copy of it");
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(codingManifest)));
   const declared = manifest.actions?.filter(row => row.capability_id === "coding.results.document");
-  assert.deepEqual(declared?.map(row => row.version), [1]);
+  assert.equal(declared?.length, 1);
   const preview = manifest.artifacts.produces.find(row => row.artifact_type_id === "coding.report.v1")?.preview;
-  assert.deepEqual(preview && { capability_id: preview.capability_id, version: preview.version }, { capability_id: "coding.artifacts.preview", version: 1 },
+  assert.deepEqual(preview && { capability_id: preview.capability_id }, { capability_id: "coding.artifacts.preview" },
     "the report's preview action keeps its id and version");
-  assert.ok(manifest.actions?.some(row => row.capability_id === "coding.artifacts.preview" && row.version === 1));
+  assert.ok(manifest.actions?.some(row => row.capability_id === "coding.artifacts.preview"));
 });
 
 test("W5-01-CODING-02 a fixed report is answered as its own Markdown, byte for byte", async () => {

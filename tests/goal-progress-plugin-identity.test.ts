@@ -58,11 +58,11 @@ test("a plugin reaches an action as the plugin audience, so an action not offere
   const probe = registerProbe(host.actionRegistry(reference), "project");
   await startProjectPlugins(host, reference);
   let deletes = 0;
-  const remove = { capability_id: "fixture.items.delete", version: 1, operation: "command" as const, action: { title: "Delete", description: "Delete an item permanently", kind: "operation" as const, effect: "destructive" as const,
+  const remove = { capability_id: "fixture.items.delete", operation: "command" as const, action: { title: "Delete", description: "Delete an item permanently", kind: "operation" as const, effect: "destructive" as const,
     scope: "project" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const offered = { ...remove, capability_id: "fixture.items.list", action: { ...remove.action, title: "List", kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "plugin" as const] }, operation: "query" as const };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [remove, offered],
-    handlers: [{ capability_id: remove.capability_id, version: 1, handle: () => { deletes++; return { ok: true }; } }, { capability_id: offered.capability_id, version: 1, handle: () => ({ items: [] }) }] });
+    handlers: [{ capability_id: remove.capability_id, handle: () => { deletes++; return { ok: true }; } }, { capability_id: offered.capability_id, handle: () => ({ items: [] }) }] });
   const issued = await issuedCaller(probe, plugin, project_id);
   // A command leaves one row in the Home's call log however it ended; a read leaves one only when it failed.
   const settled = async (run: () => Promise<unknown>) => {

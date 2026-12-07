@@ -71,7 +71,6 @@ test("whether the promotion is offered is one predicate for the offers and the r
     assert.equal(promoteOffered(views), true, "the directory of a project with Goals offers it");
     assert.equal(promoteOffered(rest), false, "a listing without the action does not");
     assert.equal(promoteOffered([...rest, { ...promote, provider: { ...promote.provider, plugin_id: GOALS_PLUGIN_ID } }]), false, "an action of another plugin under the same id is not Feed's promotion");
-    assert.equal(promoteOffered([...rest, { ...promote, version: promote.version + 1 }]), false, "another version is not the promotion Feed's offers point at");
     assert.equal(promoteOffered([...rest, { ...promote, availability: { available: false, code: "actions.plugin_disabled", reason: "Goals 已从项目移除" } }]), false, "an action that cannot run is not offered");
   } finally { await f.done(); }
 });
@@ -119,7 +118,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
   const delegated = (delegated_audience: ActionAudience, extra: Partial<ActionCallContext> = {}): ActionCallContext =>
     ({ ...f.personContext, audience: "workflow", delegated_by: FEED_PLUGIN_ID, delegated_audience, ...extra });
   // BL-803: the Host also hands in the delegating handler's own action from the Runtime's scope; only Feed's real promotion entered by the person counts.
-  const promote = { delegated_action: { capability_id: "feed.items.promote", version: 1, provider_id: FEED_PLUGIN_ID, direct_person_entry: true as const } };
+  const promote = { delegated_action: { capability_id: "feed.items.promote", provider_id: FEED_PLUGIN_ID, direct_person_entry: true as const } };
   const callers: Array<[string, ActionCallContext]> = [["person", delegated("user", promote)], ["no proof", delegated("user")], ["agent", delegated("agent", promote)], ["workflow", delegated("workflow", promote)],
     ["mcp", delegated("mcp")], ["scene", delegated("user", { scene_binding: { scene_id: "feed.capture", binding_id: "capture-binding" } })],
     ["claimed", { ...f.personContext, audience: "workflow", delegated_audience: "user" }],
@@ -162,7 +161,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
 test("promotion uses the caller's own grants: a client allowed only the promotion does not reach Goals through it", async () => {
   const f = fixture(["Granted promotion"]);
   const [item] = f.items;
-  const reference = (definition: { capability_id: string; version: number }, provider_id: string) => ({ capability_id: definition.capability_id, version: definition.version, provider_id });
+  const reference = (definition: { capability_id: string }, provider_id: string) => ({ capability_id: definition.capability_id, provider_id });
   const promotion = reference(feedItemActions.promote, FEED_PLUGIN_ID);
   const mcp: ActionCallContext = { ...f.runtimeContext, audience: "mcp", allowed_actions: [promotion] };
   try {

@@ -131,9 +131,8 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
 function parseGatewayCapability(value: unknown): ActionReference {
   const capability = value as ActionReference | undefined;
   if (!capability || typeof capability !== "object" || Array.isArray(capability)
-    || Object.keys(capability).some(key => !["capability_id", "version", "provider_id"].includes(key))
+    || Object.keys(capability).some(key => !["capability_id", "provider_id"].includes(key))
     || typeof capability.capability_id !== "string" || !capability.capability_id.trim()
-    || !Number.isSafeInteger(capability.version) || capability.version < 1
     || (capability.provider_id !== undefined && (typeof capability.provider_id !== "string" || !capability.provider_id.trim()))) {
     throw new ActionError("actions.input_invalid", "能力引用无效");
   }

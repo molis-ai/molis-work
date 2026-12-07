@@ -203,7 +203,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
         const item = el("li", "assistant-capability");
         const { control, toggle } = switchOf(row.enabled, row.title);
         const save = async (patch) => {
-          const saved = await api("/capabilities", { capability_id: row.capability_id, version: row.version, provider_id: row.provider_id, expected: row.expected, ...patch });
+          const saved = await api("/capabilities", { capability_id: row.capability_id, provider_id: row.provider_id, expected: row.expected, ...patch });
           window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
           return saved;
         };

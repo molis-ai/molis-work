@@ -30,14 +30,14 @@ test("OCL-01 OCL-03: each MCP client switch or single action the person turns on
   // permission service; the Host here is only what those two writes read.
   const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(() => permissions.close());
-  const view: ActionView = { capability_id: "notes.list", version: 1, operation: "query", provider: { provider_id: "notes", title: "Notes", kind: "plugin" },
+  const view: ActionView = { capability_id: "notes.list", operation: "query", provider: { provider_id: "notes", title: "Notes", kind: "plugin" },
     availability: { available: true }, action: { title: "List", description: "List notes", kind: "query", effect: "read", scope: "project", audiences: ["mcp"],
       permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object" } } };
   const reference = { project_id: "p1", storage_key: "memory:p1" };
   const host = { permissions, holdAuthorizationProject: () => () => undefined, inspectActions: async () => [view] } as unknown as MolisWorkLocalHost;
   const control = { beforeEffect() {}, assertCurrent() {} }, project = async () => reference;
   const client: ActionCallContext = { actor_id: "runtime:editor", project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:editor" }, permissions: [] };
-  const action = (enabled: boolean) => changeMcpActionAccess(f.home, host, client, { capability_id: "notes.list", version: 1, provider_id: "notes", enabled }, control, project);
+  const action = (enabled: boolean) => changeMcpActionAccess(f.home, host, client, { capability_id: "notes.list", provider_id: "notes", enabled }, control, project);
   await changeMcpClientSwitch(f.home, host, "runtime:editor", "p1", true, control, project);
   await action(false);
   await action(true);

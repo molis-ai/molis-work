@@ -27,7 +27,7 @@ interface StartedProbe {
 /** A project plugin (batch 109-3: every plugin runs in a partition) with an outer action, an inner one open to every audience, and one open to the person alone (the plugin audience reaches what agents reach). */
 function selfCallProbe(name: string, options: { delegate?: boolean; atStart?: (context: PluginStartContext, self: StartedProbe) => void } = {}) {
   const id = testPluginUuid(`com.example.${name}`);
-  const action = (suffix: string, audiences: ActionAudience[]): ActionDefinition => ({ capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
+  const action = (suffix: string, audiences: ActionAudience[]): ActionDefinition => ({ capability_id: `${name}.${suffix}`, operation: "command", action: {
     title: suffix, description: "A self call probe", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } });
   const actions = { outer: action("outer", ALL), inner: action("inner", ALL), userOnly: action("user_only", ["user"]) };
@@ -53,9 +53,9 @@ function selfCallProbe(name: string, options: { delegate?: boolean; atStart?: (c
 }
 type Probe = ReturnType<typeof selfCallProbe>;
 
-const OPEN: ActionDefinition = { capability_id: "self_call.open", version: 1, operation: "command", action: { title: "Open", description: "A target open to every audience", kind: "operation", effect: "local_write",
+const OPEN: ActionDefinition = { capability_id: "self_call.open", operation: "command", action: { title: "Open", description: "A target open to every audience", kind: "operation", effect: "local_write",
   scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["self_call:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
-const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id });
 
 async function setup(t: TestContext, probes: readonly Probe[]) {
   // Batch 109-3: the probes run in the project's partition, installed with every permission they declare (install means grant).
@@ -223,7 +223,7 @@ test("B27-DELEGATE-02 B27-DELEGATE-03 BL-803 only the Runtime says a call entere
     "called from the plugin's own other action it keeps the person's audience (S-73) but did not enter as the person's call");
   const handed = s.targetCallers.map(caller => caller.delegated_action);
   assert.ok(handed[0]?.provider_id, "the target is told the provider the dispatcher pinned");
-  const exact = { capability_id: probe.actions.outer.capability_id, version: probe.actions.outer.version, provider_id: handed[0]!.provider_id };
+  const exact = { capability_id: probe.actions.outer.capability_id, provider_id: handed[0]!.provider_id };
   assert.deepEqual(handed, [{ ...exact, direct_person_entry: true }, exact],
     "one hop: the exact running action, marked only when the Runtime saw the person's own entry, whatever the plugin wrote on its view");
   assert.ok(s.targetCallers.every(caller => caller.direct_person_entry === undefined), "the target's own context never carries the entry mark");

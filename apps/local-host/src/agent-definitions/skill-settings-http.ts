@@ -35,7 +35,7 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
       const caller = { ...await localWebActionContext(host, project, [...new Set([...SKILLS_PERMISSIONS, ...definition.action.permissions])], controller.signal),
         user_action: { source: "web" as const, conversation_ref: `web:${project?.project_id ?? "home"}`, message_ref: `web:${randomUUID()}` } };
       const client = project ? host.actionClient(project) : host.homeActionClient();
-      const invoke = (context = caller) => client.invoke(context, { capability_id: definition.capability_id, version: definition.version }, body);
+      const invoke = (context = caller) => client.invoke(context, { capability_id: definition.capability_id }, body);
       if (definition === skillCatalogActions.readBodies && Array.isArray(body.refs) && body.refs.length === 1) {
         // The person's protected click names exactly this Skill, so the Host freezes it as the named list of this one read (§2.3): a
         // `manual` Skill's body can be shown in one catalog snapshot without listing first. It is not a round: nothing is enabled and no use is recorded.

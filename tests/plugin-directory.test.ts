@@ -374,7 +374,7 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
     manifest: { plugin_uuid: pluginId, name: pluginId, kind: "app",
       publisher: { publisher_id: "directory-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: []}, artifacts: { produces: [], consumes: [] },
-      ...(missing ? { requires: [{ capability_id: "directory.missing.v1", version: 1, reason: "Directory regression" }] } : {}),
+      ...(missing ? { requires: [{ capability_id: "directory.missing.v1", reason: "Directory regression" }] } : {}),
       actions: stations.get(pluginId)!.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: pluginId }] } },
     async start() { starts.push(pluginId); return { kind: "app", actions: stations.get(pluginId)!.bound, views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: pluginId, slots: [] },

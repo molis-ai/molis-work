@@ -13,7 +13,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 import { hostOwnCall } from "./fixtures/principals.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
+const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
     output_schema: { type: "integer" } } };
@@ -22,7 +22,7 @@ const context = (id: string): ActionCallContext => ({ actor_id: "alice", project
 
 test("a Plugin action can await a nested Host action without waiting behind itself", { timeout: 2_000 }, async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
-  const read: ActionDefinition<undefined, number> = { capability_id: "nested.read", version: 1, operation: "query",
+  const read: ActionDefinition<undefined, number> = { capability_id: "nested.read", operation: "query",
     action: { ...counter.action, title: "读取", kind: "query", effect: "read", input_schema: {} } };
   host.registerAction(read, runtime => runtime.value);
   host.registerAction(counter, async (runtime, input) => {
@@ -203,7 +203,7 @@ test("failed Runtime activation withdraws its actions before a fresh activation"
     open: reference => {
       attempts++;
       host.actionRegistry(reference).registerProvider({ provider: { provider_id: "activation", title: "Activation", kind: "plugin" },
-        definitions: [counter], handlers: [{ capability_id: counter.capability_id, version: 1, handle: () => attempts }] });
+        definitions: [counter], handlers: [{ capability_id: counter.capability_id, handle: () => attempts }] });
       if (attempts === 1) throw new Error("activation failed");
       return {};
     }, close: () => {},
@@ -327,11 +327,11 @@ function settlements() {
   return { rows, actionSettled };
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const note: ActionDefinition<{ text: string }, string> = { capability_id: "host.notes.record", version: 1, operation: "command",
+const note: ActionDefinition<{ text: string }, string> = { capability_id: "host.notes.record", operation: "command",
   action: { ...counter.action, title: "记录", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" } } };
-const broken: ActionDefinition<Record<string, never>, string> = { capability_id: "host.notes.broken", version: 1, operation: "command",
+const broken: ActionDefinition<Record<string, never>, string> = { capability_id: "host.notes.broken", operation: "command",
   action: { ...counter.action, title: "坏掉的", input_schema: { type: "object" }, output_schema: { type: "string" } } };
-const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", version: 1, operation: "command",
+const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", operation: "command",
   action: { ...counter.action, title: "同步累计", audiences: ["plugin"], input_schema: { type: "integer" } } };
 /** A plugin started in a bare Host's project, acting for alice: its synchronous calls present the caller the Host issued it. */
 /** The plugin `pluginCaller` starts. */
@@ -381,7 +381,7 @@ test("every route into an action is settled exactly once, each operation with it
     assert.equal(noted[0], rows.at(-1)!.call_id, "the handler of a Host action is given the id its settlement carries");
     await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), broken, {}),
       { title: "坏掉的", ok: false, code: undefined, refused: undefined, path: undefined, operation: "command" });
-    await settledOnce(() => host.actionClient(project).invoke(caller, { capability_id: "host.nowhere", version: 1 }, {}),
+    await settledOnce(() => host.actionClient(project).invoke(caller, { capability_id: "host.nowhere" }, {}),
       { operation: "unknown", title: "host.nowhere", provider_title: "", ok: false, code: "actions.missing", refused: true });
     await settledOnce(() => host.actionClient(project).invoke(caller, counter, { amount: "x" }), { title: "累计", ok: false, code: "actions.input_invalid", refused: true });
     await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), { ...counter, capability_id: "host.counter.unregistered" }, { amount: 1 }),

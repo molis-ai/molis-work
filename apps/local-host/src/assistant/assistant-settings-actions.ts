@@ -8,9 +8,9 @@ import { REPORT_SCHEDULE_KEY, reportScheduleSchema } from "./assistant-report-pr
 
 export const assistantSettingActions = defineSettingsActions({
   scope: "home",
-  read: { capability_id: "assistant.preferences.read", version: 1,
+  read: { capability_id: "assistant.preferences.read", 
     title: "读取助理偏好", description: "本人查看助理的个人偏好、当前来源与修改版本", permissions: [] },
-  write: { capability_id: "assistant.preferences.write", version: 1, effect: "local_write",
+  write: { capability_id: "assistant.preferences.write", effect: "local_write",
     title: "修改助理偏好", description: "按本人已查看的版本设置或恢复助理偏好", permissions: [] },
 });
 const declaration: SettingsDeclaration = {
@@ -23,8 +23,8 @@ const declaration: SettingsDeclaration = {
     { key: DAILY_CAP_KEY, title: { key: "workbench.settings-assistant.daily-cap" }, summary: { key: "workbench.settings-assistant.cap-range" },
       layers: ["personal"], consequence: ["cost"], schema: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } },
   ],
-  read: { capability_id: assistantSettingActions.read.capability_id, version: assistantSettingActions.read.version },
-  write: { capability_id: assistantSettingActions.write.capability_id, version: assistantSettingActions.write.version },
+  read: { capability_id: assistantSettingActions.read.capability_id },
+  write: { capability_id: assistantSettingActions.write.capability_id },
 };
 export const assistantSettingOwner = { provider_id: "system.assistant-settings", settings_entries: declaration };
 

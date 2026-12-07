@@ -101,7 +101,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
       return { signal: control.signal, beforeEffect, invoke: async execution => {
         try {
           beforeEffect();
-          const value = await services.actions!.dependencies!.invoke({ capability_id: target.capability_id, version: target.version, provider_id: target.provider.provider_id }, run.input,
+          const value = await services.actions!.dependencies!.invoke({ capability_id: target.capability_id, provider_id: target.provider.provider_id }, run.input,
             { signal: execution.signal, beforeEffect: async () => execution.beforeEffect(), assert_authority_current: execution.beforeEffect });
           return { state: "succeeded", value };
         } catch (error) {

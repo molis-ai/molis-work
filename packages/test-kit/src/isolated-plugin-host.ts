@@ -69,7 +69,7 @@ export class IsolatedHostBoundaryError extends Error {
   }
 }
 
-const baseKey = (ref: Pick<ActionReference, "capability_id" | "version">) => `${ref.capability_id}@${ref.version}`;
+const baseKey = (ref: Pick<ActionReference, "capability_id">) => `${ref.capability_id}`;
 const exactKey = (ref: ActionReference) => (ref.provider_id ? `${ref.provider_id}:${baseKey(ref)}` : baseKey(ref));
 
 const DEFAULT_CALLER: ActionCallContext = {

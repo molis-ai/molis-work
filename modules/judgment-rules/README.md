@@ -12,7 +12,7 @@
 
 判断规则的提供方 id 由 `actions.ts` 的 `FUNCTIONS_PROVIDER_ID` 持有，经本包入口导出；Host 的权限表与登记、引用使用同一常量，权限从上述动作声明读取。
 
-Functions 只经动作工具对外：查询遵守公共能力及逐客户端撤权；执行必须在“能力 → 对外接入”授予该客户端 `functions.invoke` 动作；正式 stdio 入口由常驻 Host 执行，客户端授权、后端连接和规则状态一致。模型返回后，动作通过内部 `before_result` 回调复查原权限，取消或撤权后不保存判断历史、不返回成功结果。规则身份与原历史保持，判断记录记下当时的 `config_hash`。Agent 的 Choice/Noul 可保存可选 `action_map`，每个输出键对应 `{ capability_id, version, provider_id }`。调用返回 `recommended_actions`，不填充业务参数、不执行目标动作。未映射项只返回原判断数据；Score 暂只返回评分。调用前后验证准确能力和当前授权（推荐目标的存在与兼容在调用时核对，场景兼容在绑定时核对），生效规则通过 `required_actions` 声明依赖。推荐随原判断历史保存，数据库仅新增字段。旧字符串结果不推断成能力身份。
+Functions 只经动作工具对外：查询遵守公共能力及逐客户端撤权；执行必须在“能力 → 对外接入”授予该客户端 `functions.invoke` 动作；正式 stdio 入口由常驻 Host 执行，客户端授权、后端连接和规则状态一致。模型返回后，动作通过内部 `before_result` 回调复查原权限，取消或撤权后不保存判断历史、不返回成功结果。规则身份与原历史保持，判断记录记下当时的 `config_hash`。Agent 的 Choice/Noul 可保存可选 `action_map`，每个输出键对应 `{ capability_id, provider_id }`。调用返回 `recommended_actions`，不填充业务参数、不执行目标动作。未映射项只返回原判断数据；Score 暂只返回评分。调用前后验证准确能力和当前授权（推荐目标的存在与兼容在调用时核对，场景兼容在绑定时核对），生效规则通过 `required_actions` 声明依赖。推荐随原判断历史保存，数据库仅新增字段。旧字符串结果不推断成能力身份。
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-judgment-rules typecheck

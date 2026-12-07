@@ -21,7 +21,7 @@ import { caller } from "./fixtures/installed-package-host.js";
 // other Skill as it was; removing the last one takes the package off, through the project settings door (S-94). A draft is the text
 // model's proposal for the form and writes nothing. Saving takes effect at once (decision 70): `/api/plugin-trust/skills/authored/save`.
 
-const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAuthoredFields =>
   ({ name, description: `用户要${name}时使用。`, applies_to: "assistant", body: `# ${name}\n\n1. 先问清楚。\n2. 再动手。`, ...extra });
 const refused = (code: string, field?: string) => (error: unknown) => error instanceof ActionError && error.code === code

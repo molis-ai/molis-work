@@ -26,7 +26,7 @@ test("Runtime public JSON-RPC binds, records current events, and replays the sam
   async function wire(name: string, args: object) {
     const response = await server.handleMessage({
       jsonrpc: "2.0", id: ++requestId, method: "tools/call",
-      params: { name: name.startsWith("context_") ? `molis_work_v1_${name}` : `molis_work_v1_action_${name}__v1`, arguments: args, _meta: { threadId: "skill-session" } },
+      params: { name: name.startsWith("context_") ? `molis_work_v1_${name}` : `molis_work_v1_action_${name}`, arguments: args, _meta: { threadId: "skill-session" } },
     });
     return response!.result as { isError: boolean; content: Array<{ text: string }> };
   }

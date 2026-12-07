@@ -9,7 +9,7 @@ type Settled = NonNullable<Effects["settled"]>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const provider = { provider_id: "fixture", title: "Fixture", kind: "system" as const };
 const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["items:write"] };
-const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", version: 1, operation: "command",
+const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", operation: "command",
   action: { title: "Add item", description: "Adds an item", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["items:write"],
     subject_kinds: [], input_schema: { type: "integer" }, output_schema: { type: "integer" } } };
 const variant = (capability_id: string, change: Partial<ActionDefinition<number, number>["action"]> = {}): ActionDefinition<number, number> =>
@@ -59,7 +59,7 @@ test("every refusal before a handler runs is settled once, with the id, and mark
   assert.deepEqual(rows.map(row => [row.capability_id, row.ok]), [[limited.capability_id, true]]);
 
   const refusals: Array<[string, () => Promise<unknown>]> = [
-    ["actions.missing", () => service.invoke(caller, { capability_id: "fixture.items.nowhere", version: 1 }, 1)],
+    ["actions.missing", () => service.invoke(caller, { capability_id: "fixture.items.nowhere" }, 1)],
     ["actions.provider_changed", () => service.invoke(caller, { ...add, provider_id: "someone-else" }, 1)],
     ["actions.forbidden", () => service.invoke({ ...caller, permissions: [] }, add, 1)],
     ["actions.input_invalid", () => service.invoke(caller, add, "not an integer" as never)],
@@ -139,7 +139,7 @@ test("an id that exists only for another project is described by the caller's re
     handlers: [{ ...secret, handle: (_context, input) => input }] });
   // Batch 113 W1-f (#2563): a capability only another project has is, to this caller, not there at all (no "it exists elsewhere").
   await assert.rejects(service.invoke(caller, secret, 1), { code: "actions.missing" });
-  await assert.rejects(service.invoke(caller, { capability_id: "fixture.items.never-registered", version: 1 }, 1), { code: "actions.missing" });
+  await assert.rejects(service.invoke(caller, { capability_id: "fixture.items.never-registered" }, 1), { code: "actions.missing" });
   assert.deepEqual(rows.map(row => [row.capability_id, row.operation, row.title, row.provider_title, row.refused]), [
     [secret.capability_id, "unknown", secret.capability_id, "", true],
     ["fixture.items.never-registered", "unknown", "fixture.items.never-registered", "", true],
@@ -242,7 +242,7 @@ const SURROGATE_PAIR = "\u{1F600}";
 const repeatA = (count: number) => "a".repeat(count);
 const endsWithLoneHigh = (text: string): boolean => /[\uD800-\uDBFF]$/.test(text);
 const cutContext: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-const cutReference: ActionReference = { capability_id: "test.settle", version: 1, provider_id: "system.test" };
+const cutReference: ActionReference = { capability_id: "test.settle", provider_id: "system.test" };
 
 async function settleCutError(error: unknown): Promise<{ outcome: CallOutcome; caught: unknown }> {
   let told: CallOutcome | undefined;

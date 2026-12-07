@@ -7,7 +7,7 @@ import type { StoredWork } from "./assistant-store.js";
 /** Current owner facts for unfinished connector setups owned by this work. */
 export function assistantSetupMaterial(home: string, work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined {
   const action = connectorManagementActions.authorization;
-  if (!work.session_id || !offered.some(view => view.capability_id === action.capability_id && view.version === action.version
+  if (!work.session_id || !offered.some(view => view.capability_id === action.capability_id
     && view.provider.provider_id === "system.connectors" && view.availability.available)) return undefined;
   const requests = pendingConnectorAuthorizationsForSession(home, work.session_id, work.actor_id).flatMap(({ id }) => {
     const initiator = connectorAuthorizationInitiator(home, id);

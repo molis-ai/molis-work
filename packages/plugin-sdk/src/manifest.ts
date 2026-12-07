@@ -344,11 +344,7 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
       problems.push("依赖缺少 Capability ID");
       continue;
     }
-    if (!Number.isSafeInteger(requirement.version) || requirement.version < 1) {
-      problems.push(`依赖 ${requirement.capability_id} 的版本无效`);
-      continue;
-    }
-    const key = `${requirement.capability_id}@${requirement.version}`;
+    const key = `${requirement.capability_id}`;
     if (seen.has(key)) {
       problems.push(`依赖重复：${key}`);
       continue;

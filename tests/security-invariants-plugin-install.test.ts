@@ -317,7 +317,7 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
     const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
     const bundle = codeBundle(packageAuthor());
-    const preview = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle });
+    const preview = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id }, { bundle });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const seen = (await actions.discover(caller({ audience }))).filter(view => view.capability_id.startsWith("plugins.install."));
       assert.deepEqual(seen, [], `${audience} does not see them`);
@@ -328,9 +328,9 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     const person = caller({ user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "call-one" } });
     const shown = await preview(person) as { preview_id: string; preview: { plugin_id: string } };
     assert.equal(shown.preview.plugin_id, PACKAGE_PLUGIN_ID);
-    await assert.rejects(actions.invoke(caller(), { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: shown.preview_id, consent: true }), refused("actions.forbidden"));
+    await assert.rejects(actions.invoke(caller(), { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: shown.preview_id, consent: true }), refused("actions.forbidden"));
     h.nothingWritten();
-    const confirmed = await actions.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: shown.preview_id, consent: true });
+    const confirmed = await actions.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: shown.preview_id, consent: true });
     assert.equal((confirmed as { plugin_id: string }).plugin_id, PACKAGE_PLUGIN_ID);
   } finally { await h.done(); }
 });
@@ -348,7 +348,7 @@ test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at t
     // The audiences refused for any package are refused for this one too.
     const actions = new ActionService();
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
-    const call = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: home() });
+    const call = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: home() });
     const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), error => error instanceof ActionError, `${audience} cannot preview a Home package`);
     await assert.rejects(call(caller()), refused("actions.forbidden"), "a user call without the entry's user action");
@@ -654,8 +654,8 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
     const publisher = packageAuthor(), client = host.actionClient(ref);
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
       user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "call-host" } };
-    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: codeBundle(publisher) }) as { preview_id: string };
-    await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
+    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: codeBundle(publisher) }) as { preview_id: string };
+    await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
 
     // Batch 109-3: the record is in the Home's one install table, which keeps installs only (the project library keeps none); what runs is
     // the project's own instance of it, in the sandbox.
@@ -664,7 +664,7 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
       const record = new SqlitePluginRuntimeRepository(db).list().find((item: PluginInstanceRecord) => item.plugin_id === PACKAGE_PLUGIN_ID);
       assert.deepEqual([record?.install_id, record?.state, record?.execution], [PACKAGE_PLUGIN_ID, "installed", "sandbox"]);
     } finally { db.close(); }
-    const rows = (await client.invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
+    const rows = (await client.invoke(person, { capability_id: pluginInstallActions.installed.capability_id }, {}) as
       { plugins: Array<{ plugin_id: string; state: string }> }).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
     // Decision 70: the row carries no trust tier any more; what matters is that it runs.
     assert.deepEqual(rows.map(row => row.state), ["running"], "it runs in the project it was installed from");
@@ -694,7 +694,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" }, leaving: { name: "将移除角色", body: "将移除的角色正文" } } };
   try {
     const first = methodPackage(publisher, base);
-    const peek = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: first }) as PluginInstallPreviewResult;
+    const peek = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: first }) as PluginInstallPreviewResult;
     // SKP-01: a method is a Skill and is listed in `skills`, off until the person turns it on.
     assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["shared", "共享名称", undefined, "off"], ["removed-method", "将被移除", undefined, "off"]]);
     assert.equal(peek.skills![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
@@ -702,14 +702,12 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
       [["reviewer", "审阅角色", undefined, prefix], ["leaving", "将移除角色", undefined, "将移除的角色正文"]], "a role's prompt is listed by the role's name, its opening cut as a Skill's");
     assert.equal(peek.publisher.publisher_id, publisher.label); 
     assert.deepEqual(await h.plugins(), []);
-    await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 3 }, { bundle: first }));
-    await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 4 }, { bundle: first }));
     await h.install(first);
     const installedDigest = (await h.plugins())[0]!.manifest_digest;
     const next = methodPackage(publisher, { version: "1.2.0", methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
       bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" },
       roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" }, joining: { name: "新增角色", body: "<b>仅为文本</b>" } } });
-    const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: next }) as PluginInstallPreviewResult;
+    const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: next }) as PluginInstallPreviewResult;
     // RAC-2643: a changed tail beyond the displayed 200 code points still changes the upgrade preview.
     assert.deepEqual(preview.skills?.map(item => [item.skill_id, item.name, item.change, item.excerpt]), [["shared", "共享名称", "body_changed", prefix],
       ["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
@@ -722,7 +720,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_id,
       homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
     assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "旧尾部"], ["leaving", "将移除角色", PACKAGE_PLUGIN_ID, "将移除的角色正文"]], "the preview keeps the installed roles");
-    await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
+    await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
     assert.notEqual((await h.plugins())[0]!.manifest_digest, installedDigest, "the confirmed replacement is what is installed");
     assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]]);
     const upgraded = [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "新尾部"], ["joining", "新增角色", PACKAGE_PLUGIN_ID, "<b>仅为文本</b>"]];
@@ -770,9 +768,6 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
     const sameVersion = methodPackage(publisher, { version: "1.2.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
     await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));
     assert.equal(h.projectRecords[0]!.package_digest, installedDigest, "preview does not install");
-    const actions = new ActionService(); actions.registerProvider(pluginInstallProvider(h.service));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management", conversation_ref: "cli:review", message_ref: "review" } };
-    for (const version of [3, 4]) await assert.rejects(actions.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version }, { bundle: next }));
   } finally { await h.done(); }
 });
 

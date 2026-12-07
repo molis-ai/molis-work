@@ -13,7 +13,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 type ImageJob = { id: string; status: string; images: Array<{ id: string }> };
 
 export async function callImageTool<Result>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<Result> {
-  const result = await client.callTool({ name: `images.${name}__v1`, arguments: args });
+  const result = await client.callTool({ name: `images.${name}`, arguments: args });
   assert.equal(result.isError, false, JSON.stringify(result));
   return result.structuredContent as Result;
 }

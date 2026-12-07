@@ -10,7 +10,7 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["connections:use"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: {
+    capability_id: `${name}.${suffix}`, operation: shape.query ? "query" : "command", action: {
       title: suffix, description: "连接服务的探针动作", scope: "home", kind: shape.query ? "query" : "operation", effect: shape.query ? "read" : "local_write", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),

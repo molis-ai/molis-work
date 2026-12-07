@@ -1,6 +1,6 @@
 # Home 外观
 
-Local Host 为每个 Home 装配一个外观服务。外观的读取与设值走 `system.appearance` 的两个 Home 动作（`appearance.selection.get@1`、`appearance.selection.apply@1`）。服务按 Design System 的资源登记读取内置版本，通过 Plugin SDK 校验并生成有效投影。
+Local Host 为每个 Home 装配一个外观服务。外观的读取与设值走 `system.appearance` 的两个 Home 动作（`appearance.selection.get`、`appearance.selection.apply`）。服务按 Design System 的资源登记读取内置版本，通过 Plugin SDK 校验并生成有效投影。
 
 ## 开发要求
 

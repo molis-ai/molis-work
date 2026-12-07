@@ -8,7 +8,7 @@
 
 一次动作调用结束时，kernel 的结算把这次调用告诉出口（`CallReports.observed`）。Host 把它交给 `ObservationLayer.observed`，这里按规则选出一行 `action.call` 记录放进内存队列：处理器开始前被拒的只留谁、什么动作、错误码；处理器开始后的失败一律不留内容；成功的留下输入与结果（本人页面的读取只留结果的摘要）。队列每 250 毫秒或攒够 200 条写一批：这一批里才做脱敏、带密钥的摘要、压缩和加密，同一份内容只存一次，同时更新覆盖登记。写不进去的那一批按覆盖行记一段「丢失」，被记录的调用照常完成。
 
-平台服务在一件事开始时用 `sink(service).bind(origin)` 拿一个记录器，之后随时 `record(fact)`；外壳和插件经系统动作 `observation.report@1` 上报自己前缀下的事实。今天接上的服务：Agent 每一轮（agent-host 的运行投影）、定时唤醒、Schedule 定时会话保存的结果轮次（任务与轮次引用）、授权变化（目录授权、MCP 授权；同意自带历史，不另存）、连接器拉取（按游标分首次读取与补读）、助理面板对一项工作的每次写，工作流程每次交接（插件以自己身份上报），外壳的界面阶段（显示的对象、每分钟停留、呈现的候选与顺序、查找定位）；Onboarding 采用整段在「用户导入」的来源范围里。声明 `draft: true` 的动作（本人没发出的草稿）只记存过，不留输入与结果。完整清单与缺口见 `coverage-plan.ts`，由 `tests/observation-coverage-plan.test.ts` 对照代码核对。
+平台服务在一件事开始时用 `sink(service).bind(origin)` 拿一个记录器，之后随时 `record(fact)`；外壳和插件经系统动作 `observation.report` 上报自己前缀下的事实。今天接上的服务：Agent 每一轮（agent-host 的运行投影）、定时唤醒、Schedule 定时会话保存的结果轮次（任务与轮次引用）、授权变化（目录授权、MCP 授权；同意自带历史，不另存）、连接器拉取（按游标分首次读取与补读）、助理面板对一项工作的每次写，工作流程每次交接（插件以自己身份上报），外壳的界面阶段（显示的对象、每分钟停留、呈现的候选与顺序、查找定位）；Onboarding 采用整段在「用户导入」的来源范围里。声明 `draft: true` 的动作（本人没发出的草稿）只记存过，不留输入与结果。完整清单与缺口见 `coverage-plan.ts`，由 `tests/observation-coverage-plan.test.ts` 对照代码核对。
 
 ## 从哪里读代码
 
@@ -19,10 +19,10 @@
 | [src/service.ts](src/service.ts) | `ObservationLayer`：出口、服务的 sink、全部 `observation.*@1` 公开动作、到期清理与删项目／清插件数据入口 |
 | [src/records.ts](src/records.ts) | 从可信上下文拼一条记录：主人、入口、来源类别、脱敏明细 |
 | [src/exit.ts](src/exit.ts) | 动作调用记什么（设计 §7 的出口表） |
-| [src/report.ts](src/report.ts) | `observation.report@1`：上报方、前缀、单次与每天限额、暂停短路 |
-| [src/read-actions.ts](src/read-actions.ts) | `observation.records.query@1`、`evidence.get@1`、`coverage.get@1`：查询、增量游标、证据解封、对象可解析性核对 |
-| [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set@1`、`space.get@1`、`cleanup.preview/apply@1`：暂停／恢复、用途开关、保留期限与手动清理 |
-| [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list@1`：评测样本留存登记、释放、列表与有效留存记录计算 |
+| [src/report.ts](src/report.ts) | `observation.report`：上报方、前缀、单次与每天限额、暂停短路 |
+| [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`、`evidence.get`、`coverage.get`：查询、增量游标、证据解封、对象可解析性核对 |
+| [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`、`space.get`、`cleanup.preview/apply`：暂停／恢复、用途开关、保留期限与手动清理 |
+| [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list`：评测样本留存登记、释放、列表与有效留存记录计算 |
 | [src/access.ts](src/access.ts) | 本人校验、用途开关即时拦截（`use_disabled`）与跨项目读取边界（S-observation-records） |
 | [src/classification.ts](src/classification.ts) | 五类记录（`user`、`ai`、`content`、`flow`、`present`）与覆盖分组纯函数 |
 | [src/cleanup.ts](src/cleanup.ts) | 手动与到期自动清理：预览、单事务删除、回收无引用快照、记录 `expired` 缺口 |
@@ -53,7 +53,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
 
 ## 开发要求
 
-- 负责：工作记录、证据快照、覆盖登记与缺口、上报动作 `observation.report@1`、历史查询与证据读取动作（`records.query@1`、`evidence.get@1`、`coverage.get@1`）、记录管理与清理动作（`settings.get/set@1`、`space.get@1`、`cleanup.preview/apply@1`）、评测样本留存动作（`holds.put/release/list@1`）、用途开关、暂停／恢复、自动与手动清理（留存豁免）、空间占用与容量提醒、来源范围、删项目与清除插件数据时的清理。
+- 负责：工作记录、证据快照、覆盖登记与缺口、上报动作 `observation.report`、历史查询与证据读取动作（`records.query`、`evidence.get`、`coverage.get`）、记录管理与清理动作（`settings.get/set`、`space.get`、`cleanup.preview/apply`）、评测样本留存动作（`holds.put/release/list`）、用途开关、暂停／恢复、自动与手动清理（留存豁免）、空间占用与容量提醒、来源范围、删项目与清除插件数据时的清理。
 - 不负责：任何业务事实（各主人自己的）；评测样本期望、判分与对比运行（归 `horizontal/evaluation`）。
 - 公开入口：`@molis-ai/molis-work-service-observation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/observation`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只用 `defineAction`、`redactSecrets`）、`@molis-ai/molis-work-storage`（建库与本机正文保护）。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现；宿主只装配本包。

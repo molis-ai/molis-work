@@ -50,7 +50,7 @@ const fields = {
   capabilities: (content: CharacterRoleContent) => [
     content.host_tools === null ? say("workbench.characters.inherit-caller") : content.host_tools.join(", ") || say("workbench.characters.no-builtins"),
     content.action_tools == null ? say("workbench.characters.actions-inherit-task") : content.action_tools
-      .map(ref => ref.capability_id + "@" + ref.version + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
+      .map(ref => ref.capability_id + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
   ],
 };
 

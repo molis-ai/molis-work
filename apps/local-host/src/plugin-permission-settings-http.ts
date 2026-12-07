@@ -7,7 +7,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
-const DOOR: Readonly<Record<string, { capability_id: string; version: number }>> = {
+const DOOR: Readonly<Record<string, { capability_id: string }>> = {
   "/api/settings/plugin-permissions/list": pluginInstallActions.homeInstalled,
 };
 
@@ -28,7 +28,7 @@ export async function handlePluginPermissionSettingsHttp({ request, response, ur
     if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人查看插件的授权");
     const input = await readLocalWebBody(request);
     const caller = await localWebActionContext(localHost, undefined, PLUGIN_INSTALL_PERMISSIONS, controller.signal);
-    const target = { capability_id: definition.capability_id, version: definition.version, provider_id: PLUGIN_INSTALL_PROVIDER_ID };
+    const target = { capability_id: definition.capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID };
     const result = await withHomePluginPermissionSettingsEntry(caller, entry => localHost.homeActionClient().invoke(entry, target, input));
     sendLocalWebJson(response, 200, result);
   } catch (error) {

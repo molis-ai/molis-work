@@ -110,7 +110,7 @@ export class WorkExecutor {
 
   private async call<R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"]): Promise<WorkExecutorCalls[R]["output"]> {
     const view = this.provider.roles[role];
-    const definition: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> = { capability_id: view.capability_id, version: view.version,
+    const definition: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> = { capability_id: view.capability_id, 
       operation: view.operation, action: view.action, provider_id: view.provider.provider_id };
     // The dispatch's control is asked before anything is sent, then again by the person's client at validation, its last synchronous check and each effect.
     this.dispatch?.assert_authority_current?.();

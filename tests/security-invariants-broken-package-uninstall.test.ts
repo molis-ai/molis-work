@@ -130,7 +130,7 @@ test("B27-UN-01 S-94 a project package whose kept package is gone is listed with
     rmSync(join(h.home, "plugin-packages"), { recursive: true, force: true });
     await h.reopen();
 
-    const rows = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
+    const rows = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.installed.capability_id }, {}) as
       { plugins: PluginInstalledView[] }).plugins.filter(item => item.plugin_id === PACKAGE_PLUGIN_ID);
     const [listed] = await rows();
     assert.equal(listed?.recovery_error, "plugin.package_missing");

@@ -85,7 +85,7 @@ async function checkedDraft(draft: Draft, current: BriefVersion | null, views: r
       const card = await draftActionCard(base.option_id, { title: option.text, summary: option.why, reference: offer.reference, input: offer.input }, views, {
         now: () => new Date(at), refuse: () => new Unavailable(),
         check: async (view, input) => {
-          try { await directory.check({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input); }
+          try { await directory.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input); }
           catch (error) { throw error instanceof ActionError ? new Unavailable() : error; }
         },
         readSubject: async subject => { const found = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return found?.state === "ok" ? found.context : found?.state === "gone" ? "missing" : null; },

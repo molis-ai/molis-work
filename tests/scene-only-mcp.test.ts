@@ -27,11 +27,11 @@ test("scene-only plugin receives exact MCP configuration grants through existing
   const scene = { scene_id: `SceneOnly:${randomUUID()}`, version: 3, title: "只提供场景的插件", description: "审核后修改原数据", trigger: "原对象提交",
     scope: "project" as const, permissions: ["only:run"], configuration_permissions: ["only:configure"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, result_schema: resultSchema };
-  const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", version: 1, operation: "command", action: {
+  const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", operation: "command", action: {
     title: "接受判断", description: "判断原始内容", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: ["judgment:run"], subject_kinds: [],
     input_schema: scene.input_schema, output_schema: resultSchema,
   } };
-  const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
+  const judgmentRef = { capability_id: judgment.capability_id, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
   const removeJudgment = host.actionRegistry(reference).registerProvider({ provider: { provider_id: judgmentRef.provider_id, title: "判断", kind: "system" },
     definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ accepted: true }) }] });
   const current = () => {
@@ -69,7 +69,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     await runtime.start(installed.install_id);
     const management = sceneConfigurationActions(scene);
     const actions = host.actionClient(reference), scenes = host.sceneClient(reference);
-    const actionRef = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: installed.plugin_id });
+    const actionRef = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, provider_id: installed.plugin_id });
     const payload = () => ({ binding_id: "original-slot", expected_revision: current()?.revision ?? null, judgment: judgmentRef });
     assert.equal((await actions.discover(caller)).filter(view => view.provider.provider_id === installed.plugin_id).length, 3);
     await actions.invoke(caller, actionRef(management.enable), payload());
@@ -150,6 +150,6 @@ test("N34-VS-02 scene configuration adapters retain the declared scene version",
   const scene = { scene_id: "fixture.versioned-scene", version: 7, title: "场景", description: "版本来自场景", trigger: "检查",
     scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "object" } };
   const actions = sceneConfigurationActions(scene);
-  assert.deepEqual([actions.targets.version, actions.enable.version, actions.disable.version], [7, 7, 7]);
-  assert.equal(actions.targets.capability_id, "scenes.targets:fixture.versioned-scene");
+  assert.deepEqual([actions.targets.capability_id, actions.enable.capability_id, actions.disable.capability_id],
+    ["scenes.targets:fixture.versioned-scene", "scenes.enable:fixture.versioned-scene", "scenes.disable:fixture.versioned-scene"]);
 });

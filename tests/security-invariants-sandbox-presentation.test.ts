@@ -24,15 +24,15 @@ const READS = { context: "fixture.notes.context", values: "fixture.notes.values"
 /** The fixture's Manifest with its add action marked external, the three fixed read protocols and a presentation over them. */
 function presentationManifest(manifest: PluginManifest): PluginManifest {
   // The context protocol leaves the cost to the plugin: this one says its read costs nothing, as the other two protocols must.
-  const context = defineSubjectContextAction(READS.context, 1, "note", "Context", []);
+  const context = defineSubjectContextAction(READS.context, "note", "Context", []);
   const read = { ...context, action: { ...context.action, execution: { cost: "none" as const } } };
-  const values = definePresentationValuesAction(READS.values, 1, ["note"], "Values", []);
-  const overview = definePresentationOverviewAction(READS.overview, 1, "Overview", []);
+  const values = definePresentationValuesAction(READS.values, ["note"], "Values", []);
+  const overview = definePresentationOverviewAction(READS.overview, "Overview", []);
   const own = (manifest.actions ?? []).map(definition => definition.capability_id === PACKAGE_ACTIONS.add
     ? { ...definition, action: { ...definition.action, external: true as const } } : definition);
   return { ...manifest, actions: [...own, read, values, overview],
     presentation: { objects: [{ kind: "note", fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] }, card: { fields: ["title"] } },
-      actions: [{ ref: `${PACKAGE_ACTIONS.add}@1`, primary: true }] }], overview: { capability_id: READS.overview, version: 1 } } } as PluginManifest;
+      actions: [{ ref: PACKAGE_ACTIONS.add, primary: true }] }], overview: { capability_id: READS.overview } } } as PluginManifest;
 }
 
 const code = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON.stringify(PACKAGE_ACTIONS.add)};
@@ -40,11 +40,11 @@ const READS = ${JSON.stringify(READS)};
 export default {
   start() {
     return { kind: "app", views: [], actions: [
-      { capability_id: LIST, version: 1, handle: () => [] },
-      { capability_id: ADD, version: 1, handle: () => true },
-      { capability_id: READS.context, version: 1, handle: () => (${JSON.stringify(contextResult)}) },
-      { capability_id: READS.overview, version: 1, handle: () => (${JSON.stringify(overviewResult)}) },
-      { capability_id: READS.values, version: 1, handle: (_caller, input) => {
+      { capability_id: LIST, handle: () => [] },
+      { capability_id: ADD, handle: () => true },
+      { capability_id: READS.context, handle: () => (${JSON.stringify(contextResult)}) },
+      { capability_id: READS.overview, handle: () => (${JSON.stringify(overviewResult)}) },
+      { capability_id: READS.values, handle: (_caller, input) => {
         const values = input.fields.includes("title") ? { title: "First note" } : {};
         return { items: input.subjects.map(subject => subject.id === "note-1"
           ? { subject, revision: "r1", state: "ok", values } : { subject, revision: "r1", state: "deleted" }) };
@@ -121,12 +121,12 @@ test("SCS-11 one installed code package installs, answers its fixed read protoco
     ] as const) {
       const view = action(capabilityId);
       assert.equal(view.action.execution?.cost, "none");
-      const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+      const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       assert.deepEqual(await host.client.invoke(caller, ref, input), output);
     }
     const add = action(PACKAGE_ACTIONS.add);
     assert.equal(add.action.external, true);
-    return { ref: add.capability_id + "@" + add.version, provider_id: add.provider.provider_id, primary: true, consequence: ["external"] };
+    return { ref: add.capability_id, provider_id: add.provider.provider_id, primary: true, consequence: ["external"] };
   };
   const add = await verifyInstalledActions();
   const before = await actions().invoke(surfaceCompositionActions.compose, request);

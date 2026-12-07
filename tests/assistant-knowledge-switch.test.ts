@@ -5,7 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const knowledgeListKey = JSON.stringify(["knowledge.list", 1, "system.knowledge"]);
+const knowledgeListKey = JSON.stringify(["knowledge.list", "system.knowledge"]);
 
 // BL-396 / PMAT-23：个人助理在项目里经能力目录找到并调用 knowledge.*，不需要另外授权；用户在助理的能力开关里
 // 关掉某一项后，助理拿不到它——目录里不再出现，调用在发出前被拒（不是「调用了才发现没权限」）。
@@ -21,14 +21,14 @@ test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directo
   // 1. 项目里，助理能从目录里找到项目资料的能力；调用不需要另外授权（这一轮给出的权限就够）。
   const view = await find();
   assert.ok(view, "项目资料的能力在助理的目录里");
-  const listed = (await actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {})) as { pieces: unknown[] };
+  const listed = (await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {})) as { pieces: unknown[] };
   assert.deepEqual(listed.pieces, [], "这个项目还没有资料，读到的是空列表而不是被拒");
 
   // 2. 关掉这一项后，它从目录里消失；按旧引用调用在发出前被拒，不会跑到资料主人那里再报错。
   disabled = new Set([knowledgeListKey]);
   assert.equal(await find(), undefined, "关掉后它不再出现在助理的目录里");
-  await assert.rejects(actions.check({ capability_id: "knowledge.list", version: 1, provider_id: "system.knowledge" }, {}), { code: "assistant.action_revoked" });
-  await assert.rejects(actions.invoke({ capability_id: "knowledge.list", version: 1, provider_id: "system.knowledge" }, {}), { code: "assistant.action_revoked" }, "关掉的旧引用调不动");
+  await assert.rejects(actions.check({ capability_id: "knowledge.list", provider_id: "system.knowledge" }, {}), { code: "assistant.action_revoked" });
+  await assert.rejects(actions.invoke({ capability_id: "knowledge.list", provider_id: "system.knowledge" }, {}), { code: "assistant.action_revoked" }, "关掉的旧引用调不动");
 });
 
 // RAC-2675 RAC-2676: an action the person switched off for the Assistant is refused as a refusal (kind `forbidden`), whether the dispatch-time
@@ -43,7 +43,7 @@ test("RAC-2675 RAC-2676 an action switched off for the Assistant is refused with
   // `validate` is the first thing the dispatch-time re-check runs, after this round's grants were worked out: switching the action off
   // there is the person switching it off while the call was on its way.
   const actions = (await authority.actions!("prologue", () => { if (offAtDispatch) disabled = new Set([knowledgeListKey]); }))!;
-  const knowledgeList = { capability_id: "knowledge.list", version: 1, provider_id: "system.knowledge" };
+  const knowledgeList = { capability_id: "knowledge.list", provider_id: "system.knowledge" };
   offAtDispatch = true;
   let atDispatch: unknown;
   try { await actions.invoke(knowledgeList, {}); } catch (error) { atDispatch = error; }

@@ -33,7 +33,7 @@ function input(home: string) {
     environment: { SERVICE_KEY: "fixture-local-credential" } };
 }
 const calls = (home: string) => existsSync(join(home, "calls.jsonl")) ? readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
-const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, version: 1, provider_id: `system.connectors#mcp:${id}` });
+const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, provider_id: `system.connectors#mcp:${id}` });
 async function waitFor(check: () => boolean, limit = 5000) { const end = Date.now() + limit; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
 
 test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call keep credentials out of metadata and inherited environment", async t => {

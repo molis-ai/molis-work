@@ -34,15 +34,15 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
   call.then(() => signal.removeEventListener("abort", left), () => signal.removeEventListener("abort", left));
 }
 
-export const actionKey = (ref: Pick<ActionReference, "capability_id" | "version" | "provider_id">) => JSON.stringify([ref.capability_id, ref.version, ref.provider_id ?? ""]);
+export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider_id">) => JSON.stringify([ref.capability_id, ref.provider_id ?? ""]);
 
-export const actionReference = (view: Pick<ActionView, "capability_id" | "version" | "provider">) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext, disabled: ReadonlySet<string>): View[] {
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })));
+    && !disabled.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id })));
 }
 
 export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: WebLocale; signal?: AbortSignal } = {}): ActionCallContext => ({
@@ -56,7 +56,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
 /** The assistant's granted directory uses installed action metadata as its initial scope. Dispatch rechecks availability. */
 export function assistantActionScope(caller: ActionCallContext, rows: readonly Omit<ActionView, "availability">[]): ActionCallContext {
   return { ...caller, permissions: [...new Set(rows.flatMap(view => view.action.permissions))], allowed_actions: rows.map(row => ({
-    capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id,
+    capability_id: row.capability_id, provider_id: row.provider.provider_id,
   })) };
 }
 
@@ -67,8 +67,8 @@ export function assistantActionScope(caller: ActionCallContext, rows: readonly O
 export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
   const undo = view.action.undo;
   if (!undo || view.operation !== "command" || isIrreversible(view.action.effect)) return false;
-  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))) return false;
-  return offered.some(row => row.capability_id === undo.capability_id && row.version === undo.version && row.provider.provider_id === view.provider.provider_id && row.availability.available);
+  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) return false;
+  return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available);
 }
 
 const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _input, invoke) => invoke();
@@ -120,7 +120,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   const inspectOneMetadata = async (caller: ActionCallContext, action: ActionReference): Promise<Omit<ActionView, "availability"> | undefined> => {
     if (localHost.inspectPreparedOneActionMetadata) return localHost.inspectPreparedOneActionMetadata(caller, action, reference);
     if (localHost.inspectOneActionMetadata) return localHost.inspectOneActionMetadata(caller, action, reference);
-    return (await inspectCatalog(caller)).find(view => view.capability_id === action.capability_id && view.version === action.version
+    return (await inspectCatalog(caller)).find(view => view.capability_id === action.capability_id
       && (!action.provider_id || view.provider.provider_id === action.provider_id));
   };
   const validateAuthority = (caller: ActionCallContext, validate?: () => void | Promise<void>) => async (action: ActionReference) => {
@@ -185,7 +185,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
     await validate?.();
     const view = await lookupOne(action, validate, sessionId);
     if (view?.action.undo && view.operation === "command" && !isIrreversible(view.action.effect)) {
-      await lookupOne({ capability_id: view.action.undo.capability_id, version: view.action.undo.version, provider_id: view.provider.provider_id }, validate, sessionId);
+      await lookupOne({ capability_id: view.action.undo.capability_id, provider_id: view.provider.provider_id }, validate, sessionId);
     }
     return view;
   };
@@ -205,7 +205,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
         await validate?.();
         const caller = base(sessionId), action = actionReference(view);
         const undo = automaticPolicy && view.action.undo;
-        const undoRef = undo ? { capability_id: undo.capability_id, version: undo.version, provider_id: action.provider_id } : undefined;
+        const undoRef = undo ? { capability_id: undo.capability_id, provider_id: action.provider_id } : undefined;
         const related = undoRef ? (knownViews.get(actionKey(undoRef)) ?? await lookupOne(undoRef, validate, sessionId)) : undefined;
         const policy = holdActionPolicy?.(actionKey(action), automaticPolicy === "reversible");
         const confirmation = holdActionPolicy?.(actionKey(action), true);
@@ -269,7 +269,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
         try { caller = await currentContext(signal); }
         catch (error) {
           if (!signal?.aborted) throw error;
-          const cached = offered.find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider.provider_id === action.provider_id);
+          const cached = offered.find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
           if (cached?.operation === "command") return await stoppedBeforeDispatch(cached);
           // Naming a cancelled operation needs only registered metadata; it must not start a plugin or Runtime.
           const metadataCaller = base(sessionId);
@@ -277,13 +277,13 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
           try {
             const raw = localHost.inspectOneActionMetadata
               ? localHost.inspectOneActionMetadata(metadataCaller, action, reference)
-              : localHost.inspectActionMetadata(metadataCaller, reference).find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider.provider_id === action.provider_id);
+              : localHost.inspectActionMetadata(metadataCaller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
             view = raw && accepted([raw], metadataCaller)[0];
           } catch { throw error; /* An unavailable diagnostic name does not replace the original cancellation. */ }
           if (view?.operation === "command") return await stoppedBeforeDispatch(view);
           throw error;
         }
-        const meta = offered.find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider.provider_id === action.provider_id);
+        const meta = offered.find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
         const view = knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
         // Stopped before it was sent (working out the person's grants takes a moment): it never reaches its owner, and
         // the work says it did not run rather than leaving it “not known” (seen live on a reversible Todo change).

@@ -10,7 +10,7 @@ import type { withSurfaceSample } from "./surface-read-sample.js";
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
-export const homeReference = (view: Pick<ActionView, "capability_id" | "version" | "provider">) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+export const homeReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 export const homeChanged = () => new ActionError("actions.provider_changed", "原首页内容已变化，请重新读取");
 
 export function homeOwnsView(entry: HomeDirectoryEntry, view: ActionView) {

@@ -61,14 +61,14 @@ test("H1: an old Assistant settings page cannot overwrite the person's newer con
   const f = await openTestHome(t), project = await f.createProject("Authorization settings", ["todo"]);
   const path = `/projects/${project.project_id}/api/assistant/capabilities`;
   const read = async () => {
-    const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; version: number;
+    const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; 
       expected: string; reversible: boolean; confirm_always: boolean; enabled: boolean }> }>(path);
     const row = capabilities.find(entry => entry.capability_id === "todo.items.create" && entry.reversible);
     assert.ok(row);
     return row;
   };
-  const { capability_id, provider_id, version, expected } = await read();
-  const action = { capability_id, provider_id, version };
+  const { capability_id, provider_id, expected } = await read();
+  const action = { capability_id, provider_id };
   const revoked: PermissionRevokedEvent[] = [];
   t.after(f.host.permissions!.service.onRevoked(event => revoked.push(event)));
   await assert.rejects(f.web.post(path, { ...action, confirm_always: true }), { status: 400, code: "assistant.invalid" });
@@ -116,9 +116,9 @@ test("H1: only the person reads the unified settings, and the MCP client owner l
       agentAuthorizationActions.list, {}), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" });
   }
   const capability = `/projects/${project.project_id}/api/assistant/capabilities`;
-  const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; version: number; expected: string }> }>(capability);
+  const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(capability);
   const todo = capabilities.find(item => item.capability_id === "todo.items.create")!;
-  const action = { capability_id: todo.capability_id, version: todo.version, provider_id: todo.provider_id };
+  const action = { capability_id: todo.capability_id, provider_id: todo.provider_id };
   await f.web.post(capability, { ...action, expected: todo.expected, confirm_always: true });
   const grantPath = "/api/settings/mcp/actions";
   // The person turns the client on in a space and allows the action there (batch 113 P3a): two grants of the permission service, kept in that space.

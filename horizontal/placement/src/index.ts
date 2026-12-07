@@ -364,7 +364,7 @@ export class PlacementService {
   }
 }
 
-const ref = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const ref = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 function writeProjectLocation(ports: PlacementPorts, object: PlacedObject, from: string, to: string): void {
   ports.ledger.commands.put(ACCESS, { key: key("location", object.kind, object.id), type: TYPES.location,

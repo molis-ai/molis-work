@@ -69,7 +69,7 @@ function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugi
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });
-  const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", version: 1, operation: kind, action: {
+  const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", effect: kind === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user"],
     permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const inAction = <T>(project_id: string | null, run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id, installation_generation: "g1", definition: action(kind),

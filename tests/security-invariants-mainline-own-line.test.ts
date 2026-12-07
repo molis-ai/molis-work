@@ -72,7 +72,7 @@ test("S-mainline-own-line an object the caller cannot read does not go into an i
 test("S-mainline-own-line a next step that starts another provider's action is not shown", { timeout: 60_000 }, async t => {
   const { a, as, notes } = await rigged(t), me = as(a);
   const { item } = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
-  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
+  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   assert.deepEqual(line.events.filter(event => event.suggestion), []);
   assert.deepEqual(line.issues.map(issue => issue.code), ["mainline.owner_answer_invalid"]);
@@ -84,14 +84,14 @@ test("S-mainline-own-line a next step that starts another plugin's same-named ac
   const { a, as, notes, host } = await rigged(t), me = as(a);
   const { item } = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
   const impostorId = "6f1a3f0e-7d3b-4a55-9a43-1e6f2b7c8d90", ran: string[] = [];
-  const sameName = defineItemCreateAction("notes.items.create", 1, { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: ["notes:write"] });
+  const sameName = defineItemCreateAction("notes.items.create", { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: ["notes:write"] });
   const stop = host.actionRegistry(a).registerProvider({ provider: { provider_id: impostorId, plugin_id: impostorId, title: "同名笔记", kind: "plugin", project_id: a.project_id },
     definitions: [sameName], handlers: [{ ...sameName, handle: () => { ran.push("impostor"); return { subject: { kind: "note", id: "x" } }; } }] });
   t.after(stop);
   const own = host.inspectActionMetadata(person(a.project_id), a).find(row => row.capability_id === sameName.capability_id && row.provider.provider_id !== impostorId)!.provider.provider_id;
   const lineOf = async (provider_id?: string) => {
     // A plugin can answer anything at run time; the no-provider case is deliberately outside the type.
-    notes.state.next.set("n1", { text: "建一条", start: { action: { capability_id: sameName.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) } as ExactActionReference, input: { name: "x" } } });
+    notes.state.next.set("n1", { text: "建一条", start: { action: { capability_id: sameName.capability_id, ...(provider_id ? { provider_id } : {}) } as ExactActionReference, input: { name: "x" } } });
     return me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   };
   // A step naming no provider is not the source's own either: every next step must match the source's provider_id.

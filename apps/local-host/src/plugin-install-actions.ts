@@ -43,7 +43,7 @@ const installedView = {
 };
 
 export const pluginInstallActions = {
-  preview: { capability_id: "plugins.install.preview", version: 1, operation: "command", action: { ...metadata, scope: "project",
+  preview: { capability_id: "plugins.install.preview", operation: "command", action: { ...metadata, scope: "project",
     title: "预览插件包的安装", description: "检查一个插件包（带代码的代码包，或只有声明的内容包）：包的完整性、ID 有没有被占用、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么）；不安装。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和内容摘要），两者使用同一个预览入口。包不合格在这里就被拒，什么也不写。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { bundle: { type: "object" },
@@ -58,8 +58,8 @@ export const pluginInstallActions = {
       // An upgrade lists the Skills it removes besides the package's own, so twice the most one package declares.
       skills: { type: "array", maxItems: 2 * SKILL_LIMITS.skillsPerPackage, items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
-      requires: { type: "array", items: { type: "object", required: ["capability_id", "version", "optional", "reason", "satisfied"], properties: {
-        capability_id: text, version: { type: "integer", minimum: 1 }, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
+      requires: { type: "array", items: { type: "object", required: ["capability_id", "optional", "reason", "satisfied"], properties: {
+        capability_id: text, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
       // An integration package's own services: where its requests with the person's account may go (S-95, C7).
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       // The package's own code uses this computer's files or network (Manifest `local_access`, spec §3.4): asked on the same sheet.
@@ -71,7 +71,7 @@ export const pluginInstallActions = {
         permissions: { type: "array", items: permissionView },
         jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
         declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text } } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
-  bundled: { capability_id: "plugins.bundled.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
+  bundled: { capability_id: "plugins.bundled.list", operation: "query", action: { ...metadata, scope: "home",
     title: "查看随安装包带上的插件", description: "列出这个安装包随带的插件包（如官方技能包）：ID、版本、名称、说明、装到个人空间还是项目，以及它的发布者。每次都重新读、重新核对；读不了或核对不过的单列出原因。只读：不安装、不登记技能、不留设置；要装，就把 ID 和内容摘要交给 plugins.install.preview 的 bundled，和别的包同一条预览、确认的路。装没装看 plugins.installed.list 与 plugins.home.installed.list。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {} },
@@ -80,18 +80,18 @@ export const pluginInstallActions = {
         plugin_id: text, package_digest: text, name: text, summary: { type: ["string", "null"] }, runtime_scope: { enum: ["home", "project"] },
         publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } } } } },
       refused: { type: "array", items: { type: "object", required: ["file", "code", "message"], properties: { file: text, code: text, message: text } } } } } } } as ActionDefinition<Record<string, never>, BundledPluginList>,
-  confirm: { capability_id: "plugins.install.confirm", version: 1, operation: "command", action: { ...metadata, scope: "project",
+  confirm: { capability_id: "plugins.install.confirm", operation: "command", action: { ...metadata, scope: "project",
     title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, inherit_predecessor_grants: { type: "boolean" } },
       required: ["preview_id", "consent"] },
     output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
-  homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
+  homeInstalled: { capability_id: "plugins.home.installed.list", operation: "query", action: { ...metadata, scope: "home",
     title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：包里写的作者、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: installedView } } } } } as ActionDefinition<Record<string, never>, { plugins: PluginInstalledView[] }>,
-  installed: { capability_id: "plugins.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "project",
+  installed: { capability_id: "plugins.installed.list", operation: "query", action: { ...metadata, scope: "project",
     title: "查看项目里装的插件", description: "列出这个项目里装着的插件：包里写的作者、它要了哪些权限（含插件自己写的理由和平台对权限的说明）、它在后台常做的事，以及本人给过它的同意（含已撤回的），以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {} },
@@ -126,17 +126,17 @@ const repairTitle = "装回插件的已安装版本";
 const repairDescription = "本人在宿主设置入口装回损坏的插件包。核对安装记录与完整包摘要，沿用已授予的权限和现有数据。";
 
 export const pluginControlActions = {
-  repair: { capability_id: "plugins.installed.repair", version: 1, operation: "command",
+  repair: { capability_id: "plugins.installed.repair", operation: "command",
     action: { ...controlled(repairTitle, repairDescription), ...repairContract } } as RepairAction,
-  disable: { capability_id: "plugins.installed.disable", version: 1, operation: "command", action: { ...controlled("停用从包安装的插件",
+  disable: { capability_id: "plugins.installed.disable", operation: "command", action: { ...controlled("停用从包安装的插件",
     "停用这个项目里一个从包装进来的插件：它的动作停止提供，数据保留，之后可以再启用或卸载。有常开同意的插件不能停用。"),
     input_schema: { type: "object", properties: controlInput, required: ["plugin_id"] }, output_schema: controlOutput } } as ActionDefinition<{ plugin_id: string }, { plugin_id: string; state: string }>,
-  enable: { capability_id: "plugins.installed.enable", version: 1, operation: "command", action: { ...controlled("启用从包安装的插件",
+  enable: { capability_id: "plugins.installed.enable", operation: "command", action: { ...controlled("启用从包安装的插件",
     "启用刚才看到的、已停用的项目插件安装。安装或发行物变化后须重新查看。"),
     input_schema: inputSchemaFor<EnableInput>()({ type: "object", required: ["plugin_id", "expected_installation"], properties: {
       ...controlInput, expected_installation: PROJECT_INSTALLATION,
     } }), output_schema: controlOutput } } as ActionDefinition<EnableInput, { plugin_id: string; state: string }>,
-  uninstall: { capability_id: "plugins.installed.uninstall", version: 1, operation: "command", action: { ...controlled("卸载从包安装的插件",
+  uninstall: { capability_id: "plugins.installed.uninstall", operation: "command", action: { ...controlled("卸载从包安装的插件",
     "把这个项目里一个从包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除。有常开同意的插件不能卸载。"),
     effect: "destructive", input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"] }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
 };
@@ -167,16 +167,16 @@ export function pluginInstallPerson(caller: Parameters<ActionHandlerBinding["han
 
 export function pluginInstallHandlers(service: PluginInstallService, imports?: SkillImportService, authoring?: SkillAuthoring): ActionHandlerBinding[] {
   return [
-    { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version, handle: async (caller, input) => {
+    { capability_id: pluginInstallActions.preview.capability_id, handle: async (caller, input) => {
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       return service.preview(input as PluginInstallPreviewInput, who, caller);
     } },
     bindActionHandler(pluginInstallActions.bundled, () => service.bundled()),
-    { capability_id: pluginInstallActions.confirm.capability_id, version: pluginInstallActions.confirm.version, handle: async (caller, input) => {
+    { capability_id: pluginInstallActions.confirm.capability_id, handle: async (caller, input) => {
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       return await service.confirm(input as PluginInstallConfirmInput, who, caller);
     } },
-    ...(["disable", "uninstall"] as const).map((action): ActionHandlerBinding => ({ capability_id: pluginControlActions[action].capability_id, version: pluginControlActions[action].version, handle: async (caller, input) => {
+    ...(["disable", "uninstall"] as const).map((action): ActionHandlerBinding => ({ capability_id: pluginControlActions[action].capability_id, handle: async (caller, input) => {
       // Taking a plugin off is the project settings door's alone (S-94, BL-915); switching it off and on stays the person's act in the project.
       if (action === "uninstall") assertPluginPermissionSettingsEntry(caller);
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
@@ -191,8 +191,8 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       const who = pluginInstallPerson(caller);
       return { plugin_id: input.plugin_id, ...await service.control({ ...input, action: "enable", caller }, who) };
     }),
-    { capability_id: pluginInstallActions.homeInstalled.capability_id, version: pluginInstallActions.homeInstalled.version, handle: async caller => ({ plugins: await service.homeInstalled(caller.locale) }) },
-    { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version, handle: async caller => {
+    { capability_id: pluginInstallActions.homeInstalled.capability_id, handle: async caller => ({ plugins: await service.homeInstalled(caller.locale) }) },
+    { capability_id: pluginInstallActions.installed.capability_id, handle: async caller => {
       if (!caller.project_id) throw new ActionError("actions.project_required", "请选择一个项目");
       return { plugins: await service.installed(caller.project_id, caller.locale) };
     } },

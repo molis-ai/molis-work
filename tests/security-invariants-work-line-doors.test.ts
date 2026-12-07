@@ -35,10 +35,10 @@ test("S-work-line-person-doors WLN-39 PWA-144: a plugin's page gets nothing thro
   const opened = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json() as { page_id: string };
-  const task = { source: { capability_id: "x.background.tasks", version: 1, provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" }, subject: SUBJECT.subject };
+  const task = { source: { capability_id: "x.background.tasks", provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" }, subject: SUBJECT.subject };
   const doors: Array<[string, unknown]> = [
     ["/api/mainline/line", window], ["/api/mainline/waiting", {}], ["/api/mainline/tasks", {}],
-    ["/api/mainline/tasks/command", { ...task, command: { capability_id: "x.stop", version: 1, provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" } }],
+    ["/api/mainline/tasks/command", { ...task, command: { capability_id: "x.stop", provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" } }],
     ["/api/mainline/tasks/decide", { ...task, decision: "q1", role: "approve" }],
     ["/api/mainline/place", { task: SUBJECT.subject, to: { kind: "none" } }],
     ["/api/mainline/open", { subject: SUBJECT.subject }],

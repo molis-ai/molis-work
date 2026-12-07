@@ -16,8 +16,7 @@ export function currentNamedSkills(caller: HostPluginCaller | undefined): { name
   const invocation = currentPluginInvocation();
   if (!invocation || !("definition" in invocation) || !caller || invocation.install_id !== caller.install_id) return undefined;
   const named = invocation.caller.named_skills;
-  return named && named.install_id === caller.install_id && named.action.capability_id === invocation.definition.capability_id
-    && named.action.version === invocation.definition.version ? { named: structuredClone(named), person: invocation.caller } : undefined;
+  return named && named.install_id === caller.install_id && named.action.capability_id === invocation.definition.capability_id ? { named: structuredClone(named), person: invocation.caller } : undefined;
 }
 
 /** The starting plugin's own installation as a `SkillSelection` names it, from its installation record. */
@@ -52,10 +51,10 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
       throw new ActionError("actions.forbidden", "这个插件没有获准读技能目录（skills:read），这一轮只能用它自己的技能");
     }
     return { ...caller, skill_round: { consumer, named: structuredClone(readers.named) },
-      allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: SKILLS_PROVIDER_ID })) };
+      allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID })) };
   };
-  const list = { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version, provider_id: SKILLS_PROVIDER_ID };
-  const read = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
+  const list = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  const read = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
   return {
     named: readers.named,
     workspaceConsumer: readers.workspaceConsumer,

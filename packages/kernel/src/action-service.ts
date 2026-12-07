@@ -163,7 +163,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const readers = problems.length ? [] : registration.definitions.flatMap(definition => [
       definition.action.background_job?.status, definition.action.trusted_decision_request,
     ].flatMap(reference => {
-      if (!reference || registration.definitions.some(item => item.capability_id === reference.capability_id && item.version === reference.version)) return [];
+      if (!reference || registration.definitions.some(item => item.capability_id === reference.capability_id)) return [];
       const target = this.registry.descriptors(item => actionKey(item) === actionKey(reference) && item.operation === "query"
         && item.action?.scope === definition.action.scope && item.action_provider?.provider_id === registration.provider.provider_id
         && item.action_provider?.project_id === registration.provider.project_id)[0];
@@ -257,7 +257,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           }
           : undefined;
         const accepts = provider.kind === "system" && adopts?.filter(({ adopt }) =>
-          adopt.capability_id === definition.capability_id && adopt.version === definition.version);
+          adopt.capability_id === definition.capability_id);
         const owner = accepts && accepts.length ? { ...provider, adopts: accepts } : provider;
         const registeredDefinition = definitionForRegistration(definition, owner, handler.observation_source);
         const execute = registerActionExecution({ registeredDefinition, providerSignal: providerLifetime.signal, handler, validateInput, validateOutput,
@@ -351,7 +351,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   discoverOne(context: ActionCallContext, reference: ActionReference): ActionView | undefined {
     const descriptor = this.registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
     if (!descriptor?.action || !provider || !visibleAction(descriptor as ActionDefinition, provider, context)) return undefined;
-    return { capability_id: descriptor.capability_id, version: descriptor.version, operation: descriptor.operation,
+    return { capability_id: descriptor.capability_id, operation: descriptor.operation,
       provider, action: descriptor.action, availability: this.registry.availability(context, descriptor) };
   }
 
@@ -359,7 +359,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   async discoverOneAsync(context: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
     const descriptor = this.registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
     if (!descriptor?.action || !provider || !visibleAction(descriptor as ActionDefinition, provider, context)) return undefined;
-    return { capability_id: descriptor.capability_id, version: descriptor.version, operation: descriptor.operation,
+    return { capability_id: descriptor.capability_id, operation: descriptor.operation,
       provider, action: descriptor.action, availability: await this.registry.availabilityAsync(context, descriptor) };
   }
 
@@ -376,7 +376,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   /** Host-only: pin one reviewed proposal without discovering the rest of the directory or invoking its handler. */
   prepareReview(context: ActionCallContext, offered: ActionView, input: unknown) {
     const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id, callerSees(context)),
-      { capability_id: offered.capability_id, version: offered.version, provider_id: offered.provider.provider_id }, context);
+      { capability_id: offered.capability_id, provider_id: offered.provider.provider_id }, context);
     if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
     assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
     validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
@@ -536,7 +536,6 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     return !!current?.enabled
       && current.revision === revision
       && current.function.capability_id === fn.capability_id
-      && current.function.version === fn.version
       && current.function.provider_id === fn.provider_id;
   }
 
@@ -660,7 +659,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const bindings = await (tryNonBlockingCall(scene.handler.bindings, [context]) ?? scene.handler.bindings(context)); check();
     const current = bindings.find(value => value.binding_id === binding.binding_id && bindingBelongsTo(value, scene, context));
     if (!current || current.revision !== binding.revision || current.enabled !== binding.enabled
-      || current.function.capability_id !== binding.function.capability_id || current.function.version !== binding.function.version
+      || current.function.capability_id !== binding.function.capability_id
       || current.function.provider_id !== binding.function.provider_id) throw new ActionError("actions.provider_changed", "原场景绑定已变化，请重新读取");
     const directory = scene.definition.recommendation_source === "subject-offers"
       ? await inDirectoryPassAsync(() => Promise.all(registeredActionMetadata(this.registry, context, (definition, provider) => metadataVisible(definition, provider, context))
@@ -669,7 +668,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const metadata = directory ? undefined : registeredOneActionMetadata(this.registry, context, reference,
       (definition, provider) => metadataVisible(definition, provider, context));
     const fn = metadata ? { ...metadata, availability: await this.registry.metadataAvailabilityAsync(context, target) }
-      : directory?.find(value => value.capability_id === reference.capability_id && value.version === reference.version && value.provider.provider_id === reference.provider_id);
+      : directory?.find(value => value.capability_id === reference.capability_id && value.provider.provider_id === reference.provider_id);
     const mismatch = binding.enabled ? this.storedBindingMismatch(context, scene, fn, reference, directory) : undefined;
     const state = await (tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true }) ?? scene.availability(context));
     const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
@@ -751,7 +750,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     }
     // The owner keeps its own bindings: which provider's scene one is for is the owner itself, never stored in its record.
     const { scene_provider_id: _named, ...kept } = binding;
-    const saved: ActionSceneBinding = binding.enabled ? { ...kept, function: { capability_id: binding.function.capability_id, version: binding.function.version,
+    const saved: ActionSceneBinding = binding.enabled ? { ...kept, function: { capability_id: binding.function.capability_id, 
       provider_id: (await this.requireCompatibleAsync(context, scene, binding.function)).provider.provider_id } } : kept;
     const judgment = binding.enabled ? this.actionDefinition(context, saved.function) : undefined, judgmentRegistration = judgment && this.registry.registrationToken(judgment);
     if (options && binding.enabled) {
@@ -916,7 +915,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   discoverForProviderCheck(context: ActionCallContext, reference: ActionReference): ActionView | undefined {
     const exact = this.discoverOne(context, reference);
     if (exact || reference.provider_id === undefined) return exact;
-    const resolution = this.resolve(context, { capability_id: reference.capability_id, version: reference.version });
+    const resolution = this.resolve(context, { capability_id: reference.capability_id });
     const other = resolution.kind === "found" ? resolution.descriptor.action_provider?.provider_id
       : resolution.kind === "ambiguous" ? resolution.candidates[0]?.provider_id : undefined;
     return other === undefined ? undefined : this.discoverOne(context, { ...reference, provider_id: other });
@@ -926,7 +925,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   async discoverForProviderCheckAsync(context: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
     const exact = await this.discoverOneAsync(context, reference);
     if (exact || reference.provider_id === undefined) return exact;
-    const resolution = this.resolve(context, { capability_id: reference.capability_id, version: reference.version });
+    const resolution = this.resolve(context, { capability_id: reference.capability_id });
     const other = resolution.kind === "found" ? resolution.descriptor.action_provider?.provider_id
       : resolution.kind === "ambiguous" ? resolution.candidates[0]?.provider_id : undefined;
     return other === undefined ? undefined : this.discoverOneAsync(context, { ...reference, provider_id: other });
@@ -945,7 +944,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
 
   private dependencyAvailability(context: ActionCallContext, definition: ActionDefinition, metadata = false): ActionAvailability {
-    const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id, definition.version]);
+    const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id]);
     const checking = this.checkingDependencies.get(context) ?? this.checkingDependencies.set(context, new Set<string>()).get(context)!;
     if (checking.has(key)) return unavailable("actions.dependency_cycle", "能力之间存在循环依赖，请修正插件声明"); checking.add(key);
     try {
@@ -971,7 +970,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     ancestors: ReadonlySet<string> = new Set(),
   ): Promise<ActionAvailability> {
     if (!definition.action.required_actions?.length && !definition.action.required_roles?.length) return { available: true };
-    const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id, definition.version]);
+    const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id]);
     if (ancestors.has(key)) return unavailable("actions.dependency_cycle", "能力之间存在循环依赖，请修正插件声明");
     const nextAncestors = new Set(ancestors).add(key);
     for (const reference of definition.action.required_actions ?? []) {
@@ -1022,14 +1021,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     for (const row of visible) {
       if (row.action.input_type === SUBJECT_OFFERS_INPUT_TYPE && row.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE) {
         for (const choice of row.action.subject_offer_choices ?? []) {
-          offerTargets.add(JSON.stringify([row.provider.provider_id, choice.action.capability_id, choice.action.version]));
+          offerTargets.add(JSON.stringify([row.provider.provider_id, choice.action.capability_id]));
         }
       }
     }
     return this.discoverAsync(context, undefined, (definition, provider) =>
       actionKey(definition) === refKey
       || (definition.action.input_type === SUBJECT_OFFERS_INPUT_TYPE && definition.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE)
-      || offerTargets.has(JSON.stringify([provider.provider_id, definition.capability_id, definition.version])));
+      || offerTargets.has(JSON.stringify([provider.provider_id, definition.capability_id])));
   }
 
   /**
@@ -1190,18 +1189,18 @@ function sceneMatches(scene: RegisteredScene, reference: SceneReference): boolea
 
 function metadataVisible(definition: ActionDefinition, provider: ActionProvider, caller: ActionCallContext): boolean {
   const metadata = caller.stage_scene_metadata;
-  return !!metadata && metadata.actions.some(ref => ref.capability_id === definition.capability_id && ref.version === definition.version && ref.provider_id === provider.provider_id)
+  return !!metadata && metadata.actions.some(ref => ref.capability_id === definition.capability_id && ref.provider_id === provider.provider_id)
     && visibleAction(definition, provider, { ...caller, permissions: definition.action.permissions, allowed_actions: metadata.actions, query_only: undefined });
 }
 
 function matchesStageMetadata(caller: ActionCallContext, scene: RegisteredScene, binding: ActionSceneBinding): boolean {
   const metadata = caller.stage_scene_metadata, entry = (caller as ActionExecutionContext).current_action;
   return !!metadata && !!entry && metadata.actor_id === caller.actor_id && metadata.audience === caller.audience && metadata.project_id === caller.project_id
-    && metadata.entry.capability_id === entry.capability_id && metadata.entry.version === entry.version && metadata.entry.provider_id === entry.provider_id
+    && metadata.entry.capability_id === entry.capability_id && metadata.entry.provider_id === entry.provider_id
     && metadata.owner.plugin_id === scene.provider.plugin_id && metadata.owner.install_id === scene.provider.plugin_install_id
     && (metadata.owner.scope === "home" ? !scene.provider.project_id : scene.provider.project_id === caller.project_id)
     && metadata.scenes.some(value => value.scene_id === scene.definition.scene_id && value.version === scene.definition.version)
-    && !!binding.function.provider_id && metadata.actions.some(ref => ref.capability_id === binding.function.capability_id && ref.version === binding.function.version && ref.provider_id === binding.function.provider_id);
+    && !!binding.function.provider_id && metadata.actions.some(ref => ref.capability_id === binding.function.capability_id && ref.provider_id === binding.function.provider_id);
 }
 /** A saved binding that cannot serve its scene: `actions.judgment_deleted` when its rule was deleted, else `actions.binding_invalid`. */
 function storedBindingUnavailable(mismatch: ActionSceneMismatch): ActionAvailability {

@@ -70,10 +70,10 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw new Error("Action is outside this run's frozen tools");
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
-    if (held?.view.action.agent_scenario?.review && held.view.capability_id === selected.capability_id && held.view.version === selected.version && held.view.provider.provider_id === selected.provider_id)
+    if (held?.view.action.agent_scenario?.review && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
       return actionToolReview(held.view, subject.name, args);
     return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary }, [
-      reviewField("Capability", selected.capability_id, "capability"), reviewField("Version", String(selected.version), "version"),
+      reviewField("Capability", selected.capability_id, "capability"),
       reviewField("Provider", selected.provider_id, "provider"), reviewField("Arguments", JSON.stringify(args, null, 2), "arguments"),
     ]);
   }

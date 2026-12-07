@@ -63,8 +63,8 @@ test("RAC-634-MIG-01 the real Goals Manifest registers its one Goal relation, al
   let calls = 0;
   const dispose = service.registerProvider({ provider, definitions,
     handlers: definitions.map(definition => ({ ...definition, handle() { calls++; throw new Error("Registration does not execute Goals"); } })) });
-  assert.deepEqual(service.inspect(caller).map(view => [view.capability_id, view.version]).sort(),
-    definitions.filter(definition => definition.action.audiences.includes(caller.audience)).map(definition => [definition.capability_id, definition.version]).sort());
+  assert.deepEqual(service.inspect(caller).map(view => view.capability_id).sort(),
+    definitions.filter(definition => definition.action.audiences.includes(caller.audience)).map(definition => definition.capability_id).sort());
   assert.equal(calls, 0);
   dispose();
   assert.deepEqual(service.inspect(caller), []);
@@ -86,7 +86,7 @@ test("RAC-634-MIG-02 the read-only Goal directory keeps the public contract, pag
   assert.equal(fakeGoalDirectory(actions, () => { throw new Error("Repeated assembly must not replace the directory"); }), actions);
   const [view] = actions.client.inspect(caller);
   assert.ok(view);
-  assert.deepEqual(actions.client.inspect(caller).map(action => [action.capability_id, action.version, action.operation]), [["goals.list", 1, "query"]]);
+  assert.deepEqual(actions.client.inspect(caller).map(action => [action.capability_id, action.operation]), [["goals.list", "query"]]);
   assert.deepEqual(view.action, goalPluginActions.list.action, "the directory is Goals' own, unchanged");
   assert.equal(view.action.placement_relation, undefined, "Goals' directory plays no part: the relation's candidates are its own part");
   const first = await actions.client.invoke(caller, goalPluginActions.list, { limit: 100 });

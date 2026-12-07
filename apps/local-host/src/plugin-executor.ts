@@ -171,7 +171,7 @@ export class PluginHostExecutor implements PluginExecutor {
   async invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
     reference: ExactActionReference, input: Input, control: PluginExecutionControl): Promise<Output> {
     const held = this.sessions.get(expected.install_id);
-    const definition = held?.definition.manifest.actions?.find(action => action.capability_id === reference.capability_id && action.version === reference.version);
+    const definition = held?.definition.manifest.actions?.find(action => action.capability_id === reference.capability_id);
     const check = () => {
       control.signal?.throwIfAborted();
       requireSynchronous(control.assert_authority_current?.());

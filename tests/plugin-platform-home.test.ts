@@ -23,7 +23,7 @@ const SHIPPED = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
 
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 function hello(id: string): ActionDefinition<Record<string, never>, string> {
-  return { capability_id: `${id}.hello`, version: 1, operation: "query",
+  return { capability_id: `${id}.hello`, operation: "query",
     action: { ...shape, title: "问候", description: "夹具插件的一个只读动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "string" } } };
 }
 
@@ -86,12 +86,12 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
     const items = projects.map((reference, index) => {
       const parts = platformParts(directory, reference), pluginId = index === 0 ? PROBE : SECOND;
       const typeId = `example.project-${index}`, action = hello(pluginId);
-      const preview = defineArtifactPreviewAction(`${pluginId}.preview`, 1, "预览", []);
+      const preview = defineArtifactPreviewAction(`${pluginId}.preview`, "预览", []);
       const original = probe({ pluginId });
       const definition: PluginDefinition = { ...original,
         manifest: { ...original.manifest, actions: [action, preview],
           artifacts: { produces: [{ artifact_type_id: typeId, schema_version: 1, title: typeId,
-            preview: { capability_id: preview.capability_id, version: preview.version } }], consumes: [] } },
+            preview: { capability_id: preview.capability_id } }], consumes: [] } },
         async start() { return { kind: "app", views: [], actions: [
           { ...action, handle: async () => `hello from ${pluginId}` },
           { ...preview, handle: async () => ({ media_type: "text/plain", text: pluginId }) },

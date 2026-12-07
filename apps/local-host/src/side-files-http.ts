@@ -26,8 +26,8 @@ interface SideFilesPorts {
   readonly shownPlugins?: () => Promise<ReadonlySet<string>>;
 }
 
-const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}|${view.version}`;
+const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}`;
 const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_CONTEXT_TYPE;
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|typescript|x-sh)$|\+(json|xml)$/u.test(mediaType);
@@ -42,7 +42,7 @@ async function ownerPreview(subjectId: string, views: readonly ActionView[], inv
   });
   // Only the declared owner previews its type, and only versions it produced.
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
-  const view = views.find(item => item.capability_id === declaration.preview!.capability_id && item.version === declaration.preview!.version && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
+  const view = views.find(item => item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
   if (!view) return null;
   try { return await invoke(view, { artifact }) as FileContent; } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
 }

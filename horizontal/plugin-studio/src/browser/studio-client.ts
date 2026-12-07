@@ -49,7 +49,7 @@ export function studioClient(host: StudioHost): void {
   if (!draftsList || !detailView || !emptyView) return;
 
   const callStudio = <T>(capabilityId: string, input: Record<string, unknown>) =>
-    host.invokeAction<T>({ provider_id: STUDIO_PROVIDER, capability_id: capabilityId, version: 1 }, input);
+    host.invokeAction<T>({ provider_id: STUDIO_PROVIDER, capability_id: capabilityId }, input);
 
   let drafts: StudioDraft[] = [];
   let selectedId: string | null = null;
@@ -204,7 +204,6 @@ export function studioClient(host: StudioHost): void {
             const res = await callStudio<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
               build_uuid: current.build_uuid,
               capability_id: action.capability_id,
-              version: action.version,
               input: {},
             });
             if (previewOutput) {

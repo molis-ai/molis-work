@@ -57,7 +57,7 @@ export const gitManifest: PluginManifest = {
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
-      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id, version: gitActions.reconcileIndex.version } },
+      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
     { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
     { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },

@@ -6,7 +6,7 @@ import type { HostCapabilityInvocation } from "@molis-ai/molis-work-contracts/pl
 
 import { hostOwnClient } from "./fixtures/principals.js";
 test("trusted capability checkpoints remain outside business input and cannot outlive caller or registration", async () => {
-  const capability: ActionDefinition<{ value: number }, number> = { capability_id: "fixture.effect", version: 1, operation: "command",
+  const capability: ActionDefinition<{ value: number }, number> = { capability_id: "fixture.effect", operation: "command",
     action: { title: "Effect", description: "Add a value", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] }, output_schema: { type: "integer" } } };
   let writes = 0, release!: () => void, enter!: () => void, checkpoint: HostCapabilityInvocation | undefined;

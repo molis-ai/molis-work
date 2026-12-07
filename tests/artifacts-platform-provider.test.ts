@@ -65,7 +65,7 @@ test("RAC-1040 the Host registers the 成果库 as a platform provider under its
   const { actions } = await hitsOf(t, host => host);
   const rows = await actions.discover({ ...person, permissions: ARTIFACT_ACTION_PERMISSIONS });
   const own = rows.filter(row => row.provider.provider_id === ARTIFACTS_PROVIDER_ID);
-  assert.deepEqual(own.map(row => `${row.capability_id}@${row.version}`).sort(), ARTIFACT_ACTIONS.map(row => `${row.capability_id}@${row.version}`).sort());
+  assert.deepEqual(own.map(row => `${row.capability_id}`).sort(), ARTIFACT_ACTIONS.map(row => `${row.capability_id}`).sort());
   assert.equal(own.length, 17);
   for (const row of own) {
     assert.equal(row.provider.kind, "system"); assert.equal(row.provider.plugin_id, undefined); assert.equal(row.provider.plugin_install_id, undefined);

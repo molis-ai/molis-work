@@ -10,7 +10,7 @@ import type { ImageJob } from "./contract.js";
  * once; a job a conversation started and follows is that conversation's, and the Assistant does not tell it again. A job the
  * person stopped is not news. After that a finished job is a record on the page, not a task.
  */
-export const imagesBackgroundTasks = defineBackgroundTasksAction("images.background.tasks", 1, ["image_job"], "图片生成任务", ["images:read"]);
+export const imagesBackgroundTasks = defineBackgroundTasksAction("images.background.tasks", ["image_job"], "图片生成任务", ["images:read"]);
 
 /** How long a generation that ended is still a row of the table. */
 export const ENDED_SHOWN_MS = 10 * 60_000;
@@ -24,7 +24,7 @@ export function imagesBackgroundTasksOf(jobs: readonly ImageJob[], now = Date.no
   const ended = (job: ImageJob) => job.finished_at !== null && now - Date.parse(job.finished_at) <= ENDED_SHOWN_MS;
   return { source: { surface: "images", title, icon: "image" }, tasks: jobs.flatMap((job): BackgroundTask[] => {
     if (job.status === "running") return [row(job, { state: "generating", updated_at: job.created_at, step: { text: uiText.text("images.background.generating", { model: job.model }) }, details: [],
-      commands: [{ role: "stop", action: { capability_id: "images.jobs.cancel", version: 1 }, input: { id: job.id }, summary: uiText.text("images.background.stop-summary") }] })];
+      commands: [{ role: "stop", action: { capability_id: "images.jobs.cancel" }, input: { id: job.id }, summary: uiText.text("images.background.stop-summary") }] })];
     if (job.status === "succeeded" && ended(job)) return [row(job, { state: "done", updated_at: job.finished_at!, step: { text: uiText.text("images.background.done", { count: job.images.length }) }, details: [], commands: [] })];
     if ((job.status === "failed" || job.status === "interrupted") && ended(job))
       return [row(job, { state: "failed", updated_at: job.finished_at!, step: { text: uiText.text("images.background.failed") }, details: job.error ? [{ text: job.error.slice(0, 500) }] : [], commands: [] })];

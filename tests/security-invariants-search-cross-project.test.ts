@@ -24,8 +24,8 @@ import { SearchService } from "@molis-ai/molis-work-service-search";
  */
 
 const kinds = [{ kind: "note", title: "笔记", surface: "notes" }];
-const entries = defineSearchEntriesAction("notes.search.entries", 1, kinds, "笔记", ["notes:read"]);
-const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
+const entries = defineSearchEntriesAction("notes.search.entries", kinds, "笔记", ["notes:read"]);
+const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 const permissions = ["notes:read", "search:read"];
 
 const person = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions });

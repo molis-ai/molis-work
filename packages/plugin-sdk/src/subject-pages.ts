@@ -43,7 +43,7 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
     throw new ActionError(state && !state.available ? state.code : "actions.subject_unavailable", state && !state.available ? state.reason : "此对象尚未提供可读取的上下文");
   }
   const selected = lookup.view;
-  const reader = { capability_id: selected.capability_id, version: selected.version, provider_id: selected.provider.provider_id };
+  const reader = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
   return { context: await readSubjectContext(client, caller, subject, reader), reader };
 }
 

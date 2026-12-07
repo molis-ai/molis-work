@@ -105,7 +105,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const agentOpen = await host.actionClient(refA).invoke(agent, searchActions.open, { hit_id: clipHit.hit_id }) as { state: string };
     assert.notEqual(agentOpen.state, "ok", "a user's clipboard hit does not authorize an Agent to open it");
     const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:shelf-client" }, permissions: ["search:read", "shelf:read"],
-      allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id, version: definition.version })) };
+      allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id })) };
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
 
     // A change through the owner's command is visible to the next query; the old words are gone.
@@ -124,7 +124,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // An external client sees only what it was granted, through the same action.
     const mcp = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:test-client" },
       permissions: [...new Set(allowed.flatMap(definition => definition.action.permissions))],
-      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version, ...(definition.provider_id ? { provider_id: definition.provider_id } : {}) })) });
+      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, ...(definition.provider_id ? { provider_id: definition.provider_id } : {}) })) });
     const asClient = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>, query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
     await assert.rejects(asClient([], "OKR"), (error: { code?: string }) => ["actions.forbidden", "actions.missing"].includes(error.code ?? ""));
     assert.deepEqual(ids(await asClient([searchActions.query], "OKR")), [], "search itself grants no content");
@@ -132,8 +132,8 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries], "满意")), [], "reader-provided text needs the reader grant");
 
     // A plugin nobody told the Host about joins by declaring the protocol, through the real Plugin Runtime.
-    const entries = defineSearchEntriesAction("newcomer.search.entries", 1, [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
-    const reader = defineSubjectContextAction("newcomer.subject.read", 1, "newcomer-note", "新插件笔记", ["newcomer:read"]);
+    const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
+    const reader = defineSubjectContextAction("newcomer.subject.read", "newcomer-note", "新插件笔记", ["newcomer:read"]);
     const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", name: "新插件",
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },

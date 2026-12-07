@@ -64,8 +64,8 @@ export const pagesManifest: PluginManifest = {
   actions: localizeManifestActions([...PAGES_ACTIONS, ...Object.values(pagesContentActions)], ACTION_TEXT),
   artifacts: {
     produces: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: "文档", title_text: { key: "pages.artifacts.type-title" },
-      preview: { capability_id: "pages.artifacts.preview", version: 1 }, pin: { capability_id: "pages.artifacts.pin", version: 1 },
-      compare: { capability_id: "pages.artifacts.compare", version: 1 } }],
+      preview: { capability_id: "pages.artifacts.preview" }, pin: { capability_id: "pages.artifacts.pin" },
+      compare: { capability_id: "pages.artifacts.compare" } }],
     // Pages also continues from imported files it can read (artifact-positioning A3, A4b): its continue action's intake names them.
     consumes: [...IMPORTED_DOCUMENT_READ_TYPES],
   },

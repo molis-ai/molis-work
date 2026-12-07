@@ -13,7 +13,6 @@ export interface ActionCallRecord {
   /** `unknown`: no action of the caller's project has the id it asked for. */
   operation: "command" | "query" | "unknown";
   capability_id: string;
-  version: number;
   provider_id: string;
   provider_title: string;
   title: string;
@@ -58,7 +57,7 @@ const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 const unknownId = (row: ActionCallRecord) => row.refused === true && row.code === "actions.missing";
 const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.actor_id && a.audience === b.audience && a.project_id === b.project_id
   && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by
-  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
+  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
 const lastDistinct = (ids: readonly string[], id: string) => [...ids.filter(other => other !== id), id].slice(-FOLDED);
 /**
  * What the log keeps of the text a failed command gave (the only row that keeps one; a refused call and a failed read keep their code alone).
@@ -118,7 +117,7 @@ export class ActionCallLog {
     const operation = recordedOperation(action.operation, outcome);
     // A refusal that a page was looking for (an optional area its project does not have) is its answer, not something a person will look up.
     if (!operation || !outcome.ok && outcome.refused && refusalExpected(outcome.code)) return;
-    this.write({ at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, version: action.version, provider_id: action.provider_id ?? "",
+    this.write({ at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, provider_id: action.provider_id ?? "",
       provider_title: action.provider_title, title: action.title, actor_id: caller.actor_id, audience: caller.audience ?? "user", project_id: caller.project_id ?? null,
       ok: outcome.ok, ...(outcome.ok ? {} : { ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.refused ? { refused: true as const } : {}),
         ...(operation === "command" && !outcome.refused ? { message: reasonOf(outcome) } : {}) }),

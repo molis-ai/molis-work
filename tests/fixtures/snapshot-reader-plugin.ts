@@ -11,7 +11,7 @@ export const SNAPSHOT_READER = { plugin_id: "4bcf0bbc-9bc8-420f-ad68-272224ae9bf
 export interface SnapshotReaderView { phase: "waiting" | "unavailable" | "ready"; text?: string; path?: readonly string[]; content_version?: number }
 
 export const snapshotReaderState = {
-  capability_id: "snapshot-reader.state", version: 1, operation: "query",
+  capability_id: "snapshot-reader.state", operation: "query",
   action: { kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["artifact"],
     title: "读取绑定的快照", description: "只读当前绑定的固定快照", permissions: ["artifact:read"],
     input_schema: object({}), output_schema: object({ view: object({ phase: { enum: ["waiting", "unavailable", "ready"] }, text: { type: "string" },

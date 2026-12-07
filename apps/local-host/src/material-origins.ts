@@ -87,7 +87,7 @@ async function originOf(reading: OriginReading, query: MaterialOriginQuery, hash
 /** The folders, read once a caller has been found to be allowed to read them; null when it may not. */
 function readableFolders(reading: OriginReading): Promise<ProjectFolders | null> {
   reading.folders ??= (async () => {
-    const allowed = (definition: ActionReference) => reading.views.some(view => view.capability_id === definition.capability_id && view.version === definition.version && view.availability.available);
+    const allowed = (definition: ActionReference) => reading.views.some(view => view.capability_id === definition.capability_id && view.availability.available);
     return allowed(workspaceReadActions.file) && allowed(projectDirectoryActions.get) ? reading.ports.folders() : null;
   })();
   return reading.folders;
@@ -136,7 +136,7 @@ async function objectOrigin(reading: OriginReading, subject: ActionSubject, pin:
   // A 成果库 version is an import only when it came in as a file; one a plugin pinned is that plugin's object.
   const kept = subject.kind === ARTIFACT_SUBJECT_KIND ? parseArtifactSubjectId(subject.id) : null;
   const base = { source: kept && reading.ports.imported(kept) ? "import" as const : "object" as const, owner };
-  const view = lookup.view, reader = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const view = lookup.view, reader = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const read = await withinDeadline(reading, () => reading.ports.client.invoke(reading.caller, reader, { subject_id: subject.id }).then(
     context => ({ context: context as ActionSubjectContext }), (error: unknown) => ({ error })));
   if (read === "late") return { ...base, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };

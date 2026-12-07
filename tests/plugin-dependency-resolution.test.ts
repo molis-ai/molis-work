@@ -6,13 +6,12 @@ import { resolvePluginActivation } from "@molis-ai/molis-work-plugin-runtime";
 function manifest(input: {
   id: string;
   provides?: string[];
-  requires?: Array<{ capability_id: string; version: number; optional?: boolean }>;
+  requires?: Array<{ capability_id: string; optional?: boolean }>;
   inputs?: Array<{ port: string; type: string; version: number; optional?: boolean }>;
   outputs?: Array<{ port: string; type: string; version: number }>;
 }): PluginManifest {
   const requires = (input.requires ?? []).map((requirement) => ({
     capability_id: requirement.capability_id,
-    version: requirement.version,
     ...(requirement.optional === undefined ? {} : { optional: requirement.optional }),
     reason: "测试依赖",
   }));
@@ -48,7 +47,7 @@ function manifest(input: {
 test("providers activate before the Plugins that require them", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read.v1", version: 1 }] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read.v1" }] }),
       manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read.v1"] }),
     ],
   });
@@ -60,7 +59,7 @@ test("providers activate before the Plugins that require them", () => {
 test("an unsatisfied required Capability blocks only its own Plugin and names the contract", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read.v1", version: 1 }] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read.v1" }] }),
       manifest({ id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" }),
     ],
   });
@@ -68,7 +67,7 @@ test("an unsatisfied required Capability blocks only its own Plugin and names th
   assert.deepEqual(resolution.order, ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"]);
   const missing = resolution.diagnostics.find((item) => item.code === "plugin.capability_missing");
   assert.equal(missing?.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
-  assert.equal(missing?.contract, "projects.read.v1@1");
+  assert.equal(missing?.contract, "projects.read.v1");
 });
 
 test("an optional Capability degrades instead of blocking", () => {
@@ -76,7 +75,7 @@ test("an optional Capability degrades instead of blocking", () => {
     manifests: [
       manifest({
         id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-        requires: [{ capability_id: "git.workspace.v1", version: 1, optional: true }],
+        requires: [{ capability_id: "git.workspace.v1", optional: true }],
       }),
     ],
   });
@@ -88,30 +87,39 @@ test("an optional Capability degrades instead of blocking", () => {
 test("Host-provided Capabilities satisfy requirements without adding an ordering edge", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "artifacts.read.v1", version: 1 }] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "artifacts.read.v1" }] }),
     ],
-    hostCapabilities: [{ capability_id: "artifacts.read.v1", version: 1 }],
+    hostCapabilities: [{ capability_id: "artifacts.read.v1" }],
   });
   assert.deepEqual(resolution.order, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.deepEqual(resolution.diagnostics, []);
 });
 
-test("a Capability version mismatch is an unsatisfied requirement, not a silent match", () => {
+test("a different Capability ID or legacy @N suffix is an unsatisfied requirement, not a silent match", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read", version: 2 }] }),
-      manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read@1"] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.write" }] }),
+      manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read"] }),
     ],
   });
   assert.deepEqual(resolution.blocked, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
-  assert.equal(resolution.diagnostics[0]?.contract, "projects.read@2");
+  assert.equal(resolution.diagnostics[0]?.contract, "projects.write");
+
+  const suffixed = resolvePluginActivation({
+    manifests: [
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read" }] }),
+      manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read@2"] }),
+    ],
+  });
+  assert.deepEqual(suffixed.blocked, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
+  assert.equal(suffixed.diagnostics[0]?.contract, "projects.read");
 });
 
 test("a dependency cycle blocks its members with a named diagnostic and spares the rest", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", provides: ["a.v1"], requires: [{ capability_id: "b.v1", version: 1 }] }),
-      manifest({ id: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", provides: ["b.v1"], requires: [{ capability_id: "a.v1", version: 1 }] }),
+      manifest({ id: "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", provides: ["a.v1"], requires: [{ capability_id: "b.v1" }] }),
+      manifest({ id: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", provides: ["b.v1"], requires: [{ capability_id: "a.v1" }] }),
       manifest({ id: "ad9f0a39-4223-4122-9901-c0b02dbe75a1" }),
     ],
   });
@@ -123,8 +131,8 @@ test("a dependency cycle blocks its members with a named diagnostic and spares t
 test("a blocked provider blocks the Plugins that required it", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", requires: [{ capability_id: "missing.v1", version: 1 }], provides: ["a.v1"] }),
-      manifest({ id: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", requires: [{ capability_id: "a.v1", version: 1 }] }),
+      manifest({ id: "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", requires: [{ capability_id: "missing.v1" }], provides: ["a.v1"] }),
+      manifest({ id: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", requires: [{ capability_id: "a.v1" }] }),
     ],
   });
   assert.deepEqual(resolution.order, []);

@@ -530,11 +530,7 @@ test("merged original-input Action shapes reject prior fixed versions through th
   ] as const;
   for (const [definition, input] of calls) {
     const previousId = definition.capability_id + ".v1";
-    const previousVersions = definition === agent.startRun ? [1, 3] : [1, 2, 4, 5];
-    for (const ref of [...previousVersions.map(version => ({ capability_id: previousId, version })),
-      ...previousVersions.filter(version => version !== definition.version).map(version => ({ capability_id: definition.capability_id, version }))]) {
-      await assert.rejects(actions.invoke({ ...definition, ...ref } as ActionDefinition, input), { code: "actions.dependency_missing" }, `${ref.capability_id}@${ref.version}`);
-    }
+    await assert.rejects(actions.invoke({ ...definition, capability_id: previousId } as ActionDefinition, input), { code: "actions.dependency_missing" }, previousId);
   }
   assert.deepEqual(seen, [], "none of the old references reached the Runtime");
 });

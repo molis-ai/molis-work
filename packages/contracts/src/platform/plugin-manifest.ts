@@ -74,11 +74,10 @@ export interface PluginEntrypointManifest {
 
 /**
  * A contract dependency, never an implementation dependency. Any registered
- * provider of `capability_id@version` satisfies it.
+ * provider of `capability_id` satisfies it.
  */
 export interface PluginRequirementDeclaration {
   capability_id: string;
-  version: number;
   /** An unsatisfied optional requirement degrades the Plugin; it does not block it. */
   optional?: boolean;
   reason: string;
@@ -203,7 +202,7 @@ export interface PluginManifest {
    * `[{ kind: "artifact", artifact_types, file? }]` on the plugin's `defineArtifactContinueAction` (contract-design §2.3).
    */
   artifacts: {
-    produces: Array<{ artifact_type_id: string; schema_version: number; title?: string; title_text?: { key: string }; preview?: { capability_id: string; version: number }; pin?: { capability_id: string; version: number }; compare?: { capability_id: string; version: number };
+    produces: Array<{ artifact_type_id: string; schema_version: number; title?: string; title_text?: { key: string }; preview?: { capability_id: string }; pin?: { capability_id: string }; compare?: { capability_id: string };
       /** Payload keys whose text a person reads, beyond the platform's own (title, text, body…): system search indexes them for this type (M12). */
       searchable_fields?: readonly string[];
       /** A person may copy this type's text out of the project (Shelf takes it), read through this Plugin's document or preview role. */

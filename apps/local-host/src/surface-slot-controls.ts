@@ -74,7 +74,7 @@ export function captureSurfaceSlot(display: SurfaceHomeDisplay, sample: HomeRead
         continue;
       }
       if (!operation.provider_id) continue;
-      const view = [...sample.views].find(view => view.availability.available && `${view.capability_id}@${view.version}` === operation.ref
+      const view = [...sample.views].find(view => view.availability.available && `${view.capability_id}` === operation.ref
         && view.provider.provider_id === operation.provider_id);
       if (!view || offers.some(offer => offer.action === view)) continue;
       const mapping = operation.prepared_input ?? {};

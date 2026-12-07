@@ -13,7 +13,7 @@ import { endingReviewAnswer } from "./fixtures/ending-review.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 type Fixture = Awaited<ReturnType<typeof codingProductHost>>;
-const actionRef = (definition = memoryActions.list) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: MEMORY_PROVIDER_ID });
+const actionRef = (definition = memoryActions.list) => ({ capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID });
 const person = (f: Fixture) => bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id })),
   () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
 async function allowFacts(manager: ReturnType<typeof person>) {

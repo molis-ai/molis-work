@@ -164,7 +164,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
   const home = await mkdtemp(join(tmpdir(), "home-local-grants-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "未知插件权限", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const definition = defineSubjectContextAction("newcomer.notes.context", 1, "newcomer-note", "新插件事项", ["newcomer:read"]);
+  const definition = defineSubjectContextAction("newcomer.notes.context", "newcomer-note", "新插件事项", ["newcomer:read"]);
   let reads = 0;
   const plugin = definePlugin({ manifest: { plugin_uuid: "b62121c2-ed1c-4493-9736-77c7e03c8269", name: "新插件事项",
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -279,7 +279,7 @@ test("a Runtime plugin registered under its plugin_id gets its local-user grants
   const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;
   const pluginRead = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.list")!;
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } };
-  const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", version: 1, operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query", effect: "read" } };
+  const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query", effect: "read" } };
   await bindLocalWebActions(host, reference, []).discover(); // the partition's Todo starts
   // What the Host assembles by hand for the same plugin (Shelf has such providers), under the same id and with no installation behind it.
   const withdrawHost = host.actionRegistry(reference).registerProvider({ provider: { provider_id: pluginId, plugin_id: pluginId, title: "宿主", kind: "plugin", project_id: reference.project_id },
@@ -389,7 +389,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   // materials route lets the person capture a file with artifact:write. Another provider asking for that permission stays out of reach.
   const { reference } = await project("宿主自己的提供方");
   let handled = 0;
-  const hostWrite: ActionDefinition<Record<string, never>, string> = { capability_id: "hostowned.write", version: 1, operation: "query", action: { title: "宿主写入",
+  const hostWrite: ActionDefinition<Record<string, never>, string> = { capability_id: "hostowned.write", operation: "query", action: { title: "宿主写入",
     description: "宿主自己登记、要成果写入权限的动作", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["artifact:write"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const withdraw = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "host-owned", plugin_id: "95003a2c-5466-4cc4-8aa4-0976f51fee8e", title: "宿主", kind: "plugin", project_id: reference.project_id },
@@ -397,10 +397,10 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   try {
     assert.ok(LOCAL_OWNER_PERMISSIONS.includes("artifact:write"), "the permission is one the person may carry");
     const person = await localWebActionContext(host, reference, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS]);
-    const capture = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.capture.capability_id, version: materialsActions.capture.version };
+    const capture = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.capture.capability_id };
     const views = await host.actionClient(reference).discover(person);
     assert.ok(actionViewFor(views, capture)?.action.permissions.includes("artifact:write"), "the materials provider offers capture with artifact:write");
-    assert.ok(person.allowed_actions?.some(entry => entry.provider_id === capture.provider_id && entry.capability_id === capture.capability_id && entry.version === capture.version),
+    assert.ok(person.allowed_actions?.some(entry => entry.provider_id === capture.provider_id && entry.capability_id === capture.capability_id),
       "the materials route grants that exact capture action");
     await person.validate_authority!(capture);
     assert.ok(!(person.allowed_actions ?? []).some(entry => entry.provider_id === "host-owned"), "the other Host provider is not offered");
@@ -424,8 +424,8 @@ test("RAC-339 every action a Host provider registers today is still the person's
       && (!view.provider.project_id || view.provider.project_id === scope?.project_id) && (view.action.scope === "home" || scope)
       && view.action.permissions.every(permission => LOCAL_OWNER_PERMISSIONS.includes(permission)));
     assert.ok(hostOwned.length > 10, "the Host's own providers are there to check");
-    const offered = new Set(((await localWebActionContext(host, scope, LOCAL_OWNER_PERMISSIONS)).allowed_actions ?? []).map(entry => `${entry.provider_id} ${entry.capability_id}@${entry.version}`));
-    const missing = hostOwned.map(view => `${view.provider.provider_id} ${view.capability_id}@${view.version}`).filter(key => !offered.has(key));
+    const offered = new Set(((await localWebActionContext(host, scope, LOCAL_OWNER_PERMISSIONS)).allowed_actions ?? []).map(entry => `${entry.provider_id} ${entry.capability_id}`));
+    const missing = hostOwned.map(view => `${view.provider.provider_id} ${view.capability_id}`).filter(key => !offered.has(key));
     assert.deepEqual(missing, [], scope ? "in a project" : "at Home");
   }
   const full = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
@@ -454,7 +454,7 @@ test("RAC-339-REVIEW-02 external MCP providers hold only mcp:external and remain
   const { reference } = await project("外部 MCP 提供方权限");
   for (const [providerId, scope] of [["system.connectors#mcp:review-connection", "home"], ["7dbf91a7-59c1-407d-97e9-67ad0b76db20#mcp:review-server", "project"]] as const) {
     let handled = 0;
-    const tool: ActionDefinition = { capability_id: `review.${scope}.mcp`, version: 1, operation: "query", action: {
+    const tool: ActionDefinition = { capability_id: `review.${scope}.mcp`, operation: "query", action: {
       title: "外部工具", description: "提供方权限验证", kind: "query", effect: "read", scope, audiences: ["user"], permissions: ["mcp:external"], subject_kinds: [],
       input_schema: { type: "object", properties: {} }, output_schema: { type: "boolean" },
     } };
@@ -550,7 +550,7 @@ test("S-15 with images:read revoked from its installation, the Images jobs route
 // project onboarding) now bind the person's client. The permissions a route names bound what it reaches of the Host's own providers;
 // they add nothing to a Runtime plugin's installation, which the hand-written client let through to the provider on the person's word.
 test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action only through its installation's grants", { timeout: 90_000 }, async t => {
-  const definition = defineSubjectContextAction("capped.notes.context", 1, "capped-note", "路由上限", ["capped:read"]);
+  const definition = defineSubjectContextAction("capped.notes.context", "capped-note", "路由上限", ["capped:read"]);
   let reads = 0;
   const plugin = definePlugin({ manifest: { plugin_uuid: "c6327578-2ba9-4e06-83be-881b3638a26b", name: "路由上限",
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -571,16 +571,16 @@ test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action
 
 test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external single entry, and reach other providers' reads only through the permission service", { timeout: 60_000 }, async t => {
   const ownerId = "305550c7-ced5-4a3e-9253-b4d7688b2226", sourceId = "4de6113c-081b-4ebc-abd7-c538d80dc970";
-  const query = (capability_id: string, operation: "query" | "command" = "query", effect?: "metered"): ActionDefinition => ({ capability_id, version: 1, operation,
+  const query = (capability_id: string, operation: "query" | "command" = "query", effect?: "metered"): ActionDefinition => ({ capability_id, operation,
     action: { title: capability_id, description: "Stage authority probe", scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "workflow"],
       permissions: ["stage-source:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...(effect ? { execution: { cost: effect } } : {}) } });
   const source = query("stage-source.read"), undeclared = query("stage-source.other"), write = query("stage-source.write", "command"), metered = query("stage-source.paid", "query", "metered");
-  const subjectReader = defineSubjectContextAction("stage-source.subject", 1, "stage-note", "舞台主题", ["stage-source:read"], "project");
+  const subjectReader = defineSubjectContextAction("stage-source.subject", "stage-note", "舞台主题", ["stage-source:read"], "project");
   const stageQuery = query("stage-authority.read");
   // T405-FULL-12: discovery must retain the query dependency's authority before the real entry invokes it.
   const entry = { ...stageQuery, action: { ...stageQuery.action,
-    required_actions: [{ capability_id: source.capability_id, version: source.version }] } };
-  const hostTarget = { capability_id: "functions.invoke", version: 1, provider_id: "system.functions" };
+    required_actions: [{ capability_id: source.capability_id }] } };
+  const hostTarget = { capability_id: "functions.invoke", provider_id: "system.functions" };
   const counts = { entry: 0, source: 0, other: 0, write: 0, metered: 0 };
   const sourceCallers: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext[] = [];
   const manifest = (plugin_id: string, actions: ActionDefinition[]): PluginManifest => ({ plugin_uuid: plugin_id, name: plugin_id, kind: "app" as const,
@@ -613,7 +613,7 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   assert.deepEqual((await narrow.discover()).map(view => view.capability_id), [source.capability_id]);
   await narrow.invoke(source, {});
   assert.deepEqual(sourceCallers[0]!.permissions, source.action.permissions);
-  assert.deepEqual(sourceCallers[0]!.allowed_actions?.map(ref => `${ref.capability_id}@${ref.version}`), [`${source.capability_id}@1`]);
+  assert.deepEqual(sourceCallers[0]!.allowed_actions?.map(ref => `${ref.capability_id}`), [`${source.capability_id}`]);
   assert.equal(sourceCallers[0]!.allowed_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
   const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
@@ -631,11 +631,11 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   assert.equal(Object.hasOwn(plain, "stage_scene_metadata"), false);
   assert.ok(!stageCaller.permissions.includes("functions:invoke"));
   assert.ok(!stageCaller.allowed_actions!.some(ref => ref.capability_id === hostTarget.capability_id));
-  assert.ok(stageCaller.stage_scene_metadata!.actions.some(ref => ref.capability_id === hostTarget.capability_id && ref.version === hostTarget.version && ref.provider_id === hostTarget.provider_id), "FULL17 Host metadata uses the person's actual provider authority independently of the stage cap");
+  assert.ok(stageCaller.stage_scene_metadata!.actions.some(ref => ref.capability_id === hostTarget.capability_id && ref.provider_id === hostTarget.provider_id), "FULL17 Host metadata uses the person's actual provider authority independently of the stage cap");
   assert.ok(!stageCaller.stage_scene_metadata!.actions.some(ref => ["stage-unknown.host", "stage-other-project.host"].includes(ref.capability_id)));
   stageCaller.assert_authority_current!(hostTarget); await stageCaller.validate_authority!(hostTarget);
-  for (const ref of [{ capability_id: hostTarget.capability_id, version: hostTarget.version }, { ...hostTarget, version: 2 }, { ...hostTarget, provider_id: "unknown-shared-permission" },
-    { capability_id: "stage-other-project.host", version: 1, provider_id: "system.functions" }]) assert.throws(() => stageCaller.assert_authority_current!(ref), { code: "actions.forbidden" });
+  for (const ref of [{ capability_id: hostTarget.capability_id }, { ...hostTarget, provider_id: "unknown-shared-permission" },
+    { capability_id: "stage-other-project.host", provider_id: "system.functions" }]) assert.throws(() => stageCaller.assert_authority_current!(ref), { code: "actions.forbidden" });
   assert.throws(() => stageCaller.assert_authority_current!(hostTarget, ["functions:invoke"]), { code: "actions.forbidden" });
   await assert.rejects(host.actionClient(one.reference).invoke(stageCaller, hostTarget, { function_key: "absent", input: "" }), { code: "actions.forbidden" });
   // RAC-2505, 113 P 0b PW-6: a read-only subject reader is reached like any other provider's read: the Host's one permission service lets the

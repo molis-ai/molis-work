@@ -31,7 +31,7 @@ const body: Blueprint = {
 const source = { kind: "draft", draft_id: "weekly", revision: 4 } satisfies BlueprintSource;
 const blueprint = { source, part_id: "note" } satisfies BlueprintPartOrigin;
 const subject = { kind: "note", id: "week-outline" };
-const action = { capability_id: "notes.outline.adopt", version: 1, provider_id: "notes-install" };
+const action = { capability_id: "notes.outline.adopt", provider_id: "notes-install" };
 const receipt = { action, subject, revision: "owner-4" };
 const target = { kind: "current_project" } as const;
 const adoption = { adoption_id: "weekly-adoption", source, target: { kind: "project", project_id: "weekly-project" } as const, locale: "en" };
@@ -87,7 +87,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
     { ...input, target: { ...target, project_id: "other-project" } },
     { ...input, part_ids: ["note", "note"] },
     { ...input, changes: [{ part_id: "note", selection: { kind: "reuse", subject, expected_revision: "forged" } }] },
-    { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id, version: action.version } }] },
+    { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id } }] },
   );
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
   const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
@@ -153,9 +153,9 @@ const contentSchema = { type: "object", properties: { markdown: { type: "string"
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 const declaration: AdoptsDeclaration = {
   type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,
-  adopt: { capability_id: action.capability_id, version: 1 },
-  read: { capability_id: "notes.outline.read", version: 1 },
-  revert: { capability_id: "notes.outline.revert", version: 1 },
+  adopt: { capability_id: action.capability_id },
+  read: { capability_id: "notes.outline.read" },
+  revert: { capability_id: "notes.outline.revert" },
 };
 function definition(ref: AdoptsDeclaration["adopt"], operation: "command" | "query", input_schema: ActionSchema, output_schema: ActionSchema): ActionDefinition {
   return { ...ref, operation, action: { input_schema, output_schema, scope: "project", title: "Outline", description: "Weekly outline",

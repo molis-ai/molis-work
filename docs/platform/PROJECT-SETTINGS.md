@@ -25,7 +25,7 @@ const writable = directories.filter(item => item.access === 'read_write');
 
 读目录不等于文件读写授权：读文件、Git 和运行都仍经各自的 Host 动作，并在碰磁盘前重新按项目查目录和开关。**只读文件夹谁都只能读**：在只读文件夹里写入或开进程——Git 的暂存、提交、分支、推送与 PR，终端，Agent 的会话和轮次，原生 Character，本机进程的 MCP——会被拒（`projects.directory_read_only`），本人把它改成可读写之后再开；读取始终允许，Skill 照样能读只读文件夹。只读终端（能在只读文件夹里开、但不能写）尚未实现，现在终端仍拒绝只读文件夹。开关存在统一权限服务里（项目分区的空间授权 `dir:write:<workspace_id>`，allow/deny），由 `apps/local-host/src/directory-access.ts` 读写。不指定目录的读写和运行都落在默认工作目录；插件的 Agent（`services.agents.run`）没传 `workspace_id` 时同样在默认工作目录里跑。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。项目说明不是此协议的一项。
 
-资料的最近使用和出处与目录同属一个提供方（`system.project-workspaces`）：`materials.recent@1`、`materials.recent.record@1`、`materials.origins@1`，合同在 `platform/project-materials`，规则见 `specs/shared-sources-and-surfaces/spec.md` §2。
+资料的最近使用和出处与目录同属一个提供方（`system.project-workspaces`）：`materials.recent`、`materials.recent.record`、`materials.origins`，合同在 `platform/project-materials`，规则见 `specs/shared-sources-and-surfaces/spec.md` §2。
 
 ## 改目录
 

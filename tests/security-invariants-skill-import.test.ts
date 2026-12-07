@@ -31,7 +31,7 @@ const AT = "2026-11-08T00:00:00.000Z";
 const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 const reasons = (error: unknown) => (((error as ActionError).details as { problems?: Array<{ reason: string }> } | undefined)?.problems ?? []).map(problem => problem.reason);
-const confirming = { capability_id: skillImportActions.confirm.capability_id, version: skillImportActions.confirm.version, provider_id: "plugin-install" };
+const confirming = { capability_id: skillImportActions.confirm.capability_id, provider_id: "plugin-install" };
 
 /** A SKILL.md with these frontmatter lines and this body. */
 const skillMd = (lines: string[], body = "按步骤做。\n") => ["---", ...lines, "---", "", body].join("\n");
@@ -297,7 +297,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       const { preview_id: priorPreview } = await h.client.invoke(h.person, pluginInstallActions.preview, { bundle: { payload: completeContentPackagePayload(prior, { publisher_id: "Example" }) } }) as { preview_id: string };
       await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id: priorPreview, consent: true });
       const person: ActionCallContext = { ...h.person, permissions: [...h.person.permissions, SKILLS_MANAGE_PERMISSION] };
-      const ref = (action: typeof skillImportActions.preview | typeof skillImportActions.confirm) => ({ capability_id: action.capability_id, version: action.version });
+      const ref = (action: typeof skillImportActions.preview | typeof skillImportActions.confirm) => ({ capability_id: action.capability_id });
       const input = { source: { kind: "runtime", runtime_id: "claude-code" } };
       await assert.rejects(h.client.invoke({ ...caller, permissions: [SKILLS_MANAGE_PERMISSION] }, ref(skillImportActions.preview), input), { code: "actions.forbidden" }, "without the person's protected entry");
       await assert.rejects(h.client.invoke({ ...person, audience: "agent" }, ref(skillImportActions.preview), input), { code: "actions.forbidden" }, "not offered to an Agent");
@@ -315,7 +315,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === result.plugin_id).map(item => item.name).sort(), ["notes", "plain"]);
       await h.reopen();
       const catalog = await h.client.invoke({ ...person, permissions: [...person.permissions, SKILLS_READ_PERMISSION] },
-        { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as { skills: SkillCatalogEntry[] };
+        { capability_id: skillCatalogActions.list.capability_id }, {}) as { skills: SkillCatalogEntry[] };
       const imported = catalog.skills.find(skill => skill.pack.plugin_id === result.plugin_id && skill.ref.skill_id === "notes")!;
       assert.equal(imported.pack.authored_here, undefined, "a folder import is separate from the personal editor");
       assert.equal(imported.state, "off");
@@ -445,7 +445,7 @@ test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill impo
     const h = await installedPackageHost();
     try {
       const person: ActionCallContext = { ...h.person, permissions: [...h.person.permissions, SKILLS_MANAGE_PERMISSION, SKILLS_READ_PERMISSION] };
-      const previewRef = { capability_id: skillImportActions.preview.capability_id, version: skillImportActions.preview.version };
+      const previewRef = { capability_id: skillImportActions.preview.capability_id };
       const input = { source: { kind: "runtime", runtime_id: "claude-code" } };
 
       await h.install(codeBundle(packageAuthor(), undefined, { pluginId: "385463a2-081a-4f64-9ec0-c017954d5bc8", name: "Import Scene", memoryScene: "import-scene" }));
@@ -464,7 +464,7 @@ test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill impo
       const imported = await h.client.invoke(person, confirming, {
         preview_id: preview2.preview_id, skill_ids: ["plain"], scope: "project", applies_to: [{ skill_id: "plain", applies_to: "import-scene" }],
       }) as { plugin_id: string };
-      const catalog = await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as { skills: SkillCatalogEntry[] };
+      const catalog = await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id }, {}) as { skills: SkillCatalogEntry[] };
       assert.equal(catalog.skills.find(skill => skill.pack.plugin_id === imported.plugin_id && skill.ref.skill_id === "plain")?.applies_to, "import-scene");
 
       // Disabling the plugin immediately removes the scene from preview and refuses confirm.

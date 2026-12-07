@@ -29,7 +29,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
   const view = views.find(item => item.capability_id.endsWith('.' + name));
   assert.ok(view, `${name} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 };
 
 // S-96 (BL-680, 用户 2026-10-26 弹窗决定): `services.projects` tells a plugin, for project ids it passes in, whether each is still a project of

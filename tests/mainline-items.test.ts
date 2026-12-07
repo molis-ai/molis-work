@@ -408,7 +408,7 @@ test("MLC-12 putting in, moving, switching and completing each leave one work re
     .map(entry => entry.ref.kind === "snapshot" ? snapshotText(db, keys, entry.ref.digest!) ?? "" : "").join("\n");
   const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
     && record.project_id === projectId);
-  for (const action of ["mainline.holds.bind@1", "mainline.items.move@1", "mainline.switch@1", "mainline.items.complete@1"]) {
+  for (const action of ["mainline.holds.bind", "mainline.items.move", "mainline.switch", "mainline.items.complete"]) {
     const mine = records.filter(record => record.detail.action === action);
     assert.equal(mine.length, 1, `one record for ${action}`);
     assert.equal(mine[0]!.actor.actor_id, LOCAL_PERSON_ACTOR_ID);
@@ -464,7 +464,7 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
 
   // A next step whose `start` names another provider's action is not shown; the line says so.
   const n1 = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;
-  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
+  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: n1.item_id });
   assert.deepEqual(line.events.filter(event => event.suggestion), []);
   assert.deepEqual(line.issues.map(issue => [issue.source.capability_id, issue.code]), [["notes.items.next", "mainline.owner_answer_invalid"]]);

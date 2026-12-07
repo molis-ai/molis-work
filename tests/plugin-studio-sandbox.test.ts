@@ -79,7 +79,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
-  const call = <T>(capability: string, input: Record<string, unknown>) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input) as Promise<T>;
+  const call = <T>(capability: string, input: Record<string, unknown>) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<T>;
 
   const drafts = new StudioDrafts(home, partition);
   const draft = await drafts.create("Notes");
@@ -168,7 +168,7 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
   // And deleting the draft returns while another call hangs.
   const again = sandbox.invoke(where, { capability_id: "notes.hang", input: {} });
   await new Promise(resolve => setTimeout(resolve, 50));
-  assert.deepEqual(await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete", version: 1 },
+  assert.deepEqual(await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete" },
     { build_uuid: draft.build_uuid }), { removed: true });
   assert.equal((await again).ok, false);
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);

@@ -4,7 +4,7 @@ Shows what is in the working tree and publishes each change as a comparable
 change set.
 
 Since batch 109-2 (D6=B) Git owns the workspace Git service the Host used to keep: the repository read every caller shares
-(`git.inspect@1`), staging and the other operations, and the parallel writers' worktrees and integration Coding asks for
+(`git.inspect`), staging and the other operations, and the parallel writers' worktrees and integration Coding asks for
 (`git.writers.*@1`, plugin audience only). It never starts a process itself: every `git` and `gh` run goes through the platform's
 restricted executor (`services.vcs`, Manifest `vcs` and `vcs:run`), and every write happens only inside the execution of a review a
 person approved (`services.reviews.prepare`, kinds `git-index`, `git-operation`, `git-worktree`, `git-integration`). The parse of
@@ -19,7 +19,7 @@ The folders come from the [current-project settings protocol](../../../docs/plat
 
 ## 开发要求
 
-- 负责：工作树变更与提交草稿；仓库读取（`git.inspect@1`）、暂存与提交等经人审查的操作、并行写入者的独立工作树与成果整合（`git.writers.*@1`）；操作记录存在自己的私有存储。
+- 负责：工作树变更与提交草稿；仓库读取（`git.inspect`）、暂存与提交等经人审查的操作、并行写入者的独立工作树与成果整合（`git.writers.*@1`）；操作记录存在自己的私有存储。
 - 不负责：自己起进程（只经平台 `services.vcs`）、批准操作（平台审查队列）、渲染比较（Diff）。
 - 公开入口：`@molis-ai/molis-work-plugin-git`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（动作声明与路由绑定、错误码、页面部件和 `messageOf`）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
@@ -34,7 +34,7 @@ The folders come from the [current-project settings protocol](../../../docs/plat
 - 改动后必跑：`node scripts/run-tests.mjs tests/git-plugin.test.ts tests/git-porcelain.test.ts tests/git-host-actions.test.ts tests/workspace-git-read.test.ts tests/workspace-git-index.test.ts tests/git-operations.test.ts tests/git-operation-review.test.ts tests/git-worktrees.test.ts tests/git-writer-integration.test.ts tests/git-product-http.test.ts tests/git-client-bundle.test.ts tests/diff-git-english-sentences.test.ts tests/writer-integration-host.test.ts tests/security-invariants-review-kinds.test.ts tests/default-output-first-use.test.ts`
 - 相关手册：[skills/molis-plugin-dev/elements.md](../../../skills/molis-plugin-dev/elements.md)、[docs/horizontal/agent-host.md](../../../docs/horizontal/agent-host.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
-Git 在 Manifest 订阅宿主事件 `host.review.settled@1`：Git 发起、人批准的操作（`review:git-index`、`review:git-operation`）执行完、结果定下后，宿主只发给 Git 这个安装（S-54）；Git 在 `onEvent` 里发布 v1 `operation-updated` 并刷新自身视图，Files 消费同一通知。工作树与整合审查（`git-worktree`、`git-integration`）也由 Git 发起，Coding 经 `git.writers.*` 动作请 Git 办，整合结果经 `git.writers.integration.results@1` 读；Git 另外订阅广播的 `host.workspace.changed@1`，本项目里任何插件发起、人批准的工作区操作执行完（不论结果）都重读页面，但不为它发 `operation-updated`（BL-379）。失败/未知不冒充成功，读取历史和恢复出来的审查不产生事件；宿主事件不落库、不重投，停着的安装就收不到。变化通知经过宿主的统一刷新通道：事件处理对本插件唯一的 `changes` 视图发默认失效（Git 没有目录的主体读取，点名目录也会被宿主当整页处理，所以不点名），页面经 `host.onRefresh` 重读正在显示的目录，正在交互（读差异、准备审查）时等交互结束再读。页面（含 Coding 里借用的面板）每次重新可见都自己重读一次，所以 `changes` 视图不另声明 `refresh`。打开的差异始终使用捕获时的固定版本。
+Git 在 Manifest 订阅宿主事件 `host.review.settled@1`：Git 发起、人批准的操作（`review:git-index`、`review:git-operation`）执行完、结果定下后，宿主只发给 Git 这个安装（S-54）；Git 在 `onEvent` 里发布 v1 `operation-updated` 并刷新自身视图，Files 消费同一通知。工作树与整合审查（`git-worktree`、`git-integration`）也由 Git 发起，Coding 经 `git.writers.*` 动作请 Git 办，整合结果经 `git.writers.integration.results` 读；Git 另外订阅广播的 `host.workspace.changed@1`，本项目里任何插件发起、人批准的工作区操作执行完（不论结果）都重读页面，但不为它发 `operation-updated`（BL-379）。失败/未知不冒充成功，读取历史和恢复出来的审查不产生事件；宿主事件不落库、不重投，停着的安装就收不到。变化通知经过宿主的统一刷新通道：事件处理对本插件唯一的 `changes` 视图发默认失效（Git 没有目录的主体读取，点名目录也会被宿主当整页处理，所以不点名），页面经 `host.onRefresh` 重读正在显示的目录，正在交互（读差异、准备审查）时等交互结束再读。页面（含 Coding 里借用的面板）每次重新可见都自己重读一次，所以 `changes` 视图不另声明 `refresh`。打开的差异始终使用捕获时的固定版本。
 
 `git.state` 的文件列表、`git.operations` 和 `git.results` 接受 `cursor`、`page_size`，返回 `items`、`next_cursor` 和目录身份，末页的 `next_cursor` 为 `null`；游标是最后一行的稳定排序键，不是行号。Git 状态另附各组文件总数（`view.counts`），同一路径在暂存区和工作树各有一个位置。操作与归档历史按请求时间和审查 ID 倒序，分别可按 `operation_id`、`review_id` 查找单条记录。页面刷新时至少重读已展示的行数。
 

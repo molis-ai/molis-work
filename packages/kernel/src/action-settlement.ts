@@ -72,7 +72,7 @@ export function effectGuard(context: ActionCallContext, reference: ActionReferen
   const assertAuthority = (target?: ActionReference, requiredPermissions?: readonly string[]) => outsideDirectoryPass(() => {
     assertCurrent();
     assertCurrentAuthority(context, reference, requiredPermissions ? [...new Set([...permissions, ...requiredPermissions])] : permissions);
-    if (target && (target.capability_id !== reference.capability_id || target.version !== reference.version || target.provider_id !== reference.provider_id)) assertCurrentAuthority(context, target, requiredPermissions);
+    if (target && (target.capability_id !== reference.capability_id || target.provider_id !== reference.provider_id)) assertCurrentAuthority(context, target, requiredPermissions);
     assertCurrent();
   });
   return { assert_authority_current: assertAuthority, beforeEffect: async () => {

@@ -64,11 +64,11 @@ async function fixture(t: TestContext, defaultOpen = false) {
   // When `defaultOpen` is true, entries/reader are NOT explicitly granted on line 137: they are open solely via the space switch (`client:use`, BLIND-14),
   // whereas permission-free reversible system actions cannot be toggled off individually (User 12-06 §5.6).
   const permissions = ["form:read"];
-  const entries = defineSearchEntriesAction("fixture.search.entries", 1, [{ kind: "authority_note", title: "Note", surface: "fixture" },
+  const entries = defineSearchEntriesAction("fixture.search.entries", [{ kind: "authority_note", title: "Note", surface: "fixture" },
     { kind: "unrelated_note", title: "Other kind", surface: "fixture" }], "HTTP notes", permissions);
-  const reader = defineSubjectContextAction("fixture.search.reader", 1, "authority_note", "Read note", permissions);
-  const unrelatedReader = defineSubjectContextAction("fixture.search.other-reader", 1, "unrelated_note", "Read another kind", permissions);
-  const peer: ActionDefinition = { capability_id: "fixture.search.peer", version: 1, operation: "command", action: {
+  const reader = defineSubjectContextAction("fixture.search.reader", "authority_note", "Read note", permissions);
+  const unrelatedReader = defineSubjectContextAction("fixture.search.other-reader", "unrelated_note", "Read another kind", permissions);
+  const peer: ActionDefinition = { capability_id: "fixture.search.peer", operation: "command", action: {
     title: "Independent grant", description: "Shares permissions without authority over this note", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["user", "mcp"], permissions: ["form:read"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "boolean" },
@@ -99,8 +99,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
     const running = (caller as Partial<ActionExecutionContext>).current_action;
     // Observe the real query handler, not MCP's earlier catalog request or the owner's background refresh.
     if (queryArmed && caller.actor_id === clientId && caller.project_id === project.project_id && caller.audience === "mcp"
-      && caller.call_id && running?.capability_id === searchActions.query.capability_id
-      && running.version === searchActions.query.version && running.provider_id === SEARCH_PROVIDER_ID) {
+      && caller.call_id && running?.capability_id === searchActions.query.capability_id && running.provider_id === SEARCH_PROVIDER_ID) {
       acceptedCallId ??= caller.call_id;
       accepted.resolve();
     }
@@ -132,7 +131,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   await sdk.connect(transport);
   const views = await home.inspect(clientId, project.project_id);
   const view = (definition: ActionDefinition) => {
-    const found = views.find(item => item.capability_id === definition.capability_id && item.version === definition.version);
+    const found = views.find(item => item.capability_id === definition.capability_id);
     assert.ok(found); return found;
   };
   await home.grant(clientId, null, [view(searchActions.query)]);
@@ -144,7 +143,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   assert.equal(hits(positive).length, 1, "ACA005-01: the same real MCP path is authorized before revocation");
   assert.ok(JSON.stringify(positive).includes(marker));
   const addReader = async () => {
-    const next = defineSubjectContextAction("fixture.search.new-reader", 1, "authority_note", "Another original reader", permissions);
+    const next = defineSubjectContextAction("fixture.search.new-reader", "authority_note", "Another original reader", permissions);
     disposers.push(home.host.actionRegistry(project.reference).registerProvider({ provider: {
       provider_id: providerId, plugin_id: providerId, title: "HTTP owner", kind: "plugin",
     }, definitions: [next], handlers: [{ ...next, handle: (_caller, value) => subjectContext({

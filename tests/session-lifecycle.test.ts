@@ -36,7 +36,7 @@ type Product = Awaited<ReturnType<typeof codingProductHost>>;
 function person(f: Product) {
   const project = { project_id: f.project.project_id, storage_key: f.project.database_path };
   return async (archive: boolean, session_id: string) => f.host.actionClient(project).invoke(await f.host.localPersonContext(project),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id, archive }) as Promise<{ session: RecordView }>;
+    { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id, archive }) as Promise<{ session: RecordView }>;
 }
 async function codingRound(f: Product) {
   const created = await f.call<{ session: RecordView }>(f.project.project_id, coding + "/sessions", { title: "已有内容的会话" });
@@ -151,7 +151,7 @@ test("MEM-V0-A4-L Coding owner archives/restores without another model and its s
   assert.equal((await f.call(f.project.project_id, coding + "/sessions?archived=wrong")).status, 400);
   const project = { project_id: f.project.project_id, storage_key: f.project.database_path }, user = await f.host.localPersonContext(project);
   await assert.rejects(f.host.actionClient(project).invoke({ ...user, audience: "agent" },
-    { capability_id: "coding.sessions.list", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { archived: true }), { code: "actions.forbidden" });
+    { capability_id: "coding.sessions.list", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { archived: true }), { code: "actions.forbidden" });
   for (const definition of [agent.readSessionLifecycle, agent.archiveSession, agent.unarchiveSession]) {
     await assert.rejects(f.host.actionClient(project).invoke(user, definition, [work.ref]), { code: "actions.forbidden" });
   }
@@ -308,7 +308,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const classified = await manager.invoke(memoryActions.change, { action: "reclassify", memory_id: saved.memory.memory_id, expected_version: saved.memory.version,
     kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } });
   assert.ok(classified.memory);
-  const action = { capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID };
+  const action = { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
   const created = await f.call<{ session: { session_id: string } }>(row.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "Release checklist" });
   const started = await f.call<{ run: AgentRunView }>(row.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {

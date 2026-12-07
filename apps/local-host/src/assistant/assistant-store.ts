@@ -63,7 +63,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
 /** A change that can be taken back: the public view plus the exact undo to run. */
 interface StoredUndo extends AssistantUndoable {
   work_id: string;
-  reference: { capability_id: string; version: number; provider_id: string };
+  reference: { capability_id: string; provider_id: string };
   input: Record<string, unknown>;
   /** Told to the next round once undone. */
   told?: boolean;
@@ -116,7 +116,7 @@ export interface StoredCard {
   provider: string;
   capability_title: string;
   effect: EffectClass;
-  reference: { capability_id: string; version: number; provider_id: string };
+  reference: { capability_id: string; provider_id: string };
   input: unknown;
   input_schema: Record<string, unknown>;
   editable: string[];

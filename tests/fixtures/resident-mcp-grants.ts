@@ -19,7 +19,7 @@ export function residentMcpGrants() {
     const allowed = (view: ActionView) => view.action.permissions.every(permission => permissions.includes(permission));
     const views = orderGrantViews(scoped.filter(allowed));
     assert.ok(views.length > 0, `No ${prefix} actions in this resident scope`);
-    const reference = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+    const reference = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     // The existing settings contract accepts one grant plus at most sixteen peers, all checked and saved by the same owner.
     for (let offset = 0; offset < views.length; offset += 17) {
       const [first, ...peers] = views.slice(offset, offset + 17);

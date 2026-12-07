@@ -23,10 +23,10 @@ export type CallerScope = "home" | "project";
 export const CALLERS_READ = "callers:read", CALLERS_WRITE = "callers:write";
 
 export function probeActions(scope: CallerScope) {
-  const peek: ActionDefinition<Record<string, never>, string | null> = { capability_id: `callers.${scope}.peek`, version: 1, operation: "query",
+  const peek: ActionDefinition<Record<string, never>, string | null> = { capability_id: `callers.${scope}.peek`, operation: "query",
     action: { title: "读取探针", description: "读取探针记下的内容", kind: "query", effect: "read", scope, audiences: ["plugin"], permissions: [CALLERS_READ], subject_kinds: [],
       input_schema: { type: "object" } } };
-  const note: ActionDefinition<{ text: string }, string> = { capability_id: `callers.${scope}.note`, version: 1, operation: "command",
+  const note: ActionDefinition<{ text: string }, string> = { capability_id: `callers.${scope}.note`, operation: "command",
     action: { title: "记下内容", description: "记下一段内容", kind: "operation", effect: "local_write", scope, scheduling: "concurrent", audiences: ["plugin"], permissions: [CALLERS_WRITE], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } } } };
   return { peek, note };

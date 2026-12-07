@@ -1264,8 +1264,8 @@ const params = { type: "object", properties: {
   connection_id: { type: "string", minLength: 1, maxLength: 100 },
   expected_account: { anyOf: [{ type: "null" }, { type: "object", properties: { login: string, account_id: string }, required: ["login"] }] },
   required_actions: { type: "array", minItems: 1, maxItems: 32, items: { type: "object", properties: {
-    capability_id: string, provider_id: string, version: { type: "integer", minimum: 1 },
-  }, required: ["capability_id", "provider_id", "version"] } },
+    capability_id: string, provider_id: string, 
+  }, required: ["capability_id", "provider_id"] } },
 }, required: ["connection_id", "expected_account", "required_actions"] };
 
 /** Watches existing owner facts; it never repairs, enables, checks a remote account or calls a business action. */
@@ -1293,8 +1293,7 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
         const account = check.account, wanted = expected.expected_account;
         if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending("当前检查尚未确认所选账号，请核对账号后重试");
       }
-      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id
-        && entry.version === ref.version && entry.provider_id === ref.provider_id && entry.available))) return pending("原任务需要的能力或当前助理权限尚未全部满足");
+      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending("原任务需要的能力或当前助理权限尚未全部满足");
       return { status: "satisfied", source, note: "所选连接、账号要求和必要能力已通过当前检查；按最新任务继续，派出时仍复核授权" };
     } };
 }
@@ -1312,6 +1311,6 @@ function validParams(input: unknown): input is ReadyParams {
   return Array.isArray(value.required_actions) && value.required_actions.length > 0 && value.required_actions.length <= 32 && value.required_actions.every(entry => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
     const ref = entry as Record<string, unknown>;
-    return Object.keys(ref).length === 3 && text(ref.capability_id) && text(ref.provider_id) && Number.isInteger(ref.version) && Number(ref.version) >= 1;
+    return Object.keys(ref).length === 2 && text(ref.capability_id) && text(ref.provider_id);
   });
 }

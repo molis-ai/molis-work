@@ -51,7 +51,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.equal(view.provider.kind, "mcp");
     assert.equal(view.availability.available, true);
     assert.deepEqual((view.action.input_schema as { required: string[] }).required, ["note"]);
-    const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
 
     // 1. The local user runs it directly.
     assert.deepEqual(await client.invoke(user, ref, { note: "直接调用" }), { text: "Saved one note: 直接调用", truncated: false });
@@ -97,14 +97,14 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     await library.control(owner, saved.id, "disconnect");
     // Sync preserves the exact discovered tool version.
     await directory.sync(runtime, "prologue", library, owner);
-    const offline = (await client.discover(user)).find(row => row.capability_id === ref.capability_id && row.version === ref.version)!;
+    const offline = (await client.discover(user)).find(row => row.capability_id === ref.capability_id)!;
     assert.equal(offline.availability.available, true);
     assert.equal((await library.list(owner))[0]?.health, "disconnected");
     await assert.rejects(client.invoke({ ...user, audience: "agent", permissions: [] }, ref, { note: "无权限不能重连" }), { code: "actions.forbidden" });
     assert.equal((await library.list(owner))[0]?.health, "disconnected");
     await library.control(owner, saved.id, "connect");
     await directory.sync(runtime, "prologue", library, owner);
-    assert.ok((await client.discover(user)).some(row => row.capability_id === ref.capability_id && row.version === ref.version && row.availability.available));
+    assert.ok((await client.discover(user)).some(row => row.capability_id === ref.capability_id && row.availability.available));
     assert.equal((await notes()).length, 2);
 
     // After a restart the saved server's tool is back in the directory before anyone opens the MCP settings:
@@ -115,7 +115,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
     assert.ok(!(await client.discover(user)).some(row => row.capability_id === ref.capability_id), "nothing is registered by itself");
     await directory.restore(reference, async () => library);
-    const restored = (await client.discover(user)).find(row => row.capability_id === ref.capability_id && row.version === ref.version)!;
+    const restored = (await client.discover(user)).find(row => row.capability_id === ref.capability_id)!;
     assert.ok(restored, "the saved server's tool is back after the restart");
     assert.equal(restored.provider.title, "笔记服务");
     assert.equal(restored.availability.available, true);
@@ -178,14 +178,14 @@ test("listing the servers again while an external tool is being called replaces 
   try {
     await sync();
     const echo = (await find("echo"))!;
-    const ref = { capability_id: echo.capability_id, version: echo.version, provider_id: echo.provider.provider_id };
+    const ref = { capability_id: echo.capability_id, provider_id: echo.provider.provider_id };
     // The same servers, listed again, and one more tool: the call to the unchanged tool goes through.
     resync = async () => { tools = [tool("echo"), tool("search")]; await sync(); };
     assert.deepEqual(await client.invoke(user, ref, { m: "x" }), { text: "ok", truncated: false });
     assert.equal(dispatched, 1);
     assert.ok(await find("search"), "the new tool joined the directory");
     const same = (await find("echo"))!;
-    assert.equal(same.version, echo.version, "the unchanged tool keeps its version");
+    assert.equal(same.capability_id, echo.capability_id, "the unchanged tool keeps its identity");
     // A tool whose description the server changed is replaced; its in-flight call is withdrawn before dispatch, the other is not.
     resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await sync(); };
     await assert.rejects(client.invoke(user, ref, { m: "x" }), { code: "actions.provider_changed" });
@@ -193,7 +193,7 @@ test("listing the servers again while an external tool is being called replaces 
     resync = undefined;
     assert.match((await find("echo"))!.action.description, /Echo, reworded/);
     const search = (await find("search"))!;
-    assert.deepEqual(await client.invoke(user, { capability_id: search.capability_id, version: search.version, provider_id: search.provider.provider_id }, { m: "y" }), { text: "ok", truncated: false });
+    assert.deepEqual(await client.invoke(user, { capability_id: search.capability_id, provider_id: search.provider.provider_id }, { m: "y" }), { text: "ok", truncated: false });
     // A tool the server stops offering leaves the directory.
     tools = [tool("search")];
     await sync();

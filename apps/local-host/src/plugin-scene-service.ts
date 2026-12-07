@@ -91,7 +91,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     }),
     usages: judgment => call("none", async (caller, scope) => {
       const metadata = caller.stage_scene_metadata, entry = caller.current_action;
-      if (metadata && (!entry || metadata.entry.capability_id !== scope.definition.capability_id || metadata.entry.version !== scope.definition.version
+      if (metadata && (!entry || metadata.entry.capability_id !== scope.definition.capability_id
         || metadata.entry.provider_id !== entry.provider_id || metadata.owner.plugin_id !== manifest.plugin_uuid
         || metadata.owner.install_id !== scope.install_id || metadata.owner.installation_generation !== scope.installation_generation
         || metadata.actor_id !== caller.actor_id || metadata.audience !== caller.audience || metadata.project_id !== caller.project_id)) {

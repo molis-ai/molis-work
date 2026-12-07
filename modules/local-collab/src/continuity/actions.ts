@@ -4,7 +4,7 @@ import type { ActionFactory, BoundActions } from "./types.js";
 
 /** Platform actions Continuity uses directly (independent of any project plugin). */
 export const CONTINUITY_BASE_ACTIONS = [
-  { capability_id: "artifacts.read", version: 1, provider_id: "system.artifacts" },
+  { capability_id: "artifacts.read", provider_id: "system.artifacts" },
 ] as const satisfies readonly ActionReference[];
 
 export type ContinuityRole = "artifacts.read";

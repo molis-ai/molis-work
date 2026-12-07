@@ -76,7 +76,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, partition));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "ja" };
-    const result = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 }, { build_uuid }) as StudioBuildResult;
+    const result = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid }) as StudioBuildResult;
     assert.equal(result.ok, true);
     assert.deepEqual(result.errors, []);
     const saved: StudioBuildResult = JSON.parse(readFileSync(join(folders.build, "build-result.json"), "utf8"));
@@ -104,7 +104,7 @@ test("3b one-click install: the latest build packages as a standard code package
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, partition));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
-    const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package", version: 1 }, { build_uuid }) as
+    const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package" }, { build_uuid }) as
       Promise<{ bundle: { payload: { manifest: { plugin_uuid: string }; files: { path: string; content_base64: string }[] } }; build_ok: boolean }>;
     const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
     await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
@@ -308,7 +308,7 @@ test("only the person deletes a draft today: an Agent, a workflow step and an ex
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => partition));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
-    const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id, version: 1 });
+    const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id });
     const { draft: created } = await service.invoke(person, reference("plugin_builder.drafts.create"), { title: "Counter" }) as { draft: StudioDraft };
     const source = join(partition, "plugin-files", "plugin-studio", "drafts", created.build_uuid, "manifest.json");
     for (const audience of ["agent", "workflow", "mcp"] as const) {

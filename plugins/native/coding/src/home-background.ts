@@ -14,7 +14,7 @@ const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
  * current while a round runs, so nothing here opens a runtime, calls a model or writes. A session is the event its rounds are
  * done for, so each row serves its own session.
  */
-const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", 1, ["coding_session"], "Coding 后台任务", ["artifact:read"]);
+const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", ["coding_session"], "Coding 后台任务", ["artifact:read"]);
 export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ...rawCodingBackgroundTasks.action, title_text: { key: "coding.action.background-tasks.title" }, description_text: { key: "coding.action.background-tasks.description" } } };
 
 /** The standing of a session whose round is under way or waiting, in the words the page has translations for. */
@@ -63,7 +63,7 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
       step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : CODING_STANDING[session.state] ? uiText.text(CODING_STANDING[session.state]!) : ended }, details: holders,
       executor: { kind: "plugin", label: "Coding" }, serves: [subject], scope: "project",
       // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
-      commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop", version: 1 },
+      commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
         input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary })),
       decisions: [],
       ...(agentSession && ids?.length ? { held_reviews: { session_id: agentSession, ids } } : {}),

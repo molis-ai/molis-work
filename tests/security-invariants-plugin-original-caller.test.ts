@@ -61,7 +61,7 @@ function probe() {
     input_schema: { type: "object", required: ["target", "name"],
       properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } };
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
-    capability_id: `${ID}.${operation}`, version: 1, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
+    capability_id: `${ID}.${operation}`, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
   const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
   const manifest: PluginManifest = { plugin_uuid: ID, name: ID, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -81,7 +81,7 @@ function probe() {
     if (caller.allowed_actions?.[0]) Object.assign(caller.allowed_actions[0], { capability_id: "forged.action" });
     if (caller.original_input) {
       Object.assign(caller.original_input, { text: "forged personal words", written_by: "person", use: undefined });
-      Object.assign(caller.original_input.action, { capability_id: "forged.action", version: 99, provider_id: "forged-provider" });
+      Object.assign(caller.original_input.action, { capability_id: "forged.action", provider_id: "forged-provider" });
     }
     if (caller.signal) Object.assign(caller.signal, { throwIfAborted: () => {} });
     Object.assign(caller, { signal: undefined, assert_authority_current: undefined, beforeEffect: async () => {} });
@@ -123,7 +123,7 @@ function probe() {
 function listener(probeServices: () => PluginHostServices) {
   const heard = deferred(), release = deferred();
   let services: PluginHostServices | undefined;
-  const borrow: ActionDefinition<{ target: Target; name: string }, boolean> = { capability_id: `${LISTENER}.borrow`, version: 1, operation: "command",
+  const borrow: ActionDefinition<{ target: Target; name: string }, boolean> = { capability_id: `${LISTENER}.borrow`, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", title: "用探针的服务写一项",
       description: "用探针的服务写一项", kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["target", "name"],
         properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } } };
@@ -328,11 +328,11 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
   const { client, plugin, written } = await platform(t), call = caller();
   const original: HostOfferedOriginalInput = { input_id: "host-original", text: "Host supplied words", written_by: "host", use: "supplement",
     occurred_at: "2026-10-24T00:00:00.000Z", install_id: "original-install",
-    action: { capability_id: plugin.writeAction.capability_id, version: 1, provider_id: "original-provider" } };
+    action: { capability_id: plugin.writeAction.capability_id, provider_id: "original-provider" } };
   const expected = structuredClone(original);
   const context = { ...call.context, original_input: original,
     // W1-f: a grant without a provider admits only platform providers, so it names the probe plugin.
-    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1, provider_id: ID }] };
+    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, provider_id: ID }] };
   plugin.gate.corrupt = true;
   const pending = client.invoke(context, plugin.writeAction, { target: "storage", name: "mutated-cancel" }).then(() => undefined, (error: unknown) => error);
   try {

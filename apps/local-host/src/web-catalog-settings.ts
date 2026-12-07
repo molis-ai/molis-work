@@ -148,8 +148,8 @@ async function discoverDynamicSettingsPlugins(
   const register = (manifest: PluginManifest | undefined, scope: "home" | "project", record: PluginInstanceRecord, current: () => PluginInstanceRecord | null, localePacks: PluginLocaleReader | null) => {
     if (!manifest?.settings_entries?.entries.length) return;
     if (manifest.ui?.views?.some(view => view.slot === "settings")) return;
-    const readAction = manifest.actions?.find(a => a.capability_id === manifest.settings_entries!.read.capability_id && a.version === manifest.settings_entries!.read.version);
-    const writeAction = manifest.actions?.find(a => a.capability_id === manifest.settings_entries!.write.capability_id && a.version === manifest.settings_entries!.write.version);
+    const readAction = manifest.actions?.find(a => a.capability_id === manifest.settings_entries!.read.capability_id);
+    const writeAction = manifest.actions?.find(a => a.capability_id === manifest.settings_entries!.write.capability_id);
     if (!readAction || !writeAction || readAction.action.scope !== scope || writeAction.action.scope !== scope) return;
     const providerId = resolveActionProviderId(record);
     const installation = installedStageIdentity(scope, record);

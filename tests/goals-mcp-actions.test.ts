@@ -41,7 +41,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
   const origin = served.origin;
   const clientId = "runtime:legacy-goals", session = "legacy-thread", auditActor = `${clientId}:${session}`;
   const context = { runtime_id: "legacy-goals", stable_work_context_id: session, host_declares_stable: true };
-  const aliases = { create: "molis_work_v1_action_goals.create__v1", list: "molis_work_v1_action_goals.list__v1", note: "molis_work_v1_action_goals.note__v1", state: "molis_work_v1_action_goals.state.read__v1", events: "molis_work_v1_action_goals.events.list__v1", event: "molis_work_v1_action_goals.events.read__v1" };
+  const aliases = { create: "molis_work_v1_action_goals.create", list: "molis_work_v1_action_goals.list", note: "molis_work_v1_action_goals.note", state: "molis_work_v1_action_goals.state.read", events: "molis_work_v1_action_goals.events.list", event: "molis_work_v1_action_goals.events.read" };
   const sdk = new Client({ name: "not-the-authorized-client", version: "1" });
   let pending: Promise<Awaited<ReturnType<typeof sdk.callTool>>> | undefined;
   try {
@@ -129,12 +129,12 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     assert.deepEqual(read, stored);
     const configuredInput = { goal_id: input.goal_id, idempotency_key: "mcp-config", types: [{ type_id: "work", version: 1,
       name: "工作", purpose: "保留原文", fields: [{ field_id: "body", name: "正文", purpose: "历史", format: "text", required: true }] }] };
-    const configured = await call<{ event_id: string; replayed: boolean }>("molis_work_v1_action_goals.events.configure__v1", configuredInput);
-    assert.deepEqual(await call("molis_work_v1_action_goals.events.configure__v1", configuredInput), { ...configured, replayed: true });
+    const configured = await call<{ event_id: string; replayed: boolean }>("molis_work_v1_action_goals.events.configure", configuredInput);
+    assert.deepEqual(await call("molis_work_v1_action_goals.events.configure", configuredInput), { ...configured, replayed: true });
     const reportInput = { goal_id: input.goal_id, idempotency_key: "legacy-report", events: [{ type_id: "work", type_version: 1, title: "旧名称报告", fields: { body: "Session 作者保持" } }] };
-    const reported = await call<{ events: Array<{ actor_id: string; payload: { body: string } }>; replayed: boolean }>("molis_work_v1_action_goals.events.report__v1", reportInput);
+    const reported = await call<{ events: Array<{ actor_id: string; payload: { body: string } }>; replayed: boolean }>("molis_work_v1_action_goals.events.report", reportInput);
     assert.equal(reported.events[0]?.actor_id, auditActor); assert.equal(reported.events[0]?.payload.body, "Session 作者保持");
-    assert.deepEqual(await call("molis_work_v1_action_goals.events.report__v1", reportInput), { ...reported, replayed: true });
+    assert.deepEqual(await call("molis_work_v1_action_goals.events.report", reportInput), { ...reported, replayed: true });
     // An identity, session, database or project named in the arguments is dropped before Goals sees the call: it is the same note, replayed.
     for (const field of ["actor_id", "audit_actor_id", "runtime_session_id", "database_path", "project_id"]) {
       assert.deepEqual(await call(aliases.note, { ...newInput, [field]: "forged" }), { ...note, replayed: true }, field);

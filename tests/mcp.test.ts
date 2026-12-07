@@ -67,7 +67,7 @@ it("defaults to a Runtime-only tool surface", async () => {
     for (const name of [
       "molis_work_v1_project_delete", "molis_work_v1_context_resolve",
     ]) assert.ok(names.includes(name), name);
-    for (const action of ["molis_work_v1_action_goals.tree.submit__v1", "molis_work_v1_action_goals.tree.read__v1", "molis_work_v1_action_goals.tree.check__v1", "molis_work_v1_action_goals.active.set__v1", "molis_work_v1_action_goals.trash.set__v1", "molis_work_v1_action_goals.trash.list__v1", "molis_work_v1_action_goals.create__v1", "molis_work_v1_action_goals.list__v1", "molis_work_v1_action_goals.note__v1", "molis_work_v1_action_goals.state.read__v1", "molis_work_v1_action_goals.events.list__v1", "molis_work_v1_action_goals.events.read__v1", "molis_work_v1_action_goals.events.configure__v1", "molis_work_v1_action_goals.events.report__v1", "molis_work_v1_action_goals.progress.record__v1", "molis_work_v1_action_goals.concerns.apply__v1", "molis_work_v1_action_goals.decisions.request__v1", "molis_work_v1_action_goals.decisions.cite__v1", "molis_work_v1_action_goals.agreement.set__v1", "molis_work_v1_action_goals.closure.submit__v1", "molis_work_v1_action_goals.work.resume__v1"]) {
+    for (const action of ["molis_work_v1_action_goals.tree.submit", "molis_work_v1_action_goals.tree.read", "molis_work_v1_action_goals.tree.check", "molis_work_v1_action_goals.active.set", "molis_work_v1_action_goals.trash.set", "molis_work_v1_action_goals.trash.list", "molis_work_v1_action_goals.create", "molis_work_v1_action_goals.list", "molis_work_v1_action_goals.note", "molis_work_v1_action_goals.state.read", "molis_work_v1_action_goals.events.list", "molis_work_v1_action_goals.events.read", "molis_work_v1_action_goals.events.configure", "molis_work_v1_action_goals.events.report", "molis_work_v1_action_goals.progress.record", "molis_work_v1_action_goals.concerns.apply", "molis_work_v1_action_goals.decisions.request", "molis_work_v1_action_goals.decisions.cite", "molis_work_v1_action_goals.agreement.set", "molis_work_v1_action_goals.closure.submit", "molis_work_v1_action_goals.work.resume"]) {
       assert.equal(names.includes(action), false, "Goals action tools require a bound project and explicit action grants");
     }
     assert.ok(!names.some((name) => !name.startsWith("molis_work_v1_")));
@@ -571,7 +571,7 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       catalog.addProjectPlugin({ project_id: first.project_id, plugin_id: "goals", actor_id: "user" });
       const firstCallDenied = fixture.runtime(host);
       try {
-        const denied = await call(firstCallDenied, "molis_work_v1_action_goals.list__v1", {}, { threadId: "fresh-auto-denied" });
+        const denied = await call(firstCallDenied, "molis_work_v1_action_goals.list", {}, { threadId: "fresh-auto-denied" });
         assert.equal(denied.result.isError, true, "C-09: client:use switch off still refuses project action even after auto-connect");
       } finally {
         await firstCallDenied.close();
@@ -582,7 +582,7 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       );
       const firstCallAllowed = fixture.runtime(host);
       try {
-        const direct = await call(firstCallAllowed, "molis_work_v1_action_goals.list__v1", {}, { threadId: "fresh-auto-allowed" });
+        const direct = await call(firstCallAllowed, "molis_work_v1_action_goals.list", {}, { threadId: "fresh-auto-allowed" });
         assert.equal(direct.result.isError, false, direct.result.content[0]?.text);
         assert.equal(firstCallAllowed.runtimeConnection?.projectId, first.project_id, "auto-connected to workspace_default on first tool call");
       } finally {

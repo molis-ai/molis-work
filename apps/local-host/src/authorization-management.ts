@@ -93,7 +93,7 @@ const clientGrants = (ports: AuthorizationManagementPorts, caller: ActionExecuti
 async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostProjectReference | undefined) {
   const catalog = await ports.host.inspectPreparedActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ref?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref)
     .catch(() => []);
-  return new Map(catalog.map(view => [JSON.stringify([view.capability_id, view.version, view.provider.provider_id]),
+  return new Map(catalog.map(view => [JSON.stringify([view.capability_id, view.provider.provider_id]),
     { title: view.action.title, provider: view.provider.title }]));
 }
 

@@ -126,7 +126,7 @@ export async function handlePluginStudioSandboxPreviewHttp(
       + `const CFG=${safeJson(bridgeConfig)};`
       + `const frame=document.getElementById("sandbox-frame");`
       + `let connected=false;`
-      + `if(frame){window.addEventListener("message",(event)=>{if(connected||!event.isTrusted||event.source!==frame.contentWindow||event.origin!=="null")return;const data=event.data;if(!data||data.type!=="studio-sandbox-boot"||data.challenge!==CFG.challenge)return;connected=true;const channel=new MessageChannel();channel.port1.onmessage=async(msg)=>{const d=msg.data;if(!d)return;if(d.type==="ready"){document.body.dataset.studioSandboxReady=d.mounted?"mounted":"loaded";return;}if(d.type==="error"){document.body.dataset.studioSandboxError=String(d.message||"error");return;}if(d.type==="invoke"){try{const headers={"content-type":"application/json","x-molis-work-idempotency-key":crypto.randomUUID()};if(CFG.pageSessionToken)headers["x-molis-work-page-session"]=CFG.pageSessionToken;const res=await fetch(CFG.invokePath,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify({capability_id:d.capability_id,version:d.version,input:d.input??{}})});const body=await res.json().catch(()=>({ok:false,error:{code:"http-error",text:"HTTP "+res.status},invalidated:[]}));channel.port1.postMessage({type:"invoke-result",id:d.id,ok:Boolean(res.ok&&body.ok),output:body.output,error:body.error||(res.ok?undefined:{code:"http-error",text:body.error||"HTTP "+res.status}),invalidated:Array.isArray(body.invalidated)?body.invalidated:[]});}catch(err){channel.port1.postMessage({type:"invoke-result",id:d.id,ok:false,error:{code:"network-error",text:err instanceof Error?err.message:String(err)},invalidated:[]});}}};channel.port1.start();frame.contentWindow.postMessage({type:"studio-sandbox-init",challenge:CFG.challenge},"*",[channel.port2]);});}`
+      + `if(frame){window.addEventListener("message",(event)=>{if(connected||!event.isTrusted||event.source!==frame.contentWindow||event.origin!=="null")return;const data=event.data;if(!data||data.type!=="studio-sandbox-boot"||data.challenge!==CFG.challenge)return;connected=true;const channel=new MessageChannel();channel.port1.onmessage=async(msg)=>{const d=msg.data;if(!d)return;if(d.type==="ready"){document.body.dataset.studioSandboxReady=d.mounted?"mounted":"loaded";return;}if(d.type==="error"){document.body.dataset.studioSandboxError=String(d.message||"error");return;}if(d.type==="invoke"){try{const headers={"content-type":"application/json","x-molis-work-idempotency-key":crypto.randomUUID()};if(CFG.pageSessionToken)headers["x-molis-work-page-session"]=CFG.pageSessionToken;const res=await fetch(CFG.invokePath,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify({capability_id:d.capability_id,input:d.input??{}})});const body=await res.json().catch(()=>({ok:false,error:{code:"http-error",text:"HTTP "+res.status},invalidated:[]}));channel.port1.postMessage({type:"invoke-result",id:d.id,ok:Boolean(res.ok&&body.ok),output:body.output,error:body.error||(res.ok?undefined:{code:"http-error",text:body.error||"HTTP "+res.status}),invalidated:Array.isArray(body.invalidated)?body.invalidated:[]});}catch(err){channel.port1.postMessage({type:"invoke-result",id:d.id,ok:false,error:{code:"network-error",text:err instanceof Error?err.message:String(err)},invalidated:[]});}}};channel.port1.start();frame.contentWindow.postMessage({type:"studio-sandbox-init",challenge:CFG.challenge},"*",[channel.port2]);});}`
       + `</script></body></html>`);
     return true;
   }
@@ -150,13 +150,12 @@ export async function handlePluginStudioSandboxPreviewHttp(
         sendLocalWebJson(response, 400, { ok: false, error: { code: "actions.input_invalid", text: "capability_id is required" }, invalidated: [] });
         return true;
       }
-      const version = typeof body.version === "number" && Number.isSafeInteger(body.version) && body.version > 0 ? body.version : undefined;
       const result = await handle.invokePreview(
         buildUuid,
         instanceId,
         key,
         currentLocale(),
-        { capability_id: capabilityId, ...(version === undefined ? {} : { version }), input: body.input ?? {} },
+        { capability_id: capabilityId, input: body.input ?? {} },
         abort.signal,
       );
       if (!result) {

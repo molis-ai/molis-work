@@ -23,7 +23,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const OWNER = "owner", A_WRITE = "attention:write", L_WRITE = "context-ledger:write";
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
-const judgment: ActionDefinition = { capability_id: "judgments.scene-write", version: 1, operation: "command",
+const judgment: ActionDefinition = { capability_id: "judgments.scene-write", operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
 const ref = (id: string) => ({ module: "plugins" as const, id, version: null, scope: { kind: "personal" as const, id: DEMO_PROJECT_ID }, project_id: DEMO_PROJECT_ID, object_type: "probe" });
@@ -170,7 +170,7 @@ function caller() {
 async function runScene(env: Awaited<ReturnType<typeof platform>>, probe: ReturnType<typeof sceneProbe>, step: Step, text: string, who = caller()) {
   probe.state.step = step; probe.state.hook = who.revoke;
   const binding: ActionSceneBinding = { binding_id: `${probe.short}-${step}`, scene_id: probe.scene.scene_id, scene_version: 1, project_id: DEMO_PROJECT_ID,
-    function: { capability_id: judgment.capability_id, version: 1 }, enabled: true, title: "绑定", href: "/x" };
+    function: { capability_id: judgment.capability_id }, enabled: true, title: "绑定", href: "/x" };
   await env.client.bind(who.context, binding);
   return env.client.runScene(who.context, probe.scene, binding.binding_id, { text }).then(() => "ran" as const, (error: unknown) => error as { code?: string });
 }

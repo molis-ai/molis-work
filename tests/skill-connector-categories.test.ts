@@ -16,7 +16,7 @@ import { openTestHome } from "./fixtures/test-home.js";
  * stand in for a category by declaring it (`categories`): Linear and Jira declare `project-tracker` in the catalog; nothing here names
  * them in the product.
  */
-const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
+const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
 const BODY = "# 周报\n\n从 ~~project tracker 读这周关掉的事项，整理好后发到 ~~chat。\n";
 
 test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder becomes the account, several are asked once, and a same-kind swap keeps it working", { timeout: 120_000 }, async () => {
@@ -85,7 +85,7 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   const skill = ((await catalog.invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills).find(row => row.ref.skill_id === "weekly-review")!;
   await catalog.invoke(person, skillCatalogActions.setState, { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual", expected_revision: 0 });
   const sorted = accounts.toSorted((a, b) => a.record.connection_id.localeCompare(b.record.connection_id));
-  const read = (connection_id: string) => ({ name: "read-capability", input: { capability_id: "connectors.records.read", version: 1, provider_id: "system.connectors",
+  const read = (connection_id: string) => ({ name: "read-capability", input: { capability_id: "connectors.records.read", provider_id: "system.connectors",
     input: { connection_id, connector_category: "project-tracker" } } });
   const discover = { name: "find-capabilities", input: { query: "connectors.records.read" } };
   const ask = (given: Record<string, unknown>, order = sorted) => {

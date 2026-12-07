@@ -38,8 +38,8 @@ export const DUE_REMINDER_COLLECTION_SCHEMA = { type: "object", properties: {
   source: { type: "object", properties: { surface: token, title: id }, required: ["surface", "title"] },
   reminders: { type: "array", items: DUE_REMINDER_SCHEMA } }, required: ["source", "reminders"] };
 
-export function defineDueRemindersAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<DueReminderWindow, DueReminderCollection> {
-  return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "列出用户自己设的、到期时间落在窗口内的提醒；只读，不改变提醒状态。", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
+export function defineDueRemindersAction(capabilityId: string, kinds: string[], title: string, permissions: string[]): ActionDefinition<DueReminderWindow, DueReminderCollection> {
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "列出用户自己设的、到期时间落在窗口内的提醒；只读，不改变提醒状态。", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
     audiences: ["user"], permissions, subject_kinds: kinds,
     input_type: DUE_REMINDERS_INPUT_TYPE, output_type: DUE_REMINDERS_OUTPUT_TYPE, input_schema: inputSchemaFor<DueReminderWindow>()(DUE_REMINDER_WINDOW_SCHEMA), output_schema: DUE_REMINDER_COLLECTION_SCHEMA } };
 }

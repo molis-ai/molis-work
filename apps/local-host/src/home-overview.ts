@@ -204,7 +204,7 @@ export function homeBackgroundTaskOf(row: OverviewIndexRow, manifest: PluginMani
     executor: { kind: "plugin", label: manifest.name }, serves: [subject], scope: partition.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project",
     commands: [], decisions: [], open: open ? { kind: "item", surface: open.surface, id: open.id, title, label: title } : null,
     ...(reportsTo ? { reports_to: "assistant" as const } : {}),
-    source: { capability_id: "", version: 0, provider_id: row.install_id }, origin: { surface, title: manifest.name, icon: iconOf(manifest) },
+    source: { capability_id: "", provider_id: row.install_id }, origin: { surface, title: manifest.name, icon: iconOf(manifest) },
     project_id: partition.project_id, project_name: partition.display_name,
   };
 }

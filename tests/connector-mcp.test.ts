@@ -873,7 +873,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
   // Both only read (the tool below does): what sends out of the Home or deletes is asked of the person first, and a relayed call is not.
   const probe = (name: string, permissions: readonly string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
     const id = testPluginUuid(`com.example.${name}`);
-    const action: ActionDefinition = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
+    const action: ActionDefinition = { capability_id: `${name}.run`, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
@@ -1019,7 +1019,7 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   const result = await connectLocalMcp(dir, { displayName: "Pooled program", launch: { executable: realpathSync(process.execPath), args: ["pooled.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
   assert.equal(result.status, "connected");
   assert.equal(lines("pids.log").length, 1, "setting up ran the program once");
-  const record = { capability_id: connectorMcpCapabilityId(result.connectionId, "record"), version: 1, provider_id: `system.connectors#mcp:${result.connectionId}` };
+  const record = { capability_id: connectorMcpCapabilityId(result.connectionId, "record"), provider_id: `system.connectors#mcp:${result.connectionId}` };
   const call = (text: string) => local.host.homeActionClient().invoke(caller, record, { text });
   await local.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
   await call("one"); await call("two");
@@ -1187,14 +1187,14 @@ test("tools of a connection in 服务连接 are Home actions: listed once, then 
     assert.ok(view.action.audiences.includes("workflow") && view.action.audiences.includes("mcp"));
     assert.equal(view.availability.available, true);
     assert.equal(remote.stats().callCount, 0, "listing never calls a tool");
-    const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const result = await actions.invoke(user, ref, { message: "经由目录" }) as { content: unknown[] };
     assert.deepEqual(result.content, [{ type: "text", text: "经由目录" }]);
     assert.equal(remote.stats().callCount, 1);
     // Resources are read through the same directory, as a query (nothing is written, so the call log skips it).
     const readRef = (await actions.discover(user)).find(row => row.capability_id === connectorMcpResourceCapabilityId(started.connectionId))!;
     assert.equal(readRef.operation, "query");
-    const resource = await actions.invoke(user, { capability_id: readRef.capability_id, version: readRef.version, provider_id: readRef.provider.provider_id }, { uri: "fixture://readme" }) as { contents: Array<{ text?: string }> };
+    const resource = await actions.invoke(user, { capability_id: readRef.capability_id, provider_id: readRef.provider.provider_id }, { uri: "fixture://readme" }) as { contents: Array<{ text?: string }> };
     assert.equal(resource.contents[0]?.text, "Actual MCP resource");
     const logged = localHost.callLog!.list(null).find(row => row.capability_id === id)!;
     assert.equal(logged.ok, true); assert.equal(logged.provider_title, "Desktop Figma");
@@ -1203,7 +1203,7 @@ test("tools of a connection in 服务连接 are Home actions: listed once, then 
     // A restart brings the entry back from what was listed; nothing is called.
     const again = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
     directory.close(); again.sync();
-    assert.ok((await actions.discover(user)).some(row => row.capability_id === id && row.version === view.version));
+    assert.ok((await actions.discover(user)).some(row => row.capability_id === id));
     withConnectorConnections(temp, store => store.disconnect(started.connectionId));
     const offline = (await actions.discover(user)).find(row => row.capability_id === id)!;
     assert.equal(offline.availability.available, false);
@@ -1314,13 +1314,11 @@ test("113 W1-d an MCP tool's effect is the service's own annotations: read-only 
     assert.equal(actionReachesAudience(view("echo").action, "plugin"), false);
     assert.equal(actionReachesAudience(view("purge").action, "plugin"), false);
     assert.equal(actionReachesAudience(view("delete_preview").action, "plugin"), true);
-    // A new listing whose annotations changed is a new version of the action.
-    const before = view("echo").version;
+    // A new listing whose annotations changed updates the action's effect in the directory.
     const relisted = (started.tools as ConnectorMcpTool[]).map(tool => tool.name === "echo" ? { ...tool, annotations: { readOnlyHint: true } } : tool);
     directory.remember(started.connectionId, relisted);
     const after = (await localHost.homeActionClient().discover(user)).find(row => row.capability_id === connectorMcpCapabilityId(started.connectionId, "echo"))!;
     assert.equal(after.action.effect, "read");
-    assert.equal(after.version, before + 1);
     assert.equal(remote.stats().callCount, 0, "listing never calls a tool");
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
@@ -1344,7 +1342,7 @@ test("online MCP contract changes replace the directory snapshot, refuse the sta
     await assert.rejects(authorized.service.invoke(authorized.context, ref, { message: "stale" }), { code: "actions.provider_changed" });
     assert.equal(remote.stats().callCount, 0);
     const next = directory.reference(started.connectionId, id)!;
-    assert.equal(next.version, ref.version + 1);
+    assert.equal(next.capability_id, ref.capability_id);
     const updated = (await localHost.inspectActions(caller, space)).find(row => row.capability_id === id)!;
     assert.ok((updated.action.input_schema.properties as Record<string, unknown>).mode);
     // The person's allow names the action, not its version (batch 113 P3a): the new contract is called on it, by its new reference.
@@ -1433,7 +1431,7 @@ test("an unsupported MCP contract stays unavailable beside healthy tools and rec
     const inspected = await client.inspectMcpConnection(temp, started.connectionId);
     directory.remember(started.connectionId, inspected.tools, inspected.resources);
     const next = directory.reference(started.connectionId, id)!;
-    assert.equal(next.version, ref.version + 1);
+    assert.equal(next.capability_id, ref.capability_id);
     await assert.rejects(actions.invoke(caller, next, {}), { code: "actions.input_invalid" });
     await actions.invoke(caller, next, { message: "recovered" });
     assert.equal(remote.stats().callCount, 2);
@@ -2050,7 +2048,7 @@ test("RAC2882 an authorization cannot commit after source ABA, owner, endpoint, 
         await registry.disable(definition.manifest.plugin_uuid);
         const changed: PluginMcpMethodDeclaration = { ...method, ...(change === "endpoint" ? { endpoint: remote.endpoint + "/changed" } : {}),
           ...(change === "auth" ? { auth: "either" as const } : {}), ...(change === "registration" ? { registration: "manual" as const } : {}) };
-        await registry.enable(declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "34a3ede6-ac87-4bf4-b6c1-841dda53edc2" : definition.manifest.plugin_uuid, version: change === "reenable" ? "1.0.0" : "1.1.0" }));
+        await registry.enable(declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "34a3ede6-ac87-4bf4-b6c1-841dda53edc2" : definition.manifest.plugin_uuid }));
         if (change === "reenable") {
           assert.equal(registry.mcpOwner("source-race")!.install_id, original.install_id);
           assert.notEqual(registry.mcpOwner("source-race")!.installation_generation, original.installation_generation);
@@ -2367,7 +2365,7 @@ test("CPK-02: a connection's listing counts what changed for the AI kit, keeps t
     reader.prepare("SELECT payload_json, updated_at FROM outbound_mcp_state WHERE kind = 'connector_seen' AND scope_key = ?").get(connectionId) as { payload_json: string; updated_at: string } | undefined);
   const counts = () => { const change = seen()[connectionId]!.change!; return { added: change.added, removed: change.removed, changed: change.changed }; };
   const discovered = async () => {
-    const catalog = await localHost.homeActionClient().invoke(person, { capability_id: "kit.catalog.list", version: 1 }, {}) as {
+    const catalog = await localHost.homeActionClient().invoke(person, { capability_id: "kit.catalog.list" }, {}) as {
       entries: Array<{ kind: string; ref: Record<string, unknown>; version: { change?: { kind: string; added: number; removed: number; changed: number } } }> };
     return catalog.entries.find(entry => entry.kind === "mcp" && entry.ref.part === "server" && entry.ref.server_id === connectionId)?.version.change;
   };

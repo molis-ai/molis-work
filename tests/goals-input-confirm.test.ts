@@ -231,7 +231,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   const stored = () => host.withProject(project.reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(row => row.binding_id === binding.binding_id)!);
   const projectApprovals = `/projects/${project.project_id}/api/project-approvals`;
   const review = (old: string, observed: string, note?: string) => served.web.post<ReviewRequest>(`${projectApprovals}/request`, {
-    action: { capability_id: goalsActions.inputsReviewChange.capability_id, version: goalsActions.inputsReviewChange.version, provider_id: GOALS_PLUGIN_ID },
+    action: { capability_id: goalsActions.inputsReviewChange.capability_id, provider_id: GOALS_PLUGIN_ID },
     request_id: binding.binding_id, draft: { goal_id: goalId, expected_old_digest: `sha256:${old}`, observed_new_digest: `sha256:${observed}`, ...(note ? { note } : {}) },
   });
   const decide = (offer: ReviewRequest, choice_id: "adopt_latest" | "remove", request_key = randomUUID()) =>

@@ -25,10 +25,10 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
       const versions = groups.get(name) ?? []; versions.push(view); groups.set(name, versions);
     }
     const selected = new Map<string, ActionView>();
-    for (const [name, versions] of groups) {
+    for (const [name, matches] of groups) {
       // A name cannot silently choose between separate public functions/providers.
-      if (new Set(versions.map(item => JSON.stringify([item.capability_id, item.provider.provider_id]))).size !== 1) continue;
-      selected.set(name, versions.reduce((latest, item) => latest.version > item.version ? latest : item));
+      if (new Set(matches.map(item => JSON.stringify([item.capability_id, item.provider.provider_id]))).size !== 1) continue;
+      selected.set(name, matches[0]!);
     }
     return selected;
   };

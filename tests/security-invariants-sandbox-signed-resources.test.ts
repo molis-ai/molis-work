@@ -100,9 +100,9 @@ function resources(manifest: PluginManifest, options: ResourceOptions): void {
   Object.assign(manifest, {
     permissions: [...new Set(writes)].map(permission => ({ permission, reason: "这个测试插件用它" })),
     actions: [
-      { capability_id: LIST(manifest.plugin_uuid), version: 1, operation: "query", action: { ...common, title: "List notes", description: "Read what the plugin keeps.", kind: "query", effect: "read",
+      { capability_id: LIST(manifest.plugin_uuid), operation: "query", action: { ...common, title: "List notes", description: "Read what the plugin keeps.", kind: "query", effect: "read",
         permissions: reads, input_schema: { type: "object", properties: { command: { type: "string" } } }, output_schema: { type: "array", items: note } } },
-      { capability_id: ADD(manifest.plugin_uuid), version: 1, operation: "command", action: { ...common, title: "Keep a note", description: "Run one command and keep its answer.", kind: "operation",
+      { capability_id: ADD(manifest.plugin_uuid), operation: "command", action: { ...common, title: "Keep a note", description: "Run one command and keep its answer.", kind: "operation",
         effect: "local_write", permissions: writes, input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "boolean" } } },
     ],
     ...options.database ? { databases: { partition: { version: 1, schema: options.database.schema ?? SCHEMA,
@@ -137,7 +137,7 @@ const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: 
 async function invokeAction(client: ActionClient, caller: ActionCallContext, pluginId: string, capability: string, input: unknown) {
   const view = (await operationsOf(client, caller, pluginId)).find(item => item.capability_id === capability);
   assert.ok(view, `${capability} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 }
 
 async function partitionRig(t: TestContext) {
@@ -200,7 +200,7 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   const { client, who } = { client: r.h.host.actionClient(r.projects[0]!.reference), who: { ...person(r.projects[0]!.project_id), permissions: [] as string[] } };
   // Found as the person who may write sees it; called by one who may not.
   const available = await operationsOf(client, { ...who, permissions: ALL }, ID), write = available.find(view => view.capability_id === ADD())!;
-  await assert.rejects(client.invoke(who, { capability_id: write.capability_id, version: write.version, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
+  await assert.rejects(client.invoke(who, { capability_id: write.capability_id, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
   const second = idFor("second"); await r.install(partitionBundle(publisher, { id: second }));
   assert.deepEqual(await r.query({ op: "db.read" }, second), [], "another package's library is its own");

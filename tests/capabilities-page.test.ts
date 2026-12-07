@@ -29,7 +29,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-ui-test-control-token" });
   let enabled = true, calls = 0;
-  const definition: ActionDefinition = { capability_id: "unknown.fixture.judge", version: 7, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "unknown.fixture.judge", operation: "command", action: {
     title: '自定义判断 <script>untrusted()</script>', description: "根据真实材料判断下一步", kind: "judgment", effect: "local_write", scope: "home",
     audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema,
     output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.done"] } } }, required: ["status", "suggested_behavior_ids"] },
@@ -134,7 +134,6 @@ test("capabilities library renders localized action title_text, description_text
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-i18n-test-control-token-0123456789" });
   const localizedDef: ActionDefinition = {
     capability_id: "sample.localized.read",
-    version: 1,
     operation: "query",
     action: {
       title: "原始标题",
@@ -151,7 +150,6 @@ test("capabilities library renders localized action title_text, description_text
   };
   const fallbackDef: ActionDefinition = {
     capability_id: "sample.fallback.read",
-    version: 1,
     operation: "query",
     action: {
       title: "回退能力标题",
@@ -176,7 +174,6 @@ test("capabilities library renders localized action title_text, description_text
   });
   const pluginSdkDef: ActionDefinition = {
     capability_id: "sample.plugin-sdk.read",
-    version: 1,
     operation: "query",
     action: {
       title: "读取成果",

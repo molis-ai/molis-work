@@ -32,7 +32,7 @@ interface SurfaceHostPorts {
   now(): Date;
 }
 
-const exact = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 function surfacePlugin(record: PluginInstanceRecord, scope: SurfacePlugin["scope"], manifest: PluginManifest | undefined, slots: readonly UiSlotDescriptor[]): SurfacePlugin {
   // Without its Manifest in hand a plugin's words are bound by its UUID, the prefix of a plugin that declares no other (its declarations are not read either).
@@ -85,7 +85,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       if (!live) return invoke(signal);
       const check = () => { signal.throwIfAborted(); assertCurrent(); requireSynchronous(caller.assert_authority_current?.(exact(view), view.action.permissions)); };
       const query = JSON.stringify(input);
-      return pages.events.slices.read(live.owner, "home", session, JSON.stringify([projectId, caller.actor_id, caller.locale, view.capability_id, view.version, query]), query,
+      return pages.events.slices.read(live.owner, "home", session, JSON.stringify([projectId, caller.actor_id, caller.locale, view.capability_id, query]), query,
         check, () => invoke(AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,
         revision => pages.events.late(live.owner, "home", session, projectId, revision));
     };

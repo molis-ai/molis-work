@@ -230,7 +230,6 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
 
   const externalSendDef: ActionDefinition<{ readonly to: string }, { readonly ok: boolean }> = {
     capability_id: "connectors.gmail.send",
-    version: 1,
     operation: "command",
     action: {
       title: "发送外部邮件",
@@ -247,7 +246,6 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
   };
   const localSaveDef: ActionDefinition<{ readonly text: string }, { readonly ok: boolean }> = {
     capability_id: "notes.local.save",
-    version: 1,
     operation: "command",
     action: {
       title: "保存本地笔记",

@@ -64,7 +64,7 @@ const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["s
   createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
     title, description, scope: "home", space: "personal", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output, ...(scheduling ? { scheduling } : {}),
-  }, 1);
+  });
 
 export const pluginStudioActions = {
   create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "新建插件草稿",
@@ -129,7 +129,7 @@ export const pluginStudioActions = {
     }, required: ["ok", "problems", "actions", "views"] }),
   sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.invoke", "local_write", "在沙箱里调用插件动作",
     "在这份草稿的隔离沙箱里调用插件自己的一个动作（还没启动就先启动），返回结果或报错，以及这次调用发出的刷新目标；读写的是沙箱自己的库。",
-    { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 }, input: {} },
+    { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, input: {} },
       required: ["build_uuid", "capability_id"] },
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" } }, required: ["ok", "invalidated"] }),
   sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.preview", "local_write", "在沙箱里预览插件界面",
@@ -161,11 +161,11 @@ export interface PluginStudioPorts {
 
 /** The Studio's own actions a builder round may call: building, and the sandbox's. */
 export const STUDIO_ROUND_TOOLS: readonly ExactActionReference[] = [
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.test", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.invoke", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.preview", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.reset", version: 1 },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.test" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.invoke" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.preview" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.reset" },
 ];
 
 /** The draft a round works on, for the model: the ids its tools take. Data, not instructions. */
@@ -274,7 +274,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {
       caller.signal?.throwIfAborted();
       return sandbox().invoke(sandboxed(input.build_uuid, caller.locale ?? null),
-        { capability_id: input.capability_id, ...(input.version === undefined ? {} : { version: input.version }), input: input.input ?? {} }, caller.signal);
+        { capability_id: input.capability_id, input: input.input ?? {} }, caller.signal);
     }),
     defineAction(pluginStudioActions.sandboxPreview, async (caller, input) => {
       caller.signal?.throwIfAborted();

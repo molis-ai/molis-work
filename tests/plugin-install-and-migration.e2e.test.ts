@@ -57,7 +57,7 @@ function makePredecessorBundle(publisher: ReturnType<typeof packageAuthor>, summ
     };
     manifest.actions = [
       {
-        capability_id: "classic.notes.save", version: 1, operation: "command",
+        capability_id: "classic.notes.save", operation: "command",
         action: {
           ...common, permissions: ["notes:write"], local_id: "notes.save", title: "Save note", description: "Save note into partition DB and owner file.",
           kind: "operation", effect: "local_write",
@@ -66,7 +66,7 @@ function makePredecessorBundle(publisher: ReturnType<typeof packageAuthor>, summ
         },
       },
       {
-        capability_id: "classic.notes.read", version: 1, operation: "query",
+        capability_id: "classic.notes.read", operation: "query",
         action: {
           ...common, permissions: ["notes:read"], local_id: "notes.read", title: "Read notes", description: "Read saved notes and export file.",
           kind: "query", effect: "read",
@@ -133,7 +133,7 @@ function makeSuccessorBundle(publisher: ReturnType<typeof packageAuthor>, plugin
     };
     manifest.actions = [
       {
-        capability_id: `${namespace}.migrate`, version: 1, operation: "command",
+        capability_id: `${namespace}.migrate`, operation: "command",
         action: {
           ...common, permissions: ["notes:write"], local_id: "migrate", title: "Migrate predecessor", description: "Read predecessor DB and files into own DB.",
           kind: "operation", effect: "local_write",
@@ -142,7 +142,7 @@ function makeSuccessorBundle(publisher: ReturnType<typeof packageAuthor>, plugin
         },
       },
       {
-        capability_id: `${namespace}.probe`, version: 1, operation: "query",
+        capability_id: `${namespace}.probe`, operation: "query",
         action: {
           ...common, permissions: ["notes:read"], local_id: "probe", title: "Probe predecessor", description: "Read predecessor DB and file via held handles.",
           kind: "query", effect: "read",
@@ -151,7 +151,7 @@ function makeSuccessorBundle(publisher: ReturnType<typeof packageAuthor>, plugin
         },
       },
       {
-        capability_id: `${namespace}.try_write_predecessor`, version: 1, operation: "command",
+        capability_id: `${namespace}.try_write_predecessor`, operation: "command",
         action: {
           ...common, permissions: ["notes:write"], local_id: "try_write_predecessor", title: "Attempt predecessor write", description: "Verifies C-12 read-only enforcement.",
           kind: "operation", effect: "local_write",
@@ -160,7 +160,7 @@ function makeSuccessorBundle(publisher: ReturnType<typeof packageAuthor>, plugin
         },
       },
       {
-        capability_id: `${namespace}.list`, version: 1, operation: "query",
+        capability_id: `${namespace}.list`, operation: "query",
         action: {
           ...common, permissions: ["notes:read"], local_id: "list", title: "List migrated notes", description: "Read own migrated rows.",
           kind: "query", effect: "read",

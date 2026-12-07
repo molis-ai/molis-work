@@ -121,7 +121,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
-  const ping = { capability_id: "fixture.queue.ping", version: 1, operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
+  const ping = { capability_id: "fixture.queue.ping", operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
     scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [ping], handlers: [{ ...ping, handle: () => ({}) }] });
   // The draft is the Host's action (PG-035), registered on its action seam like the composition root registers it.

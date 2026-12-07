@@ -49,7 +49,7 @@ definePlugin 校验定义；definePollingIntegrationPlugin 把 Provider port 组
 
 嵌入其他插件的界面时，在 `ui.embedded_plugins` 声明其完整 Plugin ID。已启用父插件和其传递嵌入关系共用目录可用性规则，移除最后一个父入口后子能力也变为不可用；单独启用子插件仍有效。声明只表明使用关系，不安装新导航项、不授予调用权限，也不猜缺失插件。不要在 Host 再维护嵌入白名单。当前内置项目组合已使用该声明；第三方加载、通用场景和全部旧路由迁移仍以总迁移清单为准。
 
-`services.actions.invokeQuery(reference, input)` 是正在执行的 Runtime 动作读取另一个插件 query 的入口。Host 从当前动作获取原 actor、项目、audience、精确 allowed refs 与动态权限，再与来源插件的 Manifest 权限和当前 grants 取交集；不借本机 owner 身份补权。引用带 capability_id/version，可固定 provider_id；缺失、歧义、command、结束后的 scope、另一安装及等待中撤权/停用均拒绝。目标的内部 query 仍需原 caller 授权，后代不能转 command。只在需要该内容的分支调用，不用 required_actions 把文本分支也绑到另一个插件；本插件普通 invoke 仍保留原自主消费语义。模型返回的 text/数据写入前仍须执行该返回值的 validateResult（如有），query 委托不替代模型结果检查。
+`services.actions.invokeQuery(reference, input)` 是正在执行的 Runtime 动作读取另一个插件 query 的入口。Host 从当前动作获取原 actor、项目、audience、精确 allowed refs 与动态权限，再与来源插件的 Manifest 权限和当前 grants 取交集；不借本机 owner 身份补权。引用带 `capability_id`，可固定 `provider_id`；缺失、歧义、command、结束后的 scope、另一安装及等待中撤权/停用均拒绝。目标的内部 query 仍需原 caller 授权，后代不能转 command。只在需要该内容的分支调用，不用 required_actions 把文本分支也绑到另一个插件；本插件普通 invoke 仍保留原自主消费语义。模型返回的 text/数据写入前仍须执行该返回值的 validateResult（如有），query 委托不替代模型结果检查。
 
 根入口的 `projectRouteFields` 核对查询与正文中传入的项目与绑定项目一致，返回移除 `project_id` 后的正文副本。调用方提供原路由的拒绝文案。时间工具 `zonedParts` 在指定时区创建可重复使用的部件读取器，`isTimeZone` 检查本机 Intl 是否接受时区值。
 
@@ -154,7 +154,7 @@ Host 为每个提供 `targets` 的场景自动注册三项真实动作：`scenes
 
 依赖判断绑定才能执行的动作可声明 `action.required_scene: { scene_id, version }`。LocalHost 的目录与排队执行检查会读取实际绑定，显示缺配置、提供方失效或合同不兼容。此依赖是入口可用性要求，实际触发仍须调用同作用域 `ActionSceneClient.runScene`，不能据此绕过绑定与结果校验。
 
-依赖其他动作的组合能力可声明 `action.required_actions: [{ capability_id, version, provider_id? }]`。Kernel 在同一注册目录递归检查依赖，LocalHost 补充实际安装和连接状态；发现与执行共用这些检查。固定版本和提供方不会静默替换，缺失、权限不足和循环依赖均不可执行。声明不会自动授予依赖权限，也不会替你调用依赖：处理器仍通过同作用域 ActionClient 使用原调用者上下文。只声明执行必需的能力，不把可选增强列成强制依赖。
+依赖其他动作的组合能力可声明 `action.required_actions: [{ capability_id, provider_id? }]`。Kernel 在同一注册目录递归检查依赖，LocalHost 补充实际安装和连接状态；发现与执行共用这些检查。固定提供方不会静默替换，缺失、权限不足和循环依赖均不可执行。声明不会自动授予依赖权限，也不会替你调用依赖：处理器仍通过同作用域 ActionClient 使用原调用者上下文。只声明执行必需的能力，不把可选增强列成强制依赖。
 
 授权上下文由可信 Host 传入。除权限集合外，`allowed_actions` 可以将调用限制到准确的能力 ID、版本和提供方。组合处理器调用其他能力时保留原上下文，不重新拼一份权限更大的 context。`validate_authority` 是 Host 在实际分发前调用的授权检查回调，处理器不能删除或替换它来绕过撤权；它不是业务输入，也不写入任务 JSON。长期后台任务仍需由业务 owner 接入自己的取消和生命周期规则。
 
@@ -170,7 +170,7 @@ Host 为每个提供 `targets` 的场景自动注册三项真实动作：`scenes
 
 ### 为事项提供上下文
 
-需要让首页或其他消费者围绕插件对象发消息时，用 `defineSubjectContextAction(capabilityId, version, subjectKind, title, permissions)` 声明查询，把定义放入 Manifest 的 `actions`，并在 `start()` 返回对应处理器。处理器从插件自己的数据读取当前对象，以 `subjectContext({ subject: { kind, id }, revision, title, content, attached_to })` 返回正文快照和真实关联。`attached_to` 列出插件自己把它挂到的对象（如一个 Goal：`{ kind: "goal", id }`），只填实际关联，不能猜测。转述主人提供的节选时保留原 `truncated` 标记。
+需要让首页或其他消费者围绕插件对象发消息时，用 `defineSubjectContextAction(capabilityId, subjectKind, title, permissions)` 声明查询，把定义放入 Manifest 的 `actions`，并在 `start()` 返回对应处理器。处理器从插件自己的数据读取当前对象，以 `subjectContext({ subject: { kind, id }, revision, title, content, attached_to })` 返回正文快照和真实关联。`attached_to` 列出插件自己把它挂到的对象（如一个 Goal：`{ kind: "goal", id }`），只填实际关联，不能猜测。转述主人提供的节选时保留原 `truncated` 标记。
 
 消费者使用 `resolveActionSubject(client, caller, subject)`，从同一个能力目录按语义类型与对象类型发现查询，并以原调用者、固定提供方调用。无需在 Home 增加插件白名单；合同不一致会在注册时拒绝，多个可用提供方则要求消除歧义。权限、安装 grant、停用及升级仍走共同服务。对象查询只提供事实，不授予消息发送权限；首页随后从 Work 目录选择关联会话，没有关联时要求用户明确选择。
 
@@ -180,13 +180,13 @@ Host 为每个提供 `targets` 的场景自动注册三项真实动作：`scenes
 
 ### 为事项提供可执行动作
 
-用 `defineSubjectOffersAction(capabilityId, version, subjectKinds, title, permissions)` 声明查询，将定义与处理器按常规方式注册。查询接收 `{ subject: { kind, id }, request_id }`，从自己的数据读取当前状态，返回 `{ offers: [{ offer_id, title, action: { capability_id, version }, input }] }`。`action` 指向本插件已经注册的能力，`input` 必须完整且符合该能力的输入合同；例如 Inbox 返回原状态动作和当前 `expected_revision`。已经完成或不适用时返回空数组，读取失败应报错，不能用空数组掩盖故障。
+用 `defineSubjectOffersAction(capabilityId, subjectKinds, title, permissions)` 声明查询，将定义与处理器按常规方式注册。查询接收 `{ subject: { kind, id }, request_id }`，从自己的数据读取当前状态，返回 `{ offers: [{ offer_id, title, action: { capability_id }, input }] }`。`action` 指向本插件已经注册的能力，`input` 必须完整且符合该能力的输入合同；例如 Inbox 返回原状态动作和当前 `expected_revision`。已经完成或不适用时返回空数组，读取失败应报错，不能用空数组掩盖故障。
 
 Home 从同一个能力目录发现查询，无需修改首页按钮名单。它固定查询与目标动作的提供方，检查输入和实际权限；点击后重新读取原查询，核对标题、动作和完整参数再调用。输入变化要求用户重新选择，不能悄悄执行新参数。查询不能借用另一个插件的能力；跨插件编排应由自己的组合能力通过共同服务明确实现。来源撤权、停用或目标缺失时拒绝执行。
 
 准备查询不得写业务数据。原执行能力继续负责版本冲突、事务、幂等和恢复，可将 `request_id` 纳入自身幂等合同；Home 不会自动为任意业务操作实现去重。响应未知时首页保留原请求并禁止直接重发，重新读取只核对当前事项。对象变化或原动作消失并不证明上次执行成功；调用者仍须查看原业务结果。此协议不自动创建首页事件，也不替代对象上下文合同。
 
-为规则声明候选动作时，给 `defineSubjectOffersAction` 的第六个参数传入 `[{ offer_id, title, action: { capability_id, version }, subject_kinds? }]`。选项 ID 在该查询内唯一；目标属于本提供方，不能声明别人的 `provider_id`。可省略 `subject_kinds` 以继承查询的对象类型，填写时必须是非空子集。实际返回同一个 offer_id 时必须兑现声明的目标版本和对象类型，不能临时换成另一项操作。
+为规则声明候选动作时，给 `defineSubjectOffersAction` 的第五个参数传入 `[{ offer_id, title, action: { capability_id }, subject_kinds? }]`。选项 ID 在该查询内唯一；目标属于本提供方，不能声明别人的 `provider_id`。可省略 `subject_kinds` 以继承查询的对象类型，填写时必须是非空子集。实际返回同一个 offer_id 时必须兑现声明的目标能力和对象类型，不能临时换成另一项操作。
 
 `home.actions.choices` 从当前授权目录派生这些声明，不调用对象查询、不执行操作；返回名称、来源、适用对象、固定 `key` 与能力可用状态。`home.actions.prepare` 在真实事项上准备输入，已声明选项附带相同的 `recommendation_key`。身份包括提供方、原查询与版本、offer_id、目标与版本；显示名称和当前输入不属于身份。更换提供方会产生新 key，同名不能继承。目录可用仅说明能力当前可访问，具体对象参数仍须通过 prepare 和执行前检查。该 key 可作为规则映射中的稳定值，不能把裸 offer_id 当成跨插件身份。
 
@@ -327,13 +327,13 @@ bindActionHandler(read, (input, caller) => load(input.id, caller.project_id), { 
 
 ### 使用位置
 
-插件若保存了对其他能力的引用（例如自己的配置、角色或规则），用 `defineActionUsagesAction(capabilityId, version, title, permissions)` 声明一个只读查询：接收 `{ action: { capability_id, version, provider_id } }`，用 `referencesAction(saved, action)` 比较，返回 `{ usages: [{ usage_id, title, detail?, enabled, href? }] }`。能力库的「已用在哪」、Agent 与 MCP 共用的 `actions.usages.read` 会按合同类型自动发现这些查询，不需要 Host 名单；工作流程（动作步骤、判断交接、内容站）、角色范围和对外 MCP 授权都已这样上报。`title` 用使用方自己的说法，`enabled` 表示那里现在会不会调用；读不到的来源在结果的 `issues` 中列出，而不是当作没有使用。
+插件若保存了对其他能力的引用（例如自己的配置、角色或规则），用 `defineActionUsagesAction(capabilityId, title, permissions)` 声明一个只读查询：接收 `{ action: { capability_id, provider_id } }`，用 `referencesAction(saved, action)` 比较，返回 `{ usages: [{ usage_id, title, detail?, enabled, href? }] }`。能力库的「已用在哪」、Agent 与 MCP 共用的 `actions.usages.read` 会按合同类型自动发现这些查询，不需要 Host 名单；工作流程（动作步骤、判断交接、内容站）、角色范围和对外 MCP 授权都已这样上报。`title` 用使用方自己的说法，`enabled` 表示那里现在会不会调用；读不到的来源在结果的 `issues` 中列出，而不是当作没有使用。
 
 可信动作上下文可携带 `runtime_session_id`，用于保留由 Host 识别的原会话来源；它不属于插件业务输入，也不授予权限。`user_action` 的整组确认与主体引用由受保护用户入口提供，不能从模型自报的确认字段生成。目标树审批与事件用户决定都走 Goals 的现行动作合同，普通插件通过目录只发现获准调用的能力，独立用户权限仍由 Host 强制。
 
 ### 首页事项
 
-用 `defineWorkEventsAction(capabilityId, version, subjectKinds, title, permissions)` 声明事项查询，并把定义与处理器注册到同一套 `actions`。查询接收 `{ from, to, now }`，均为带时区的时间字符串；窗口含 `from`、不含 `to`，`now` 位于窗口内。处理器先调用 `assertWorkEventWindow` 检查窗口顺序，再用 `withinWorkEventWindow` 筛选普通事项。处理器读取插件自己的原记录，返回 `{ source: { surface, title, icon }, events }`，不要另存一份首页数据。
+用 `defineWorkEventsAction(capabilityId, subjectKinds, title, permissions)` 声明事项查询，并把定义与处理器注册到同一套 `actions`。查询接收 `{ from, to, now }`，均为带时区的时间字符串；窗口含 `from`、不含 `to`，`now` 位于窗口内。处理器先调用 `assertWorkEventWindow` 检查窗口顺序，再用 `withinWorkEventWindow` 筛选普通事项。处理器读取插件自己的原记录，返回 `{ source: { surface, title, icon }, events }`，不要另存一份首页数据。
 
 每条事项包含稳定的 `event_id`、原对象 `subject: { kind, id }`、`occurred_at`、标题/摘要/正文、`facts` 二元字符串数组、`category`（`personal` 或 `organization`）和 `needs_attention`。`placement: occurred` 按发生日显示；`active` 把窗口外仍未处理的旧事项放到今天；`today` 始终放到今天。处理完成的记录应由提供方撤回。对象类型须在声明中列出，同一查询不能返回重复 `event_id`；Home 会再按提供方与查询能力隔离身份，避免不同插件互相覆盖。
 
@@ -378,7 +378,7 @@ result_view: {
 工作台的地址只用 SDK 的这组函数写，不手拼 `?openPlugin=…&openItem=…`（`tests/object-link.test.ts` 会拦）：
 
 - `objectLink(projectId, { surface, id?, title?, params?, fragment? })`：项目里某个界面、其中一项；`params` 是这个界面自己从地址里读的参数。
-- `objectLink(projectId, { kind, id })`：只知道对象引用时这样写；打开时工作台用系统动作 `objects.open@1` 向对象主人的读取器问它开在哪里（读取器返回的 `open`），读不到的人打不开。
+- `objectLink(projectId, { kind, id })`：只知道对象引用时这样写；打开时工作台用系统动作 `objects.open` 向对象主人的读取器问它开在哪里（读取器返回的 `open`），读不到的人打不开。
 - `objectLinkTemplate({ … })`：同一个地址作为 `href_template`，`{project_id}` 与 `{/指针}` 原样保留。
 - `objectLinkAt(prefix, …)`：手里已有路由前缀时用。
 

@@ -34,7 +34,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     permissions: ["lingguang:read", "lingguang:write", "todo:read", "todo:write"] };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
-  const invoke = <O>(capability_id: string, input: unknown) => actions.invoke({ capability_id, version: 1 }, input) as Promise<O>;
+  const invoke = <O>(capability_id: string, input: unknown) => actions.invoke({ capability_id }, input) as Promise<O>;
   try {
     const directory = await actions.discover();
     // The offers queries only prepare now: the bar shows each entry once, as a creation entry.
@@ -101,14 +101,14 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
 // ---- what decides between made at once and a card ---------------------------------------------------------------
 const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command"): ActionView => ({
-  capability_id, version: 1, provider_id: provider.provider_id, operation, provider, availability: { available: true },
+  capability_id, provider_id: provider.provider_id, operation, provider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: ["note"], input_schema: { type: "object", required: ["title"], properties: { title: { type: "string" }, request_id: { type: "string" } } }, ...action },
 } as ActionView);
 const intake = (over: Record<string, unknown> = {}) => ({ intake_id: "note", item_kind: "note", title: "笔记", verb: "记成笔记", describe: "一条笔记", examples: ["一句话"],
-  prepare: { capability_id: "notes.offers", version: 1 }, ...over });
-const offers = view("notes.offers", defineFragmentOffersAction("notes.offers", 1, [FRAGMENT_ANY_OBJECT], "n", [], []).action, "query");
-const undo = { capability_id: "notes.remove", version: 1, input: { id: "note.id" } };
+  prepare: { capability_id: "notes.offers" }, ...over });
+const offers = view("notes.offers", defineFragmentOffersAction("notes.offers", [FRAGMENT_ANY_OBJECT], "n", [], []).action, "query");
+const undo = { capability_id: "notes.remove", input: { id: "note.id" } };
 
 for (const [name, entry, prepared] of [
   ["no undo declared", view("notes.create", { intake: intake() }), { title: "一条" }],
@@ -121,7 +121,7 @@ for (const [name, entry, prepared] of [
     const called: string[] = [];
     const actions = { discover: async () => directory, invoke: async (reference: ActionReference) => {
       called.push(reference.capability_id);
-      return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: prepared }] };
+      return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: prepared }] };
     } };
     const at = focus("n1");
     const key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
@@ -143,7 +143,7 @@ test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo
   const called: { capability_id: string; input: unknown }[] = [];
   const actions = { discover: async () => directory, invoke: async (reference: ActionReference, input: unknown) => {
     called.push({ capability_id: reference.capability_id, input });
-    return reference.capability_id === "notes.offers" ? { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "一条" } }] }
+    return reference.capability_id === "notes.offers" ? { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: { title: "一条" } }] }
       : reference.capability_id === "notes.create" ? { note: { id: "n-7" } } : { ok: true };
   } };
   const at = focus("n2");
@@ -162,7 +162,7 @@ test("SUP-05 more than 20 live creations keep their own undo until the card is d
   const at = focus("many"), key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
   const notes = new Set<string>();
   const actions = { discover: async () => directory, invoke: async (reference: ActionReference, input: unknown) => {
-    if (reference.capability_id === "notes.offers") return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "一条" } }] };
+    if (reference.capability_id === "notes.offers") return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create" }, input: { title: "一条" } }] };
     if (reference.capability_id === "notes.create") {
       const id = (input as { request_id: string }).request_id;
       notes.add(id);
@@ -218,7 +218,7 @@ async function openHost(permissions: string[]) {
   const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
-  return { actions, invoke: <O>(capability_id: string, input: unknown, version = 1) => actions.invoke({ capability_id, version }, input) as Promise<O>,
+  return { actions, invoke: <O>(capability_id: string, input: unknown, _version = 1) => actions.invoke({ capability_id }, input) as Promise<O>,
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
 }
 type PagesDocument = { id: string; title: string; version: number; body: { content?: { type: string; content?: { text?: string }[] }[] } };

@@ -43,9 +43,9 @@ function openOf(value: unknown): OpenTarget | null {
  */
 function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
   if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || !record(value.input) || !record(value.action)) return null;
-  const { capability_id, version, provider_id } = value.action;
-  if (!text(capability_id, 200) || !Number.isSafeInteger(version) || (version as number) < 1 || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
-  return { role: value.role as Role, action: { capability_id, version: version as number, provider_id: source.provider_id }, input: value.input, summary: value.summary };
+  const { capability_id, provider_id } = value.action;
+  if (!text(capability_id, 200) || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
+  return { role: value.role as Role, action: { capability_id, provider_id: source.provider_id }, input: value.input, summary: value.summary };
 }
 function reviewRefOf(value: unknown): ReviewReference<ReviewOwner> | null {
   if (!record(value)) return null;
@@ -133,8 +133,8 @@ export function backgroundTaskRows(output: unknown, source: Required<ActionRefer
 const isTaskProvider = (view: ActionView) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
 /** What the table reads: the task providers, and the owners of what runs on its own, whose missed runs wait on the person (WLN-39). */
 const isTaskSource = (view: ActionView) => isTaskProvider(view) || isRunsSource(view);
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 
 /** One slow provider cannot keep the reader waiting or hold another's answer behind it. */
 async function beforeDeadline<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, milliseconds = 2_000, reason = "后台任务读取超时，请重试"): Promise<T> {

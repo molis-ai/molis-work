@@ -26,7 +26,7 @@ test("official MCP client discovers a Runtime plugin, persists data and isolates
     const alice = await connect("project-one", "alice");
     const bob = await connect("project-two", "bob");
     const names = (await alice.listTools()).tools.map(t => t.name);
-    assert.deepEqual(names, ["fixture.notes.create__v1", "fixture.notes.list__v1"]);
+    assert.deepEqual(names, ["fixture.notes.create", "fixture.notes.list"]);
     await bob.listTools();
     const saved = await alice.callTool({ name: names[0]!, arguments: { text: "MCP wrote this" },
       _meta: { actor_id: "bob", project_id: "project-two", "molis-work/sessionId": "spoofed" } });

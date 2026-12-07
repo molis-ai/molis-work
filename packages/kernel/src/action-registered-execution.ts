@@ -33,7 +33,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
   availability, effects }: ExecutionRegistration) {
   const definition = registeredDefinition;
   const provider = registeredDefinition.action_provider;
-  const reference = { capability_id: definition.capability_id, version: definition.version, provider_id: provider.provider_id };
+  const reference = { capability_id: definition.capability_id, provider_id: provider.provider_id };
   const callWindows = new Map<string, number[]>();
   return (context: ActionCallContext, input: unknown) => {
     assertAllowedEffects(context, definition);

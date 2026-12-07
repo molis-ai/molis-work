@@ -136,7 +136,7 @@ test("RAC-110: server help, JSON output and startup instructions retain stdout a
   assert.match(lines[0], /^Molis Work Server: http:\/\/127\.0\.0\.1:[1-9]\d*\/continuity$/);
   assert.equal(lines[1], `Owner pairing code: ${join(started.state, "connect.json")} (10 minutes)`);
   assert.equal(lines[2], `Host action client: runtime:cross-device:${owner.id}`);
-  assert.equal(lines[3], "Required action grants: artifacts.read@1");
+  assert.equal(lines[3], "Required action grants: artifacts.read");
   assert.deepEqual(lines.slice(4), [""]);
   const listed = command(started.directory, ["members", "--state", started.state]);
   assert.equal(listed.status, 0, listed.stderr);

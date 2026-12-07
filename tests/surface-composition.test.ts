@@ -28,8 +28,8 @@ const plugin = (presentation?: PresentationObject): SurfacePlugin => ({ plugin_i
 function view(definition: ActionDefinition, owner = pluginId, availability: ActionAvailability = active): ActionView {
   return { ...definition, provider: { provider_id: owner, plugin_install_id: owner, plugin_id: owner, title: owner, kind: "plugin", project_id: scope.project_id }, availability };
 }
-const reader = (kind = "note", owner = pluginId) => view(defineSubjectContextAction(`${owner}.${kind}.read`, 1, kind, "Context", []), owner);
-const values = (kinds = ["note"], owner = pluginId) => view(definePresentationValuesAction(`${owner}.${kinds[0]}.values`, 1, kinds, "Values", []), owner);
+const reader = (kind = "note", owner = pluginId) => view(defineSubjectContextAction(`${owner}.${kind}.read`, kind, "Context", []), owner);
+const values = (kinds = ["note"], owner = pluginId) => view(definePresentationValuesAction(`${owner}.${kinds[0]}.values`, kinds, "Values", []), owner);
 const group = (description: SurfaceDescription) => description.groups[0]!;
 
 function harness(changes: Partial<SurfaceComposePorts> = {}) {
@@ -106,7 +106,7 @@ test("SCS-02 SCS-05 SCS-10 corrections, the form ladder and hard mount limits ap
 });
 
 test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operation and preserves the next action's inputs", async () => {
-  const edit: ActionDefinition = { capability_id: "notes.edit", version: 1, operation: "command", action: {
+  const edit: ActionDefinition = { capability_id: "notes.edit", operation: "command", action: {
     ...reader().action, input_type: undefined, output_type: undefined, kind: "operation", effect: "destructive", external: true, execution: { cost: "metered" },
   } };
   const details: ActionDefinition = { ...edit, capability_id: "notes.details", operation: "query", action: {
@@ -114,9 +114,9 @@ test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operati
   } };
   const remove: ActionDefinition = { ...edit, capability_id: "notes.remove", action: { ...edit.action, effect: "destructive", external: undefined, execution: undefined } };
   const purge: ActionDefinition = { ...remove, capability_id: "notes.purge", action: { ...remove.action, effect: "local_write" } };
-  const display: PresentationObject = { ...object, actions: [{ ref: "notes.edit@1", primary: true, when: { slots: ["discussion"] }, unavailable: {
-    when: { status: ["draft"], codes: ["notes.locked"] }, reason: { key: "surface-notes.edit.locked" }, next: "notes.details@1",
-  } }, { ref: "notes.details@1", primary: true, input_from: { note_id: "title" } }, { ref: "notes.remove@1" }, { ref: "notes.purge@1" }] };
+  const display: PresentationObject = { ...object, actions: [{ ref: "notes.edit", primary: true, when: { slots: ["discussion"] }, unavailable: {
+    when: { status: ["draft"], codes: ["notes.locked"] }, reason: { key: "surface-notes.edit.locked" }, next: "notes.details",
+  } }, { ref: "notes.details", primary: true, input_from: { note_id: "title" } }, { ref: "notes.remove" }, { ref: "notes.purge" }] };
   const locked: ActionAvailability = { available: false, code: "notes.locked", reason: "internal reason is never displayed" };
   let own: ActionAvailability | undefined = locked, next: ActionAvailability = active;
   let detailsDefinition = details;
@@ -125,11 +125,11 @@ test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operati
   const request = { slot: { kind: "discussion" }, subjects: [note("a")] } as const;
   const blocked = await h.compose(request);
   const first = group(blocked).items[0]!;
-  assert.equal(first.actions.some(action => action.ref === "notes.edit@1"), false);
-  assert.deepEqual(first.actions.find(action => action.ref === "notes.remove@1")?.consequence, ["irreversible"]);
-  assert.equal(first.actions.find(action => action.ref === "notes.purge@1")?.consequence, undefined);
+  assert.equal(first.actions.some(action => action.ref === "notes.edit"), false);
+  assert.deepEqual(first.actions.find(action => action.ref === "notes.remove")?.consequence, ["irreversible"]);
+  assert.equal(first.actions.find(action => action.ref === "notes.purge")?.consequence, undefined);
   assert.deepEqual(first.notices, [{ reason: { owner: pluginId, key: "surface-notes.edit.locked" },
-    next: { ref: "notes.details@1", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } } }]);
+    next: { ref: "notes.details", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } } }]);
   next = locked;
   assert.deepEqual(group(await h.compose(request)).items[0]?.notices, [{ reason: { owner: pluginId, key: "surface-notes.edit.locked" } }]);
   next = active;
@@ -140,12 +140,12 @@ test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operati
   const allowed = await h.compose(request);
   assert.notEqual(allowed.revision, blocked.revision);
   assert.deepEqual(group(allowed).items[0]?.actions.slice(0, 2), [
-    { ref: "notes.edit@1", provider_id: pluginId, primary: true, consequence: ["external", "cost", "irreversible"] },
-    { ref: "notes.details@1", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } },
+    { ref: "notes.edit", provider_id: pluginId, primary: true, consequence: ["external", "cost", "irreversible"] },
+    { ref: "notes.details", provider_id: pluginId, primary: false, prepared_input: { note_id: "title" } },
   ]);
   own = undefined;
   const ambiguous = group(await h.compose(request)).items[0]!;
-  assert.equal(ambiguous.actions.some(action => action.ref === "notes.edit@1"), false);
+  assert.equal(ambiguous.actions.some(action => action.ref === "notes.edit"), false);
   assert.equal(ambiguous.notices, undefined);
 });
 

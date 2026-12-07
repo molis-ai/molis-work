@@ -4,7 +4,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { assistantErrors } from "./assistant-errors.js";
 
 /** One capability of Characters, named the way the person's directory names it. */
-const reference = ({ capability_id, version }: { capability_id: string; version: number }) => ({ capability_id, version, provider_id: CHARACTER_PLUGIN_ID });
+const reference = ({ capability_id }: { capability_id: string }) => ({ capability_id, provider_id: CHARACTER_PLUGIN_ID });
 
 /**
  * The person's roles where a work is (role-service-design §3, §5), read as the person through Characters' public action in one call:

@@ -11,9 +11,9 @@ const workflowActions = defineWorkflowContentActions({ id: "inbox", title: "Inbo
   read_permissions: ["inbox:read", "feed:read"], write_permissions: ["inbox:write", "feed:write", "feed:read"], receive_scheduling: "concurrent" });
 export const inboxContentActions = { ...workflowActions, receive: invalidateAfterCommit(workflowActions.receive) };
 
-export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", 1, "inbox_entry", "Inbox 事项", ["inbox:read"]);
+export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox 事项", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
-const searchEntries = defineSearchEntriesAction("inbox.search.entries", 1, [{ kind: "inbox_entry", title: "Inbox 事项", surface: "inbox", glyph: "inbox" }], "Inbox 事项", ["inbox:read"]);
+const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox 事项", surface: "inbox", glyph: "inbox" }], "Inbox 事项", ["inbox:read"]);
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 const REASON_TEXT: Readonly<Record<string, string>> = { manual: "手动加入", source_rule: "来源规则加入", goal_decision: "目标待决定", source_fault: "来源故障", artifact_out_failed: "成果发出失败" };

@@ -199,7 +199,7 @@ export function artifactTypeDeclarations(sources: readonly ArtifactProducerSourc
   const declarations = new Map<string, ArtifactTypeDeclaration>();
   for (const source of sources) for (const type of source.artifacts.produces) {
     if (!type.title) continue;
-    const action = (declared?: { capability_id: string; version: number }) => declared ? source.actions.find(item => item.capability_id === declared.capability_id && item.version === declared.version) ?? null : null;
+    const action = (declared?: { capability_id: string }) => declared ? source.actions.find(item => item.capability_id === declared.capability_id) ?? null : null;
     declarations.set(type.artifact_type_id, { title: type.title, plugin_id: source.plugin_id, plugin_title: source.name,
       surface: source.surface, preview: action(type.preview), pin: action(type.pin), compare: action(type.compare),
       ...(type.searchable_fields ? { searchable_fields: type.searchable_fields } : {}) });

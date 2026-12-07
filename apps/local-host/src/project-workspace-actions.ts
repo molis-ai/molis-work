@@ -102,7 +102,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
    * access stores it once the catalog committed, and answers the folders read again.
    */
   const change = (definition: ActionDefinition<unknown, ProjectDirectories>, read: (input: Record<string, unknown>) => DirectoryChange): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version, availability: needsCatalog,
+    capability_id: definition.capability_id, availability: needsCatalog,
     handle: async (caller, value) => {
       const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision: string };
       const asked = read(rest);
@@ -249,9 +249,9 @@ const readable = (origin: RecentMaterial["origin"]) => origin !== null && origin
 function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
   withCatalog: WithCatalog): ActionHandlerBinding[] {
   const recent = new MaterialRecentUses(materials.db, projectId);
-  const origins = (caller: ActionCallContext, definition: { capability_id: string; version: number }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
+  const origins = (caller: ActionCallContext, definition: { capability_id: string }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
-      client: materials.client, origin: { capability_id: definition.capability_id, version: definition.version, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,
+      client: materials.client, origin: { capability_id: definition.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,
       folders: () => withCatalog(caller, catalog => ({ directories: catalog.projectDirectories(projectId), default_output_id: catalog.defaultOutputDirectoryId(projectId) })),
       check: checkWorkspaceFile, versionKept: materials.versionKept, imported: materials.imported,
     });

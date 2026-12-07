@@ -26,7 +26,7 @@ export interface PluginStudioAgentPorts {
 }
 
 const same = (a: ActionReference, b: ExactActionReference) =>
-  a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+  a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 const closed = () => new ActionError("actions.host_closed", "能力所在运行环境已关闭");
 
 /** The round's actions: only the Studio's own it names, each only for this round's draft. */

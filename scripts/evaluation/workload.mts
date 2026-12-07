@@ -195,7 +195,7 @@ async function seedMainProjectCases(
       permissions: [],
       call_id: selfCertCallId,
     },
-    { capability_id: "todo.create", version: REV, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
+    { capability_id: "todo.create", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     {
       invocation_id: "inv-eval-fail",
       started_at: 100,
@@ -292,7 +292,6 @@ function seedHoldAndReplayCases(
 
   const externalConnectorRef: ActionReference = {
     capability_id: "connectors.cli.connect",
-    version: REV,
     provider_id: "system.connectors",
   };
   const replayScenarioV1 = "scenario-ec18-baseline";

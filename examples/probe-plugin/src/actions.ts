@@ -15,18 +15,18 @@ const note = objectSchema({ id, title: text, created_at: text, updated_at: text 
 const base = { scope: "project" as const, audiences: ["user", "agent", "workflow", "mcp", "plugin"] as const, subject_kinds: [PROBE_SUBJECT_KIND] };
 
 export const probeActions = {
-  list: { capability_id: "probe.notes.list", version: 1, operation: "query", action: { ...base, kind: "query", effect: "read",
+  list: { capability_id: "probe.notes.list", operation: "query", action: { ...base, kind: "query", effect: "read",
     title: "读探针笔记", description: "列出这个项目里探针记下的笔记", permissions: [PROBE_READ],
     input_schema: objectSchema({}), output_schema: objectSchema({ notes: { type: "array", items: note } }) } } as ActionDefinition<Record<string, never>, { notes: ProbeNote[] }>,
-  create: { capability_id: "probe.notes.create", version: 1, operation: "command", action: { ...base, kind: "operation", effect: "local_write",
+  create: { capability_id: "probe.notes.create", operation: "command", action: { ...base, kind: "operation", effect: "local_write",
     title: "记一条探针笔记", description: "记下一条笔记；可以撤销", permissions: [PROBE_WRITE],
     input_schema: objectSchema({ title: { type: "string", minLength: 1, maxLength: 200 } }), output_schema: objectSchema({ note }),
-    undo: { capability_id: "probe.notes.remove", version: 1, input: { id: "note.id", expected_updated_at: "note.updated_at" } } } } as ActionDefinition<{ title: string }, { note: ProbeNote }>,
-  remove: { capability_id: "probe.notes.remove", version: 1, operation: "command", action: { ...base, kind: "operation", effect: "local_write",
+    undo: { capability_id: "probe.notes.remove", input: { id: "note.id", expected_updated_at: "note.updated_at" } } } } as ActionDefinition<{ title: string }, { note: ProbeNote }>,
+  remove: { capability_id: "probe.notes.remove", operation: "command", action: { ...base, kind: "operation", effect: "local_write",
     title: "删掉探针笔记", description: "删掉一条笔记；它在记下之后改过就不删", permissions: [PROBE_WRITE],
     input_schema: objectSchema({ id, expected_updated_at: text }), output_schema: objectSchema({ ok: { const: true } }) } } as ActionDefinition<{ id: string; expected_updated_at: string }, { ok: true }>,
-  search: defineSearchEntriesAction("probe.search.entries", 1, [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: SURFACE }], "探针笔记", [PROBE_READ]),
-  files: defineFileEntriesAction("probe.files.entries", 1, [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: SURFACE }], "探针笔记", [PROBE_READ]),
+  search: defineSearchEntriesAction("probe.search.entries", [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: SURFACE }], "探针笔记", [PROBE_READ]),
+  files: defineFileEntriesAction("probe.files.entries", [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: SURFACE }], "探针笔记", [PROBE_READ]),
 };
 export const PROBE_ACTIONS: readonly ActionDefinition[] = Object.values(probeActions) as ActionDefinition[];
 

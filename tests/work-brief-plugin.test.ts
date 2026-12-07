@@ -22,7 +22,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 // Work Brief in a project that has no Goals: its sources are whatever the directory offers (here Risk), read as the caller.
 
-const ref = (definition: { capability_id: string; version: number }) => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
 const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
 
@@ -45,7 +45,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
     for (const plugin_id of plugins) await change("POST", plugin_id);
     const client = host.actionClient(here.reference);
     const caller: ActionCallContext = person([...RISK_WRITE, ...WORK_BRIEF_WRITE, "artifact:write", "artifact:read"], here.project_id);
-    const call = <O>(definition: { capability_id: string; version: number }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
+    const call = <O>(definition: { capability_id: string }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
     const risk = async (title: string) => (await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact: "high", likelihood: "medium" })).risk;
     const riskNow = async (id: string) => (await call<{ risk: RiskRecord }>(riskActions.get, { risk_id: id })).risk;
     return { here, call, caller, risk, riskNow, client, change };
@@ -452,15 +452,15 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   const { call, caller, client, risk, riskNow } = await fixture(t);
   const made = await risk("供应商延期"), other = await risk("汇率波动");
   const views = await client.discover(caller);
-  const reference = (definition: { capability_id: string; version: number }) => {
-    const view = views.find(row => row.capability_id === definition.capability_id && row.version === definition.version)!;
-    return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const reference = (definition: { capability_id: string }) => {
+    const view = views.find(row => row.capability_id === definition.capability_id)!;
+    return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   };
   const cite = { kind: "risk", id: made.risk_id };
   // BP work-brief saves and marks: a step whose input does not fit, or whose action is not offered, is saved as unavailable and never runs.
   const unfit = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "不可用", draft: { claims: [{ text: "一句。", cites: [cite] }], next: [
     { text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } },
-    { text: "没人提供", why: "y", act: { kind: "action", reference: { capability_id: "nobody.step.run", version: 1, provider_id: "nobody" }, input: {} } }] } });
+    { text: "没人提供", why: "y", act: { kind: "action", reference: { capability_id: "nobody.step.run", provider_id: "nobody" }, input: {} } }] } });
   assert.deepEqual(unfit.version!.next.map(option => [option.text, option.act]), [["坏输入", { kind: "unavailable" }], ["没人提供", { kind: "unavailable" }]]);
   for (const option of unfit.version!.next) assert.equal(await code(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })), "work_brief.option_stale");
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }], next: [
@@ -593,7 +593,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
 
 test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, then comes back when it reads again", { timeout: 90_000 }, async t => {
   const { call, host, here } = await fixture(t);
-  const reader = defineSubjectContextAction("probe.subject.read", 1, "probe", "Probe", []);
+  const reader = defineSubjectContextAction("probe.subject.read", "probe", "Probe", []);
   let gone = false;
   const remove = host.actionRegistry(here.reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
     definitions: [reader], handlers: [{ ...reader, handle: () => {

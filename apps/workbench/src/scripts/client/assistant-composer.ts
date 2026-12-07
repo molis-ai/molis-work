@@ -129,7 +129,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     ...rows.capabilities.map((row) => {
       const title = row.provider + " · " + row.title;
       return { slash: readText("workbench.assistant-composer.use"), icon: "workflow", label: title, hint: row.description || title, run: choose({ kind: "capability", title: readText("workbench.assistant-composer.use-title", { title }),
-        capability: { capability_id: row.capability_id, version: row.version, provider_id: row.provider_id, title } }, (file) => file.capability.capability_id === row.capability_id) };
+        capability: { capability_id: row.capability_id, provider_id: row.provider_id, title } }, (file) => file.capability.capability_id === row.capability_id) };
     }),
     ...(project && document.documentElement.dataset.knowledgePicker === "1" ? [{ slash: readText("workbench.settings-agent-diagnostics.materials"), icon: "paperclip", label: readText("workbench.assistant-composer.choose-project-knowledge"), hint: readText("workbench.assistant-composer.several-once-their-text-goes-assistant"),
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),

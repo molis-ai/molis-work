@@ -74,8 +74,8 @@ async function acceptSampleRequirements(
   const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };
   const person = await projectReviewPerson({ host, project }, undefined, assertCurrent);
   const caller = { ...person, actor_id: DEMO_ACTOR };
-  const { capability_id, version } = acceptanceActions.decide;
-  const provider = host.inspectActionMetadata(caller, project).find(row => row.capability_id === capability_id && row.version === version);
+  const { capability_id } = acceptanceActions.decide;
+  const provider = host.inspectActionMetadata(caller, project).find(row => row.capability_id === capability_id);
   if (!provider) throw new Error("示例决定的原动作未启动");
   const { provider_id } = provider.provider;
   for (const item of items) {
@@ -86,7 +86,7 @@ async function acceptSampleRequirements(
       action: Object.freeze({ source: "management" as const, conversation_ref: `demo:${item.subject.provider_id}`, message_ref: `demo:${request_id}` }),
       assertCurrent,
     };
-    const { reference } = await readProjectReview(host, project, { action: { capability_id, version, provider_id }, request_id, draft }, entry);
+    const { reference } = await readProjectReview(host, project, { action: { capability_id, provider_id }, request_id, draft }, entry);
     await decideProjectReview(host, project, { reference, choice_id: "apply", request_key: request_id }, entry);
   }
 }
@@ -123,10 +123,10 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
     };
     await host.inspectActions(caller, project);
     const client = host.actionClient(project);
-    const existing = await client.invoke<{ items?: Array<{ goal_id?: string }> }>(caller, { capability_id: "goals.list", version: 1 }, {});
+    const existing = await client.invoke<{ items?: Array<{ goal_id?: string }> }>(caller, { capability_id: "goals.list" }, {});
     if (!existing.items?.some(goal => goal.goal_id === "V1")) {
-      const act: GoalsDemoAct = (capability, version, input) =>
-        client.invoke(caller, { capability_id: capability, version }, input);
+      const act: GoalsDemoAct = (capability, _version, input) =>
+        client.invoke(caller, { capability_id: capability }, input);
       const result = await seedGoalsDemo({
         act,
         providerId: GOALS_PLUGIN_ID,

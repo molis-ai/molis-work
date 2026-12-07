@@ -23,7 +23,7 @@ const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
   const role = workExecutorRoleOf(row.action);
   return role ? [[role, row]] : [];
 })) as Record<WorkExecutorRole, ActionDefinition>;
-const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
+const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
 type Session = { runs: AgentRunView[] };
 
 /** Coding's project with another plugin's Skill installed and set to `manual` by the person, as the Skills page does. */
@@ -40,7 +40,7 @@ async function delegationHost(t: TestContext) {
   const skill = listed.skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual", expected_revision: 0 });
   const start = (await client.discover(person)).find((view: ActionView) => view.capability_id === roles["run.start"].capability_id && view.provider.plugin_id === CODING)!;
-  const startRef = { capability_id: start.capability_id, version: start.version, provider_id: start.provider.provider_id };
+  const startRef = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
   /** The Host's own delegation binding: these Skills, to this installation's exact `run.start`. */
   const hostNamed = (refs: SkillSelection[], bound: Partial<Pick<ActionNamedSkills, "install_id" | "action">> = {}): ActionNamedSkills =>
     ({ install_id: start.provider.plugin_install_id!, action: startRef, from: "host", refs, ...bound });

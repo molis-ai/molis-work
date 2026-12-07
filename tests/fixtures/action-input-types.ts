@@ -190,8 +190,8 @@ inputSchemaFor<[only: string]>()({ type: "array", minItems: 1, maxItems: limit, 
 /* ---------- bindActionHandler ---------- */
 
 // The version follows the id or closes the argument list, and is required: the factories have no default.
-const definition = createActionDefinition<{ readonly id: string }, { readonly ok: boolean }>("fixture.get", "query", { title: "t", description: "d", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } }, 1);
-createActionDefinition("fixture.get", "query", { title: "t", description: "d", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } }); // rejects: Expected 4 arguments, but got 3
+const definition = createActionDefinition<{ readonly id: string }, { readonly ok: boolean }>("fixture.get", "query", { title: "t", description: "d", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } });
+createActionDefinition("fixture.get", "query"); // rejects: Expected 3 arguments, but got 2
 bindActionHandler(definition, input => ({ ok: input.id.length > 0 }));
 bindActionHandler(definition, async (input, caller) => ({ ok: input.id === caller.actor_id }), { availability: () => ({ available: true }) });
 bindActionHandler(definition, () => ({ ok: true }), { execution: "sync" });
@@ -204,24 +204,24 @@ bindActionHandler(definition, () => ({ ok: true }), { capability_id: "fixture.ot
 /* ---------- The writing a package migrates to (§4.5), held here so the pilot starts from something that compiles ---------- */
 
 const text = { type: "string" } as const;
-const define = <O>() => <const S extends ActionSchema>(suffix: string, version: number, input_schema: S) =>
-  createActionDefinition<InferActionInput<S>, O>(`fixture.${suffix}`, "query", { title: "t", description: "d", audiences: ["user"], permissions: [], subject_kinds: [], input_schema }, version);
-const migrated = define<{ readonly ok: boolean }>()("get", 1, objectSchema({ id: text, note: nullableSchema(text), limit: { type: "integer" } }, ["id", "note"]));
+const define = <O>() => <const S extends ActionSchema>(suffix: string, input_schema: S) =>
+  createActionDefinition<InferActionInput<S>, O>(`fixture.${suffix}`, "query", { title: "t", description: "d", audiences: ["user"], permissions: [], subject_kinds: [], input_schema });
+const migrated = define<{ readonly ok: boolean }>()("get", objectSchema({ id: text, note: nullableSchema(text), limit: { type: "integer" } }, ["id", "note"]));
 same<Equal<typeof migrated, ActionDefinition<{ readonly id: string; readonly note: string | null; readonly limit?: number }, { readonly ok: boolean }>>>();
 bindActionHandler(migrated, input => ({ ok: input.id.length > 0 && input.note !== "" && (input.limit ?? 0) >= 0 }));
 bindActionHandler(migrated, input => ({ ok: input.missing })); // rejects: Property 'missing' does not exist
 // An object with every field required is the default, and an empty list makes them all optional.
-const allRequired = define<unknown>()("all", 1, objectSchema({ id: text, note: text }));
+const allRequired = define<unknown>()("all", objectSchema({ id: text, note: text }));
 same<Equal<typeof allRequired, ActionDefinition<{ readonly id: string; readonly note: string }, unknown>>>();
-const noneRequired = define<unknown>()("none", 1, objectSchema({ id: text }, []));
+const noneRequired = define<unknown>()("none", objectSchema({ id: text }, []));
 same<Equal<typeof noneRequired, ActionDefinition<{ readonly id?: string }, unknown>>>();
 // An action that takes nothing.
-const nothing = define<unknown>()("nothing", 1, objectSchema({}));
+const nothing = define<unknown>()("nothing", objectSchema({}));
 same<Equal<typeof nothing, ActionDefinition<{}, unknown>>>();
 // The SDK's three helpers keep what they are handed: nested, as arrays, and through a spread the way plugins extend a fragment.
-const nested = define<unknown>()("nested", 1, objectSchema({ tags: arraySchema(text), owner: objectSchema({ id: text }), parent: nullableSchema(objectSchema({ id: text })), kind: { enum: ["a", "b"] } }, ["tags", "owner"]));
+const nested = define<unknown>()("nested", objectSchema({ tags: arraySchema(text), owner: objectSchema({ id: text }), parent: nullableSchema(objectSchema({ id: text })), kind: { enum: ["a", "b"] } }, ["tags", "owner"]));
 same<Equal<typeof nested, ActionDefinition<{ readonly tags: string[]; readonly owner: { readonly id: string }; readonly parent?: { readonly id: string } | null; readonly kind?: "a" | "b" }, unknown>>>();
-const extended = define<unknown>()("extended", 1, objectSchema({ ids: { ...arraySchema(text), uniqueItems: true } }));
+const extended = define<unknown>()("extended", objectSchema({ ids: { ...arraySchema(text), uniqueItems: true } }));
 same<Equal<typeof extended, ActionDefinition<{ readonly ids: string[] }, unknown>>>();
 // What the helpers build is held to an interface like a schema written out, and each way of being wrong is refused.
 inputSchemaFor<{ tags: string[]; note?: string | null }>()(objectSchema({ tags: arraySchema(text), note: nullableSchema(text) }, ["tags"]));
@@ -235,22 +235,22 @@ inputSchemaFor<{ a: string }>()(objectSchema({ a: nullableSchema(text) })); // r
 bindActionHandler(nested, input => input.missing); // rejects: Property 'missing' does not exist
 // Properties only known at run time: no literal to read, so nothing is required and a field reads as unknown, never as `any`.
 declare const runtimeProperties: Record<string, unknown>;
-const dynamic = define<unknown>()("dynamic", 1, objectSchema(runtimeProperties));
+const dynamic = define<unknown>()("dynamic", objectSchema(runtimeProperties));
 bindActionHandler(dynamic, input => { const id: string | undefined = input.id; return id; }); // rejects: Type 'unknown' is not assignable
 // A fragment that lost its literals gives `unknown`, and using it is an error, never a silent `any`.
-const widened = define<unknown>()("widened", 1, { type: "object", properties: { id: { type: "string" } as Record<string, unknown> } });
+const widened = define<unknown>()("widened", { type: "object", properties: { id: { type: "string" } as Record<string, unknown> } });
 bindActionHandler(widened, input => { const id: string | undefined = input.id; return id; }); // rejects: Type 'unknown' is not assignable
 
 /* ---------- defineAction ---------- */
 
 const metadata = { title: "t", description: "d", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [] } as const;
 // No `Input` written: it comes from the schema.
-const inferred = defineAction({ capability_id: "fixture.read", version: 1, operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" }, limit: { type: "integer" } }, required: ["id"] } } }, (_context, input) => {
+const inferred = defineAction({ capability_id: "fixture.read", operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" }, limit: { type: "integer" } }, required: ["id"] } } }, (_context, input) => {
   same<Equal<typeof input, { readonly id: string; readonly limit?: number }>>();
   return input.id;
 });
 same<Equal<typeof inferred.definition, ActionDefinition<{ readonly id: string; readonly limit?: number }, string>>>();
-defineAction({ capability_id: "fixture.read", version: 1, operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" } } } } }, (_context, input) => input.missing); // rejects: Property 'missing' does not exist
+defineAction({ capability_id: "fixture.read", operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" } } } } }, (_context, input) => input.missing); // rejects: Property 'missing' does not exist
 // A definition already typed has an erased schema, and keeps the input it was typed with (and never reads `unknown` from the erased schema).
 const typed = defineAction(definition, (_context, input) => {
   same<Equal<typeof input, { readonly id: string }>>();

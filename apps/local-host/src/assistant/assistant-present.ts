@@ -62,7 +62,7 @@ export function roundDiagnostics(workId: string, work: StoredWork | null, round:
       ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
     materials: round.materials.map(material => ({ kind: material.kind, title: material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
-      ...(material.capability ? { capability: { capability_id: material.capability.capability_id, version: material.capability.version, provider_id: material.capability.provider_id } } : {}),
+      ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
     usage: tokens ? { input: tokens.input, output: tokens.output, cached_input: tokens.cached_input ?? 0 } : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")

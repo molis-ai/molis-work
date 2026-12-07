@@ -16,7 +16,7 @@ import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 type FunctionsHostOptions = NonNullable<NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"]>;
-const WRITE_RULE = { capability_id: "home.judgment.write", version: 1 }, RECOMMENDATIONS = { capability_id: "home.recommendations.read", version: 1 };
+const WRITE_RULE = { capability_id: "home.judgment.write" }, RECOMMENDATIONS = { capability_id: "home.recommendations.read" };
 /** What a person holds on the Home page, with what the dock's default rule recommends. */
 const PERSON = ["home:read", "home:write", "feed:read", "evidence:read", "inbox:read", "model:invoke", "functions:invoke", "inbox:write", "attention:write"];
 
@@ -58,14 +58,14 @@ async function fixture(t: import("node:test").TestContext) {
   const source = createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "plugin-caller" }).source;
   const item = feed.ingestItem({ source, externalId: "plugin-caller", title: "核对材料", summary: "真实首页事件", body: "原始内容", occurredAt: new Date().toISOString(), attention: false }).item;
   const entry = feed.ensureInboxEntryForFeedItem(reference.project_id, item.item_id, "manual").entry;
-  const person = { invoke: (ref: { capability_id: string; version: number }, input: unknown) => host.actionClient(reference).invoke(user, ref, input) as Promise<{ judgments: JudgmentRecord[] }> };
+  const person = { invoke: (ref: { capability_id: string }, input: unknown) => host.actionClient(reference).invoke(user, ref, input) as Promise<{ judgments: JudgmentRecord[] }> };
   // The project's Runtime plugins (Inbox) attach as it opens; a discovery waits for them.
   await host.actionClient(reference).discover(user);
   let last: ActionExecutionContext | undefined;
   const start = async (name: string, permissions: string[]) => {
     const id = testPluginUuid(name);
     owned.add(id);
-    const command: ActionDefinition = { capability_id: name + ".run", version: 1, operation: "command", action: { title: name, description: "Runs a dock judgment as the plugin", kind: "operation", effect: "local_write", scope: "project",
+    const command: ActionDefinition = { capability_id: name + ".run", operation: "command", action: { title: name, description: "Runs a dock judgment as the plugin", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
     let work: (directory: PluginActionDirectory) => Promise<unknown> = async () => null, directory: PluginActionDirectory | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
@@ -127,7 +127,7 @@ test("RAC-1015 113 P 0a PW-4 PW-6: Feed's trigger passes over a dock with nothin
 });
 
 test("RAC-1015: the trigger passes over the codes that say the item or the rule moved, and throws any other failure while the dock is still available", async () => {
-  const view = (available: boolean) => ({ capability_id: "home.judgment.evaluate", version: 1, availability: { available } });
+  const view = (available: boolean) => ({ capability_id: "home.judgment.evaluate", availability: { available } });
   const run = async (failure: unknown, availableAfter: boolean) => {
     let discovered = 0;
     const directory = { discover: async () => [view(discovered++ === 0 ? true : availableAfter)] as never, invoke: async () => { throw failure; } };

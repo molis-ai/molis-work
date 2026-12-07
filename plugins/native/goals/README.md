@@ -14,7 +14,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 ## 从哪里读代码
 
-`goals.stage.read@1` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航接收变更推送，并在重新可见时刷新，首页、搜索和主线在可见时重读本插件提供的本地数据。页面暂时用不上的变更（正文不可见、菜单或表单正在使用、读取失败）会记下，等关闭菜单、离开表单、窗格或窗口重新显示时补读一次，不靠定时器。
+`goals.stage.read` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航接收变更推送，并在重新可见时刷新，首页、搜索和主线在可见时重读本插件提供的本地数据。页面暂时用不上的变更（正文不可见、菜单或表单正在使用、读取失败）会记下，等关闭菜单、离开表单、窗格或窗口重新显示时补读一次，不靠定时器。
 
 `goals.relations.list`、`goals.trash.list`、`goals.inputs.list`、`goals.deliverables.list`、`goals.deliverables.candidates` 和 `goals.artifact_inputs.list` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。省略游标从第一页读起，返回 null 表示读完。关系和回收站还返回当前记录游标 `observed_event_cursor`。收尾表单分别读完交付物和可固定的资料，固定资料的来源按读取者当前权限还原。
 
@@ -59,7 +59,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 查询需要 `goals:read`，普通工作写入需要 `goals:write`；MCP 客户端须显式授权精确动作。输入不接受 project、actor 或权限，Host 从项目与调用上下文绑定。有幂等合同的写入沿用原事务及 idempotency key，各入口读写同一记录；记录便笺不代表完成目标或作出用户决定。输出合同包含完整类型定义、报告原文和历史状态字段。
 
-对应 typed Capability、Coding 目标目录/状态/进展、项目恢复目录与焦点查询、Web 创建/便笺/工作操作/状态/事件/历史已经转调统一动作（桌面胶囊与 `goals.capsule.menu.read@1` 已于第 44 批删除）。MCP 只经动作工具（`molis_work_v1_action_goals.<动作>__v1`）调用 Goals，逐客户端授权、由常驻 Host 执行；旧的 30 个兼容名称已删除（#269），不再有通过名称指定数据库或自填作者的入口。Runtime 的写入保留可信 Runtime Session 作者及原幂等域，其他调用保留客户端作者；权限始终按客户端与项目判断。可信调用者未记录 actor kind 时保持未知分类，不补写成用户身份。
+对应 typed Capability、Coding 目标目录/状态/进展、项目恢复目录与焦点查询、Web 创建/便笺/工作操作/状态/事件/历史已经转调统一动作（桌面胶囊与 `goals.capsule.menu.read` 已于第 44 批删除）。MCP 只经动作工具（`molis_work_v1_action_goals.<动作>`）调用 Goals，逐客户端授权、由常驻 Host 执行；旧的 30 个兼容名称已删除（#269），不再有通过名称指定数据库或自填作者的入口。Runtime 的写入保留可信 Runtime Session 作者及原幂等域，其他调用保留客户端作者；权限始终按客户端与项目判断。可信调用者未记录 actor kind 时保持未知分类，不补写成用户身份。
 
 Coding 的进展回执查询也转入统一动作，保留原保存回执和重启恢复行为。进展附带的成果来源是提交者的引用，不表示系统已验证成果内容，也不构成用户授权。
 
@@ -87,7 +87,7 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 
 动作提交的 submitted_session_id 从可信 ActionCallContext.runtime_session_id 注入，经常驻网关保持，插件 Agent 的一轮取宿主在启动时核过归属的那条会话（审计作者 `agent:<runtime_id>:<会话>`，幂等按会话分开）；管理入口背后没有 Runtime 会话，提案记 `submitted_session_id: null`。业务输入不能覆盖它。原始用户身份和整组提示由 user_action 提供，审计 Runtime 身份不能替代用户。
 
-项目规则的创建、撤回和历史查询由统一授权管理页调用 `project.approvals.rules.read@1` 和 `project.approvals.rules.change@1`。Goals 的详情读取适用规则，显示生效结论和授权管理页入口。
+项目规则的创建、撤回和历史查询由统一授权管理页调用 `project.approvals.rules.read` 和 `project.approvals.rules.change`。Goals 的详情读取适用规则，显示生效结论和授权管理页入口。
 
 第 41 批（2026-11-14）起 Goals 没有方法库，也没有 Home 那一半：方法目录、读取、保存、个人方法和事件配置里的「采用」都已删除，`planning` 只剩关系图检查（`goals.planning.graph.check`）与影响分析（`goals.planning.impact`）。Goals 私有库保持现行 Clean v1 基线（不含 `planning_method_packs` 表与 `adopted_planning_json` 列），不再有 Home 库 `goals/goals.db`。
 
@@ -109,7 +109,7 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖合同、SDK 与声明过的 Service/UI 包；不导入 Module 实现包，也不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1、2 节）。
 - 不变量：
   - 状态变化只经 `src/module/` 的公开入口，页面不另算完成。
-  - 要求与认可归平台（第 44 批，用户 2026-11-18 定，`specs/plugin-equal-standing/contract-design.md` §10）：Goal 的要求挂在平台的认可上（`acceptance.requirements.set@1`，对象 `{ provider_id: "<Goals 的 plugin_uuid>", subject: { kind: "goal", id } }`），交付、核对报告与逐项认可都在平台的要求栏里做；可信层级只由平台核对得出（安全不变量 S-acceptance-evidence-tier、S-acceptance-person-decides）。Goals 只记它挂了哪几条、出处和绑定的事件类型（`goal_requirement_links`），`goals.events.report` 不再带判断。建 Goal 时挂的要求在写入提交之后才送平台（`src/plugin-acceptance.ts`），失败时页面列出「要求未挂上」；命令在写窗口之前以 Goals 自己的授权读平台的认可，读到的交给处理器作第三个参数，依据要求的命令没读到就拒绝（`goals.event_requirement.unread`）。完成要所有要求都满足，收尾记下它依据的交付轮次（`acceptance_round`）；之后要求有变不自动重开，页面显示「完成之后要求有变」。
+  - 要求与认可归平台（第 44 批，用户 2026-11-18 定，`specs/plugin-equal-standing/contract-design.md` §10）：Goal 的要求挂在平台的认可上（`acceptance.requirements.set`，对象 `{ provider_id: "<Goals 的 plugin_uuid>", subject: { kind: "goal", id } }`），交付、核对报告与逐项认可都在平台的要求栏里做；可信层级只由平台核对得出（安全不变量 S-acceptance-evidence-tier、S-acceptance-person-decides）。Goals 只记它挂了哪几条、出处和绑定的事件类型（`goal_requirement_links`），`goals.events.report` 不再带判断。建 Goal 时挂的要求在写入提交之后才送平台（`src/plugin-acceptance.ts`），失败时页面列出「要求未挂上」；命令在写窗口之前以 Goals 自己的授权读平台的认可，读到的交给处理器作第三个参数，依据要求的命令没读到就拒绝（`goals.event_requirement.unread`）。完成要所有要求都满足，收尾记下它依据的交付轮次（`acceptance_round`）；之后要求有变不自动重开，页面显示「完成之后要求有变」。
   - CLI 与管理 MCP 使用同一 owner 动作；有幂等合同的写入沿用原事务与幂等键。
   - 回收站操作要用户明确确认；`goals.trash.set` 可恢复，因此声明为写而不是不可撤销，并且不进生成插件。
   - MCP 只经动作工具（逐客户端授权、常驻 Host）调用 Goals，不能指定数据库或自填作者、创建渠道。
@@ -139,7 +139,7 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 
 共享的五个 Goals 插件动作合同与schema在 `plugins/native/goals/src/contract/goal-actions.ts`，由 Goals 自己的动作注册引用（`src/actions.ts`、`src/event-command-actions.ts`）；Coding、CLI、MCP 不 import 它，按动作 id 与版本调用、用到的字段就地声明（Coding 在 `plugins/native/coding/src/goals-actions.ts`；MCP 的描述与字段从宿主自带的 Goals 定义读，与登记进动作目录的是同一份，提供方按 BL-501 固定，不查运行时目录）。contract/state/progress/receipt的plugin受众要求Host实际登记且仍有效的内置caller，项目、操作者与安装都须一致；输入不提供资格。list与note保留原plugin边界。四个Goals context/progress typed协议已移除，Host与SDK均答不可用，不通过伪造描述符恢复。
 
-规划检查/影响与树检查/决定的输出携带现行 goals.planning.* issue，四个动作版本为1；其他动作版本保持。review_action指向goals.planning.impact@1，固定旧版本的调用方需重新发现/授予当前动作。当前错误码按goals.<原前缀>.<原因>，缺Goal为goals.not_found；业务事件goal.trashed/goal.archived等保持。
+规划检查/影响与树检查/决定的输出携带现行 goals.planning.* issue，四个动作版本为1；其他动作版本保持。review_action指向goals.planning.impact，固定旧版本的调用方需重新发现/授予当前动作。当前错误码按goals.<原前缀>.<原因>，缺Goal为goals.not_found；业务事件goal.trashed/goal.archived等保持。
 
 ## Attachment and resume reads
 

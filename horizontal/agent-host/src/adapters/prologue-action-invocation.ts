@@ -31,7 +31,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   };
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
-    const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)

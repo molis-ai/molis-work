@@ -252,7 +252,7 @@ test("SKC-05 an uninstall removes the installation's Skill settings in every sco
 // a project Agent, an MCP client, another plugin's call and a delegated call are refused before the account is read.
 test("S-71 UPP-15 only the person, the personal assistant, the person's workflows and the plugin's own work use an installation slot", () => {
   const install_id = "3fd1edc6-18b4-45d3-ad89-a8c47be004b8@molis";
-  const definition = { capability_id: "slots.use", version: 1 } as ActionDefinition;
+  const definition = { capability_id: "slots.use" } as ActionDefinition;
   const as = (caller: Partial<ActionExecutionContext>) => runInPluginAction({ install_id, installation_generation: "1",
     definition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, () => mayUseInstallationSlot(install_id));
   assert.equal(mayUseInstallationSlot(install_id), true, "the plugin's own work outside any call");

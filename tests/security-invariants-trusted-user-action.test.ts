@@ -12,7 +12,7 @@ import { openTestHome } from "./fixtures/test-home.js";
  * its provider. Each refusal test asserts that the target's handler did not run.
  */
 
-const command = (capability_id: string): ActionDefinition => ({ capability_id, version: 1, operation: "command", action: {
+const command = (capability_id: string): ActionDefinition => ({ capability_id, operation: "command", action: {
   title: capability_id, description: "R7 fixture", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" } } });
 const OUTER = command("r7.outer"), TARGET = command("r7.target");
@@ -81,7 +81,7 @@ test("RAC-181 the dispatcher tells a handler its own action, with the provider i
   const run = fixture(caller => caller);
   await run.run(person);
   const own = run.outerSaw[0]!.current_action!;
-  assert.deepEqual(own, { capability_id: OUTER.capability_id, version: 1, provider_id: "owner" });
+  assert.deepEqual(own, { capability_id: OUTER.capability_id, provider_id: "owner" });
   assert.equal(Object.isFrozen(own), true);
 });
 
@@ -96,15 +96,15 @@ test("RAC-182 retainActionAuthority finds the running action's provider; another
       await retained.validate_authority!({ ...OUTER, provider_id: "owner" });
       return null;
     } }] });
-  await service.invoke({ ...person, validate_authority: reference => { asked.push({ capability_id: reference.capability_id, version: reference.version, provider_id: reference.provider_id }); } },
+  await service.invoke({ ...person, validate_authority: reference => { asked.push({ capability_id: reference.capability_id, provider_id: reference.provider_id }); } },
     { ...OUTER, provider_id: "owner" }, {});
   assert.equal((refused as { code?: string }).code, "actions.reference_invalid");
   assert.ok(asked.length > 0);
-  for (const reference of asked) assert.deepEqual(reference, { capability_id: OUTER.capability_id, version: 1, provider_id: "owner" }, "every check names the exact running action");
+  for (const reference of asked) assert.deepEqual(reference, { capability_id: OUTER.capability_id, provider_id: "owner" }, "every check names the exact running action");
 });
 
 test("RAC-182 a context without authority checks still rejects another action without a provider", () => {
-  const caller = { ...person, current_action: { capability_id: OUTER.capability_id, version: 1, provider_id: "owner" } };
+  const caller = { ...person, current_action: { capability_id: OUTER.capability_id, provider_id: "owner" } };
   assert.throws(() => retainActionAuthority(caller, TARGET), { code: "actions.reference_invalid" });
   assert.equal(retainActionAuthority(caller, OUTER), caller);
   assert.equal(retainActionAuthority(caller, { ...TARGET, provider_id: "owner" }), caller);
@@ -126,7 +126,7 @@ test("RAC-183 BL-374 a guard retained over the running action without its provid
 /** A project plugin whose page route runs its own action, which records what the dispatcher told it and calls a target through the directory. */
 function routeProbe() {
   const id = "abca18b3-075c-47fa-a604-375734086b95", contexts: PluginStartContext[] = [], seen: (ActionUserAction | undefined)[] = [];
-  const action: ActionDefinition<{ reference?: ActionReference }, unknown> = { capability_id: "r7route.run", version: 1, operation: "command", action: {
+  const action: ActionDefinition<{ reference?: ActionReference }, unknown> = { capability_id: "r7route.run", operation: "command", action: {
     title: "Record the person's operation", description: "R7 route probe", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { reference: { type: "object" } } } } };
@@ -172,7 +172,7 @@ test("RAC-184 S-58 a page route gives the plugin's own action user_action with s
   assert.equal(probe.seen[2]?.source, "web");
   assert.equal(probe.seen[2]?.conversation_ref, `web:${project.project_id}`);
   assert.match(probe.seen[2]?.message_ref ?? "", /^web:[0-9a-f-]{36}$/u);
-  const delegated = await post({ reference: { capability_id: target.capability_id, version: 1 } });
+  const delegated = await post({ reference: { capability_id: target.capability_id } });
   assert.equal(delegated.status, 200, await delegated.clone().text());
   assert.deepEqual(targetSaw, [probe.seen[3]], "the delegated target is the same operation of the same person");
 });

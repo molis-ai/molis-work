@@ -61,7 +61,7 @@ if(command === "members") {
   const address = running.server.address();
   if (address && typeof address === "object") diagnostics.debug("listening", { address: address.address, port: address.port, tls: Boolean(tls) });
   writeOutput(`Molis Work Server: ${running.origin}/continuity\nOwner pairing code: ${join(state,"connect.json")} (10 minutes)\nHost action client: ${memberClientId(owner.id)}\n`);
-  writeOutput(`Required action grants: ${continuityActions.map(a=>a.capability_id+"@"+a.version).join(", ")}\n`);
+  writeOutput(`Required action grants: ${continuityActions.map(a=>a.capability_id).join(", ")}\n`);
   let closing = false;
   const close = async (signal: "SIGINT" | "SIGTERM") => {
     if (closing) {

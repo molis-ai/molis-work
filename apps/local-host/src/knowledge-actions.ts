@@ -143,7 +143,7 @@ function subjectOwner(views: readonly ActionView[], project: string, subject: Ac
   if (!source && !states.length) return { reader, source: undefined, state: undefined };
   const sources = views.filter(view => same(view) && isSearchEntriesSource(view.action) && view.action.search_source?.kinds.some(kind => kind.kind === subject.kind)
     && (!source || searchSourceKey({ project_id: view.provider.project_id ?? (view.action.scope === "project" ? project : null), provider_id: view.provider.provider_id,
-      capability_id: view.capability_id, version: view.version }) === source.source_key));
+      capability_id: view.capability_id }) === source.source_key));
   if (sources.length !== 1 || !sources[0]!.availability.available) return null;
 
   return { reader, source: sources[0]!, state: states[0] };
@@ -168,7 +168,7 @@ async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject
       return undefined;
     }
     if (!owner.source) return "unknown";
-    const ref = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+    const ref = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     for (const view of [owner.source, owner.reader]) await caller.validate_authority?.(ref(view));
     const capture = (access as KnowledgeCatalogAccess).captureSubjectState;
     let captured = false;

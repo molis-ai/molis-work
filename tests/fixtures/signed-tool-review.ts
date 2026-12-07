@@ -15,7 +15,7 @@ export async function exerciseReview(t: TestContext, served: Awaited<ReturnType<
   view: ActionView, input: { word: string }, browser: ChromeHarness) {
   const scenario = view.action.agent_scenario;
   assert.ok(scenario?.review);
-  const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   let turn = 0, readRule = false;
   await recordingTextModel(t, served.home, request => {
     const wire = JSON.stringify(request);

@@ -24,13 +24,13 @@ import { createProject, LocalHostHttpClient, projectPluginRevision } from "@moli
 const NOW = "2026-11-11T09:00:00.000Z";
 const reference = (projectId: string): LocalHostProjectReference => ({ project_id: projectId, storage_key: `/tmp/${projectId}` });
 const view = (definition: ActionDefinition, provider: string, projectId: string | null, available = true): ActionView => ({
-  capability_id: definition.capability_id, version: definition.version, operation: definition.operation, action: definition.action,
+  capability_id: definition.capability_id, operation: definition.operation, action: definition.action,
   provider: { provider_id: provider, title: provider, kind: "plugin", ...(projectId ? { project_id: projectId, plugin_id: provider } : {}) },
   availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "停用了" },
 });
-const projectDecision = (id: string) => defineRunDecisionAction(`${id}.runs.decide`, 1, id, [], "project");
-const homeOverview = defineRunsOverviewAction("assistant.runs.overview", 1, "助理", [], "home");
-const homeDecision = defineRunDecisionAction("assistant.runs.decide", 1, "助理", [], "home");
+const projectDecision = (id: string) => defineRunDecisionAction(`${id}.runs.decide`, id, [], "project");
+const homeOverview = defineRunsOverviewAction("assistant.runs.overview", "助理", [], "home");
+const homeDecision = defineRunDecisionAction("assistant.runs.decide", "助理", [], "home");
 const run = (id: string, due: string, needs: Array<"network" | "model"> = [], project: string | null = null) =>
   ({ run_id: id, title: id, due_at: due, project_id: project, open: null, needs });
 const MANIFESTS = new Map([["schedule", { plugin_uuid: "schedule", name: "定时任务" }], ["feed", { plugin_uuid: "feed", name: "Feed 来源" }]]);
@@ -258,7 +258,7 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   denied = "";
   const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   const projected = observeOverviewRows(t, home.home, "scheduled_run", [a.project_id, b.project_id]);
-  const query = defineRunsOverviewAction("fixture.pending.runs", 1, "Pending source", [], "home");
+  const query = defineRunsOverviewAction("fixture.pending.runs", "Pending source", [], "home");
   home.host.actionRegistry().registerProvider({ provider: { provider_id: "881393d0-dec8-45ef-83e8-30e9148339e1", title: "Pending", kind: "system" }, definitions: [query],
     handlers: [{ ...query, async handle() { entered.resolve(); await release.promise; return { source: { title: "Pending", surface: "pending" }, upcoming: [], missed: [], expired: 0 }; } }] });
   const inFlight = titles();

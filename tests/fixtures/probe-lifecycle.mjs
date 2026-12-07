@@ -63,7 +63,7 @@ try {
     out.list_route = (await request(`${routes}/notes`)).body.notes?.map(note => note.title);
     // The undo the create declares: its output mapped onto the remove command's input.
     const note = first.body.note;
-    const undone = await host.actionClient(ref).invoke(await owner(), { capability_id: "probe.notes.remove", version: 1 }, { id: note.id, expected_updated_at: note.updated_at });
+    const undone = await host.actionClient(ref).invoke(await owner(), { capability_id: "probe.notes.remove" }, { id: note.id, expected_updated_at: note.updated_at });
     out.undo = { result: undone, left: (await request(`${routes}/notes`)).body.notes?.length };
     out.kept = (await request(`${routes}/notes`, "POST", { title: "kept probe note" })).status;
     let search = null;

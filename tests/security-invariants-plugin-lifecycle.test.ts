@@ -103,8 +103,8 @@ test("S-84 X-2a a newer package asking for one more permission adds nothing whil
       const now = await only(h);
       assert.deepEqual([now.manifest_digest, now.state, now.install_id], [installed.manifest_digest, "running", installed.install_id], `${what}: the installation is the one installed`);
     };
-    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: codeBundle(publisher, upgradeAskingForAccountUse) }) as { preview_id: string }).preview_id;
-    const confirm = { capability_id: pluginInstallActions.confirm.capability_id, version: 1 };
+    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: codeBundle(publisher, upgradeAskingForAccountUse) }) as { preview_id: string }).preview_id;
+    const confirm = { capability_id: pluginInstallActions.confirm.capability_id };
     // (a) the person's confirmation without consent
     const declined = await preview();
     await assert.rejects(h.client.invoke(h.person, confirm, { preview_id: declined, consent: false }), refused("plugin.consent_required"));
@@ -220,7 +220,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
   const user_action = { source: "management" as const, conversation_ref: "test:lifecycle", message_ref: "test:request" };
   const inputs = { disable: { plugin_id: "x" }, enable: { plugin_id: "x", expected_installation: projectInstallation({ install_id: "x", installation_generation: "g", manifest_digest: "digest" }) }, uninstall: { plugin_id: "x", keep_data: true, target: { install_id: "x", installation_generation: "g", manifest_digest: "d" } } } as const;
   for (const name of ["disable", "enable", "uninstall"] as const) {
-    const action: ActionReference = { capability_id: pluginControlActions[name].capability_id, version: 1 };
+    const action: ActionReference = { capability_id: pluginControlActions[name].capability_id };
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       assert.deepEqual((await actions.discover(person({ audience }))).filter(view => view.capability_id === action.capability_id), [], `${name}: ${audience} does not see it`);
       await assert.rejects(actions.invoke(person({ audience, user_action }), action, inputs[name]), error => error instanceof ActionError, `${name}: ${audience} cannot call it`);
@@ -229,10 +229,10 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
     await assert.rejects(actions.invoke(person({ user_action, project_id: null }), action, inputs[name]), refused("actions.project_required"), `${name}: without a project`);
   }
   assert.equal(reached, 0, "no refusal got as far as the project");
-  await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id, version: 1 }, inputs.disable);
+  await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id }, inputs.disable);
   assert.equal(reached, 1, "the person with the entry's credential, in a project, does");
   // W1-b: a field the action does not define is dropped before the handler, so it is the person's plain call and reaches nothing more.
-  await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id, version: 1 }, { ...inputs.disable, extra: "dropped-field" });
+  await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id }, { ...inputs.disable, extra: "dropped-field" });
   assert.equal(reached, 2);
   assert.doesNotMatch(JSON.stringify(controlled), /dropped-field/u);
 });

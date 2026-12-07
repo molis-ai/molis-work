@@ -60,7 +60,7 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   assert.equal(item.title, "交稿"); assert.equal(item.revision, 1); assert.equal(item.kind, "task"); assert.equal(item.category_id, "uncategorized");
   assert.deepEqual(actionResultSubject(a.createItem.action, input, created), { subject: { kind: "jelly_item", id: item.id }, revision: "1" });
   // Undoing a creation takes back only an entry no one has changed since; a changed one stays and says why.
-  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", version: 1, input: { id: "item.id", expected_revision: "item.revision" } });
+  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", input: { id: "item.id", expected_revision: "item.revision" } });
   const fresh = (await f.bound.invoke(a.createItem, { item: { title: "刚建", start_date: "2026-09-12" } })).item;
   await f.bound.invoke(a.updateItem, { id: fresh.id, patch: { title: "刚建又改" } });
   await assert.rejects(f.bound.invoke(a.discardItem, { id: fresh.id, expected_revision: fresh.revision }), { code: "jelly.conflict" });
@@ -223,7 +223,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
       write: async (context, run) => { await context.beforeEffect(); return db.write(run); },
     }, { invalidate(target) { assert.ok(target); notices.push(target); } });
     const run = (action: ActionReference, input: unknown) => {
-      const handler = handlers.find(entry => entry.capability_id === action.capability_id && entry.version === action.version);
+      const handler = handlers.find(entry => entry.capability_id === action.capability_id);
       assert.ok(handler);
       return handler.handle({ ...caller, beforeEffect: async () => {} }, input);
     };

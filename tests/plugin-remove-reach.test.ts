@@ -15,7 +15,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const clientId = "runtime:removed-pages";
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
-const pagesListTool = `molis_work_v1_action_${pagesActions.list.capability_id}__v1`;
+const pagesListTool = `molis_work_v1_action_${pagesActions.list.capability_id}`;
 
 test("RAC-1116 BL-088 removing Pages from a project takes it out of the project's search, actions, assistant and MCP; adding it back brings all of it back with the documents intact", { timeout: 120_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("移除 Pages", ["pages"]);
@@ -66,7 +66,7 @@ test("RAC-1116 BL-088 removing Pages from a project takes it out of the project'
   assert.ok(!(await mcpTools()).includes(pagesListTool), "the grant stays, but the tool is not listed while Pages is off");
   assert.equal(await panelLists(), false, "the Assistant panel does not list a removed plugin's actions");
   // Nor does it read or switch one by its reference there: the switch is changed where the plugin is reached.
-  await assert.rejects(home.web.post(panelPath, { capability_id: listedRow.capability_id, version: 1, provider_id: listedRow.provider_id, expected: listedRow.expected, enabled: false }),
+  await assert.rejects(home.web.post(panelPath, { capability_id: listedRow.capability_id, provider_id: listedRow.provider_id, expected: listedRow.expected, enabled: false }),
     { code: "assistant.not_found" });
   const called = (await mcp.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: pagesListTool, arguments: {} } }))?.result as { isError: boolean; content: Array<{ text: string }> };
   assert.equal(called.isError, true);
@@ -116,7 +116,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     { homeDirectory: home.home, webBaseUrl: home.origin, runtimeContext: { runtime_id: "psd-01", stable_work_context_id: "psd-01-session", host_declares_stable: true } }, home.host, home.origin);
   t.after(() => rpc.close());
   let requestId = 0;
-  const callTool = async (ref: { capability_id: string; version: number }, args: object) => {
+  const callTool = async (ref: { capability_id: string }, args: object) => {
     const reply = await rpc.handleMessage({ jsonrpc: "2.0", id: ++requestId, method: "tools/call",
       params: { name: molisWorkActionToolName(ref), arguments: args } });
     const result = reply?.result as { isError: boolean; content: Array<{ text: string }> };
@@ -157,7 +157,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     agentReady: () => engine.ready, projectTitle: async () => project.display_name, pages: enabled });
   const work = store.create({ actor_id: person.actor_id, title: "Removal verification", origin: null,
     scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference });
-  const callAsAgent = async (ref: { capability_id: string; provider_id: string; version: number }, args: object) => {
+  const callAsAgent = async (ref: { capability_id: string; provider_id: string }, args: object) => {
     const authority = assistantAuthority(home.host, work, () => store.disabledActions(person.actor_id));
     const actions = await authority.actions!("prologue");
     return actions.invoke(ref, args);
@@ -167,7 +167,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     assert.deepEqual([...(await enabled())].sort(), builtins, `complete membership before removing ${id}`);
     const before = await offered(id);
     const { view, input } = probes.find(probe => probe.id === id)!;
-    const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const readThroughBoth = async () => {
       const own = await client.invoke(await home.host.localPersonContext(project.reference), ref, input);
       assert.ok(own && typeof own === "object", id);
@@ -211,7 +211,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     }
     const survivor = probes.find(other => other.id !== id && shown.includes(other.id) && !ownerBound.has(runtimeId + "/" + other.id) && !ownerBound.has(agentId + "/" + other.id));
     assert.ok(survivor, "at least one other installed plugin remains callable");
-    const survivorRef = { capability_id: survivor.view.capability_id, version: survivor.view.version, provider_id: survivor.view.provider.provider_id };
+    const survivorRef = { capability_id: survivor.view.capability_id, provider_id: survivor.view.provider.provider_id };
     assert.ok(await callAsAgent(survivorRef, survivor.input), survivor.id);
     const reached = await callTool(survivorRef, survivor.input);
     assert.equal(reached.failed, false, JSON.stringify(reached.value));

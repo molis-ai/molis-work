@@ -20,7 +20,7 @@ import { caller, mac } from "./fixtures/installed-package-host.js";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "plugins/content/planning-methods");
 const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
-const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const publisher = { publisher_id: "molis-work" };
 
 test("SKL-41-2 the planning and breakdown pack: 37 Skills, each for the Assistant, each with an English body, none carrying a Goals-only section", () => {

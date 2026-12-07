@@ -53,7 +53,7 @@ async function mcpCall(mcp: LocalMcpServer, capabilityId: string, input: unknown
   const listed = object((await mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }))?.result);
   assert.ok(Array.isArray(listed.tools));
   const tools: unknown[] = listed.tools;
-  const name = `molis_work_v1_action_${capabilityId}__v1`;
+  const name = `molis_work_v1_action_${capabilityId}`;
   assert.equal(tools.some(tool => isCrossEntryObject(tool) && tool.name === name), visible, name);
   const result = object((await mcp.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: input } }))?.result);
   assert.ok(Array.isArray(result.content));
@@ -136,7 +136,7 @@ test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a p
   assert.equal(response.status, 201, await response.clone().text());
   const fromPage = row(home, response.headers.get("x-molis-work-call-id"), subject.create.capability_id);
   assert.deepEqual([fromPage.ok, fromPage.audience, fromPage.delegated_by], [true, "user", undefined], "the page request is the person's own");
-  const name = `molis_work_v1_action_${subject.create.capability_id}__v1`;
+  const name = `molis_work_v1_action_${subject.create.capability_id}`;
   const result = object((await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call",
     params: { name, arguments: subject.input("MCP 带来的转交标记", time), delegated_by: forged, _meta: { delegated_by: forged } } }))?.result);
   assert.notEqual(result.isError, true, JSON.stringify(result));
@@ -296,14 +296,14 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   assert.ok(disabledRows.every(row => row.refused && row.code === "actions.plugin_disabled"), "disabled plugin calls are refused before execution");
   const beforeRevokedCalls = disabledRows.length;
   const ungranted = await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: {
-    name: `molis_work_v1_action_${subject.delete.capability_id}__v1`, arguments: { task_id: "missing" } } });
+    name: `molis_work_v1_action_${subject.delete.capability_id}`, arguments: { task_id: "missing" } } });
   assert.match(JSON.stringify(ungranted), /mcp\.tool_unknown/u);
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.delete.capability_id).length, 0);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   assert.deepEqual(await home.web.get(path), before, "the denied calls preserve actual owner facts after reenabling");
   await home.revoke(clientId, project.project_id, [subject.create]);
   const denied = await mcp.handleMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
-    name: `molis_work_v1_action_${subject.create.capability_id}__v1`, arguments: input } });
+    name: `molis_work_v1_action_${subject.create.capability_id}`, arguments: input } });
   // Removing the saved grant makes this dynamic tool unknown; no second Host row is made.
   assert.match(JSON.stringify(denied), /mcp\.tool_unknown/u);
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, beforeRevokedCalls, "revoked authority never enters the Host");

@@ -14,7 +14,7 @@ import {
 import { defineArtifactPreviewAction, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
-const KEY = "example.read@1";
+const KEY = "example.read";
 const SEPARATOR = "；";
 
 type Part = Record<string, unknown>;
@@ -22,7 +22,7 @@ type Part = Record<string, unknown>;
 /** A query action that satisfies every rule; `over` replaces fields of its `action`, `top` those of the definition. */
 function defined(over: Part = {}, top: Part = {}): Part {
   return {
-    capability_id: "example.read", version: 1, operation: "query",
+    capability_id: "example.read", operation: "query",
     action: { title: "Read", description: "Reads one thing", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user"], input_schema: { type: "object" }, ...over },
     ...top,
@@ -76,10 +76,8 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "an empty list", actions: [], expected: [] },
   { rule: "a conforming definition", actions: [defined()], expected: [] },
   { rule: "actions is not a list", actions: {}, expected: ["actions 必须是数组"] },
-  { rule: "no identity", actions: [{}], expected: ["能力需要有效身份和版本"] },
-  { rule: "a blank capability id", actions: [defined({}, { capability_id: " " })], expected: ["能力需要有效身份和版本"] },
-  { rule: "version zero", actions: [defined({}, { version: 0 })], expected: ["能力需要有效身份和版本"] },
-  { rule: "a fractional version", actions: [defined({}, { version: 1.5 })], expected: ["能力需要有效身份和版本"] },
+  { rule: "no identity", actions: [{}], expected: ["能力需要有效身份"] },
+  { rule: "a blank capability id", actions: [defined({}, { capability_id: " " })], expected: ["能力需要有效身份"] },
   { rule: "a definition twice", actions: [defined(), defined()], expected: [`能力重复：${KEY}`] },
   { rule: "no action body", actions: [defined({}, { action: 5 })], expected: incomplete },
   { rule: "a blank title", actions: [defined({ title: " " })], expected: incomplete },
@@ -106,9 +104,9 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "a conforming execution policy", actions: [defined({ execution: { timeout_ms: 1000, cost: "none" } })], expected: [] },
   { rule: "a required scene without a version", actions: [defined({ required_scene: { scene_id: "example.review" } })], expected: [`能力 ${KEY} 的消费场景依赖无效`] },
   { rule: "required actions that are not a list", actions: [defined({ required_actions: "x" })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "a required action without a version", actions: [defined({ required_actions: [{ capability_id: "other.read" }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", version: 1, provider_id: " " }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", version: 1, provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
+  { rule: "a required action without a capability id", actions: [defined({ required_actions: [{}] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
+  { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: " " }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
+  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
   { rule: "the subject context type with the wrong schemas", actions: [defined({ input_type: SUBJECT_REFERENCE_TYPE })], expected: [`能力 ${KEY} 没有兑现对象上下文协议 v1 的输入输出合同`] },
   { rule: "the subject offers type with the wrong schemas", actions: [defined({ output_type: SUBJECT_OFFERS_OUTPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现事项动作协议 v1 的输入输出合同`] },
   { rule: "subject offer choices on an action that is not the offers query", actions: [defined({ subject_offer_choices: [] })], expected: [`能力 ${KEY} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`] },
@@ -224,8 +222,8 @@ test("action declarations: definitions are reported one after the other, an inco
   const again = defined({ undo: {} });
   assert.deepEqual(inspectActionDeclarations([first, { nothing: true }, broken, again], undefined), [
     `能力 ${KEY} 的结果场景引用无效`,
-    "能力需要有效身份和版本",
-    "能力 example.broken@1 的输入输出、权限或展示定义不完整",
+    "能力需要有效身份",
+    "能力 example.broken 的输入输出、权限或展示定义不完整",
     `能力重复：${KEY}`,
     `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
   ]);
@@ -258,8 +256,8 @@ const ARTIFACT_PERMISSIONS = [
 ];
 // A type pinned into the 成果库 is named and has a preview action of its own plugin (W3-05-2); `OUTPUT_TYPE` itself stays the bare
 // type the ports and the process items name.
-const OUTPUT_PREVIEW = defineArtifactPreviewAction("example.output.preview", 1, "输出", []);
-const PRODUCED_OUTPUT = { ...OUTPUT_TYPE, title: "输出", preview: { capability_id: OUTPUT_PREVIEW.capability_id, version: OUTPUT_PREVIEW.version } };
+const OUTPUT_PREVIEW = defineArtifactPreviewAction("example.output.preview", "输出", []);
+const PRODUCED_OUTPUT = { ...OUTPUT_TYPE, title: "输出", preview: { capability_id: OUTPUT_PREVIEW.capability_id } };
 const CONSUMES_INPUT = { produces: [PRODUCED_OUTPUT], consumes: [INPUT_TYPE] };
 
 /** A Manifest that declares `ports` together with the permissions, types and the preview action they rely on. */
@@ -355,9 +353,8 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   // required capabilities
   { rule: "a conforming requirement", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement()] }), expected: "" },
   { rule: "a requirement without a capability id", manifest: declarationManifest({ requires: [requirement({ capability_id: undefined })] }), expected: "依赖缺少 Capability ID" },
-  { rule: "a requirement with version 0", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ version: 0 })] }), expected: "依赖 projects.read.v1 的版本无效" },
-  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1@1" },
-  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1@1 必须说明用途" },
+  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1" },
+  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1 必须说明用途" },
 ];
 
 function method(over: Part = {}): Part {
@@ -375,7 +372,7 @@ function uiOf(over: Part = {}): Part {
   return { contributions: [`${NAMESPACE}.main`], views: [view()], ...over };
 }
 function route(over: Part = {}): Part { return { route_id: "example.list", method: "GET", path: "/items", ...over }; }
-function requirement(over: Part = {}): Part { return { capability_id: "projects.read.v1", version: 1, reason: "Read the current project", ...over }; }
+function requirement(over: Part = {}): Part { return { capability_id: "projects.read.v1", reason: "Read the current project", ...over }; }
 
 for (const { rule, manifest, expected } of MANIFEST_RULES) {
   test(`Manifest declarations: ${rule}`, () => {

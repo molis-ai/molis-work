@@ -116,7 +116,7 @@ Non-Agent actions needing clarification return `{ status: "needs_input", interac
 <a id="object-presentation"></a>
 ## Object Presentation
 
-Declare `presentation.objects` for objects your plugin owns (`kind`, `fields`, `forms: { chip, row, card, peek }`, optional `actions[].ref` as `capability_id@version` with `input_from`):
+Declare `presentation.objects` for objects your plugin owns (`kind`, `fields`, `forms: { chip, row, card, peek }`, optional `actions[].ref` as `capability_id` with `input_from`):
 
 ```json
 {

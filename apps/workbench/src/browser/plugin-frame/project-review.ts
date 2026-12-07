@@ -13,11 +13,10 @@ async function readResponse(response: Response): Promise<UiPageFragmentResponse>
   return { ok: response.ok, status: response.status, text, body };
 }
 
-function isOwnAction(action: unknown, pluginId: string): action is { capability_id: string; version: number; provider_id: string } {
+function isOwnAction(action: unknown, pluginId: string): action is { capability_id: string; provider_id: string } {
   if (!action || typeof action !== "object" || Array.isArray(action)) return false;
   const record = action as Record<string, unknown>;
   return typeof record.capability_id === "string" && record.capability_id.length > 0 && record.capability_id.length <= 200
-    && typeof record.version === "number" && Number.isInteger(record.version) && record.version >= 1
     && record.provider_id === pluginId;
 }
 

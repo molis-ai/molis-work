@@ -31,7 +31,7 @@ const undos = new Map<string, UndoOwner & { install: string; reference: ActionRe
 
 /** The installation a provider's calls come from, as its registration names it. */
 const installOf = (views: readonly ActionView[], reference: ActionReference & { provider_id: string }): string | undefined => {
-  const view = views.find(item => item.capability_id === reference.capability_id && item.version === reference.version && item.provider.provider_id === reference.provider_id);
+  const view = views.find(item => item.capability_id === reference.capability_id && item.provider.provider_id === reference.provider_id);
   return view && view.availability.available ? view.provider.plugin_install_id ?? view.provider.provider_id : undefined;
 };
 
@@ -48,7 +48,7 @@ function direct(view: ActionView, views: readonly ActionView[], draft: Contextua
 export async function createChosen(owner: UndoOwner, views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, requestId: string,
   context: DraftRequestContext, lifetime: AbortSignal = context.signal): Promise<ContextualCreated> {
   const draft = await draftChosen(views, focus, landing, key, undefined, requestId, context);
-  const view = views.find(item => item.capability_id === draft.action.capability_id && item.version === draft.action.version && item.provider.provider_id === draft.action.provider_id);
+  const view = views.find(item => item.capability_id === draft.action.capability_id && item.provider.provider_id === draft.action.provider_id);
   if (!view || !direct(view, views, draft)) return { created: false, draft };
   const output = await context.actions.invoke(draft.action, draft.input);
   const subject = actionResultSubject(view.action, draft.input, output)?.subject;

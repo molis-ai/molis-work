@@ -23,7 +23,7 @@ export async function readPlacementIn(ports: PlacementPorts, object: PlacedObjec
       return { state: "unavailable", reason: state && !state.available ? state.reason : t("workbench.subject-reader.this-plugin-isn-t-enabled-or-doesn"), context: null, plugin };
     }
     try {
-      const context = await scope.client.invoke(scope.caller, { capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: object.id }) as ActionSubjectContext;
+      const context = await scope.client.invoke(scope.caller, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: object.id }) as ActionSubjectContext;
       if (context.title && !ports.surfaceSource) { await ports.beforeEffect?.(); ports.titles.set(object.kind, object.id, context.title); }
       return { state: "ok", reason: null, context, plugin };
     } catch (error) {

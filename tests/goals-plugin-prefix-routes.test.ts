@@ -133,7 +133,7 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const decisionPath = `${base}/api/project-approvals/decide`;
   const bodyKey = randomUUID();
   const reviewed = await served.web.post<{ reference: object }>(`${base}/api/project-approvals/request`, {
-    action: { capability_id: goalsActions.treeDecide.capability_id, version: goalsActions.treeDecide.version, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" },
+    action: { capability_id: goalsActions.treeDecide.capability_id, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" },
     request_id: bodyKey, draft: { proposal_id: proposalId, confirm_all_pending: true, reason: "Approve from the protected page", idempotency_key: bodyKey },
   });
   const command = { reference: reviewed.reference, choice_id: "apply", request_key: bodyKey };

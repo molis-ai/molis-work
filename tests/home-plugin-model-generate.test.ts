@@ -60,7 +60,7 @@ async function modelHome(t: TestContext) {
   const ask = async (prompt: string, pluginId = PACKAGE_PLUGIN_ID, owner?: string) => {
     const view = (await operationsOf(client, caller, pluginId)).find(item => item.capability_id === askOf(pluginId));
     assert.ok(view, `${askOf(pluginId)} of ${pluginId} is offered`);
-    return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, { prompt, ...(owner ? { owner } : {}) });
+    return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { prompt, ...(owner ? { owner } : {}) });
   };
   /** The project's plugin settings doors, as the person's page uses them: an enable names the installation the row shows (BL-915). */
   const trust = `/projects/${project.project_id}/api/plugin-trust`;
@@ -84,7 +84,7 @@ const askOf = (pluginId: string) => prefixOf(pluginId) + "ask";
  */
 function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summarize the notes." }]) {
   const instructions = prompts.map(prompt => ({ owner_id: pluginId, prompt_id: prompt.id, version: 1, title: prompt.id, purpose: "Ask the model", used_by: [{ literal: "Ask" }], body: prompt.body }));
-  const ask = { capability_id: "fixture.notes.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask the model about the notes.", scope: "project", kind: "operation",
+  const ask = { capability_id: "fixture.notes.ask", operation: "command", action: { title: "Ask", description: "Ask the model about the notes.", scope: "project", kind: "operation",
     effect: "local_write", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "model:invoke"], subject_kinds: [],
     input_schema: { type: "object", properties: { prompt: { type: "string", maxLength: 40 }, owner: { type: "string" } }, required: ["prompt"] }, output_schema: { type: "string" } } };
   return codeBundle(packageAuthor(), (files, manifest) => {
@@ -145,7 +145,7 @@ test("RAC-2613 a package that was switched off is not offered, cannot ask the mo
   // The project's own door (batch 109-3: enabling and disabling are per project, kept in `partition_plugins`).
   assert.equal((await h.disable(PACKAGE_PLUGIN_ID)).state, "disabled");
   assert.deepEqual(await operationsOf(h.client, h.caller), [], "its actions are not offered");
-  await assert.rejects(h.client.invoke(h.caller, { capability_id: askOf(PACKAGE_PLUGIN_ID), version: 1 }, { prompt: "summary" }));
+  await assert.rejects(h.client.invoke(h.caller, { capability_id: askOf(PACKAGE_PLUGIN_ID) }, { prompt: "summary" }));
   await assert.rejects(h.ask("summary"), /is offered/);
   assert.equal(h.systems.length, before, "the model was not reached");
   assert.equal((await h.reEnable(PACKAGE_PLUGIN_ID)).state, "running");

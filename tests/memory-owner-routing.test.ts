@@ -35,9 +35,9 @@ type ModelStep = (request: ModelRequest) => { name: string; input: unknown } | s
 const instructionText = (request: ModelRequest) => JSON.stringify(request.system ?? []);
 const materialText = (request: ModelRequest) => JSON.stringify(request.messages);
 const guidanceCall = (capability_id: string, input: unknown, write = false) => ({ name: write ? "change-capability" : "read-capability",
-  input: { capability_id, version: 1, provider_id: guidanceProvider, input } });
+  input: { capability_id, provider_id: guidanceProvider, input } });
 /** Only the person writes project guidance; the Assistant proposes it, without a review in the conversation (user 2026-12-06). */
-const proposeCall = (input: unknown) => ({ name: "change-reversible", input: { capability_id: "projects.guidance.propose", version: 1, provider_id: guidanceProvider, input } });
+const proposeCall = (input: unknown) => ({ name: "change-reversible", input: { capability_id: "projects.guidance.propose", provider_id: guidanceProvider, input } });
 const proposeInput = (key: string) => ({ action: "add" as const, kind: "constraint" as const, content: RULE, reason: "项目持续协作约定", idempotency_key: key });
 
 /** One real product Home and loopback Provider, shared by Assistant/Coding; reopening replaces the actual Host. */
@@ -239,7 +239,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     assert.equal(acceptedGuidance.applied, "add");
     const saved = await manager.invoke(projectGuidanceActions.read, {}); assert.equal(saved.entries.length, 1); assert.equal(saved.proposals.length, 0);
     // Coding has its own actor and cannot write the person's guidance either: it proposes, and the guidance in force stays as it was.
-    const write = { capability_id: projectGuidanceActions.propose.capability_id, version: projectGuidanceActions.propose.version, provider_id: guidanceProvider };
+    const write = { capability_id: projectGuidanceActions.propose.capability_id, provider_id: guidanceProvider };
     await f.codingRound([request => actionTool(request, projectGuidanceActions.propose.action.title, proposeInput("coding-rule")), request => {
       assert.equal(typeof toolField(request.messages, "proposal_id"), "string");
       return "已提议同一条说明，等你确认。";

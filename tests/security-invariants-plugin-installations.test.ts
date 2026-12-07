@@ -38,7 +38,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
       ...permissions ? { servicePermits: servicePermission(() => permissions.service, projectId) } : {} });
     platforms.push(platform);
     const id = testPluginUuid(name);
-    const read: ActionDefinition = { capability_id: name + ".installations", version: 1, operation: "query", action: { title: "Installations", description: "Read public installation metadata", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" } } };
+    const read: ActionDefinition = { capability_id: name + ".installations", operation: "query", action: { title: "Installations", description: "Read public installation metadata", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" } } };
     let context: PluginStartContext, borrowed: PluginInstallationClient | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

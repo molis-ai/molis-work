@@ -129,7 +129,7 @@ export function inboxClient(host: InboxHost): void {
       let apply: () => void;
       try {
         if (keys) {
-          const data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read", version: 1 }, { entry_keys: keys });
+          const data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read" }, { entry_keys: keys });
           apply = () => patchInboxEntries(root, host.route("/").replace(/\/$/u, ""), keys, data);
         } else {
           const html = await host.view.readDocument({ signal });

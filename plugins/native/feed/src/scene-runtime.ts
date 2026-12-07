@@ -70,7 +70,7 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
       for (const record of latest) {
         const provenance = record.scene_provenance!;
         const binding = usages.find(use => use.binding_id === provenance.binding_id && use.revision === provenance.binding_revision
-          && use.function.capability_id === provenance.function.capability_id && use.function.version === provenance.function.version && use.function.provider_id === provenance.function.provider_id);
+          && use.function.capability_id === provenance.function.capability_id && use.function.provider_id === provenance.function.provider_id);
         if (!binding) continue;
         let item;
         try { item = await host.item(record.subject.id); }
@@ -83,7 +83,7 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
     catalog: async caller => {
       const candidates = (await actions.discover(caller)).filter(action => action.action.kind === "judgment"
         && (!action.action.subject_kinds.length || action.action.subject_kinds.includes("feed_item")));
-      const references = candidates.map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id }));
+      const references = candidates.map(action => ({ capability_id: action.capability_id, provider_id: action.provider.provider_id }));
       const views = await scenes.discoverScenesFor(caller, references);
       const choices = candidates.map((action, index) => {
         const reference = references[index]!, scene = captureScenes(views[index]!)[0];

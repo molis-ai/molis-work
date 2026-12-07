@@ -89,7 +89,7 @@ export async function executeIsolatedReplay(options: {
     ref: ActionReference,
     visited: Set<string>,
   ): Promise<string | null> => {
-    const key = `${ref.provider_id ?? ""}:${ref.capability_id}@${ref.version}`;
+    const key = `${ref.provider_id ?? ""}:${ref.capability_id}`;
     if (visited.has(key)) return null;
     visited.add(key);
     const view = await lookupView(ctx, ref);

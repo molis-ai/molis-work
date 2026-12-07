@@ -44,9 +44,9 @@
 | 消费场景 | 插件或系统里真正使用判断结果的位置 | 用途（见 U4） | 判断场景、去向、消费入口、消费场景（界面禁用） |
 | 推荐选项 | 判断结果里「建议做什么」的一项 | 推荐动作 | 行为（behavior） |
 | Skill | 按需读取的文字做法，不授予任何权限 | 技能（英文 `Skill` / `Skills`，见 U3） | 方法（指这个时）、Method |
-| 能力包（kit） | 做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。是现算的聚合视图，不存：一个插件的安装就是一个包，另有「Molis Work 自带」和「你的角色」两个；条目由各自的事实主人上报，`horizontal/kit` 只汇总、拼包（`kit.catalog.list@1`）。定义见 2.3 | 能力包（设置 › 能力包；英文 AI kits） | 技能包（那是只带技能的内容插件）、套件、方法库；`kit` 只用在代码、路由和键里 |
+| 能力包（kit） | 做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。是现算的聚合视图，不存：一个插件的安装就是一个包，另有「Molis Work 自带」和「你的角色」两个；条目由各自的事实主人上报，`horizontal/kit` 只汇总、拼包（`kit.catalog.list`）。定义见 2.3 | 能力包（设置 › 能力包；英文 AI kits） | 技能包（那是只带技能的内容插件）、套件、方法库；`kit` 只用在代码、路由和键里 |
 | 提示词改写文件 | 本人对提示词的改写导出成的文件（`format: "molis.prompt-overrides"`），导回时逐条看过、版本对得上才套用；是用户自己的数据，不是包，从不安装，也不随内容包走 | 能力包「导入文件」里的「提示词改写」 | 把它算进内容包；「提示词包」 |
-| Skill 目录 | 一个范围（某个项目，或个人空间）里装着的全部 Skill，每项带精确引用 `SkillRef`、在这个范围的状态（关、自动、仅手动）和能不能用；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list@1` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
+| Skill 目录 | 一个范围（某个项目，或个人空间）里装着的全部 Skill，每项带精确引用 `SkillRef`、在这个范围的状态（关、自动、仅手动）和能不能用；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
 | 规划方法 | 技能目录里随系统自带的技能包（`plugins/content/planning-methods`，37 个）；和 Goals 没有关系 | 规划方法、规划与拆解 | Goals 的方法库、方法包（method pack） |
 | 我的技能 | 本人在能力包页新建／修改、用这台电脑的发布身份签名的一个内容包（项目与个人空间各一个）；与从本机导入的同类 | 能力包页的「我的技能」 | 个人方法库、自建方法 |
 | 连接方式 | 一个服务的授权途径（OAuth、命令行、令牌、MCP） | 连接方式 | method（代码里的 `ConnectorMethod*`） |
@@ -63,7 +63,7 @@
 | 等待检查器 | Agent 的一步在等一个条件时，由宿主按 SDK 的节奏去看那个条件的代码，只看不改 | 无 | 检查器（裸写）、condition checker |
 | Character | 个人拥有的 AI 做事方式，保存即更新原件；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。任务按稳定 ID 选择角色。每轮启动时读取当前内容，已在运行的一轮沿用启动时的指令和工具。是宿主设置里的一节（设置 › 角色、空间配置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
 | 项目（Project） | 唯一的工作边界与身份，`project_id` | 项目 | Board（指项目时） |
-| 项目的文件夹（只读 / 可读写） | 项目关联的本机文件夹，各有一个开关：只读或可读写（第 113 批 D-10 目录两层模型）；不限个数，同一个文件夹可同时关联到多个项目。读写都经 `projects.directories.get@1` 和本人的 `projects.directories.*` 动作，带 `expected_revision` | 空间配置 › 文件夹 | 输入目录、输出目录（已退役）；工作区、工作目录（单独指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
+| 项目的文件夹（只读 / 可读写） | 项目关联的本机文件夹，各有一个开关：只读或可读写（第 113 批 D-10 目录两层模型）；不限个数，同一个文件夹可同时关联到多个项目。读写都经 `projects.directories.get` 和本人的 `projects.directories.*` 动作，带 `expected_revision` | 空间配置 › 文件夹 | 输入目录、输出目录（已退役）；工作区、工作目录（单独指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
 | 默认工作目录 | 项目里任务（一轮）、终端或写入没指定文件夹时去的那个文件夹；每个项目恰好一个，总是可读写、不能移除。起初是项目的默认位置 | 空间配置 › 文件夹的「默认工作目录」 | 输出目录（已退役） |
 | 默认位置 | Home 里为项目准备的文件夹 `<Home>/outputs/<project_id>/`，第一次用到才建；起初就是项目的默认工作目录，可「设回默认位置」 | 空间配置 › 文件夹的「设回默认位置」 | 默认输出目录（已退役） |
 | 目标资料库（Goals 根记录） | Goals 在每个项目库里的根记录，一个项目一条，不是项目本身 | 目标资料库（报错与动作「初始化目标资料库」） | Board（指它时） |
@@ -136,7 +136,7 @@
 - 声明不授予权限。`permissions` 只写需要什么；实际授权来自安装授权与统一权限服务：外部 MCP 客户端要本人在「对外接入」里为它打开所在空间的开关，对外发送与删除另要本人对那一个动作的允许；内置 Agent 没有开关，按空间默认放行。
 - 提供方（`ActionProvider`）是 `system`、`plugin` 或 `mcp`（接入的外部 MCP 服务）。「提供方」只指这个；模型厂商叫「供应商」。
 - 代码：`ActionDefinition`、`ActionMetadata`、`ActionReference`（`packages/contracts/src/platform/actions.ts`）；插件在 Manifest 的 `actions` 里声明。
-- MCP 工具是动作在 MCP 客户端上的呈现，工具名由动作身份派生，通常是 `molis_work_v1_action_<capability_id>__v<version>`（`apps/mcp/src/action-tools.ts` 的 `molisWorkActionToolName`，前缀常量 `MOLIS_WORK_ACTION_TOOL_PREFIX` 也在那里）。它不是另一种对象。
+- MCP 工具是动作在 MCP 客户端上的呈现，工具名由动作身份派生，通常是 `molis_work_v1_action_<capability_id>`（`apps/mcp/src/action-tools.ts` 的 `molisWorkActionToolName`，前缀常量 `MOLIS_WORK_ACTION_TOOL_PREFIX` 也在那里）。它不是另一种对象。
 - 取舍：文档和代码写「动作」。以 `Action` 开头的类型名出现在 283 个源码文件里，spec 与架构文档也这么写；「能力」在代码里是注册表条目那一层（capability，见下），界面则把动作叫「能力」（第 4 节 U1）。
 - 不是：页面上的按钮。按钮是在某个对象上推荐出来的动作（见推荐选项）。
 
@@ -234,7 +234,7 @@
 - 定义：**外部会话**是外部工具自己保有的对话会话，身份是 `(entry_id, location_key, native_id)` 派生的 `session_key`（前缀 `xs_`，`packages/contracts/src/services/sessions.ts`）。`horizontal/sessions` 只在 `<Home>/external-sessions/external-sessions.db` 里存索引、目录关系缓存、来源进度、读取范围、本人归属决定与模型归属建议；对话全文每次向原来源实时只读，不落盘（标题与 AI 建议短引文是短摘要，不是转录副本），也不向外部工具发消息或恢复进程。
 - **会话来源**是一个产品入口在某个位置的一份可读来源，由 `(entry_id, location_key)` 唯一标识（如本机默认目录 `local:default` 或已绑定连接 `connection:<id>`）。没有适配器的入口如实报 `unsupported`（区分 `tool_gap` 与 `adapter_pending`），不伪装成空列表。
 - **读取范围**是本人对每个会话来源显式设置的允许开关、可选的目录范围与连接选择（`session_read_scopes`），外加每个项目独立的「允许个人助理读取归入本项目的外部会话」开关（`session_project_ai_reads`，默认关闭）。默认不扫任何外部工具目录；每次列会话、读正文、工具内搜索、系统搜索与个人助理单轮引用都在返回前重新核对读取范围（`S-sessions-recheck-before-return`）。
-- **待归类**指尚未由本人归入现存项目、也未能通过唯一项目文件夹或经双向核对的 Git worktree 自动归入单个项目的外部会话（覆盖 `left_unfiled`、`project_gone`、`ambiguous`、`tool_linked`、`relation_gone`、`no_relation` 六档；`reported` 是工具上报绑定下的独立归属状态，不属于待归类）。模型归属建议（`sessions.attribution.suggest@1`）只给出候选、理由与依据，最终归属只由本人决定（`S-sessions-person-decides`）。
+- **待归类**指尚未由本人归入现存项目、也未能通过唯一项目文件夹或经双向核对的 Git worktree 自动归入单个项目的外部会话（覆盖 `left_unfiled`、`project_gone`、`ambiguous`、`tool_linked`、`relation_gone`、`no_relation` 六档；`reported` 是工具上报绑定下的独立归属状态，不属于待归类）。模型归属建议（`sessions.attribution.suggest`）只给出候选、理由与依据，最终归属只由本人决定（`S-sessions-person-decides`）。
 
 **Agent role（角色声明）**
 
@@ -287,7 +287,7 @@
 
 **项目的文件夹（只读 / 可读写，默认工作目录，默认位置）**
 
-- 定义（第 113 批 D-10 目录两层模型）：操作系统已授权的文件夹默认可读；项目关联的每个本机文件夹带一个开关 `access`：**只读**（`read`）或**可读写**（`read_write`）。本人加的默认可读写，工具带入、本人还没确认的默认只读。不限个数，同一个文件夹可同时关联到多个项目（包括别的项目的默认位置）。读写经动作：读是 `projects.directories.get@1`（受众含 user、plugin、agent、workflow、mcp），改是本人的 `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}@1`（权限 `projects:settings`），都带读到的 `expected_revision`，过期以 `actions.conflict` 拒绝。只读文件夹谁都只能读：Git 的写、终端、原生 Character、Agent 的会话与轮次、本机进程的 MCP 不在那里写或开进程（`projects.directory_read_only`），读取始终允许。开关存在统一权限服务的空间授权 `dir:write:<workspace_id>`。
+- 定义（第 113 批 D-10 目录两层模型）：操作系统已授权的文件夹默认可读；项目关联的每个本机文件夹带一个开关 `access`：**只读**（`read`）或**可读写**（`read_write`）。本人加的默认可读写，工具带入、本人还没确认的默认只读。不限个数，同一个文件夹可同时关联到多个项目（包括别的项目的默认位置）。读写经动作：读是 `projects.directories.get`（受众含 user、plugin、agent、workflow、mcp），改是本人的 `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}@1`（权限 `projects:settings`），都带读到的 `expected_revision`，过期以 `actions.conflict` 拒绝。只读文件夹谁都只能读：Git 的写、终端、原生 Character、Agent 的会话与轮次、本机进程的 MCP 不在那里写或开进程（`projects.directory_read_only`），读取始终允许。开关存在统一权限服务的空间授权 `dir:write:<workspace_id>`。
 - 默认工作目录：每个项目恰好一个（`ProjectDirectory.default`），任务、终端或写入没指定文件夹时去这里；总是可读写（不能改成只读）、不能移除，要先 `set_default` 换一个；换了以后之前那个仍留在项目里（项目自己的默认位置除外：它离开项目，文件不动，「设回默认位置」随时加回）。
 - 默认位置：项目起初的默认工作目录，是 Home 的 `outputs/<project_id>/`，目录库里是真实的一行（`canonical_path` 是 `project-output:<project_id>`，不存路径）；文件夹第一次写或运行时才建。
 - 存储：目录库 `projects/catalog.db` 的 `workspaces`、`workspace_project_memberships`（`is_default` 一列）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）和 `project_instruction_settings`（关读取的开关与本人确认过的默认工作目录；2026-11-19 发布前 v1 复位拍平后的目录库第 1 版基线，后续结构演进经 `apps/local-host/src/project-catalog-contract.ts` 的 `CATALOG_UPGRADES`）；项目库的 `material_recent_uses` 是「最近用过」（同属 `apps/local-host/src/project-database-schema.ts` 第 1 版基线）。

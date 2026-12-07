@@ -20,9 +20,9 @@ type WithRefreshHandler<Args extends [handler: (event: RefreshEvent) => void | P
 export type RequiredRefreshRegistration = WithRefreshHandler<Parameters<UiPluginClientHost["onRefresh"]>>;
 
 const kinds = [{ kind: "note", title: "Note", surface: "notes" }];
-const indexNotes = defineSearchEntriesAction("notes.index", 1, kinds, "Notes", []);
+const indexNotes = defineSearchEntriesAction("notes.index", kinds, "Notes", []);
 const saveNote = {
-  capability_id: "notes.save", version: 1, operation: "command",
+  capability_id: "notes.save", operation: "command",
   action: {
     kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["note"], audiences: ["user"], permissions: [],
     title: "Save", description: "Save the note", input_schema: { type: "object" }, output_schema: { type: "object" },

@@ -17,7 +17,7 @@ type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 /** A project plugin whose one user command opens the terminal its input names: the input is the service's own. Give `fixtures` to the Host. */
 export function projectTerminalProbe(name = "projectterminal") {
   const id = testPluginUuid(`com.example.${name}`);
-  const start: ActionDefinition = { capability_id: `${name}.start`, version: 1, operation: "command", action: { title: "启动终端", description: "启动项目终端",
+  const start: ActionDefinition = { capability_id: `${name}.start`, operation: "command", action: { title: "启动终端", description: "启动项目终端",
     kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [TERMINAL], scheduling: "concurrent", subject_kinds: [],
     input_schema: { type: "object" } } };
   const manifest: PluginManifest = { plugin_uuid: id, name, kind: "app",

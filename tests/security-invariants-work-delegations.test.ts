@@ -16,7 +16,7 @@ const ongoing: AgentDelegationSubject = { kind: "ongoing", actor_id: subject.act
 const control = { beforeEffect: () => {}, assertCurrent: () => {} };
 const owner: AgentDelegationTargetOwner = { provider_id: "documents", installation_generation: "documents-1", kind: "document" };
 const folderOwner: AgentDelegationTargetOwner = { ...owner, kind: "folder" };
-const scope: AgentActionDelegationScope = { kind: "action-objects", action: { capability_id: "notes.update", version: 1, provider_id: "notes" }, operations: [
+const scope: AgentActionDelegationScope = { kind: "action-objects", action: { capability_id: "notes.update", provider_id: "notes" }, operations: [
   { key: "move", targets: { document: { owner, ids: ["a"] }, folder: { owner: folderOwner, ids: ["f1"] } } },
   { key: "move", targets: { document: { owner, ids: ["b"] }, folder: { owner: folderOwner, ids: ["f2"] } } },
 ] };

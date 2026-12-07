@@ -52,8 +52,8 @@ export const pptManifest: PluginManifest = {
   capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION, title: "演示稿", title_text: { key: "ppt.artifacts.type-title" }, searchable_fields: ["bullets"],
-      preview: { capability_id: "ppt.artifacts.preview", version: 1 }, pin: { capability_id: "ppt.artifacts.pin", version: 1 },
-      compare: { capability_id: "ppt.artifacts.compare", version: 1 } }],
+      preview: { capability_id: "ppt.artifacts.preview" }, pin: { capability_id: "ppt.artifacts.pin" },
+      compare: { capability_id: "ppt.artifacts.compare" } }],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "ppt" },

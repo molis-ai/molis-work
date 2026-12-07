@@ -5,7 +5,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import { actionHttpStatus, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 
-const action: ActionDefinition<Record<string, never>, null> = { capability_id: "example.availability.save", version: 1, operation: "command", action: {
+const action: ActionDefinition<Record<string, never>, null> = { capability_id: "example.availability.save", operation: "command", action: {
   title: "Save", description: "A write guarded by its owner", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
@@ -60,7 +60,7 @@ test("registry dispatch keys a call by id, version and project without copying t
   let calls = 0;
   registry.register(action, () => { calls++; return null; });
   // A definition whose contract cannot be read: a dispatch that copied it would throw here.
-  const keyOnly: Parameters<typeof registry.invoke>[1] = { capability_id: ` ${action.capability_id} `, version: action.version, operation: action.operation,
+  const keyOnly: Parameters<typeof registry.invoke>[1] = { capability_id: ` ${action.capability_id} `, operation: action.operation,
     get action(): never { throw new Error("the call copied the action contract"); } };
   for (let i = 0; i < 50; i++) await registry.invoke(caller, keyOnly, {});
   assert.equal(calls, 50);

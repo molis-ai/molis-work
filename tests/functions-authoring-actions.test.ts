@@ -309,7 +309,7 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
       assert.ok(!(await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(draft).capability_id));
       const live = (await actions.invoke(authoring.update, { id: draft.id, patch: { instructions: "Check the input", criteria } })).function;
       published.push(live);
-      assert.ok((await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(live).capability_id && row.version === ruleFunctionAction(live).version));
+      assert.ok((await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(live).capability_id));
       await actions.invoke(ruleFunctionAction(live), { content: `invoke-${primitive}` });
       await assert.rejects(client.invoke({ ...owner, permissions: ["functions:manage"] }, authoring.preview, { id: draft.id, input: "denied" }), { code: "actions.forbidden" });
       const preview = (await http(`/api/functions/${draft.id}/preview`, { input: `preview-${primitive}` })).function;
@@ -342,7 +342,7 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
       }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);
       try {
         await assert.rejects(
-          closedMcp.callTool("molis_work_v1_action_functions.invoke__v1", { function_key: published[0]!.function_key, input: projectId }),
+          closedMcp.callTool("molis_work_v1_action_functions.invoke", { function_key: published[0]!.function_key, input: projectId }),
           { code: "mcp.tool_unknown" },
           `runtime:codex must not invoke functions.invoke in ${projectId} before its per-space switch is turned on`,
         );
@@ -352,7 +352,7 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
         projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
       }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);
       try {
-        const result = JSON.parse(await mcp.callTool("molis_work_v1_action_functions.invoke__v1", { function_key: published[0]!.function_key, input: projectId }));
+        const result = JSON.parse(await mcp.callTool("molis_work_v1_action_functions.invoke", { function_key: published[0]!.function_key, input: projectId }));
         assert.equal(result.data.choice, "yes");
       } finally { await mcp.close(); }
     }

@@ -30,7 +30,7 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
   let views: readonly ActionView[] | undefined;
   const call = async <O = unknown>(capability: string, input: unknown): Promise<O> => {
     views ??= await host.inspectActions(base, ref);
-    const view = views.find(item => item.capability_id === capability && item.version === 1);
+    const view = views.find(item => item.capability_id === capability);
     assert.ok(view, `${capability} is offered`);
     return await host.actionClient(ref).invoke({ ...base, permissions: view.action.permissions }, view, input) as O;
   };

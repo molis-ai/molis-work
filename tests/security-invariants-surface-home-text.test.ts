@@ -35,10 +35,10 @@ async function fixture(t: TestContext) {
   const dual = probePlugin("surface-dual", true);
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
-  const overview = definePresentationOverviewAction("surface-dual.overview", 1, "Project overview", [dual.read]);
-  const start = { capability_id: dual.actions.project.capability_id, version: dual.actions.project.version };
+  const overview = definePresentationOverviewAction("surface-dual.overview", "Project overview", [dual.read]);
+  const start = { capability_id: dual.actions.project.capability_id };
   dual.manifest.actions = [...dual.manifest.actions ?? [], overview];
-  dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, version: overview.version,
+  dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, 
     note: { key: "surface-dual.note" }, start: [start] } };
   let reads = 0;
   const project = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {

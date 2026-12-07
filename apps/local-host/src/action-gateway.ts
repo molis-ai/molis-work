@@ -46,7 +46,7 @@ export class LocalActionGatewayClient implements ActionClient {
     const reply = await this.request({
       operation: "discoverOne",
       ...(expectedInstance ? { instance_id: expectedInstance } : {}),
-      capability: { capability_id: reference.capability_id, version: reference.version, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) },
+      capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) },
     }, caller);
     if (typeof reply.instance_id !== "string" || !(reply.action === null || (reply.action && typeof reply.action === "object" && !Array.isArray(reply.action)))) {
       throw new ActionError("actions.transport_invalid", "系统动作响应无效");
@@ -65,7 +65,7 @@ export class LocalActionGatewayClient implements ActionClient {
     caller.signal?.throwIfAborted();
     const callId = caller.call_id ?? currentCallId() ?? newCallId();
     const reply = await this.request({ operation: "invoke", instance_id: instance, call_id: callId,
-      capability: { capability_id: reference.capability_id, version: reference.version, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }, input }, caller, callId);
+      capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }, input }, caller, callId);
     if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "系统服务已更换，请重新发现；不会重发原调用");
     return reply.result as Output;
   }

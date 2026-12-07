@@ -35,7 +35,7 @@ export type BlueprintProposal =
   | { kind: "connection"; category: string; purpose: TextRef }
   | { kind: "content"; type: string; body: JsonValue };
 
-type OwnerActionReference = Pick<ActionReference, "capability_id" | "version">;
+type OwnerActionReference = Pick<ActionReference, "capability_id">;
 
 /** One content type accepted by the owner of the referenced actions. The type name does not convey authority. */
 export interface AdoptsDeclaration {

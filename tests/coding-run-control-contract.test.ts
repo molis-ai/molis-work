@@ -29,7 +29,6 @@ function rejected(value: unknown): void {
 // ADOPT-CONTROL-V2-01, RC-01, RCPT-321: the current control input and owner restriction survive the version reset.
 test("coding.runs.control uses version 1 and remains exclusive to the person at this computer", () => {
   assert.equal(control.definition.capability_id, "coding.runs.control");
-  assert.equal(control.definition.version, 1);
   assert.deepEqual(control.definition.action.audiences, ["user"]);
 });
 

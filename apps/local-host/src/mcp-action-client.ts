@@ -17,7 +17,7 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
   view: ActionView, input: unknown, project: LocalHostProjectReference, beforeEffect: () => void | Promise<void>, assertCurrent: () => void) {
   await beforeEffect();
   const permissions = servicesOf(host), fence = captureMcpRevocationFence(permissions());
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const check = () => {
     assertCurrent();
     assertMcpActionAuthority(caller, [view], permissions(), action, fence);
@@ -96,7 +96,7 @@ export async function authorizeMcpAction(
     ...(isExternalRuntimeClient(caller.actor_id) && !caller.runtime_session_id ? { runtime_session_missing: true as const } : {}),
     validate_authority: async target => {
       await checkTransport?.();
-      const sameTarget = target.capability_id === action.capability_id && target.version === action.version
+      const sameTarget = target.capability_id === action.capability_id
         && (!action.provider_id || target.provider_id === action.provider_id);
       currentCatalog = sameTarget ? await inspectForTarget(caller) : await inspectCatalog(caller);
       assertMcpActionAuthority(caller, currentCatalog, permissions(), target, fence);

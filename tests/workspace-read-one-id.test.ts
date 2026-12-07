@@ -54,7 +54,7 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
   service.registerProvider({ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", kind: "system" }, definitions: [readFile],
     handlers: [{ ...readFile, handle: context => { reads.host++; seen.push(context); return { outcome: "directory", entries: [], truncated: false }; } }] });
   // Another plugin's action, offered to plugins too (an agent action reaches the plugin audience).
-  const other: ActionDefinition = { capability_id: "other.read", version: 1, operation: "query", action: { title: "Other", description: "Another plugin's read", kind: "query", effect: "read", scope: "project",
+  const other: ActionDefinition = { capability_id: "other.read", operation: "query", action: { title: "Other", description: "Another plugin's read", kind: "query", effect: "read", scope: "project",
     audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   service.registerProvider({ provider: { provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
     handlers: [{ ...other, handle: () => { reads.other++; return {}; } }] });
@@ -65,9 +65,9 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: HOST_CODE_OWNERS, actions });
   const contexts = new Map<string, PluginStartContext>();
   const pluginFor = (name: string, ownAction = true): PluginDefinition => {
-    const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", effect: "read", scope: "project",
+    const own: ActionDefinition = { capability_id: `${name}.list`, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
-      required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
+      required_actions: [{ capability_id: readFile.capability_id }] } };
     return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
         publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [] },
@@ -205,7 +205,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     // The side panel's folder source is the platform's: it reads through the same action and asks the same permission.
     const sideSource = Object.values(materialsFileSource);
     for (const definition of sideSource) {
-      assert.ok(definition.action.required_actions?.some(item => item.capability_id === readFile.capability_id && item.version === readFile.version), definition.capability_id);
+      assert.ok(definition.action.required_actions?.some(item => item.capability_id === readFile.capability_id), definition.capability_id);
       assert.ok(definition.action.permissions.includes("workspace:read"), definition.capability_id);
     }
     // The repository read is the Git plugin's own action; Coding calls the file read. Both hold the permission.

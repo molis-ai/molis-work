@@ -14,17 +14,17 @@ import type { GoalsPresentationBatchReader } from "./module/presentation-read.js
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
-const values = definePresentationValuesAction("goals.presentation.values", 1, ["goal"], "目标显示字段", ["goals:read"]);
-const overview = definePresentationOverviewAction("goals.presentation.overview", 1, "目标首页概况", ["goals:read"]);
-const { capability_id, version } = goalEntryActions.create;
-const start = { capability_id, version };
+const values = definePresentationValuesAction("goals.presentation.values", ["goal"], "目标显示字段", ["goals:read"]);
+const overview = definePresentationOverviewAction("goals.presentation.overview", "目标首页概况", ["goals:read"]);
+const { capability_id } = goalEntryActions.create;
+const start = { capability_id };
 /**
  * A Goal can become a work item on the mainline (specs/work-mainline/contract-design.md §4): 「建成目标」 makes one through Goals' own
  * create, keyed by the mainline's request id so a retry makes one; the next step is the Goal's own answer, read in one call for many.
  */
-const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", 1, { kind: "goal", title: "建成目标",
+const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", { kind: "goal", title: "建成目标",
   description: "按给出的名字新建一个目标，供主线把它设为事项；同一请求 id 只建一个。", permissions: ["goals:write"] }), "home", "search", "mainline");
-const itemNext = defineItemNextAction("goals.items.next", 1, { kind: "goal", title: "目标的下一步",
+const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title: "目标的下一步",
   description: "一次读出多个目标各自的下一步：等你定的事或进展里写的下一步（要求在平台的要求栏里）；已完成或已取消的没有下一步。只读。", permissions: ["goals:read"] });
 export const goalsPresentationActions = [values, overview, itemCreate, itemNext];
 
@@ -38,9 +38,9 @@ export const goalsPresentation = {
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at"] },
       card: { fields: ["title", "status", "updated_at", "summary"] }, peek: { fields: ["title", "status", "updated_at", "summary"] } },
     text: { lines: ["title", "status", "updated_at", "summary"] },
-    item: { create: `${itemCreate.capability_id}@${itemCreate.version}`, next: `${itemNext.capability_id}@${itemNext.version}` },
+    item: { create: `${itemCreate.capability_id}`, next: `${itemNext.capability_id}` },
   }],
-  overview: { capability_id: overview.capability_id, version: overview.version, start: [start] },
+  overview: { capability_id: overview.capability_id, start: [start] },
 } as const satisfies PresentationDeclaration;
 
 const currentGoal = (goal: GoalRecord | null | undefined): goal is GoalRecord => !!goal && !goal.trashed_at && !goal.archived_at;

@@ -45,7 +45,7 @@ function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclarati
  * activation asked with (PG-009), so an authority taken from it stops holding once it stops, is disabled or reinstalled.
  */
 function probe(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[] = []) {
-  const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, version: 1, operation: "command",
+  const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: "结算一项审查", description: "结算一项审查",
       kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } },
       output_schema: { type: "boolean" } } };

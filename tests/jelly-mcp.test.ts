@@ -27,7 +27,7 @@ test("standard MCP clients share Jelly rows, keep their permissions and can undo
     try { await client.connect(transport); } catch (error) { throw new Error(`${String(error)}\n${errors}`); }
     return client;
   };
-  const tool = (name: string) => molisWorkActionToolName({ capability_id: `jelly.${name}`, version: 1 });
+  const tool = (name: string) => molisWorkActionToolName({ capability_id: `jelly.${name}` });
   const call = async (client: Client, name: string, args: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: tool(name), arguments: args });
     assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;

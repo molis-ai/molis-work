@@ -18,14 +18,14 @@ const person = { principal: { kind: "human" as const, entry: "workbench" as cons
 const caller: ActionCallContext = { actor_id: CLIENT, project_id: PROJECT, audience: "mcp", principal: { kind: "mcp_client", client_id: CLIENT }, permissions: [] };
 
 function view(id: string, effect: ActionView["action"]["effect"], operation: "query" | "command" = "command"): ActionView {
-  return { capability_id: id, version: 1, operation, provider: { provider_id: "fixture-plugin", title: "Fixture", kind: "plugin" },
+  return { capability_id: id, operation, provider: { provider_id: "fixture-plugin", title: "Fixture", kind: "plugin" },
     availability: { available: true },
     action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", effect, scope: "project", audiences: ["mcp"], permissions: [],
       subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" } } };
 }
 const read = view("fixture.read", "read", "query"), write = view("fixture.write", "local_write"), send = view("fixture.send", "external_send"),
   remove = view("fixture.remove", "destructive");
-const ref = (row: ActionView) => ({ capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id });
+const ref = (row: ActionView) => ({ capability_id: row.capability_id, provider_id: row.provider.provider_id });
 
 function permissions(t: test.TestContext) {
   const held = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
@@ -88,7 +88,7 @@ test("S-08 C-09 turning the switch off refuses a queued call at its last check: 
   const reference = { project_id: PROJECT, storage_key: "memory:p1" };
   let writes = 0;
   const stop = local.actionRegistry(reference).registerProvider({ provider: write.provider, definitions: [write],
-    handlers: [{ capability_id: write.capability_id, version: write.version, handle: () => ++writes }] });
+    handlers: [{ capability_id: write.capability_id, handle: () => ++writes }] });
   t.after(stop);
   const host = { inspectActions: local.inspectActions.bind(local), actionClient: local.actionClient.bind(local), homeActionClient: local.homeActionClient.bind(local),
     permissions: { service } } as never;

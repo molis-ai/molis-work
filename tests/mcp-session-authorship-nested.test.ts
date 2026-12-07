@@ -18,7 +18,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
  * stable Session cannot have the workflows plugin create session-authored content for it, any more than it can create it itself.
  */
 const CLIENT = "runtime:codex";
-const START = "molis_work_v1_action_workflows.instances.start__v1";
+const START = "molis_work_v1_action_workflows.instances.start";
 const station = defineWorkflowContentActions({ id: "authored-notes", title: "署名笔记", icon: "note", create: true, receive: false, subject_kind: "authored_note",
   read_permissions: ["authored:read"], write_permissions: ["authored:write"] });
 
@@ -37,7 +37,7 @@ async function fixture(t: TestContext) {
   const authors: string[] = [];
   const create: ActionDefinition<{ title: string }, { plugin: string; item_id: string; title: string }> =
     { ...station.create!, action: { ...station.create!.action, authorship: "session" } };
-  const sink: ActionDefinition<{ title: string }, { ok: true }> = { capability_id: "fixture.sink.write", version: 1, operation: "command",
+  const sink: ActionDefinition<{ title: string }, { ok: true }> = { capability_id: "fixture.sink.write", operation: "command",
     action: { title: "收下", description: "收下交过来的标题", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["authored:write"],
       subject_kinds: ["authored_note"], input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } };

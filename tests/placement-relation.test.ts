@@ -25,7 +25,7 @@ const PART_ACTION: Record<PlacementRelationRole, string> = { list: "attached", b
 const keyOf = (target: string) => JSON.stringify(["attached", "q4", "topic", target, "note", "n1"]);
 
 const view = (provider: string, title: string, capability: string, operation: "query" | "command", action: ActionMetadata, availability: ActionAvailability = { available: true }): ActionView =>
-  ({ capability_id: capability, version: 1, provider_id: provider, operation, action, provider: { provider_id: provider, plugin_id: provider, title, kind: "plugin" }, availability });
+  ({ capability_id: capability, provider_id: provider, operation, action, provider: { provider_id: provider, plugin_id: provider, title, kind: "plugin" }, availability });
 
 function reader(provider: string, kind: string, title = "笔记"): ActionView {
   return view(provider, title, `${provider}.read.${kind}`, "query", { title: "读取", description: "读取", scope: "project", audiences: ["user"], permissions: [], kind: "query", effect: "read",
@@ -38,7 +38,7 @@ function reader(provider: string, kind: string, title = "笔记"): ActionView {
  */
 function owner(provider: string, kind: string, parts: readonly PlacementRelationRole[], unavailable: readonly PlacementRelationRole[] = [], relation = kind): ActionView[] {
   return parts.map(role => {
-    const definition = definePlacementRelationAction(relation, role, `${provider}.${PART_ACTION[role]}`, 1, { kinds: [], title: PART_ACTION[role], description: PART_ACTION[role],
+    const definition = definePlacementRelationAction(relation, role, `${provider}.${PART_ACTION[role]}`, { kinds: [], title: PART_ACTION[role], description: PART_ACTION[role],
       permissions: [], audiences: ["user"], ...(role === "list" ? { target: { kind, noun: "话题" } } : {}) });
     return view(provider, "话题", definition.capability_id, definition.operation, definition.action,
       unavailable.includes(role) ? { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" } : { available: true });

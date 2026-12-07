@@ -28,10 +28,10 @@ export interface AutomationAdoptionPorts {
   incarnation(caller: ActionCallContext): Promise<string>;
 }
 
-const skillsRef = { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version, provider_id: SKILLS_PROVIDER_ID };
-const setStateRef = { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version, provider_id: SKILLS_PROVIDER_ID };
-const setupRef = { capability_id: connectorSetupAction.capability_id, version: connectorSetupAction.version, provider_id: CONNECTOR_PROVIDER_ID };
-const cancelSetupRef = { capability_id: connectorManagementActions.cancel.capability_id, version: connectorManagementActions.cancel.version, provider_id: CONNECTOR_PROVIDER_ID };
+const skillsRef = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
+const setStateRef = { capability_id: skillCatalogActions.setState.capability_id, provider_id: SKILLS_PROVIDER_ID };
+const setupRef = { capability_id: connectorSetupAction.capability_id, provider_id: CONNECTOR_PROVIDER_ID };
+const cancelSetupRef = { capability_id: connectorManagementActions.cancel.capability_id, provider_id: CONNECTOR_PROVIDER_ID };
 
 /** Only the person, acting for themselves in a project: never a delegated call, a plugin's or one without a project. */
 function person(caller: ActionCallContext): string {
@@ -63,7 +63,7 @@ function recordSkillDecision(home: string, caller: ActionExecutionContext, workI
 }
 
 async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput, caller: ActionExecutionContext): Promise<AutomationAdoptResult> {
-  const decision = takeAutomationCardDecision(caller, { capability_id: actions.adopt.capability_id, version: actions.adopt.version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
+  const decision = takeAutomationCardDecision(caller, { capability_id: actions.adopt.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
   const subject = await subjectOf(ports, caller);
   const record = readOfferRecord(ports.home, subject);
   const offered = new Map(record.offered.map(item => [item.id, item]));
@@ -166,7 +166,7 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
 }
 
 async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string }, caller: ActionExecutionContext): Promise<AutomationUndoResult> {
-  const decision = takeAutomationCardDecision(caller, { capability_id: actions.undo.capability_id, version: actions.undo.version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
+  const decision = takeAutomationCardDecision(caller, { capability_id: actions.undo.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
   const subject = await subjectOf(ports, caller);
   const adoption = readOfferRecord(ports.home, subject).adoptions.find(row => row.adoption_id === input.adoption_id);
   if (!adoption) throw new ActionError("actions.missing", "找不到这次开启");

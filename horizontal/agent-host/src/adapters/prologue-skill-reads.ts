@@ -4,7 +4,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { GATEWAY_TOOLS } from "./prologue-action-gateway.js";
 import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 
-const READ = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
+const READ = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
 /** A round's own tool for the catalog read ends with the action's digest whatever pack it was declared in (`agentActionToolName`). */
 const DIRECT_SUFFIX = agentActionToolName(READ, "").slice(MOLIS_ACTION_TOOL_PREFIX.length);
 

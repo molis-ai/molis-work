@@ -83,7 +83,7 @@ export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin
   const metadata = await host.inspectPreparedActionMetadata(base);
   const home = localWebAuthority(host, undefined, base, current, metadata, undefined, host.shelf?.records() ?? []);
   const allowed = home.allowed_actions?.filter(ref => !origin.allowed_actions || origin.allowed_actions.some(original =>
-    original.capability_id === ref.capability_id && original.version === ref.version && (!original.provider_id || original.provider_id === ref.provider_id)));
+    original.capability_id === ref.capability_id && (!original.provider_id || original.provider_id === ref.provider_id)));
   return { ...base, allowed_actions: allowed, validate_authority: async ref => {
     await origin.validate_authority?.(ref); await home.validate_authority?.(ref);
   }, assert_authority_current: (ref, required) => {
@@ -115,12 +115,12 @@ function localWebAuthority(...args: Parameters<typeof buildLocalWebAuthority>): 
  */
 function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, reference: LocalHostProjectReference | undefined,
   accepted: readonly LocalActionMetadata[], sourceChecks: Map<LocalActionMetadata, () => void>): LocalActionMetadata[] {
-  const ownActions = new Set(owner.manifest.actions?.map(action => `${action.capability_id}@${action.version}`));
+  const ownActions = new Set(owner.manifest.actions?.map(action => `${action.capability_id}`));
   const permits = actionPermission(() => host.permissions?.service);
   const asOwner: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "plugin",
     principal: { kind: "plugin", plugin_uuid: owner.manifest.plugin_uuid }, permissions: [] };
   return accepted.filter(view => {
-    if (ownActions.has(`${view.capability_id}@${view.version}`)) {
+    if (ownActions.has(`${view.capability_id}`)) {
       return view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
         && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id);
     }
@@ -181,7 +181,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   const authority = owner ? stageReadAuthority(host, owner, reference, accepted, sourceChecks) : accepted;
   const permissions = [...new Set([...builtinPermissions, ...accepted.flatMap(view => view.action.permissions), ...scenePermissions])];
   const stage = owner && stageAction && owner.manifest.ui.views?.some(view => view.stage_data?.action === stageAction.capability_id)
-    ? authority.find(view => view.capability_id === stageAction.capability_id && view.version === stageAction.version
+    ? authority.find(view => view.capability_id === stageAction.capability_id
       && view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
       && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id)) : undefined;
   // Only the authenticated stage can inspect the person's wider metadata; execution keeps the original cap and refs.
@@ -221,12 +221,12 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     }
   };
   return { ...base, permissions: Object.freeze(permissions),
-    allowed_actions: Object.freeze(authority.map(view => Object.freeze({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))),
+    allowed_actions: Object.freeze(authority.map(view => Object.freeze({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))),
     ...(stage && owner ? { stage_scene_metadata: Object.freeze({ actor_id: base.actor_id, audience: base.audience, project_id: base.project_id,
-      entry: Object.freeze({ capability_id: stage.capability_id, version: stage.version, provider_id: stage.provider.provider_id }),
+      entry: Object.freeze({ capability_id: stage.capability_id, provider_id: stage.provider.provider_id }),
       owner: Object.freeze({ plugin_id: owner.manifest.plugin_uuid, install_id: owner.install_id, installation_generation: owner.installation_generation, scope: owner.scope }),
       scenes: Object.freeze((owner.manifest.action_scenes ?? []).map(scene => Object.freeze({ scene_id: scene.scene_id, version: scene.version }))),
-      actions: Object.freeze(metadata.map(view => Object.freeze({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))) }) } : {}),
+      actions: Object.freeze(metadata.map(view => Object.freeze({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) }) } : {}),
     validate_authority: async action => { assertAuthority(action); },
     assert_authority_current: assertAuthority,
   };
@@ -235,9 +235,9 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
 /** `resolveAction` over one request's authorized rows: the row a reference means, or every candidate when it names no provider of several. */
 function resolverOver(views: readonly LocalActionMetadata[], projectId: string | undefined) {
   const byIdentity = new Map<string, HostCapabilityDescriptor[]>(), viewOf = new Map<HostCapabilityDescriptor, LocalActionMetadata>();
-  const identity = (reference: { readonly capability_id: string; readonly version: number }) => JSON.stringify([reference.capability_id, reference.version]);
+  const identity = (reference: { readonly capability_id: string }) => JSON.stringify([reference.capability_id]);
   for (const view of views) {
-    const descriptor: HostCapabilityDescriptor = { capability_id: view.capability_id, version: view.version, operation: view.operation, action: view.action, action_provider: view.provider };
+    const descriptor: HostCapabilityDescriptor = { capability_id: view.capability_id, operation: view.operation, action: view.action, action_provider: view.provider };
     viewOf.set(descriptor, view);
     const bucket = byIdentity.get(identity(view));
     if (bucket) bucket.push(descriptor); else byIdentity.set(identity(view), [descriptor]);
@@ -284,7 +284,7 @@ export function bindLocalWebProjectAiActions(host: MolisWorkLocalHost, reference
 export function bindLocalWebAction(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,
   definition: ActionDefinition, entry: LocalWebEntry & { readonly signal?: AbortSignal } = {}): BoundActionClient {
   const declared = definition.action.permissions;
-  const same = (action: ActionReference) => action.capability_id === definition.capability_id && action.version === definition.version;
+  const same = (action: ActionReference) => action.capability_id === definition.capability_id;
   return boundLocalWebClient(host, reference, declared, entry, caller => {
     const owner = entry.stage_read;
     if (!owner) return { ...caller, permissions: caller.permissions.filter(permission => declared.includes(permission)), allowed_actions: (caller.allowed_actions ?? []).filter(same) };
@@ -313,7 +313,7 @@ export async function invokeLocalWebCatalogAction<Input, Output>(host: MolisWork
   const assertAuthority = (target: ActionReference = definition, required: readonly string[] = permissions) => {
     assertSession();
     if (catalog.descriptor(definition) !== registration) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
-    if (target.capability_id !== definition.capability_id || target.version !== definition.version || target.provider_id !== definition.provider_id
+    if (target.capability_id !== definition.capability_id || target.provider_id !== definition.provider_id
       || !required.every(permission => permissions.includes(permission))) {
       throw localAuthorityRefused();
     }
@@ -356,8 +356,8 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
     .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });
   const entrance = (caller: ActionCallContext, action: ActionReference) => {
-    if (action.capability_id !== single?.capability_id || action.version !== single.version) return false;
-    const matches = (caller.allowed_actions ?? []).filter(ref => ref.capability_id === action.capability_id && ref.version === action.version);
+    if (action.capability_id !== single?.capability_id) return false;
+    const matches = (caller.allowed_actions ?? []).filter(ref => ref.capability_id === action.capability_id);
     return matches.length === 1 && (!action.provider_id || action.provider_id === matches[0]!.provider_id);
   };
   return {
@@ -380,9 +380,9 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
     declaredMatching: async select => {
       entry.stage_read?.assertCurrent();
       const { caller, catalog } = await current();
-      const allowed = new Set((caller.allowed_actions ?? []).map(ref => `${ref.provider_id ?? ""}\0${ref.capability_id}@${ref.version}`));
+      const allowed = new Set((caller.allowed_actions ?? []).map(ref => `${ref.provider_id ?? ""}\0${ref.capability_id}`));
       entry.stage_read?.assertCurrent();
-      return catalog.filter(view => allowed.has(`${view.provider.provider_id}\0${view.capability_id}@${view.version}`)
+      return catalog.filter(view => allowed.has(`${view.provider.provider_id}\0${view.capability_id}`)
         && (!entry.stage_read || entrance(caller, { ...view, provider_id: view.provider.provider_id }))
         && select(view, view.provider));
     },

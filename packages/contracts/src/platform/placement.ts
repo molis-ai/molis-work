@@ -43,16 +43,16 @@ const metadata = (kinds: readonly string[], title: string, permissions: readonly
  * `home`: the plugin keeps its objects in the person's Home and records itself which project each belongs to (a todo list);
  * the action runs at Home and `to_project_id` is the new belonging — a project, or the personal space.
  */
-export function defineObjectMoveAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[],
+export function defineObjectMoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[],
   scope: "project" | "home" = "project"): ActionDefinition<PlacementMoveInput, PlacementResult> {
-  return { capability_id: capabilityId, version: version, operation: "command", action: { ...metadata(kinds, title, permissions, scope),
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions, scope),
     description: `把${title}移到另一个位置（个人空间或项目）；同一份内容，身份不变。`, effect: "local_write",
     input_type: PLACEMENT_MOVE_INPUT_TYPE, output_type: PLACEMENT_MOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementMoveInput>()(PLACEMENT_MOVE_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Copy makes an independent object in the target partition; the same request_id always returns the same copy. */
-export function defineObjectCopyAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementCopyInput, PlacementResult> {
-  return { capability_id: capabilityId, version: version, operation: "command", action: { ...metadata(kinds, title, permissions),
+export function defineObjectCopyAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementCopyInput, PlacementResult> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把${title}复制一份到另一个位置；之后两份互不影响。`, effect: "local_write",
     input_type: PLACEMENT_COPY_INPUT_TYPE, output_type: PLACEMENT_COPY_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementCopyInput>()(PLACEMENT_COPY_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
@@ -95,22 +95,22 @@ export const PLACEMENT_REMOVED_SCHEMA = { type: "object", properties: { subject:
   required: ["subject", "removed"] };
 
 /** Reads one object as a record to carry to another partition. */
-export function defineObjectExportAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementExportInput, PlacementExport> {
-  return { capability_id: capabilityId, version, operation: "query", action: { ...metadata(kinds, title, permissions), kind: "query",
+export function defineObjectExportAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementExportInput, PlacementExport> {
+  return { capability_id: capabilityId, operation: "query", action: { ...metadata(kinds, title, permissions), kind: "query",
     description: `读出一份${title}，好带到另一个位置。`, effect: "read",
     input_type: PUSH_EXPORT_INPUT_TYPE, output_type: PUSH_EXPORT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementExportInput>()(PLACEMENT_EXPORT_INPUT_SCHEMA), output_schema: PLACEMENT_EXPORT_SCHEMA } };
 }
 
 /** Writes a carried record here: under its own id for a move, as a new object for a copy (the same `request_id` makes the same one). */
-export function defineObjectPutAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementPutInput, PlacementResult> {
-  return { capability_id: capabilityId, version, operation: "command", action: { ...metadata(kinds, title, permissions),
+export function defineObjectPutAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementPutInput, PlacementResult> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把从另一个位置带来的${title}放进这里。`, effect: "local_write",
     input_type: PUSH_PUT_INPUT_TYPE, output_type: PUSH_PUT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementPutInput>()(PLACEMENT_PUT_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Lets an object that went elsewhere go from here, only while it is still the revision that was carried. */
-export function defineObjectRemoveAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementRemoveInput, PlacementRemoved> {
-  return { capability_id: capabilityId, version, operation: "command", action: { ...metadata(kinds, title, permissions),
+export function defineObjectRemoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementRemoveInput, PlacementRemoved> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `${title}已经移到另一个位置后，从这里去掉原来那份。`, effect: "local_write",
     input_type: PLACEMENT_REMOVE_INPUT_TYPE, output_type: PLACEMENT_REMOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementRemoveInput>()(PLACEMENT_REMOVE_INPUT_SCHEMA), output_schema: PLACEMENT_REMOVED_SCHEMA } };
 }
@@ -249,11 +249,11 @@ export interface PlacementRelationOptions {
   audiences?: readonly ("user" | "agent" | "workflow" | "mcp")[];
 }
 
-export function definePlacementRelationAction<R extends PlacementRelationRole>(relation: string, role: R, capabilityId: string, version: number,
+export function definePlacementRelationAction<R extends PlacementRelationRole>(relation: string, role: R, capabilityId: string, 
   options: PlacementRelationOptions): ActionDefinition<RelationInput<R>, RelationOutput<R>> {
   const reads = role === "list" || role === "candidates";
   if (role === "list" && !options.target) throw new ActionError("actions.definition_invalid", "关联的 list 一步要写明另一端是什么");
-  return { capability_id: capabilityId, version, operation: reads ? "query" : "command", action: { title: options.title, description: options.description,
+  return { capability_id: capabilityId, operation: reads ? "query" : "command", action: { title: options.title, description: options.description,
     kind: reads ? "query" : "operation", scope: "project", scheduling: "concurrent", effect: reads ? "read" : "local_write",
     audiences: [...options.audiences ?? (reads ? ["user", "agent", "workflow", "mcp"] : ["user", "agent", "mcp"])], permissions: [...options.permissions], subject_kinds: [...options.kinds],
     placement_relation: { relation, role, ...(role === "list" ? { target: options.target! } : {}) },

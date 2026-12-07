@@ -68,7 +68,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
     const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
     const view = (await host.actionClient(reference).discover(user)).find(row => isMcpToolCapability(row.capability_id) && row.action.title === "write_note")!;
     assert.ok(view?.availability.available);
-    const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const caller: ActionCallContext = { actor_id: "client-x", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "client-x" }, permissions: [] };
     const setGrant = async (enabled: boolean) => { await (enabled ? served.grant : served.revoke)(caller.actor_id, project.project_id, [view]); };
     await setGrant(true);

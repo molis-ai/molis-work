@@ -21,7 +21,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const action: ActionDefinition<{ value: number }, { doubled: number }> = {
-    capability_id: "unknown.double", version: 1, operation: "query", action: {
+    capability_id: "unknown.double", operation: "query", action: {
       // `plugin`: the activation also calls its own action outside every call (PG-028 gives that self-call the plugin audience).
       title: "Double", description: "Pure arithmetic", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
@@ -57,7 +57,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     assert.equal((await route.handle(request("owner", { value: "bad" }))).status, 400);
     assert.equal((await route.handle(request("intruder", { value: 7 }))).status, 403);
     const old = contexts[0]!.services!.actions!;
-    const backend = { capability_id: "unknown.backend", version: 1, operation: "query" as const };
+    const backend = { capability_id: "unknown.backend", operation: "query" as const };
     assert.equal(old.availability(backend).available, true);
     await assert.rejects(old.invoke({ ...action, capability_id: "foreign.action" }, { value: 1 }));
     assert.equal(calls, 1);
@@ -90,7 +90,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
 
 // W3-02-C: the two binders are the plugin SDK's, and a route answers a failed action by its kind (one status for one kind, one body).
 const routeAction: ActionDefinition<{ value: number }, { doubled: number }> = {
-  capability_id: "unknown.route-errors", version: 1, operation: "query", action: {
+  capability_id: "unknown.route-errors", operation: "query", action: {
     title: "Route errors", description: "Always fails with what the test gives it", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
     output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },

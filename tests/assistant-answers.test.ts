@@ -32,7 +32,7 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   emit("message_stop", {});
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
-const write: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
+const write: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: {
   title: "写笔记", description: "在项目里保存一条笔记", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 
@@ -47,7 +47,7 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
   const requests: any[] = [];
   const script = [
     () => reply({ name: "ask-user", input: { why: "要写成几段？" } }),
-    (body: any) => { assert.match(JSON.stringify(body.messages), /两段/, "the answer reaches the round that asked"); return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "两段的笔记" } } }); },
+    (body: any) => { assert.match(JSON.stringify(body.messages), /两段/, "the answer reaches the round that asked"); return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "两段的笔记" } } }); },
     () => reply(undefined, "你拒绝了，我没有写。"),
   ];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -286,7 +286,7 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
 
   let returnedProjectId: string | null | undefined = "personal";
   const readerView = {
-    capability_id: "todo.read", version: 1,
+    capability_id: "todo.read", 
     provider: { provider_id: "todo", title: "Todo", kind: "plugin" as const },
     availability: { available: true as const },
     action: {

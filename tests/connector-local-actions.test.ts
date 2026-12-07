@@ -20,14 +20,14 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   const result = await actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }) as { status: string; connectionId: string };
   assert.equal(result.status, "connected"); assert.equal(existsSync(join(home.home, "mcp-notes.jsonl")), false);
-  await actions.invoke(caller, { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}`, version: 1 }, { note: "through the common directory" });
+  await actions.invoke(caller, { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}` }, { note: "through the common directory" });
   assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "through the common directory" });
   await assert.rejects(actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }), /已开始|已结束/);
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
   // ASC-20 ASC-23: the settings HTTP path must control Home connections without a selected project.
   const manage = `/api/settings/connectors/connections/${result.connectionId}/manage`;
   await home.web.post(manage, { action: "disable" });
-  const ref = { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}`, version: 1 };
+  const ref = { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}` };
   await assert.rejects(actions.invoke(caller, ref, { note: "must not write" }));
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 1);
   await home.web.post(manage, { action: "enable" });
@@ -63,7 +63,7 @@ test("Decision 70 / SLIM-04: protected local MCP submission activates immediatel
   const submitted = await home.web.post<{ status: string; connectionId: string }>("/api/settings/connectors/methods/local/connect",
     { setup_id: prepared.authorization_id, environment: { SERVICE_KEY: "fixture-page-only" } });
   assert.equal(submitted.status, "connected");
-  await actions.invoke(owner, { capability_id: `mcp.connector.${submitted.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${submitted.connectionId}`, version: 1 }, { note: "immediate action-as-grant" });
+  await actions.invoke(owner, { capability_id: `mcp.connector.${submitted.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${submitted.connectionId}` }, { note: "immediate action-as-grant" });
   assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "immediate action-as-grant" });
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
   assert.doesNotMatch(JSON.stringify(submitted), /fixture-page-only/);
@@ -106,7 +106,7 @@ test("S-36 D5-04: removed install fields have no effect and removed install acti
   const status = await actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: prepared.authorization_id });
   assert.doesNotMatch(JSON.stringify([prepared, status]), /installation_id|runtime_version|registry/);
   for (const capability_id of ["connectors.local.cleanup", "connectors.cli.install"])
-    await assert.rejects(actions.invoke(caller, { capability_id, version: 1 }, { installation_id: "11111111-1111-4111-8111-111111111111", authorization_id: prepared.authorization_id }),
+    await assert.rejects(actions.invoke(caller, { capability_id }, { installation_id: "11111111-1111-4111-8111-111111111111", authorization_id: prepared.authorization_id }),
       (error: { code?: string }) => error.code === "actions.missing", capability_id);
   assert.equal(existsSync(join(home.home, "runtime", "connectors")), false);
 });

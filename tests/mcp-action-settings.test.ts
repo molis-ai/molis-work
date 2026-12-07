@@ -12,7 +12,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 
-type AccessEntry = { capability_id: string; version: number; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean };
+type AccessEntry = { capability_id: string; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean };
 type Access = { client_id: string; project_id: string | null; client_switch: boolean | null; actions: Array<{ capability_id: string; availability: { available: boolean } }>; entries: AccessEntry[] };
 
 /**
@@ -31,17 +31,17 @@ test("local management discovers an unknown plugin, turns a client on in one spa
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let connected = true, calls = 0;
   const id = `unknown.${randomUUID()}`;
-  const definition: ActionDefinition = { capability_id: id, version: 7, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: id, operation: "command", action: {
     title: "Unknown", description: "A new plugin's declared operation", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { payload: { type: "string" } }, required: ["payload"] }, output_schema: { type: "integer" },
   } };
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "未知插件", kind: "plugin" }, definitions: [definition],
-    handlers: [{ capability_id: id, version: 7, handle: () => ++calls, availability: () => connected ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
+    handlers: [{ capability_id: id, handle: () => ++calls, availability: () => connected ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
-    const input = { client_id: "runtime:external", project_id: project.project_id, capability_id: id, version: 7, provider_id: id, enabled: true };
+    const input = { client_id: "runtime:external", project_id: project.project_id, capability_id: id, provider_id: id, enabled: true };
     const endpoint = `${origin}/api/settings/mcp/actions`;
     const send = (value: unknown, authorized = true) => fetch(endpoint, { method: "POST", body: JSON.stringify(value), headers: {
       origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), ...(authorized ? { "x-molis-work-control-token": token } : {}),
@@ -69,7 +69,7 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     assert.equal((await agentSwitch.json() as { code?: string }).code, "mcp.grant_invalid");
     const openDefault = initial.entries.find(row => row.status === "public" && !row.can_enable && !row.can_revoke);
     if (openDefault) {
-      const refusedOpen = await send({ client_id: input.client_id, project_id: input.project_id, capability_id: openDefault.capability_id, version: openDefault.version, provider_id: openDefault.provider_id, enabled: false });
+      const refusedOpen = await send({ client_id: input.client_id, project_id: input.project_id, capability_id: openDefault.capability_id, provider_id: openDefault.provider_id, enabled: false });
       assert.equal(refusedOpen.status, 400, "permission-free reversible system actions cannot be toggled off per external client (User 12-06 §5.6)");
       assert.equal((await refusedOpen.json() as { code?: string }).code, "mcp.grant_invalid");
     }
@@ -121,14 +121,14 @@ test("local management discovers an unknown plugin, turns a client on in one spa
       const refusedRow = host.callLog!.find(refusedId!)[0];
       assert.deepEqual([refusedRow?.refused, refusedRow?.code, refusedRow?.capability_id], [true, "actions.input_invalid", id]);
       // A failure before any action was reached is no call: it leaves no row, so its text names no number.
-      const unknown = await external.handleMessage({ id: 3, method: "tools/call", params: { name: "molis_work_v1_action_nobody.has.this__v1", arguments: {} } }) as
+      const unknown = await external.handleMessage({ id: 3, method: "tools/call", params: { name: "molis_work_v1_action_nobody.has.this", arguments: {} } }) as
         { result: { isError: boolean; content: Array<{ text: string }> } };
       assert.equal(unknown.result.isError, true);
       assert.doesNotMatch(unknown.result.content[0]!.text, /call_id/);
 
       // The person turns this one action off: an explicit deny that beats the space's default, for this client only (C-09).
       const off = await send({ ...input, enabled: false }); assert.equal(off.status, 200, await off.clone().text());
-      assert.deepEqual(await off.json(), { client_id: input.client_id, project_id: input.project_id, capability_id: id, version: 7, provider_id: id, enabled: false });
+      assert.deepEqual(await off.json(), { client_id: input.client_id, project_id: input.project_id, capability_id: id, provider_id: id, enabled: false });
       assert.deepEqual([entry(await read()).status, entry(await read()).can_enable], ["disabled", true]);
       assert.equal(entry(await read(never.client_id)).status, "public", "turning one client's action off leaves the other client's");
       const afterOff = await external.handleMessage({ id: 4, method: "tools/call", params: { name: molisWorkActionToolName(definition), arguments: { payload: "x" } } }) as
@@ -144,7 +144,6 @@ test("local management discovers an unknown plugin, turns a client on in one spa
       assert.equal(entry(switchedOff).status, "ungranted");
       assert.equal(entry(switchedOff).reason, "先打开这个空间的开关");
     } finally { await external.close(); }
-    assert.equal((await send({ ...input, version: 8 })).status, 404);
     assert.equal((await send({ ...input, provider_id: "replacement" })).status, 404);
     stop();
     assert.equal((await read()).entries.some(row => row.capability_id === id), false, "an action whose provider left is no longer listed");
@@ -174,13 +173,13 @@ test("an action that works through other actions is turned on with the ones it n
   const ref = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
   const provider_id = `together.${randomUUID()}`;
   const action = (name: string, effect: ActionDefinition["action"]["effect"], required?: readonly ActionDefinition[]): ActionDefinition => ({
-    capability_id: `${provider_id}.${name}`, version: 1, operation: effect === "read" ? "query" : "command", action: {
+    capability_id: `${provider_id}.${name}`, operation: effect === "read" ? "query" : "command", action: {
       title: name, description: `The ${name} step`, kind: effect === "read" ? "query" : "operation", effect, scope: "project", audiences: ["mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "integer" },
-      ...(required ? { required_actions: required.map(row => ({ capability_id: row.capability_id, version: row.version, provider_id })) } : {}) } });
+      ...(required ? { required_actions: required.map(row => ({ capability_id: row.capability_id, provider_id })) } : {}) } });
   const look = action("look", "read"), send = action("send", "external_send"), main = action("main", "local_write", [look, send]);
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id, title: "一起", kind: "plugin" }, definitions: [look, send, main],
-    handlers: [look, send, main].map(row => ({ capability_id: row.capability_id, version: row.version, handle: () => 1 })) });
+    handlers: [look, send, main].map(row => ({ capability_id: row.capability_id, handle: () => 1 })) });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -193,7 +192,7 @@ test("an action that works through other actions is turned on with the ones it n
       const state = await (await fetch(`${endpoint}?client_id=${client}&project_id=${projectId}`)).json() as Access;
       return [look, send, main].map(row => state.entries.find(entry => entry.capability_id === row.capability_id)?.status);
     };
-    const change = (row: ActionDefinition, enabled: boolean) => post({ client_id: client, project_id: projectId, capability_id: row.capability_id, version: 1, provider_id, enabled });
+    const change = (row: ActionDefinition, enabled: boolean) => post({ client_id: client, project_id: projectId, capability_id: row.capability_id, provider_id, enabled });
     assert.equal((await post({ client_id: client, project_id: projectId, client_switch: true })).status, 200);
     assert.deepEqual(await statuses(), ["public", "ungranted", "unavailable"],
       "a send waits for the person's allow (C-08); a read passes on the default; the write that needs the send cannot run yet");
@@ -227,7 +226,7 @@ test("RAC-1332 an oversized body answers 413 and a POST naming a missing project
     const oversized = await send(JSON.stringify({ client_id: "runtime:external", project_id: null, padding: "x".repeat(300_000) }));
     assert.equal(oversized.status, 413, await oversized.clone().text());
     assert.equal((await oversized.json() as { code?: string }).code, "actions.input_too_large");
-    const missing = await send(JSON.stringify({ client_id: "runtime:external", project_id: "no-such-project", capability_id: "x", version: 1, provider_id: "x", enabled: true }));
+    const missing = await send(JSON.stringify({ client_id: "runtime:external", project_id: "no-such-project", capability_id: "x", provider_id: "x", enabled: true }));
     assert.equal(missing.status, 404, await missing.clone().text());
     assert.equal((await missing.json() as { code?: string }).code, "catalog.project_not_found");
     const missingSwitch = await send(JSON.stringify({ client_id: "runtime:external", project_id: "no-such-project", client_switch: true }));
@@ -250,12 +249,12 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
   const project = catalog.getProject(created.project_id);
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const id = `whole-read.${randomUUID()}`;
-  const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: id, operation: "command", action: {
     title: "Whole read", description: "An action that is discoverable but currently unavailable", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "integer" },
   } };
   const stop = host.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "整次读取的插件", kind: "plugin" }, definitions: [definition],
-    handlers: [{ capability_id: id, version: 1, handle: () => 1, availability: () => ({ available: false as const, code: "fixture.offline", reason: "服务未连接" }) }] });
+    handlers: [{ capability_id: id, handle: () => 1, availability: () => ({ available: false as const, code: "fixture.offline", reason: "服务未连接" }) }] });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const originalInspect = host.inspectActions;
   const replaceInspect = (next: typeof host.inspectActions) => Object.defineProperty(host, "inspectActions", { configurable: true, value: next });
@@ -282,7 +281,7 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
     assert.equal(unavailableBody.error, "插件停用了");
     // Any other failure is the Host's unhandled answer: 500 with a diagnostic id on both methods, never the internal text.
     replaceInspect(async () => { throw new Error("内部秘密"); });
-    for (const response of [await read(), await post({ client_id: "runtime:external", project_id: project.project_id, capability_id: id, version: 1, provider_id: id, enabled: true })]) {
+    for (const response of [await read(), await post({ client_id: "runtime:external", project_id: project.project_id, capability_id: id, provider_id: id, enabled: true })]) {
       assert.equal(response.status, 500, await response.clone().text());
       const body = await response.json() as { code?: string; error?: string; diagnostic_id?: string };
       assert.equal(body.code, "actions.execution_failed");

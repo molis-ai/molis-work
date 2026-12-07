@@ -21,16 +21,16 @@ const declarations = defineWorkflowContentActions({ id: "unknown-drafts", title:
 async function fixture(run: (f: {
   home: string; db: DatabaseSync; service: ActionService; runtime: PluginRuntime; install: string;
   ports: ReturnType<typeof createWorkflowContentPorts>; actions: BoundActionClient; store: ReturnType<typeof openWorkflowsStore>;
-  /** Every role at its current version; or, with a number, every role of the plugin at that one version (an upgrade or a withdrawal). */
-  register(version?: number): Promise<string>;
+  /** Every role at its default id; or, with a suffix, every role renamed (a replacement capability id). */
+  register(suffix?: string): Promise<string>;
 }) => Promise<void>, portOptions: WorkflowsPortOptions = {}) {
   const home = mkdtempSync(join(tmpdir(), "workflow-action-contract-"));
   const db = new DatabaseSync(join(home, "unknown-plugin.sqlite"));
   db.exec("CREATE TABLE drafts (id INTEGER PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)");
   const service = new ActionService();
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
-  const register = async (version?: number) => {
-    const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, version === undefined ? definition : { ...definition, version }])) as unknown as WorkflowContentActions;
+  const register = async (suffix?: string) => {
+    const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, suffix === undefined ? definition : { ...definition, capability_id: `${definition.capability_id}.${suffix}` }])) as unknown as WorkflowContentActions;
     const plugin = definePlugin({ manifest: {
       plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", name: "未知草稿",
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -126,63 +126,62 @@ test("saved versions survive withdrawal and upgrades; old unbound workflows pin 
     const old = store.create({ title: "旧流程", chain: { stations: flow.stations.map(({ content, ...station }) => station), links: flow.links } });
     const run = (await actions.invoke(w.start, { id: old.workflow_id, title: "旧记录" })).instance as WorkflowInstance;
     assert.equal(store.get(old.workflow_id).stations[0]!.content, undefined);
-    assert.equal(run.chain.stations[0]!.content!.actions.read!.version, 1);
+    assert.equal(run.chain.stations[0]!.content!.actions.read!.capability_id, declarations.read.capability_id);
     const oldRunning = store.startInstance(old, run.steps[0]!.item!);
     db.prepare("UPDATE drafts SET body = ? WHERE id = ?").run("旧实例已编辑的内容", oldRunning.steps[0]!.item!.item_id);
     const advanced = (await actions.invoke(w.continue, { id: oldRunning.instance_id })).instance as WorkflowInstance;
     assert.equal(advanced.status, "done");
-    assert.ok(store.instance(oldRunning.instance_id).chain.stations.every(station => station.content?.actions.read?.version === 1));
+    assert.ok(store.instance(oldRunning.instance_id).chain.stations.every(station => station.content?.actions.read?.capability_id === declarations.read.capability_id));
     await runtime.stop(install);
     const unavailable = (await actions.invoke(w.get, { id: flow.workflow_id })).workflow;
     assert.equal(unavailable.stations[0].availability.available, false);
     assert.deepEqual(unavailable.stations[0].content, flow.stations[0]!.content);
     await assert.rejects(actions.invoke(w.start, { id: flow.workflow_id }), /原引用已保留/);
-    await register(2);
+    await register("next");
     assert.equal((await ports.stations())[0]!.supported, true);
-    await assert.rejects(actions.invoke(w.continue, { id: run.instance_id }), /v1 不可用/);
+    await assert.rejects(actions.invoke(w.continue, { id: run.instance_id }), /不可用；原引用已保留/);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n, 2);
     assert.equal(store.instance(run.instance_id).status, "active");
     assert.deepEqual(store.get(flow.workflow_id).stations, flow.stations);
   });
 });
 
-test("W4-6-04 a receive pinned at v2 stays pinned and reports itself unavailable; removing and re-adding the station pins v1", async () => {
+test("W4-6-04 a receive pinned at a missing capability stays pinned and reports itself unavailable; removing and re-adding the station pins the current receive", async () => {
   await fixture(async ({ actions, store, ports, db }) => {
     const flow = (await actions.invoke(w.create, { title: "现行接收", chain: chain() })).workflow as Workflow;
-    assert.equal(flow.stations[1]!.content!.actions.receive!.version, 1, "a new station pins the current receive");
+    assert.equal(flow.stations[1]!.content!.actions.receive!.capability_id, declarations.receive.capability_id, "a new station pins the current receive");
     const run = (await actions.invoke(w.start, { id: flow.workflow_id, title: "原始草稿" })).instance as WorkflowInstance;
     db.prepare("UPDATE drafts SET body = ? WHERE id = ?").run("本地实际内容", run.steps[0]!.item!.item_id);
-    // A flow saved before the reset: station 2 holds `receive@2`, the rest are what they were.
+    // A flow saved against a receive capability that is no longer offered: the rest are what they were.
     const content = flow.stations[1]!.content!;
-    const pinned = { ...content, actions: { ...content.actions, receive: { ...content.actions.receive!, version: 2 } } };
+    const pinned = { ...content, actions: { ...content.actions, receive: { ...content.actions.receive!, capability_id: `${declarations.receive.capability_id}.retired` } } };
     const saved = store.create({ title: "旧接收引用", chain: { stations: [flow.stations[0]!, { ...flow.stations[1]!, content: pinned }], links: flow.links } });
     const drafts = db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n;
 
-    await assert.rejects(actions.invoke(w.start, { id: saved.workflow_id }), /已保存的接收能力 v2 不可用/);
+    await assert.rejects(actions.invoke(w.start, { id: saved.workflow_id }), /已保存的接收能力不可用/);
     // An instance already running against it reports the same, and nothing is written or swapped.
     const running = store.startInstance(saved, run.steps[0]!.item!);
-    await assert.rejects(actions.invoke(w.continue, { id: running.instance_id }), /已保存的接收能力 v2 不可用/);
-    await assert.rejects(ports.receive("unknown-drafts", { title: "x", body: "y" }, "workflow:pinned:1", pinned), /已保存的接收能力 v2 不可用/);
+    await assert.rejects(actions.invoke(w.continue, { id: running.instance_id }), /已保存的接收能力不可用/);
+    await assert.rejects(ports.receive("unknown-drafts", { title: "x", body: "y" }, "workflow:pinned:1", pinned), /已保存的接收能力不可用/);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n, drafts);
     assert.equal(store.instance(running.instance_id).status, "active");
-    assert.equal(store.get(saved.workflow_id).stations[1]!.content!.actions.receive!.version, 2);
-    assert.equal(store.instance(running.instance_id).chain.stations[1]!.content!.actions.receive!.version, 2);
+    assert.equal(store.get(saved.workflow_id).stations[1]!.content!.actions.receive!.capability_id, `${declarations.receive.capability_id}.retired`);
+    assert.equal(store.instance(running.instance_id).chain.stations[1]!.content!.actions.receive!.capability_id, `${declarations.receive.capability_id}.retired`);
 
     // Removing the station and adding it back is how it is repaired: the new reference is the current receive.
-    const repaired = store.create({ title: "接收 v1 修好", chain: { stations: saved.stations.map(({ content, ...station }) => station), links: saved.links } });
+    const repaired = store.create({ title: "接收已修好", chain: { stations: saved.stations.map(({ content, ...station }) => station), links: saved.links } });
     const again = (await actions.invoke(w.start, { id: repaired.workflow_id, title: "重新开始" })).instance as WorkflowInstance;
     db.prepare("UPDATE drafts SET body = ? WHERE id = ?").run("修好之后的内容", again.steps[0]!.item!.item_id);
-    assert.equal(again.chain.stations[1]!.content!.actions.receive!.version, WORKFLOW_CONTENT_VERSIONS.receive);
+    assert.equal(again.chain.stations[1]!.content!.actions.receive!.capability_id, declarations.receive.capability_id);
     const done = (await actions.invoke(w.continue, { id: again.instance_id, updated_at: again.updated_at })).instance as WorkflowInstance;
     assert.equal(done.status, "done");
   });
 });
 
-test("W4-6-01 receive is v1 with a flat input and a required request id; the other roles stay v1; an old-shape receive is refused", () => {
+test("W4-6-01 receive has a flat input and a required request id; an old-shape receive is refused", () => {
   assert.deepEqual(WORKFLOW_CONTENT_VERSIONS, { list: 1, read: 1, receive: 1, create: 1 });
   const stations = defineWorkflowContentActions({ id: "unknown-drafts", title: "未知草稿", icon: "note", create: true, subject_kind: "unknown_draft",
     read_permissions: ["drafts:read"], write_permissions: ["drafts:write"] });
-  assert.deepEqual([stations.list.version, stations.read.version, stations.receive.version, stations.create!.version], [1, 1, 1, 1]);
   assert.equal(stations.receive.action.input_type, "molis.workflow.content.receive.input.v1");
   assert.equal(stations.receive.action.output_type, "molis.workflow.content.receive.output.v1");
   assert.deepEqual(stations.list.action.input_type, "molis.workflow.content.list.input.v1");
@@ -197,7 +196,7 @@ test("W4-6-01 receive is v1 with a flat input and a required request id; the oth
   const service = new ActionService();
   const register = (definition: ActionDefinition) => () => service.registerProvider({ provider: { provider_id: "old-shape", title: "old", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: () => ({ subject: { kind: "unknown_draft", id: "1" }, title: "x" }) }] });
-  const oldShape: ActionDefinition = { ...stations.receive, version: 1, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
+  const oldShape: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
     input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"] } } };
   assert.throws(register(oldShape), /没有兑现工作流内容协议 receive v1 的输入合同/);
   // A flat input without the request id is the old shape too: the schema must be the protocol's own.
@@ -248,29 +247,27 @@ test("W5-01-WORKFLOWS-08 a model answer is recorded only while its original call
   }, options);
 });
 
-// A role's current version is the floor: an action below it keeps the number an older shape held, and a step saved against that
-// number must find nothing rather than the new shape. Nothing else exercises this while every role is at its first version.
-test("a workflow action below its role's current version is refused when it is declared", () => {
+// A role's current input format version is enforced on declaration.
+test("a workflow action below its role's current input contract is refused when it is declared", () => {
   const previous = WORKFLOW_CONTENT_VERSIONS.read;
   Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: previous + 1 });
   try {
     const read = defineWorkflowContentActions({ id: "versioned-source", title: "资料", icon: "note", subject_kind: "document",
       read_permissions: ["documents:read"], write_permissions: [] }).read;
-    assert.equal(read.version, previous + 1);
-    assert.deepEqual(inspectActionDeclarations([read], undefined), [], "at the role's current version it is the protocol's");
-    const lower = inspectActionDeclarations([{ ...read, version: previous }], undefined);
-    assert.ok(lower.some(problem => problem.includes(`版本低于工作流内容协议 read 的现行版本 ${previous + 1}`)), JSON.stringify(lower));
+    assert.equal(read.action.input_type, `molis.workflow.content.read.input.v${previous + 1}`);
+    assert.deepEqual(inspectActionDeclarations([read], undefined), [], "at the role's current input contract it is the protocol's");
+    const lower = inspectActionDeclarations([{ ...read, action: { ...read.action, input_type: `molis.workflow.content.read.input.v${previous}` } }], undefined);
+    assert.ok(lower.some(problem => problem.includes(`没有兑现工作流内容协议 read v${previous + 1} 的输入合同`)), JSON.stringify(lower));
   } finally { Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: previous }); }
 });
 
-// N34-VS-02: output formats are independent of the role's action/input version; both declaration and validator agree.
+// N34-VS-02: output formats are independent of the role's input version; both declaration and validator agree.
 test("N34-VS-02 a newer workflow role retains the independently declared output format", () => {
   const previous = WORKFLOW_CONTENT_VERSIONS.read;
   Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: 2 });
   try {
     const read = defineWorkflowContentActions({ id: "versioned-source", title: "资料", icon: "note", subject_kind: "document",
       read_permissions: ["documents:read"], write_permissions: [] }).read;
-    assert.equal(read.version, 2);
     assert.equal(read.action.input_type, "molis.workflow.content.read.input.v2");
     assert.equal(read.action.output_type, "molis.workflow.content.read.output.v1");
     assert.deepEqual(inspectActionDeclarations([read], undefined), []);

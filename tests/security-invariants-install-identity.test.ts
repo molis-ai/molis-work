@@ -141,7 +141,7 @@ test("RAC-399 S-75 identity refusals precede consents and retained or discarded 
 });
 
 function actionable(id: string, signature: string, calls: string[]) {
-  const action: ActionDefinition<Record<string, never>, string> = { capability_id: `${id}.read`, version: 1, operation: "query",
+  const action: ActionDefinition<Record<string, never>, string> = { capability_id: `${id}.read`, operation: "query",
     action: { title: "Read identity", description: "Read the running installation", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const plugin: PluginDefinition = { manifest: { ...manifest(id, signature), actions: [action] },

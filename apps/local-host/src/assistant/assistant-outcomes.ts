@@ -201,7 +201,7 @@ export class AssistantOutcomes {
   private spendUndos(work: StoredWork, view: ActionView, input: unknown): void {
     const given = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
     for (const undo of this.store.undos(this.actorId, work.work_id)) {
-      if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id || undo.reference.version !== view.version
+      if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id
         || undo.reference.provider_id !== view.provider.provider_id) continue;
       if (!Object.entries(undo.input).every(([field, value]) => isDeepStrictEqual(given[field], value))) continue;
       this.store.saveUndo(this.actorId, { ...undo, state: "undone", undone_at: this.now().toISOString() });

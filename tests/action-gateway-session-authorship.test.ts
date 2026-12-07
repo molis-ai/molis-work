@@ -12,7 +12,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 
 /** The resident Host judges a Runtime client by what the gateway request says about its Session; a client that names none is marked on its context. */
 const CLIENT = "runtime:gateway-author";
-const recorded: ActionDefinition<{ text: string }, { author: string }> = { capability_id: "fixture.gateway.recorded", version: 1, operation: "command", action: {
+const recorded: ActionDefinition<{ text: string }, { author: string }> = { capability_id: "fixture.gateway.recorded", operation: "command", action: {
   title: "记在会话名下", description: "作者取自可信调用上下文", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
   authorship: "session",
   input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -35,7 +35,7 @@ test("the gateway refuses a Runtime client that names no Session for an action t
   // The provider above lives on this Host, so this Host serves the access settings the grant goes through, and the gateway.
   const served = await serveTestHost(null, { home, host });
   const origin = served.origin;
-  const ref = { capability_id: recorded.capability_id, version: recorded.version, provider_id: "fixture-gateway" };
+  const ref = { capability_id: recorded.capability_id, provider_id: "fixture-gateway" };
   try {
     await grantGoalsMcp(served, project, CLIENT, [recorded]);
     const bare: ActionCallContext = { actor_id: CLIENT, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: CLIENT }, permissions: [] };

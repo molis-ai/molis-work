@@ -255,7 +255,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
   assert.deepEqual(edits(), originalPlacement, "preparing and cancelling writes neither title nor relation rows");
 
   const added = await prepare("place");
-  const competing = defineSubjectContextAction("fixture.competing.subject", 1, "goal", "Competing reader", []);
+  const competing = defineSubjectContextAction("fixture.competing.subject", "goal", "Competing reader", []);
   const stop = f.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "system.competing-reader", title: "Competing reader", kind: "system" },
     definitions: [competing], handlers: [{ ...competing, handle() { assert.fail("the current operation must never select the added reader"); } }] });
   try { await read(await surfaces(issue(added, "A real linked project")), 409); }

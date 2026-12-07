@@ -15,14 +15,14 @@ export const isDestination = (candidate: Pick<ContextualCandidate, "origin">): b
 
 /** Fixed identity that fits Jev's 64-character option key; the words and the landing are not identity. */
 function destinationKey(kind: "intake" | "attach", view: ActionView, id: string): string {
-  return `${kind}.` + createHash("sha256").update(JSON.stringify([view.provider.provider_id, view.capability_id, view.version, id])).digest("hex").slice(0, 57);
+  return `${kind}.` + createHash("sha256").update(JSON.stringify([view.provider.provider_id, view.capability_id, id])).digest("hex").slice(0, 57);
 }
 
 const placeOf = (focus: SurfaceFocus): SurfacePlace => focus.place ?? "main";
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 
 function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { title: string; verb: string; describe: string; effect?: "creates" | "proposes"; multiple?: boolean }, id: string, own: boolean, position?: SurfaceLanding["position"]): ContextualCandidate {
-  const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   // Irreversible commands cannot be declared (the plugin SDK refuses them), but a directory is only a snapshot: never offer one.
   const unavailable = !view.availability.available ? view.availability.reason
     : isIrreversible(view.action.effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;

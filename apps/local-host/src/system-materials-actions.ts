@@ -94,8 +94,8 @@ function notText(result: WorkspaceFileResult | WorkspaceWindowResult): ActionErr
 /** What every step of the service shares: its stored values, its cursors, the caller's reads and the one write window. */
 function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
   const values = ports.privateValues.forSystem(MATERIALS_PROVIDER_ID), cursors = windowCursors(projectId);
-  const nested = (caller: ActionExecutionContext, definition: { capability_id: string; version: number }) =>
-    retainActionAuthority(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: MATERIALS_PROVIDER_ID });
+  const nested = (caller: ActionExecutionContext, definition: { capability_id: string }) =>
+    retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: MATERIALS_PROVIDER_ID });
   const folders = (caller: ActionExecutionContext) => ports.client.invoke(caller, projectDirectoryActions.get, {}) as Promise<ProjectDirectories>;
   /** The folder the caller named, exactly: one of this project's now, under the caller's authority. */
   async function folderOf(caller: ActionExecutionContext, workspaceId: unknown): Promise<ProjectDirectory> {

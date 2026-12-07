@@ -36,8 +36,8 @@ function definitionListProblems(definitions: unknown): string[] {
 }
 
 function definitionProblems(raw: unknown, seen: Set<string>): string[] {
-  if (!isRecord(raw) || !isId(raw.capability_id) || !isVersion(raw.version)) return ["能力需要有效身份和版本"];
-  const key = `${raw.capability_id}@${raw.version}`;
+  if (!isRecord(raw) || !isId(raw.capability_id)) return ["能力需要有效身份"];
+  const key = `${raw.capability_id}`;
   const problems = seen.has(key) ? [`能力重复：${key}`] : [];
   seen.add(key);
   const action = raw.action;
@@ -62,7 +62,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...placementDeclarationProblems(key, action, raw.operation, canonicalSchema),
     ...placementRelationProblems(key, action, raw.operation),
     ...workExecutorDeclarationProblems(key, action, raw.operation, canonicalSchema),
-    ...workflowContentProblems(key, raw.version, raw.operation, action),
+    ...workflowContentProblems(key, raw.operation, action),
     ...operationKindProblems(key, raw.operation, action),
     ...contextDeclarationProblems(key, raw.operation, action),
     ...actionDelegationDeclarationProblems(key, action),
@@ -75,8 +75,8 @@ function trustedDecisionProblems(key: string, operation: unknown, action: Action
     return [`能力 ${key} 的隔离审批必须声明原对象的表、身份列和版本列`];
   }
   if (reader !== undefined && (action.requires_trusted_decision !== true || !isRecord(reader)
-    || !isId(reader.capability_id) || !isVersion(reader.version) || Object.keys(reader).length !== 2)) {
-    return [`能力 ${key} 的可信决定查询需引用同一提供方的具体能力与版本`];
+    || !isId(reader.capability_id) || Object.keys(reader).length !== 1)) {
+    return [`能力 ${key} 的可信决定查询需引用同一提供方的具体能力`];
   }
   if (action.requires_trusted_decision !== true) return [];
   if (reader === undefined) return [`能力 ${key} 需要声明待审请求的原提供方查询`];
@@ -158,7 +158,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
     problems.push(`能力 ${key} 的消费场景依赖无效`);
   }
   if (a.required_actions !== undefined && (!Array.isArray(a.required_actions)
-    || a.required_actions.some(ref => !isRecord(ref) || !isId(ref.capability_id) || !isVersion(ref.version)
+    || a.required_actions.some(ref => !isRecord(ref) || !isId(ref.capability_id)
       || (ref.provider_id !== undefined && !isId(ref.provider_id))))) {
     problems.push(`能力 ${key} 的能力依赖无效`);
   }
@@ -221,7 +221,7 @@ function offerChoiceProblems(key: string, a: ActionBody): string[] {
   const subjectKinds = a.subject_kinds;
   if (a.input_type !== SUBJECT_OFFERS_INPUT_TYPE || a.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE || !Array.isArray(choices)
     || choices.some(choice => !isRecord(choice) || !isId(choice.offer_id) || !isText(choice.title)
-      || !isRecord(choice.action) || !isId(choice.action.capability_id) || !isVersion(choice.action.version) || choice.action.provider_id !== undefined
+      || !isRecord(choice.action) || !isId(choice.action.capability_id) || choice.action.provider_id !== undefined
       || (choice.subject_kinds !== undefined && (!Array.isArray(choice.subject_kinds) || !choice.subject_kinds.length
         || choice.subject_kinds.some(kind => !subjectKinds.includes(kind)) || new Set(choice.subject_kinds).size !== choice.subject_kinds.length)))
     || new Set(choices.map(choice => choice.offer_id)).size !== choices.length) {
@@ -305,7 +305,7 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   if (a.background_job === undefined) return [];
   const job = a.background_job;
   const states = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
-  if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id) || !isVersion(job.status.version)
+  if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id)
     || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done) || !states(job.failed)) {
     return [`能力 ${key} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`];
   }
@@ -316,7 +316,7 @@ function undoProblems(key: string, operation: unknown, a: ActionBody): string[] 
   if (a.undo === undefined) return [];
   const undo = a.undo;
   const fields = isRecord(undo) && isRecord(undo.input) ? Object.entries(undo.input) : [];
-  if (operation !== "command" || isIrreversible(a.effect as EffectClass) || !isRecord(undo) || !isId(undo.capability_id) || !isVersion(undo.version) || !fields.length
+  if (operation !== "command" || isIrreversible(a.effect as EffectClass) || !isRecord(undo) || !isId(undo.capability_id) || !fields.length
     || fields.some(([, value]) => !(isOutputPath(value) || (Array.isArray(value) && value.length === 1 && isOutputPath(value[0]))))) {
     return [`能力 ${key} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`];
   }
@@ -325,7 +325,7 @@ function undoProblems(key: string, operation: unknown, a: ActionBody): string[] 
 
 // ---- workflow content stations, and the operation an action's kind implies -------------------------------------------------
 
-function workflowContentProblems(key: string, version: unknown, operation: unknown, a: ActionBody): string[] {
+function workflowContentProblems(key: string, operation: unknown, a: ActionBody): string[] {
   if (a.workflow_content === undefined) return [];
   const w = a.workflow_content;
   if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || !isText(w.icon)
@@ -334,14 +334,11 @@ function workflowContentProblems(key: string, version: unknown, operation: unkno
   }
   const role = w.role as WorkflowContentStation["role"];
   const schemas = WORKFLOW_CONTENT_SCHEMAS[role];
-  // A role is declared in its current shape only: an older shape is refused when the plugin registers, not met at a call. Its action's
-  // version may move up on its own, never below the role's current version: a lower number belonged to an older shape, and a step
-  // saved against it must find nothing rather than the new shape under that number.
   const current = WORKFLOW_CONTENT_VERSIONS[role];
   const inputOk = a.input_type === `molis.workflow.content.${role}.input.v${current}` && canonicalSchema(a.input_schema) === canonicalSchema(schemas.input);
   const outputOk = a.output_type === `molis.workflow.content.${role}.output.v${WORKFLOW_CONTENT_OUTPUT_VERSIONS[role]}` && canonicalSchema(a.output_schema) === canonicalSchema(schemas.output);
   const shapeOk = a.scope === "project" && a.audiences.includes("workflow") && operation === (role === "list" || role === "read" ? "query" : "command");
-  if (inputOk && outputOk && shapeOk) return Number(version) >= current ? [] : [`能力 ${key} 的版本低于工作流内容协议 ${role} 的现行版本 ${current}`];
+  if (inputOk && outputOk && shapeOk) return [];
   const gap = shapeOk && outputOk ? "输入" : shapeOk && inputOk ? "输出" : "输入输出";
   return [`能力 ${key} 没有兑现工作流内容协议 ${role} v${current} 的${gap}合同`];
 }

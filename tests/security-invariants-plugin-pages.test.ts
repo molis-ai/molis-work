@@ -87,14 +87,14 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
   const projectsBefore = await (await f.homeRequest("/api/settings/projects")).json();
   for (const [path, body] of [
     ["/api/settings/plugin-entries/write", { plugin_id: b.id, key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }],
-    ["/api/settings/demo", { action: "create", user_confirmed: true }],
+    ["/api/settings/projects", { display_name: "from a plugin page" }],
     ["/api/project-guidance", { kind: "context", content: "from a plugin page" }],
     ["/api/platform/shelf/terminal", {}],
   ] as const) {
     const response = await (path.startsWith("/api/settings/") ? f.homeRequest : f.request)(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
-  assert.deepEqual(await (await f.homeRequest("/api/settings/projects")).json(), projectsBefore, "a page's request to make the sample project made none");
+  assert.deepEqual(await (await f.homeRequest("/api/settings/projects")).json(), projectsBefore, "a page's request cannot create a project");
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers: { "x-molis-plugin-page": "invented" } })).status, 403);
   await f.grant(a);
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers })).status, 403, "same installation after activation restart");

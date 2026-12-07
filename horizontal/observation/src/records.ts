@@ -13,7 +13,7 @@ export interface ObservationEnvironment {
   readonly platformVersion: string;
   now(): Date;
   /** The project's data class from the catalog; undefined for the Home itself or a project the catalog does not have. */
-  projectClass(projectId: string): "user" | "regenerable_demo" | undefined;
+  projectClass(projectId: string): "user" | undefined;
   /** Live non-closing project ids the person may read across right now (S-observation-records); worked out on every call. */
   readableProjects?(): Promise<readonly string[] | undefined> | readonly string[] | undefined;
   /** Check whether a recorded subject or owner version reference still exists in its owner (contract-design §13, §16.3.5). */
@@ -141,7 +141,7 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   const projectId = origin.project_id;
   const own = owner.kind !== "shell" && input.source_class && (OBSERVATION_OWNER_SOURCE_CLASSES as readonly string[]).includes(input.source_class) ? input.source_class : undefined;
   const replayId = currentEvaluationReplayId();
-  const source: ObservationSourceClass = replayId ? "replay" : projectId && env.projectClass(projectId) === "regenerable_demo" ? "demo" : call.source_class ?? currentObservationSource() ?? own ?? "real";
+  const source: ObservationSourceClass = replayId ? "replay" : call.source_class ?? currentObservationSource() ?? own ?? "real";
   const detail = recordDetail(input.detail, replayId);
   const subjects: ObservationSubject[] = (input.subjects ?? []).map(subject => ({ kind: subject.kind,
     id: subject.id, ...(subject.version !== undefined ? { version: subject.version } : {}) }));

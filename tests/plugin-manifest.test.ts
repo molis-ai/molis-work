@@ -258,17 +258,6 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
   }
 });
 
-test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input actions", () => {
-  const base = currentManifest();
-  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
-  const declaration = { capability_id: command.capability_id, version: 1 };
-  assert.throws(() => parsePluginManifest({ ...base, demo_seed: declaration }), /demo_seed/);
-  for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } } } } } ]) {
-    assert.throws(() => parsePluginManifest({ ...base, actions: [action], demo_seed: declaration }), /demo_seed/);
-  }
-  assert.deepEqual(parsePluginManifest({ ...base, actions: [command], demo_seed: declaration }).demo_seed, declaration);
-});
-
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
   // contract-design §2.5: a plugin says it takes the person's code folder by its take action's intake, not a Manifest `onboarding` list.
   const base = currentManifest();

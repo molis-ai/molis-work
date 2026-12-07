@@ -11,7 +11,8 @@ async function seed(root, home) {
     const plain = await catalog.createProject({ project_id: "project-onboarding-00000000-0000-4000-8000-000000000001", display_name: "默认项目", actor_id });
     const crowded = await catalog.createProject({ project_id: "project-onboarding-00000000-0000-4000-8000-000000000002", display_name: "全部插件", actor_id });
     for (const plugin_id of BUILTIN_PLUGIN_IDS) catalog.addProjectPlugin({ project_id: crowded.project_id, plugin_id, actor_id });
-    const demo = (await catalog.ensureDemoProject({ actor_id, user_confirmed: true })).project;
+    const demo = await catalog.createProject({ project_id: "molis-work-v1-demo", display_name: "Molis Work 示例项目", actor_id });
+    for (const plugin_id of BUILTIN_PLUGIN_IDS) catalog.addProjectPlugin({ project_id: demo.project_id, plugin_id, actor_id });
     return [
       { id: "arrival-empty", path: "/onboarding" },
       { id: "chooser", path: "/", project: demo.project_id },

@@ -1,5 +1,5 @@
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { HomeStoreRegistry, StorageOwner } from "@molis-ai/molis-work-storage";
+import type { HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
 import type { RuntimeIntegrationPlan } from "./runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./web-service.js";
@@ -8,7 +8,7 @@ import type { MolisWorkWebServicePlan } from "./web-service-contract.js";
 export const UNINSTALL_OWNER = "molis-work-uninstall-v1";
 
 export interface MolisWorkUninstallChange {
-  kind: "runtime" | "web_service" | "demo" | "launcher" | "release" | "install_manifest" | "user_data";
+  kind: "runtime" | "web_service" | "launcher" | "release" | "install_manifest" | "user_data";
   target: string;
   description: string;
 }
@@ -19,7 +19,6 @@ export interface MolisWorkUninstallPlan {
   home_directory: string;
   purge_user_data: boolean;
   user_project_count: number;
-  demo_project_count: number;
   changes: MolisWorkUninstallChange[];
   preserved_paths: string[];
   conflicts: string[];
@@ -54,7 +53,6 @@ export interface PreparedUninstallPlan {
   ownedPaths: string[];
   purgeDataPaths: string[];
   snapshotPaths: string[];
-  demoProjectIds: string[];
 }
 
 interface CatalogInspection {
@@ -81,5 +79,4 @@ export interface UninstallReceipt {
 
 export interface UninstallProjectAccess {
   inspect(): Promise<CatalogInspection>;
-  removeDemos(input: { project_ids: string[]; plan_id: string }, owner: StorageOwner): Promise<void>;
 }

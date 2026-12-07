@@ -53,7 +53,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   if (options.catalog) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try {
-      const { project } = await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      const project = await catalog.createProject({ project_id: DEMO_PROJECT_ID, display_name: "Molis Work 示例项目", actor_id: LOCAL_PERSON_ACTOR_ID });
       databasePath = project.database_path;
       // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
       await recordShippedEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));

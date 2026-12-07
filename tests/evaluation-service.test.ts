@@ -83,7 +83,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
       return currentPlatformVersion;
     },
     now: () => currentNow,
-    projectClass: (id) => id === "demo-fixture" ? "regenerable_demo" : projects.has(id) ? "user" : undefined,
+    projectClass: (id) => projects.has(id) ? "user" : undefined,
     readableProjects: async () => [...projects],
     resolveSubject,
   };
@@ -1488,7 +1488,7 @@ test("QRF-04: a replay with no matching expectation pointers counts only the rec
   assert.deepEqual([funnel_totals.completed, funnel_totals.excluded_execution_runs], [501, 0]);
 });
 
-test("QRF-01: an identified replay in a demo project includes its nested trial records only", async t => {
+test("QRF-01: an identified replay in a project includes its nested trial records only", async t => {
   const fx = createEvaluationFixture(t);
   const project_id = "demo-fixture";
   const call_id = "demo-trial";
@@ -1512,7 +1512,7 @@ test("QRF-01: an identified replay in a demo project includes its nested trial r
   assert.equal(b.replay?.replay_record_ids.length, 1);
   assert.notEqual(a.replay?.replay_record_ids[0], b.replay?.replay_record_ids[0]);
   const observed = await fx.user.invoke(observationActions.recordsQuery, { ...query, include_simulated: true, use: "evaluation" });
-  assert.deepEqual(observed.records.map(r => r.source_class), ["demo", "replay", "replay"]);
+  assert.deepEqual(observed.records.map(r => r.source_class), ["trial", "replay", "replay"]);
   assert.deepEqual(observed.records.map(r => r.detail.evaluation_replay_id), [undefined, a.replay?.replay_id, b.replay?.replay_id]);
 });
 

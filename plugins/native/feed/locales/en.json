@@ -552,8 +552,6 @@
     "feed.actions.runs-decide.description": "Runs a missed source fetch once now, or skips it.",
     "feed.actions.sources-wake.title": "Wake due source fetches",
     "feed.actions.sources-wake.description": "Fetches due Feed sources when woken by the schedule and updates each source’s next run time.",
-    "feed.actions.demo-seed.title": "Seed demo Feed items",
-    "feed.actions.demo-seed.description": "Populates sample sources and items for a demo project, leaving already initialized projects untouched.",
     "feed.actions.information-plan.title": "Draft information plan",
     "feed.actions.information-plan.description": "Drafts a screening or writing plan from this project’s Feed and Inbox without carrying out any actions.",
     "feed.actions.presentation-values.title": "Feed display fields",

@@ -24,7 +24,7 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
   const home = mkdtempSync(join(tmpdir(), "observation-layer-"));
   const secrets = memorySecrets(), projects = new Set(["p1", "p2", ...(options.demo ?? [])]);
   const env: ObservationEnvironment = { platformVersion: "0.test", now: options.now ?? (() => new Date()),
-    projectClass: id => projects.has(id) ? (options.demo?.includes(id) ? "regenerable_demo" : "user") : undefined };
+    projectClass: id => projects.has(id) ? "user" : undefined };
   const open = () => new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5, batchRows: options.batchRows });
   let layer = open();
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
@@ -160,9 +160,11 @@ test("SLIM-20-L1n OCL-09 keeps the complete snapshot over 4 MiB", t => {
   assert.equal(readCoverage(f.db())[0]!.truncated, 0);
 });
 
-test("OCL-13: a demonstration project's records are demo, a source scope classes its work, and the scope closes when its run ends", async t => {
+test("OCL-13: a source scope classes its work, and the scope closes when its run ends", async t => {
   const f = fixture(t, { demo: ["demo-1"] });
-  f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
+  await withObservationSource("demo", async () => {
+    f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
+  });
   let later: (() => void) | undefined;
   await withObservationSource("first_read", async () => {
     f.layer.observed(agent({ call_id: "sync" }), write, done({ n: 1 }, {}));

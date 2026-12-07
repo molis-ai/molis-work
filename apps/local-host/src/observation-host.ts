@@ -15,7 +15,6 @@ import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "./host-log.js";
-import { isRegenerableDemo } from "./plugin-demo-seed.js";
 import { shippedParts } from "./plugin-registry.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
@@ -36,7 +35,7 @@ export interface HostObservation {
   /** The kernel's collection exit, for `CallReports.observed`. */
   readonly observed: CallObserved;
   sink(service: ObservationService): ReturnType<ObservationLayer["sink"]>;
-  /** A project's runtime opened: learn its data class from the catalog, so a demonstration's records are `demo` (§5). */
+  /** A project's runtime opened: record its data class (`"user"`). */
   projectOpened(projectId: string): Promise<void>;
   /** The person cleared a plugin's data on uninstall (§6). Never throws: a failure is the plugin's data left, which the next purge retries. */
   pluginPurged(purge: PluginPurge): void;
@@ -87,7 +86,7 @@ export function hostObservationPorts(
 }
 
 export function createHostObservation(home: string, ports: HostObservationPorts = {}): HostObservation {
-  const projects = new Map<string, "user" | "regenerable_demo">();
+  const projects = new Map<string, "user">();
   let seenAnyProject = false;
   const defaultReadableProjects: NonNullable<ObservationEnvironment["readableProjects"]> = async () => {
     const open = ports.openProjects?.() ?? [];
@@ -220,8 +219,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     sink: service => layer.sink(service),
     projectOpened: async projectId => {
       seenAnyProject = true;
-      try { projects.set(projectId, await isRegenerableDemo(home, projectId) ? "regenerable_demo" : "user"); }
-      catch { projects.delete(projectId); }
+      projects.set(projectId, "user");
     },
     pluginPurged: purge => {
       try { layer.purgePlugin(purge); }

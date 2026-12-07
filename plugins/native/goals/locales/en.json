@@ -1193,8 +1193,6 @@
     "goals.actions.create.description": "Creates a goal with its intent, expected outcome, requirements, and initial links. Retrying the same request won’t create duplicates.",
     "goals.actions.note.title": "Add goal note",
     "goals.actions.note.description": "Adds a note to a goal’s history without advancing status or replacing your decisions. Retrying won’t duplicate the note.",
-    "goals.actions.demo-seed.title": "Seed demo goals",
-    "goals.actions.demo-seed.description": "Populates sample goals, relationships, records, and deliverables for a demo project, leaving already initialized projects untouched.",
     "goals.actions.presentation-values.title": "Goal display fields",
     "goals.actions.presentation-values.description": "Reads display fields for the requested goals within your current access, marking unavailable or deleted items without modifying data.",
     "goals.actions.presentation-overview.title": "Goals home overview",

@@ -8,7 +8,7 @@ import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
 export interface WebProjectNavigation {
   project_id: string;
   display_name: string;
-  data_class?: "user" | "regenerable_demo";
+  data_class?: "user";
   database_path?: string;
   source?: "created";
   /** Host observation only; never an installation or activation request. */

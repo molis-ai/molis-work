@@ -1,8 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
-import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
@@ -20,22 +18,6 @@ export function projectDeletionLabels(home: string) {
 /** How the settings page hears a refused or failed deletion: the answer every Host exit gives a failure, chosen by its kind (SDK `actionErrorResponse`), so a missing project is the not-found 404 and a live terminal the 409. */
 export function sendDeletionFailure(response: ServerResponse, error: unknown): void {
   respondLocalWebRefusal({ respond: (status, body) => sendJson(response, status, body) }, error);
-}
-
-/**
- * The settings page's "delete the demo": the same Host deletion service as deleting any project (terminal check, the
- * runtime let go of, then the catalog's receipt), for the one project marked as regenerable demo data. Null when there is no demo.
- */
-export async function removeDemoThroughService(withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, ports: ProjectDeletionPorts): Promise<ProjectDeletionResult | null> {
-  const demo = await withCatalog({ homeDirectory }, catalog => catalog.listProjects().find(project => project.data_class === "regenerable_demo"));
-  if (!demo) return null;
-  return new ProjectDeletionService(withCatalog, ports).deleteProject(homeDirectory, {
-    project_id: demo.project_id,
-    actor_id: LOCAL_PERSON_ACTOR_ID,
-    delete_confirmed: true,
-    idempotency_key: `web-demo-remove-${randomBytes(16).toString("hex")}`,
-    output_files: "keep",
-  });
 }
 
 /**

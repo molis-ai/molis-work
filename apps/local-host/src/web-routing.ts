@@ -76,7 +76,7 @@ export async function resolveWebRequest(
         project: projectNavigation(project),
         projects,
         routePrefix: `/projects/${encodeURIComponent(project.project_id)}`,
-        demo: project.data_class === "regenerable_demo",
+        demo: false,
         homeDirectory: serverOptions.homeDirectory,
       },
     };

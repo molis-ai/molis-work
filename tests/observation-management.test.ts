@@ -48,7 +48,7 @@ function createFixture(
   const env: ObservationEnvironment = {
     get platformVersion() { return currentVersion; },
     now: () => currentNow(),
-    projectClass: id => (demoProjects.has(id) ? "regenerable_demo" : projects.has(id) ? "user" : undefined),
+    projectClass: id => (demoProjects.has(id) || projects.has(id) ? "user" : undefined),
     readableProjects: options.readableProjects ?? (async () => [...projects, ...demoProjects]),
   } as ObservationEnvironment;
 
@@ -406,7 +406,7 @@ test("OCL-13: simulated, demo and replay records are excluded by default from as
     await withObservationSource(sourceClass, () => f.layer.observed(agent({ call_id: `call-${sourceClass}` }), writeAction, exitDone(at - 5, at, { body: sourceClass }, { ok: true })));
   }
   f.layer.observed(agent({ call_id: "call-real" }), writeAction, exitDone(at - 5, at, { body: "real" }, { ok: true }));
-  f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true }));
+  await withObservationSource("demo", () => f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true })));
   f.layer.flush();
   await f.service.invoke(person(), observationActions.settingsSet, { uses: { export: true } });
 

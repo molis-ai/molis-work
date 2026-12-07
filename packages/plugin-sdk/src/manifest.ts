@@ -17,7 +17,6 @@ import { validateAdoptsDeclaration } from "./adopts-declaration.js";
 import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./artifact-declarations.js";
 import { backgroundDeclarationProblems } from "./background-declarations.js";
-import { demoSeedDeclarationProblems } from "./demo-seed-declarations.js";
 import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./attention-declarations.js";
 import { readGroupDeclarationProblems } from "./read-group-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
@@ -243,7 +242,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectContextDeclarations(parsed));
   problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions));
   problems.push(...retiredDeclarationProblems(parsed));
-  problems.push(...demoSeedDeclarationProblems(parsed.demo_seed, parsed.actions));
   problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions));
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions), ...attentionSyncDeclarationProblems(parsed));

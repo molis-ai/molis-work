@@ -181,7 +181,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         databasePath = project.database_path;
         projectId = project.project_id;
       } else {
-        const project = (await catalog.ensureDemoProject({ actor_id: "browser-test", user_confirmed: true })).project;
+        const project = await catalog.createProject({ project_id: DEMO_PROJECT_ID, display_name: "Molis Work 示例项目", actor_id: "browser-test" });
+        for (const plugin_id of BUILTIN_PLUGIN_IDS.filter(id => id !== "diff" && id !== "git" && id !== "work-brief")) {
+          catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "browser-test" });
+        }
         databasePath = project.database_path;
         projectId = project.project_id;
       }
@@ -189,7 +192,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       await recordShippedEnabledConsentAtHome(directory, projectId!, catalog.listProjectPlugins(projectId!));
     } finally { catalog.close(); }
     // A created project's database is replaced by the seed, under the project's own id.
-    if ((catalogMode === "seeded" || catalogMode === "user") && projectId) {
+    if (projectId) {
       await rm(databasePath, { force: true });
       await rm(`${databasePath}-wal`, { force: true });
       await rm(`${databasePath}-shm`, { force: true });

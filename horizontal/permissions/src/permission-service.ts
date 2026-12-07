@@ -159,12 +159,18 @@ export type LocalPermissionService = UnifiedPermissionService & {
   revokeSync(caller: PermissionCaller, grantId: string): void;
   /** Atomic synchronous batch of toggle/revoke operations in one transaction (rolls back on any error; `onRevoked` fires only after commit). */
   applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
+  /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
+  revocationEpoch(): number;
+  /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
+  revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string): boolean;
 };
 
 export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
   const now = options.now ?? (() => new Date());
   const listeners = new Set<(event: PermissionRevokedEvent) => void>();
   const onceGrants = new Map<string, OnceGrant>();
+  let revocationSeq = 0;
+  const lastRevokedAt = new Map<string, number>();
   let index = new Map<string, Slot>(), byId = new Map<string, Row>(), loaded = false;
   options.invalidations?.(() => { loaded = false; });
   options.callEnded?.(callId => { for (const [grantId, once] of onceGrants) if (once.callId === callId) onceGrants.delete(grantId); });
@@ -201,6 +207,10 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
    */
   function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[]) {
+    if (rows.length > 0) {
+      revocationSeq += 1;
+      for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
+    }
     const failures: unknown[] = [];
     for (const row of rows) {
       const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
@@ -466,6 +476,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     patchToggleSync,
     revokeSync,
     applySync,
+    revocationEpoch: () => revocationSeq,
+    revokedSince: (epoch, scopeKey, subjectKey, capability) => (lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
     patchToggle: async (caller, input) => { patchToggleSync(caller, input); },
     revoke: async (caller, grantId) => { revokeSync(caller, grantId); },
     onRevoked: (listener) => {

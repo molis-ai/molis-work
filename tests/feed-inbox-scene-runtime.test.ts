@@ -325,3 +325,131 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
     assert.equal(serializedPlan.includes(secret), false, `information plan must not retain ${secret}`);
   }
 });
+
+test("C-09 ExtensionHost MessagePort callbacks correlate 1:1 per entry so a revoked caller never borrows a concurrent caller's effect", async () => {
+  const { MessageChannel } = await import("node:worker_threads");
+  // Deliver callbacks over a real MessagePort so AsyncLocalStorage is broken identically to ExtensionHost IPC.
+  const acrossPort = <T>(fn: () => T | Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    port2.once("message", () => {
+      port1.close(); port2.close();
+      Promise.resolve().then(fn).then(resolve, reject);
+    });
+    port1.postMessage(null);
+  });
+
+  const feedEntry = { ...entry(), subject_type: "feed_item", subject_id: "item-1" };
+  const feedText = { item_id: "item-1", revision: 1, title: "原文", summary: null, body: "真实内容", materials: [] };
+  const binding = { binding_id: inboxSceneBindingId(PROJECT), revision: "r1", function: FUNCTION } as never;
+  const recorded: Array<{ tag: string; input: unknown }> = [];
+  const events: JudgmentRecord[] = [];
+  let releaseFirstModel!: () => void;
+  const firstModelPaused = new Promise<void>(resolve => { releaseFirstModel = resolve; });
+  let firstPrepared!: () => void;
+  const waitFirstPrepared = new Promise<void>(resolve => { firstPrepared = resolve; });
+  let sceneRuns = 0;
+  let capturedStateA: unknown;
+
+  let runtime!: ReturnType<typeof createInboxSceneRuntime>;
+  const scenes = {
+    usages: async () => [],
+    discoverScenes: async () => [sceneView(INBOX_NEXT_SCENE_ID, 1, true)],
+    discoverScenesFor: async (refs: readonly ExactActionReference[]) => refs.map(() => [sceneView(INBOX_NEXT_SCENE_ID, 1, true)]),
+    bind: async () => {},
+    runScene: async (_scene: unknown, _bindingId: string, event: unknown) => {
+      const runIndex = ++sceneRuns;
+      const prepared = await acrossPort(() => runtime.handler.prepare!(caller, event)) as { state: unknown };
+      if (runIndex === 1) {
+        capturedStateA = prepared.state;
+        firstPrepared();
+        await firstModelPaused;
+      }
+      return await acrossPort(() => runtime.handler.consume!(
+        { ...caller, beforeEffect: async () => {} } as never,
+        {},
+        { status: "ok", suggested_behavior_ids: [runIndex === 1 ? "inbox.dismiss" : "inbox.done"] },
+        { binding, state: prepared.state } as never,
+      ));
+    },
+  } as never;
+  const judgments = {
+    latest: () => [],
+    record: (input: unknown) => {
+      const tag = (input as { suggested_behavior_ids: string[] }).suggested_behavior_ids[0] ?? "none";
+      recorded.push({ tag, input });
+      return { judgment_id: `j-${recorded.length}` } as never;
+    },
+  } as never;
+  runtime = createInboxSceneRuntime({
+    projectId: PROJECT, scenes, judgments,
+    bindings: { get: () => binding, save: () => {} },
+    judgmentActions: async () => [],
+    entry: () => feedEntry,
+    content: async () => feedText,
+    recordEvent: (_context, record) => { events.push(record); },
+  });
+
+  let revokedA = false;
+  let effectAChecks = 0;
+  let effectBChecks = 0;
+  const callerA: ActionCallContext = {
+    ...(caller as object),
+    actor_id: "runtime:mcp-a",
+    validate_authority: async () => {
+      effectAChecks++;
+      if (revokedA) throw Object.assign(new Error("revoked"), { code: "mcp.action_revoked" });
+    },
+  } as never;
+  const callerB: ActionCallContext = {
+    ...(caller as object),
+    actor_id: "web-user",
+    validate_authority: async () => { effectBChecks++; },
+  } as never;
+  const abortC = new AbortController();
+  const callerC: ActionCallContext = {
+    ...(caller as object),
+    actor_id: "web-user",
+    signal: abortC.signal,
+    validate_authority: async () => {},
+  } as never;
+
+  // Caller A enters runScene and pauses on the model.
+  const runA = runtime.ports.evaluateJudgment!(["entry-1"], callerA);
+  await waitFirstPrepared;
+
+  // Caller B and Caller C concurrently target the same entry_key while Caller A is paused.
+  const runB = runtime.ports.evaluateJudgment!(["entry-1"], callerB);
+  const runC = runtime.ports.evaluateJudgment!(["entry-1"], callerC);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(sceneRuns, 1, "concurrent callers on the same entry_key wait for the active staged run");
+
+  // Caller C aborts while queued: rejects immediately without waiting for Caller A.
+  abortC.abort(Object.assign(new Error("cancelled"), { code: "actions.cancelled" }));
+  await assert.rejects(runC, { code: "actions.cancelled" });
+
+  // Caller A is revoked mid-flight before its model returns; Caller A must NOT borrow Caller B's effect.
+  revokedA = true;
+  releaseFirstModel();
+  await assert.rejects(runA, { code: "mcp.action_revoked" });
+  const resultB = await runB as { judgments: Array<{ judgment_id: string }> };
+
+  assert.equal(recorded.length, 1, "revoked Caller A wrote nothing; only authorized Caller B recorded a judgment");
+  assert.equal(recorded[0]!.tag, "inbox.done", "only Caller B's recommendation was persisted");
+  assert.equal(events.length, 1);
+  assert.equal(resultB.judgments.length, 1);
+  assert.ok(effectAChecks >= 2 && effectBChecks >= 2);
+
+  // Replaying Caller A's settled staging_id or a forged staging_id fails closed with zero writes.
+  for (const badState of [capturedStateA, { ...(capturedStateA as object), staging_id: "forged-staging-id" }]) {
+    await assert.rejects(
+      Promise.resolve().then(() => runtime.handler.consume!(
+        { ...caller, beforeEffect: async () => {} } as never,
+        {},
+        { status: "ok", suggested_behavior_ids: ["inbox.dismiss"] },
+        { binding, state: badState } as never,
+      )),
+      { code: "actions.subject_unavailable" },
+    );
+  }
+  assert.equal(recorded.length, 1);
+});

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { ActionError, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -38,13 +38,32 @@ export type InboxSceneJudgmentInput = Parameters<PluginJudgmentsClient["record"]
  * `prepare` and `consume` run where no action can call Feed, so the action reads the text first and the callbacks find it here. Nothing is
  * stored, and a callback that no action started (so with nothing staged) judges nothing (`actions.subject_unavailable`).
  */
-const stagedContent = new AsyncLocalStorage<{ readonly content: ReadonlyMap<string, InboxFeedContent>; readonly effect: () => Promise<void> }>();
+type StagedFeedScope = { readonly content: ReadonlyMap<string, InboxFeedContent>; readonly effect: () => Promise<void> };
+type StagedEntryRun = StagedFeedScope & { readonly stagingId: string; readonly entryKey: string };
+const stagedContent = new AsyncLocalStorage<StagedFeedScope>();
+
+function awaitOrAbort(wait: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return wait;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new ActionError("actions.cancelled", "请求已取消"));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => { reject(signal.reason ?? new ActionError("actions.cancelled", "请求已取消")); };
+    signal.addEventListener("abort", onAbort, { once: true });
+    wait.then(
+      () => { signal.removeEventListener("abort", onAbort); resolve(); },
+      error => { signal.removeEventListener("abort", onAbort); reject(error); },
+    );
+  });
+}
 
 /**
  * Runs `body` with this Feed content visible to the scene callbacks it starts, and to nothing else. `effect` is the initiating action's own
  * last check before an effect: the callback that writes the ledger runs it first, so an action revoked while the model answered writes nothing.
  */
-export function withStagedFeedContent<T>(content: ReadonlyMap<string, InboxFeedContent>, body: () => T, effect: () => Promise<void> = async () => {}): T {
+export function withStagedFeedContent<T>(
+  content: ReadonlyMap<string, InboxFeedContent>,
+  body: () => T,
+  effect: () => Promise<void> = async () => {},
+): T {
   return stagedContent.run({ content, effect }, body);
 }
 
@@ -84,15 +103,46 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   ports: Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "evaluateJudgment" | "recommendations">;
 } {
   const { projectId, scenes, judgments, bindings } = options;
+  // Per-entry serialization + opaque staging_id guarantee 1:1 caller-to-effect correlation across ExtensionHost MessagePort callbacks (C-09).
+  const entryLocks = new Map<string, Promise<void>>();
+  const activeRunByEntry = new Map<string, StagedEntryRun>();
+  const activeRunByStagingId = new Map<string, StagedEntryRun>();
+  const withEntryLock = async <T>(entryKey: string, caller: ActionCallContext, effect: () => Promise<void>, run: () => Promise<T>): Promise<T> => {
+    caller.signal?.throwIfAborted();
+    await effect();
+    for (;;) {
+      const prior = entryLocks.get(entryKey);
+      if (!prior) break;
+      await awaitOrAbort(prior, caller.signal);
+      caller.signal?.throwIfAborted();
+      await effect();
+    }
+    let release!: () => void;
+    const lock = new Promise<void>(resolve => { release = resolve; });
+    entryLocks.set(entryKey, lock);
+    try {
+      caller.signal?.throwIfAborted();
+      await effect();
+      return await run();
+    } finally {
+      if (entryLocks.get(entryKey) === lock) entryLocks.delete(entryKey);
+      release();
+    }
+  };
   const subjectOf = (entry: InboxSceneEntry, item: InboxFeedContent | null): InboxJudgmentSubject =>
     ({ entry_key: entry.entry_key, revision: entry.revision, status: entry.status, content: judgmentContent(entry, item) });
   /** In a scene callback: the entry as Attention has it now, and the item's text as the running action read it. */
-  const fromStaged = (entryKey: string): InboxJudgmentSubject => {
+  const fromStaged = (entryKey: string, stagingId?: string): InboxJudgmentSubject => {
     const entry = options.entry(entryKey);
-    if (entry.subject_type !== "feed_item") return subjectOf(entry, null);
-    const item = stagedContent.getStore()?.content.get(entry.subject_id);
+    const als = stagedContent.getStore();
+    const staged = stagingId !== undefined ? activeRunByStagingId.get(stagingId) : activeRunByEntry.get(entryKey);
+    if (stagingId !== undefined && (!staged || staged.entryKey !== entryKey)) {
+      throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+    }
+    if (entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
+    const item = (stagingId !== undefined ? staged!.content : (als?.content ?? staged?.content))?.get(entry.subject_id);
     if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
-    return subjectOf(entry, item);
+    return { ...subjectOf(entry, item), ...(staged ? { staging_id: staged.stagingId } : {}) };
   };
   /** In an action: the resolved entry and a fresh read of the item's text. */
   const fetched = async (entry: InboxSceneEntry): Promise<{ subject: InboxJudgmentSubject; item: InboxFeedContent | null }> => {
@@ -113,7 +163,15 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     record: async (context, subject, value, result) => {
       // The ledger lives in the Home's library and commits by itself: recorded first, so a judgment whose event did not follow is the harmless half.
       // The ledger writes only once the initiating action's and this callback's own checks before an effect have returned.
-      await stagedContent.getStore()?.effect();
+      if (subject.staging_id !== undefined) {
+        const staged = activeRunByStagingId.get(subject.staging_id);
+        if (!staged || staged.entryKey !== subject.entry_key) {
+          throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+        }
+        await staged.effect();
+      } else {
+        await stagedContent.getStore()?.effect();
+      }
       await context.beforeEffect();
       const judgment = judgments.record({ function: value.function,
         subject: { kind: "inbox_entry", id: subject.entry_key, project_id: projectId }, scene_id: INBOX_NEXT_SCENE_ID,
@@ -193,7 +251,18 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       for (const { subject } of reads) {
         await setImmediate();
         // A judgment of text that changed while the model answered is kept as of the text it read; `recommendations` marks it as based on an earlier version.
-        results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord);
+        results.push(await withEntryLock(subject.entry_key, caller, effect, async () => {
+          const stagingId = randomUUID();
+          const run: StagedEntryRun = { stagingId, entryKey: subject.entry_key, content, effect };
+          activeRunByEntry.set(subject.entry_key, run);
+          activeRunByStagingId.set(stagingId, run);
+          try {
+            return await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord;
+          } finally {
+            if (activeRunByEntry.get(subject.entry_key) === run) activeRunByEntry.delete(subject.entry_key);
+            activeRunByStagingId.delete(stagingId);
+          }
+        }));
       }
       return { judgments: results };
     },

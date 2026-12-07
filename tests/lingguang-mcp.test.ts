@@ -33,9 +33,10 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
     await start();
     const first = await web!.createProject("Lingguang A", ["lingguang"]), second = await web!.createProject("Lingguang B", ["lingguang"]);
     for (const [clientId, project] of [["writer", first], ["reader", first], ["other", second]] as const) {
-      const views = (await web!.inspect(clientId, project.project_id)).filter(view => view.capability_id.startsWith("lingguang.")
-        && (clientId !== "reader" || view.action.permissions.every(permission => permission === "lingguang:read")));
-      await web!.grant(clientId, project.project_id, views);
+      const all = (await web!.inspect(clientId, project.project_id)).filter(view => view.capability_id.startsWith("lingguang."));
+      const readsOnly = (view: typeof all[number]) => view.action.permissions.every(permission => permission === "lingguang:read");
+      await web!.grant(clientId, project.project_id, clientId === "reader" ? all.filter(readsOnly) : all);
+      if (clientId === "reader") await web!.revoke(clientId, project.project_id, all.filter(view => !readsOnly(view)));
     }
     const a = await connect(first.project_id), b = await connect(second.project_id, "other"), reader = await connect(first.project_id, "reader");
     const available = (await a.listTools()).tools.map(row => row.name);

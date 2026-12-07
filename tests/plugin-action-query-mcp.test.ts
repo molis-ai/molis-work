@@ -32,6 +32,9 @@ test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants
   t.after(() => sdk.close());
   await sdk.connect(transport);
   await s.grant(clientId, project.project_id, [probe.action]);
+  // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch opens reads by default;
+  // explicitly deny the nested Pages read actions to test parent-only and partial-grant refusal.
+  await s.revoke(clientId, project.project_id, [pagesContentActions.read, pagesActions.get]);
   const call = () => sdk.callTool({ name: molisWorkActionToolName(probe.action), arguments: { item_id: page.document.id } });
   assert.equal((await call()).isError, true);
   await s.grant(clientId, project.project_id, [pagesContentActions.read]);

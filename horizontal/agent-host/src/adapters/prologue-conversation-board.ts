@@ -345,9 +345,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       closing.add(session);
       try {
         await stopRound();
-        const saved = await indexOf(session), ref = await conversation(session), before = runtime.boards.get(ref);
-        const open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
-        if (open.length) await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
+        const saved = await indexOf(session), ref = await conversation(session);
+        let open: Node[] = [];
+        for (let tries = 0;; tries++) {
+          const before = runtime.boards.get(ref);
+          open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
+          if (!open.length) break;
+          try {
+            await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
+            break;
+          } catch (error) {
+            if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error;
+          }
+        }
         await project.sync(saved.owner.project_id, session);
         return { cancelled: open.map(node => ({ cell: node.id, title: node.title })) };
       } finally { closing.delete(session); }

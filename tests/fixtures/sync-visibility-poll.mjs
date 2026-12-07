@@ -60,7 +60,7 @@ try {
   service = await createPersonalSync(home, space, lease, catalog.withCatalog, lease.assertCurrent, async () => [registration], undefined, catalog.read);
   await service.refreshCatalog();
   const selections = service.status().collections.map(row => row.selection);
-  assert.equal(selections.length, 16);
+  assert.equal(selections.length, 17);
   await service.save({ spaceId: space.spaceId, revision: 0, selections });
   const namespace = syncNamespace(registration.selection);
   if (process.env.MOLIS_TEST_SYNC_HTTP === '1') {

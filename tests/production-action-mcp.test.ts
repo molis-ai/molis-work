@@ -38,6 +38,8 @@ test("production MCP reads persisted scoped grants on every list/call, shares re
     assert.equal((await names(alpha)).includes(createName), false);
     await testHome.grant("runtime:alpha", a.project_id, [definition(pages.create.capability_id), definition(pages.list.capability_id)]);
     await testHome.grant("runtime:beta", a.project_id, [definition(pages.list.capability_id)]);
+    // BLIND-14 (User 12-06): space switch (`client:use`) allows local_write by default; explicitly turn off pages.create for read-only beta.
+    await testHome.revoke("runtime:beta", a.project_id, [definition(pages.create.capability_id)]);
     assert.ok((await names(alpha)).includes(createName));
     assert.equal((await names(beta)).includes(createName), false);
     assert.equal((await names(otherProject)).includes(createName), false);

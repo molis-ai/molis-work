@@ -79,6 +79,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     await sdk.connect(transport).catch(error => { throw new Error(String(error) + errors); });
     const name = molisWorkActionToolName(homeActions.evaluate);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === name), false);
+    assert.equal((await sdk.listTools()).tools.some(tool => tool.name === molisWorkActionToolName(feedRuleActions.create)), false);
     const directory = await host.inspectActions({ actor_id: clientId, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }, reference);
     const required = [homeActions.evaluate.capability_id, homeActions.recommendations.capability_id, homeActions.readJudgment.capability_id,
       feedSubjectAction.capability_id, inboxSubjectAction.capability_id, inboxActions.list.capability_id, homeActions.offers.capability_id, inboxActions.offers.capability_id, inboxActions.setStatus.capability_id, "functions.rule.system_pick_home_dock"];
@@ -91,7 +92,6 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       assert.notEqual(result.isError, true, JSON.stringify(result));
       return JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as T;
     };
-    assert.equal((await sdk.listTools()).tools.some(tool => tool.name === molisWorkActionToolName(feedRuleActions.create)), false);
     await served.grant(clientId, project.project_id, views(Object.values(feedRuleActions).map(definition => definition.capability_id)));
     const capture = await call<{ rule: FeedOutRuleRecord }>(feedRuleActions.create.capability_id, { name: "原始资料规则", match: { source_id: item.source_id, contains: "真实" } });
     assert.equal(capture.rule.project_id, project.project_id);

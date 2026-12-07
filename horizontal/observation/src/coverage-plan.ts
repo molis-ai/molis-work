@@ -81,8 +81,6 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A plugin's person-reviewed operation (`services.reviews`, batch 109-2): it is asked inside the plugin's own command action and decided
   // through the person's protected review action, each the exit's record; what it ran is the plugin's own `vcs.run` records.
   { owner: "service:agent", fact: "agent.review.plugin_operation", entries: ["plugin", "workbench"], state: "by_rule", reason: "kept_by_action_exit" },
-  // Every wakeup of a project clock, in its own operation; the action it fired is the exit's record under the same call number.
-  { owner: "service:scheduler", fact: "scheduler.wakeup", entries: [SCHEDULE_ENTRY], state: "complete" },
   // Each fallen-due entry of a partition's due registry handed to its (plugin, partition) instance (batch 108): succeeded when it raised a
   // durable reminder, no_action for a rolling-window refresh (including after re-enable), failed and retried for an activation or notification failure.
   { owner: "service:scheduler", fact: "scheduler.due_wakeup", entries: [SCHEDULE_ENTRY], state: "complete" },
@@ -109,7 +107,6 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
   // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
   { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
-  { owner: "service:home", fact: "home.selection", entries: ["workbench"], state: "complete" },
   // Portable person-settings sync channel (`apps/local-host/src/person-settings`, wired in `personal-config-sync.ts`): each change received and each
   // upload confirmed, never the setting's key or value (batch 108).
   { owner: "service:home", fact: "home.person_settings_sync", entries: ["background"], state: "complete" },

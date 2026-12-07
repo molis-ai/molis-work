@@ -268,17 +268,17 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
   assert.ok(typeof refusedPage.body.error === "string");
   const gatewayId = newCallId();
   await withCallId(gatewayId, () => assert.rejects(connection.client.invoke(connection.caller, subject.create, input),
-    { code: "actions.missing" }));
-  // The Host's own project client refuses the withdrawn action as the gateway does: there is no other path to fall back to.
+    { code: "actions.plugin_disabled" }));
+  // The Host's own project client refuses the disabled partition plugin as the gateway does (`registerPluginOffHere`, BL-088).
   const hostId = newCallId();
   await withCallId(hostId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input),
-    { code: "actions.missing" }));
-  assert.equal(row(home, hostId, subject.create.capability_id).code, "actions.missing");
+    { code: "actions.plugin_disabled" }));
+  assert.equal(row(home, hostId, subject.create.capability_id).code, "actions.plugin_disabled");
   const diagnostics = await fetch(home.origin + "/settings/diagnostics?call=" + hostId.slice(0, 8));
   assert.equal(diagnostics.status, 200);
   const html = await diagnostics.text();
   assert.ok(html.includes(`data-molis-call-id="${hostId}"`));
-  assert.match(html, /actions\.missing/u); assert.match(html, /未执行/u);
+  assert.match(html, /actions\.plugin_disabled/u); assert.match(html, /未执行/u);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   assert.deepEqual(await home.web.get(path), before, "reenabling exposes the unchanged owner's task facts");
 });
@@ -290,10 +290,11 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const input = subject.input("隐藏能力不得写入", "23:00"), fromMcp = await mcpCall(mcp, subject.create.capability_id, input, false);
-  assert.equal(fromMcp.result.isError, true); assert.equal(fromMcp.body.code, "mcp.tool_unknown");
+  assert.equal(fromMcp.result.isError, true); assert.equal(fromMcp.body.code, "actions.plugin_disabled");
   assert.ok(typeof fromMcp.body.error === "string");
-  assert.equal(fromMcp.body.call_id, undefined, "an unregistered tool never starts a platform invocation");
-  assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0);
+  const disabledRows = home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id);
+  assert.ok(disabledRows.every(row => row.refused && row.code === "actions.plugin_disabled"), "disabled plugin calls are refused before execution");
+  const beforeRevokedCalls = disabledRows.length;
   const ungranted = await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: {
     name: `molis_work_v1_action_${subject.delete.capability_id}__v1`, arguments: { task_id: "missing" } } });
   assert.match(JSON.stringify(ungranted), /mcp\.tool_unknown/u);
@@ -305,7 +306,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
     name: `molis_work_v1_action_${subject.create.capability_id}__v1`, arguments: input } });
   // Removing the saved grant makes this dynamic tool unknown; no second Host row is made.
   assert.match(JSON.stringify(denied), /mcp\.tool_unknown/u);
-  assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0, "revoked authority never enters the Host");
+  assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, beforeRevokedCalls, "revoked authority never enters the Host");
 });
 
 test("W3-09-3-01/02: actual Todo MCP batch writes in a project land on the items as they are, the same as the person's page", { timeout: 60_000 }, async t => {

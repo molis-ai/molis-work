@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, JELLY_CLIENT_FACTORY_SCRIPT, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 
 const zone = "Asia/Shanghai";
 function fixture(t: { after(fn: () => Promise<void>): void }) {
@@ -411,4 +413,155 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
   const list = (await f.month()).items;
   assert.equal(list.find(entry => entry.series_id === unrelated.id)?.revision, withNotes.revision, "unrelated series revision stays unchanged");
   assert.equal(list.find(entry => entry.series_id === matching.id)?.category_id, "uncategorized", "matching exception category_id is reassigned");
+});
+
+test("B112-01 editing a recurring series from an exception only propagates fields changed in the form", async t => {
+  const f = fixture(t);
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const dates = ["01", "08", "15", "22"].map(day => `${month}-${day}`);
+  const [first, exception, completed, last] = dates as [string, string, string, string];
+  const { series } = await f.bound.invoke(a.createSeries, {
+    series: {
+      title: "周会",
+      notes: "系列备注",
+      start_date: first,
+      until: last,
+      weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7],
+    },
+  });
+  await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
+  await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: completed, patch: { completed: true } });
+
+  // Drive the real Jelly client factory in a lightweight DOM harness backed by the real Jelly actions.
+  const actionById = new Map(JELLY_ACTIONS.map(def => [def.capability_id, def]));
+  const updatesSent: Array<Record<string, unknown>> = [];
+  const decodeAttr = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  const fields = new Map<string, { value: string }>();
+  const formNode = {
+    matches: (selector: string) => selector === "[data-jelly-form]",
+    elements: { namedItem: (name: string) => fields.get(name) ?? null },
+  };
+  let html = "";
+  const parseFormFields = (markup: string) => {
+    fields.clear();
+    const formMatch = /<form\b[^>]*data-jelly-form[^>]*>([\s\S]*?)<\/form>/u.exec(markup);
+    if (!formMatch) return;
+    const body = formMatch[1]!;
+    for (const m of body.matchAll(/<input\b([^>]*)>/gu)) {
+      const attrs = m[1]!;
+      const name = /\bname="([^"]+)"/u.exec(attrs)?.[1];
+      const type = /\btype="([^"]+)"/u.exec(attrs)?.[1] ?? "text";
+      if (!name || type === "radio" || type === "checkbox") continue;
+      const value = /\bvalue="([^"]*)"/u.exec(attrs)?.[1] ?? "";
+      fields.set(name, { value: decodeAttr(value) });
+    }
+    for (const m of body.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gu)) {
+      const name = /\bname="([^"]+)"/u.exec(m[1]!)?.[1];
+      if (name) fields.set(name, { value: decodeAttr(m[2]!) });
+    }
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const view = {
+    get innerHTML() { return html; },
+    set innerHTML(next: string) { html = next; parseFormFields(next); },
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: (selector: string) => {
+      if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
+      if (selector === "[data-jelly-panel] input[name=title]") return { focus() {} };
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  const root = {
+    dataset: {} as Record<string, string>,
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  const win = new EventTarget();
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  const host = {
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      pending++;
+      try {
+        if (ref.capability_id === "jelly.series.update") updatesSent.push(structuredClone(input) as Record<string, unknown>);
+        const def = actionById.get(ref.capability_id);
+        assert.ok(def, `unknown action ${ref.capability_id}`);
+        return await f.bound.invoke(def as never, input as never);
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {}
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    window: win,
+    HTMLElement: FakeElement,
+    HTMLInputElement: FakeInput,
+    HTMLTextAreaElement: FakeTextarea,
+    CustomEvent,
+    Event,
+    AbortController,
+    Intl,
+    Date,
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const dispatch = (type: string, event: Record<string, unknown>) => {
+    for (const fn of listeners.get(type) ?? []) fn({ preventDefault() {}, ...event });
+  };
+  for (const scope of ["all", "thisAndFuture"] as const) {
+    const openId = `${series.id}@${exception}`;
+    assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
+    dispatch("click", {
+      target: {
+        closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
+      },
+    });
+    await waitIdle();
+    assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
+    dispatch("change", {
+      target: {
+        value: scope,
+        matches: (selector: string) => selector === "[data-jelly-scope]",
+      },
+    });
+    fields.get("title")!.value = scope;
+    dispatch("submit", { target: formNode });
+    await waitIdle();
+    const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
+    assert.ok(sent);
+    assert.equal(sent.scope, scope);
+    assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
+    const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
+    assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
+    assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
+    assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
+  }
 });

@@ -5,21 +5,30 @@ import { FEED_ACTION_PERMISSIONS, createFeedCaptureTrigger, feedCaptureScene, fe
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, registeredBuiltinText, runWithLocale, runWithRegisteredText, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { reminderActions, SCHEDULE_PLUGIN_ID, getScheduleReminder } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { INBOX_ACTION_PERMISSIONS, inboxActions, inboxJudgmentTrigger, inboxNextScene, inboxSceneBindingId } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxManifest, inboxNextScene, inboxSceneBindingId, inboxUiContribution, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync, createLocalFeedSourceScheduler, feedDatabaseOf, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
 const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Signals</title><link>https://example.com/</link>
 <item><guid>https://example.com/posts/automatic-public</guid><title>公开来源材料</title><link>https://example.com/automatic-public</link>
@@ -258,5 +267,451 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
     assert.ok(inputs.length >= 2, "the failing judgment was attempted");
   } finally {
     await host.close(); await rm(home, { recursive: true, force: true });
+  }
+});
+
+// --- Non-Chrome harness for shipped inbox-client.js (BFP-01 / BL-131) ---
+
+const INBOX_CLIENT_SCRIPT = readFileSync(new URL("../plugins/native/inbox/dist/inbox-client.js", import.meta.url), "utf8");
+const INBOX_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const inboxKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+const inboxDecode = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
+
+function inboxSplitTop(input: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0, quote = "", start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (quote) { if (ch === quote) quote = ""; continue; }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
+  }
+  parts.push(input.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+function inboxMatchSimple(el: InboxDomNode, simple: string): boolean {
+  let rest = simple.trim();
+  while (rest) {
+    if (rest.startsWith("[")) {
+      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
+      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
+      else {
+        const key = expr.slice(0, eq).trim();
+        let val = expr.slice(eq + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+        if (el.getAttribute(key) !== val) return false;
+      }
+      rest = rest.slice(end + 1);
+    } else if (rest.startsWith(".")) {
+      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (!el.classList.contains(m[1]!)) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("#")) {
+      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (el.getAttribute("id") !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
+    else {
+      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
+      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
+      rest = rest.slice(m[0].length);
+    }
+  }
+  return true;
+}
+
+function inboxMatchSelector(el: InboxDomNode, selector: string): boolean {
+  for (const branch of inboxSplitTop(selector, ",")) {
+    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
+    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
+    for (let i = 0; i < branch.length; i++) {
+      const ch = branch[i]!;
+      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
+      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
+      if (depth === 0 && (ch === " " || ch === ">")) {
+        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
+        if (ch === ">") rel = ">";
+        continue;
+      }
+      cur += ch;
+    }
+    if (cur) tokens.push({ rel, part: cur });
+    const check = (node: InboxDomNode, idx: number): boolean => {
+      if (!inboxMatchSimple(node, tokens[idx]!.part)) return false;
+      if (idx === 0) return true;
+      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
+      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
+      return false;
+    };
+    if (tokens.length && check(el, tokens.length - 1)) return true;
+  }
+  return false;
+}
+
+class InboxDomNode {
+  readonly tagName: string;
+  parentNode: InboxDomNode | null = null;
+  readonly childNodes: InboxDomNode[] = [];
+  readonly attrs = new Map<string, string>();
+  readonly listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
+  readonly ownerDocument: { documentElement: { lang: string } };
+  scrollTop = 0;
+  open = false;
+  private _text = "";
+  onTextChange?: (node: InboxDomNode, text: string) => void;
+  readonly dataset: Record<string, string>;
+  readonly classList = {
+    add: (...names: string[]) => {
+      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) if (n) set.add(n);
+      this.className = [...set].join(" ");
+    },
+    remove: (...names: string[]) => {
+      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) set.delete(n);
+      this.className = [...set].join(" ");
+    },
+    toggle: (name: string, force?: boolean) => {
+      const next = force ?? !this.classList.contains(name);
+      if (next) this.classList.add(name); else this.classList.remove(name);
+      return next;
+    },
+    contains: (name: string) => this.className.split(/\s+/u).includes(name),
+  };
+
+  constructor(tag: string, ownerDocument: { documentElement: { lang: string } }, onTextChange?: (node: InboxDomNode, text: string) => void) {
+    this.tagName = tag.toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.onTextChange = onTextChange;
+    this.dataset = new Proxy<Record<string, string>>({}, {
+      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + inboxKebab(prop)) : undefined,
+      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + inboxKebab(prop), String(val)); return true; },
+      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + inboxKebab(prop)); return true; },
+    });
+  }
+  get parentElement(): InboxDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
+  get children(): InboxDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
+  get isConnected(): boolean { return this.tagName === "BODY" || Boolean(this.parentNode?.isConnected); }
+  get className(): string { return this.attrs.get("class") ?? ""; }
+  set className(v: string) { this.attrs.set("class", v); }
+  get hidden(): boolean { return this.attrs.has("hidden"); }
+  set hidden(v: boolean) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
+  get disabled(): boolean { return this.attrs.has("disabled"); }
+  set disabled(v: boolean) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
+  get textContent(): string {
+    if (this.tagName === "#TEXT") return this._text;
+    return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text;
+  }
+  set textContent(v: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0;
+    this._text = String(v ?? "");
+    this.onTextChange?.(this, this._text);
+  }
+  setAttribute(name: string, value: string) { this.attrs.set(name.toLowerCase(), String(value)); }
+  getAttribute(name: string): string | null { return this.attrs.get(name.toLowerCase()) ?? null; }
+  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
+  removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
+  append(...nodes: Array<InboxDomNode | string>) {
+    for (const raw of nodes) {
+      if (typeof raw === "string") {
+        const text = new InboxDomNode("#TEXT", this.ownerDocument, this.onTextChange);
+        text._text = raw; text.parentNode = this; this.childNodes.push(text);
+      } else {
+        raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
+      }
+    }
+  }
+  insertAdjacentHTML(position: "beforebegin" | "beforeend", html: string) {
+    const parsed = parseInboxHtml(html, this.ownerDocument, this.onTextChange);
+    if (position === "beforeend") { this.append(...parsed); return; }
+    if (!this.parentNode) return;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    for (const node of parsed) { node.parentNode = this.parentNode; }
+    this.parentNode.childNodes.splice(idx, 0, ...parsed);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+    this.parentNode = null;
+  }
+  matches(selector: string): boolean { return inboxMatchSelector(this, selector); }
+  closest(selector: string): InboxDomNode | null {
+    for (let cur: InboxDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+    return null;
+  }
+  querySelectorAll(selector: string): InboxDomNode[] {
+    const found: InboxDomNode[] = [];
+    const walk = (n: InboxDomNode) => { for (const c of n.children) { if (c.matches(selector)) found.push(c); walk(c); } };
+    walk(this);
+    return found;
+  }
+  querySelector(selector: string): InboxDomNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+  addEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
+    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
+  }
+  removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
+  }
+  dispatchEvent(event: { type: string; target?: InboxDomNode; preventDefault?: () => void }) {
+    const target = event.target ?? this;
+    for (let cur: InboxDomNode | null = this; cur; cur = cur.parentElement) {
+      for (const l of [...cur.listeners.get(event.type) ?? []]) l({ preventDefault() {}, ...event, target, currentTarget: cur });
+    }
+    return true;
+  }
+  click() { if (!this.disabled) this.dispatchEvent({ type: "click", target: this }); }
+}
+
+function parseInboxHtml(html: string, ownerDocument: { documentElement: { lang: string } }, onTextChange?: (node: InboxDomNode, text: string) => void): InboxDomNode[] {
+  const root = new InboxDomNode("#FRAGMENT", ownerDocument, onTextChange), stack = [root];
+  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
+  for (const m of html.matchAll(token)) {
+    const parent = stack.at(-1)!;
+    if (m[1]) {
+      const closing = m[1].toUpperCase();
+      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase(), el = new InboxDomNode(tag, ownerDocument, onTextChange);
+      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
+        el.setAttribute(attr[1]!, inboxDecode(attr[2] ?? attr[3] ?? attr[4] ?? ""));
+      }
+      parent.append(el);
+      if (!m[4] && !INBOX_VOID.has(tag)) stack.push(el);
+    } else if (m[5]) parent.append(inboxDecode(m[5]));
+  }
+  return root.childNodes;
+}
+
+test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entries via targeted reads, never refetches the full page, keeps Host responsive, and writes notice after suggestions render", { timeout: 60_000 }, async t => {
+  const TOTAL_ENTRIES = 25, JUDGED_BATCH = 20;
+  const home = await mkdtemp(join(tmpdir(), "inbox-bfp01-"));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  const created = await catalog.createProject({ display_name: "Inbox targeted refresh", actor_id: "owner" });
+  const project = catalog.getProject(created.project_id);
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "owner" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
+  await recordShippedEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  catalog.close();
+
+  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+  const admitted = new Set<PluginDefinition>();
+  const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
+  const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: policy, sceneAvailability: policy, pluginFixtures: { installed: admitted } });
+  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  const token = "bfp01-control-token-01234567890123456789";
+  const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
+  server.keepAliveTimeout = 0;
+
+  let origin = "";
+  const progress: { calls: number; healthAt: number; probe?: Promise<void>; error?: unknown } = { calls: 0, healthAt: 0 };
+  const definition: ActionDefinition = {
+    capability_id: "fixture.bfp." + randomUUID(), version: 1, operation: "command",
+    action: {
+      title: "固定判断", description: "固定返回先核查", kind: "judgment", effect: "local_write",
+      scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["fixture:bfp"], subject_kinds: ["inbox_entry"],
+      input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type,
+    },
+  };
+  const plugin = definePlugin({
+    manifest: {
+      plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", name: "固定判断插件", kind: "app",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "fixture:bfp", reason: "运行固定判断" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition],
+    },
+    async start() {
+      return {
+        kind: "app",
+        actions: [{
+          ...definition,
+          handle: async () => {
+            const call = ++progress.calls;
+            if (call === 1) {
+              progress.probe = fetch(`${origin}/health`).then(async response => {
+                assert.equal(response.status, 200);
+                await response.text();
+                progress.healthAt = progress.calls;
+              }).catch(error => { progress.error = error; });
+            }
+            return { status: "ok", suggested_behavior_ids: ["inbox.verify"] };
+          },
+        }],
+      };
+    },
+  });
+  admitted.add(plugin);
+
+  let pluginStop: (() => Promise<void>) | undefined;
+  try {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address(); assert.ok(address && typeof address === "object");
+    origin = `http://127.0.0.1:${address.port}`;
+
+    const projectRuntime = await host.withProject(reference, runtime => runtime);
+    const feed = createLocalFeedApplication(projectRuntime.store.db);
+    const source = createLocalFeedSourceService(projectRuntime.store.db, project.project_id)
+      .register({ kind: "research_library", repository: "fixture/bfp", research_source: "current" }).source;
+    for (let index = 0; index < TOTAL_ENTRIES; index++) {
+      const item = feed.ingestItem({
+        source, externalId: `bfp-${index}`, title: `待核对的研究 ${index + 1}`, summary: "待核对",
+        body: `研究原文 ${index + 1}`, occurredAt: new Date(Date.now() - index * 60_000).toISOString(), attention: false,
+      }).item;
+      feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual");
+    }
+
+    const pRuntime = await projectPluginRuntime(host, reference);
+    const installed = pRuntime.install({ definition: plugin, deployment: "local", grants: ["fixture:bfp"] }).install;
+    await pRuntime.start(installed.install_id);
+    pluginStop = () => pRuntime.stop(installed.install_id);
+
+    const caller: ActionCallContext = {
+      actor_id: "owner", project_id: project.project_id, audience: "user",
+      principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "fixture:bfp"],
+    };
+    await host.actionClient(reference).invoke(caller, inboxActions.readJudgment, {});
+    await host.sceneClient(reference).bind(caller, {
+      binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
+      project_id: project.project_id, enabled: true, function: { capability_id: definition.capability_id, version: 1 },
+      title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=inbox`,
+    });
+
+    // Read initial stage data from the real Inbox action and render the real server markup.
+    const initialStage = await host.actionClient(reference).invoke(caller, inboxActions.stage, {}) as InboxStageData;
+    assert.equal(initialStage.entries.length, TOTAL_ENTRIES);
+    const packs = chinesePagePacks("inbox");
+    const readText = pageTextForPacks("zh", packs);
+    installHostUiText();
+    const inboxWords = registeredBuiltinText(inboxManifest)!;
+    const stageHtml = runWithLocale("zh", () => runWithRegisteredText(inboxWords, () => inboxUiContribution.render({
+      surface: "workbench",
+      model: {
+        data: initialStage,
+        route_prefix: `/projects/${project.project_id}`,
+        primitives: { escape: escapeHtml, icon, text: readText, formatDate: value => value },
+      },
+    })));
+
+    const ownerDoc = { documentElement: { lang: "zh" } };
+    let noticeWrittenAtSuggestions = -1;
+    let body!: InboxDomNode;
+    const onTextChange = (node: InboxDomNode, text: string) => {
+      if (node.hasAttribute("data-inbox-evaluate-status") && text.includes("已更新")) {
+        noticeWrittenAtSuggestions = body.querySelectorAll(".inbox-next-suggestion").length;
+      }
+    };
+    body = new InboxDomNode("body", ownerDoc, onTextChange);
+    body.append(...parseInboxHtml(stageHtml, ownerDoc, onTextChange));
+    const root = body.querySelector("[data-inbox-list]")!.parentElement!;
+    assert.equal(root.querySelectorAll("[data-inbox-row]").length, TOTAL_ENTRIES);
+
+    const targetedReads: Array<{ capability_id: string; entry_keys?: readonly string[] }> = [];
+    let fullDocumentReads = 0;
+    const life = new AbortController();
+    let alive = true;
+    t.after(() => { alive = false; life.abort(); });
+
+    const authedFetch = (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.delete("x-molis-work-page-session");
+      headers.set("origin", origin);
+      headers.set("x-molis-work-control-token", token);
+      return fetch(url, { ...init, headers });
+    };
+    const uiRequest = createUiRequest({
+      fetch: (url, init) => authedFetch(url, init as RequestInit),
+      origin,
+      token: () => token,
+      newKey: () => randomUUID(),
+      readText,
+    }, UI_HOST_CLIENT_CODES);
+    const storage = new Map<string, string>();
+    const sandbox: Record<string, unknown> = {
+      document: {
+        body, documentElement: ownerDoc.documentElement,
+        createElement: (tag: string) => new InboxDomNode(tag, ownerDoc, onTextChange),
+        querySelector: (sel: string) => body.querySelector(sel),
+        querySelectorAll: (sel: string) => body.querySelectorAll(sel),
+      },
+      Element: InboxDomNode,
+      CSS: { escape: (v: string) => v },
+      molisWorkRequest: uiRequest,
+      sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) },
+      crypto: globalThis.crypto,
+      URL, URLSearchParams, AbortController, AbortSignal, DOMException,
+      Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
+      encodeURIComponent,
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(pageTextScriptForPacks("zh", packs), ctx);
+    const factory = vm.runInContext(`(${INBOX_CLIENT_SCRIPT})`, ctx) as (host: unknown) => void;
+    const inboxRoutePrefix = `/projects/${project.project_id}/api/plugins/${INBOX_PLUGIN_ID}`;
+    factory({
+      root,
+      route: (path: string) => `/projects/${project.project_id}${path}`,
+      pluginRoute: (path: string) => inboxRoutePrefix + path,
+      openItem: () => {},
+      openPlugin: () => {},
+      mount: () => {},
+      onRefresh: () => () => {},
+      showToast: (msg: string, isError?: boolean) => { if (isError) throw new Error("unexpected inbox toast error: " + msg); },
+      invokeAction: async (ref: { capability_id: string }, input: { entry_keys?: readonly string[] }) => {
+        targetedReads.push({ capability_id: ref.capability_id, entry_keys: input.entry_keys });
+        assert.equal(ref.capability_id, "inbox.stage.read");
+        return await host.actionClient(reference).invoke(caller, inboxActions.stage, input);
+      },
+      view: {
+        readDocument: async () => { fullDocumentReads++; return stageHtml; },
+        surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }),
+      },
+      scope: {
+        get alive() { return alive; },
+        get visible() { return true; },
+        signal: life.signal,
+        fetch: (url: string, init?: RequestInit) => authedFetch(url, init),
+        assertCurrent(sig?: AbortSignal) { if (!alive || sig?.aborted) throw new DOMException("Aborted", "AbortError"); },
+        own(fn: () => void) { t.after(fn); },
+        whenVisible() {},
+        frame(fn: () => void) { fn(); },
+      },
+    });
+
+    // Click the batch evaluate button: runs real POST /judgment/evaluate on first 20 open items, then targeted inbox.stage.read.
+    const evalBtn = root.querySelector(".inbox-next-config [data-inbox-evaluate]")!;
+    assert.equal(evalBtn.disabled, false);
+    evalBtn.click();
+
+    for (let i = 0; i < 400; i++) {
+      if (noticeWrittenAtSuggestions >= 0 && !evalBtn.hasAttribute("aria-busy")) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await progress.probe;
+    assert.equal(progress.error, undefined);
+    assert.equal(progress.calls, JUDGED_BATCH, "evaluates only the first 20 open entries");
+    assert.ok(progress.healthAt > 0 && progress.healthAt < JUDGED_BATCH, `Host answered /health after judgment ${progress.healthAt}/${JUDGED_BATCH}`);
+    assert.equal(fullDocumentReads, 0, "updating 20 Inbox suggestions must NEVER refetch the full page document");
+    assert.equal(targetedReads.length, 1, "issues exactly one targeted stage read");
+    assert.equal(targetedReads[0]!.entry_keys?.length, JUDGED_BATCH, "targeted read asks only for the 20 judged entries, not the remaining 5");
+    assert.equal(noticeWrittenAtSuggestions, JUDGED_BATCH, "the updated notice appears only after all 20 suggestions are rendered");
+
+    // Verify backend inbox.stage.read with targeted entry_keys returns strictly those 20 entries and their suggestions.
+    const judgedSet = new Set(targetedReads[0]!.entry_keys);
+    const targetedData = await host.actionClient(reference).invoke(caller, inboxActions.stage, { entry_keys: [...judgedSet] }) as InboxStageData;
+    assert.equal(targetedData.entries.length, JUDGED_BATCH);
+    assert.ok(targetedData.entries.every(entry => judgedSet.has(entry.entry_key)));
+    assert.equal(targetedData.judgments.filter(j => j.suggested_behavior_ids.includes("inbox.verify")).length, JUDGED_BATCH);
+  } finally {
+    await pluginStop?.();
+    if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await host.close();
+    await rm(home, { recursive: true, force: true });
   }
 });

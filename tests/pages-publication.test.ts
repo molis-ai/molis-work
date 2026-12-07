@@ -13,7 +13,7 @@ const body = (text: string) => ({ type: "doc" as const, content: [{ type: "parag
 async function fixture(t: TestContext) {
   const f = await openTestHome(t), project = await f.createProject("Pages publication", ["pages"]);
   const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = f.host.actionClient(ref);
-  return { home: f.home, host: f.host, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
+  return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
 }
 
 for (const failure of ["artifact write", "root update"] as const) {
@@ -203,4 +203,49 @@ test("AC-T3-01: a large version pair uses positional comparison, skips empty pla
   const diff = await f.bound.invoke(pagesActions.artifactDiff, { id, before_version: 1, after_version: 2 });
   assert.deepEqual(diff.summary, { equal: 448, modified: 1, added: 0, removed: 0 });
   assert.deepEqual(diff.paragraphs[2], { kind: "modified", before_index: 4, after_index: 4, block_kind: "paragraph", before_text: "Original block", after_text: "Revised block" });
+});
+
+test("QEA-69: a committed publication with a lost HTTP reply reads back the actual fixed version and body without duplicating", async t => {
+  const f = await fixture(t);
+  const pageRoute = (id: string, tail = "") => `/projects/${f.projectId}/api/plugins/${pagesManifest.plugin_uuid}/pages/${id}${tail}`;
+
+  // Case 1: another writer updates the document before promote; promote fixes the latest body and a subsequent title save keeps it.
+  const concurrent = (await f.bound.invoke(pagesActions.create, { title: "Original document", body: body("Original body") })).document;
+  await f.web.post(pageRoute(concurrent.id), { title: "Other writer", body: body("Other writer body") });
+  const promoted = await f.web.post<{ document: PagesRecord; artifact: { artifact_id: string; version: number } }>(pageRoute(concurrent.id, "/promote"), {});
+  assert.equal(promoted.document.artifact_version, 1, "publication is not refused because another writer saved meanwhile");
+  assert.deepEqual(pagesBodyContent(promoted.document.body), body("Other writer body"));
+  await f.web.post(pageRoute(concurrent.id), { title: "My draft saved beside the other writer's body" });
+  const afterConcurrent = (await f.web.get<{ document: PagesRecord }>(pageRoute(concurrent.id))).document;
+  assert.equal(afterConcurrent.title, "My draft saved beside the other writer's body");
+  assert.deepEqual(pagesBodyContent(afterConcurrent.body), body("Other writer body"), "later title save does not overwrite the other writer's body");
+  assert.equal(afterConcurrent.artifact_version, 1);
+
+  // Case 2: POST /promote commits on the server, then the HTTP reply is lost before reaching the client.
+  // The recovery read-back (`GET /pages/:id`) returns the actual fixed version and body without creating a duplicate pin.
+  const doc = (await f.bound.invoke(pagesActions.create, { title: "Original document", body: body("Original body") })).document;
+  let publicationLost = false;
+  const sendPromoteWithLostReply = async () => {
+    await f.web.post(pageRoute(doc.id, "/promote"), {});
+    publicationLost = true;
+    throw new Error("fixture publication reply lost");
+  };
+  await assert.rejects(sendPromoteWithLostReply(), /fixture publication reply lost/u);
+  assert.equal(publicationLost, true);
+
+  // Read back the actual committed document over HTTP instead of re-posting /promote.
+  const readBack = (await f.web.get<{ document: PagesRecord }>(pageRoute(doc.id))).document;
+  assert.equal(readBack.artifact_version, 1);
+  assert.equal(readBack.artifact_id, "pages-" + doc.id);
+  assert.deepEqual(pagesBodyContent(readBack.body), body("Original body"));
+  const versionsAfterLostReply = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.listArtifactVersions(f.projectId, readBack.artifact_id));
+  assert.equal(versionsAfterLostReply.length, 1, "committed publication created exactly one fixed version");
+
+  // Subsequent edit lands cleanly on the read-back version without duplicating or resetting the fixed version.
+  const edited = (await f.web.post<{ document: PagesRecord }>(pageRoute(doc.id), { title: "After publication" })).document;
+  assert.equal(edited.title, "After publication");
+  assert.equal(edited.artifact_version, 1);
+  assert.deepEqual(pagesBodyContent(edited.body), body("Original body"));
+  const versionsAfterEdit = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.listArtifactVersions(f.projectId, readBack.artifact_id));
+  assert.equal(versionsAfterEdit.length, 1, "no duplicate fixed version was created");
 });

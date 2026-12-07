@@ -242,15 +242,15 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(verdict({ GITHUB_EVENT_NAME: event }), 0, event);
 });
 
-test("CIP-06 Full builds once and requests 30 shards together with worker caps and failure semantics", () => {
+test("CIP-06 Full builds once and requests 14 shards together with worker caps and failure semantics", () => {
   const build = jobBlock("build", fullSuiteWorkflow);
   assert.match(build, /run: pnpm build/);
   const block = jobBlock("shard", fullSuiteWorkflow);
   assert.match(block, /^    needs: \[build\]$/m);
   const shardExpr = /shard: \$\{\{ (.*) \}\}/.exec(block)![1]!;
-  const fullMatrix = Array.from({ length: 30 }, (_, index) => index + 1).join(", ");
+  const fullMatrix = Array.from({ length: 14 }, (_, index) => index + 1).join(", ");
   assert.deepEqual(shardExpr.match(/'\[[0-9, ]+\]'/g), ["'[1]'", `'[${fullMatrix}]'`]);
-  assert.match(block, /^      max-parallel: 30$/m);
+  assert.match(block, /^      max-parallel: 14$/m);
   assert.match(block, /^      MOLIS_WORK_TEST_JOBS: 3$/m);
   assert.match(block, /^      MOLIS_WORK_TEST_BROWSER_JOBS: 1$/m);
   assert.match(block, /--shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);
@@ -260,7 +260,7 @@ test("CIP-06 Full builds once and requests 30 shards together with worker caps a
   const evidence = result.split("\n      - ").find(step => step.startsWith("name: Verify every shard on a retry"))!;
   assert.ok(evidence.includes("if: ${{ success() && github.run_attempt > 1 }}"));
   assert.ok(evidence.includes("BUILD_ARTIFACT: ${{ needs.build.outputs.dist-artifact }}"));
-  assert.ok(evidence.includes("EXPECTED_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.only_files != '' && 1 || 30 }}"));
+  assert.ok(evidence.includes("EXPECTED_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.only_files != '' && 1 || 14 }}"));
   assert.ok(evidence.includes("run: node scripts/ci-full-retry.mjs"));
   // The nightly run, integration branches and roadmap batch pull requests (decision 31) run every file; everything else stops
   // at the first failure. `fail-fast` and `--bail` must use the same condition.

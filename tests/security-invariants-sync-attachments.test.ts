@@ -1,7 +1,7 @@
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtempSync,rmSync,statSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,statSync,existsSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createArtifactSyncContent} from '@molis-ai/molis-work-module-artifacts';
@@ -37,15 +37,26 @@ test("QEA-80: sync carries exact v1 TextRef import warnings with their fixed ver
   assert.deepEqual(restored, snapshot);
 });
 
-for(const version of [1,2,3,4])test(`S-126 PCSYNC-12 the current sync store refuses and preserves a mismatched v${version} file`,t=>{
+for(const version of [1,2,3,4])test(`S-126 PCSYNC-12 SLIM-05: the sync store opens idempotently for v${version} preserving policy and refuses foreign space (C-11) byte-intact`,t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-sync-v1-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
   const current=SYNC_STORE_BASELINE.schema;
   const schema=version<=SYNC_STORE_BASELINE.version?`${current}; DROP TABLE sync_blob_parts;`:current,old=openBaselineHomeSqlite(home,'sync',{version,schema});
   old.prepare('INSERT INTO sync_policy VALUES(1,?)').run('{"preserved":true}');old.close();
-  const path=join(home,'sync','sync.db'),before=readFileSync(path);
-  const code=version===SYNC_STORE_BASELINE.version?'storage.schema_structure_mismatch':'storage.schema_version_mismatch';
-  assert.throws(()=>openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE),{code});assert.deepEqual(readFileSync(path),before);
+  const reopened=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);
+  try{
+    assert.ok(JSON.stringify(reopened.prepare('SELECT * FROM sync_policy').get()).includes('preserved'));
+    assert.ok(reopened.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_blob_parts'").get());
+  }finally{reopened.close();}
+  const foreignHome=mkdtempSync(join(tmpdir(),'molis-sync-foreign-'));t.after(()=>rmSync(foreignHome,{recursive:true,force:true}));
+  ensureStorageSpace(foreignHome,personalStorageSpace('https://auth.example.test','work','bob'));
+  const foreignDb=openBaselineHomeSqlite(foreignHome,'sync',SYNC_STORE_BASELINE);foreignDb.close();
+  const path=join(home,'sync','sync.db');
+  const foreignBytes=readFileSync(join(foreignHome,'sync','sync.db'));
+  writeFileSync(path,foreignBytes);
+  for(const suffix of ['-wal','-shm'])if(existsSync(path+suffix))rmSync(path+suffix,{force:true});
+  assert.throws(()=>openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE),/SPACE_OWNERSHIP_MISMATCH/u);
+  assert.deepEqual(readFileSync(path),foreignBytes);
 });
 
 test('S-126 PCSYNC-06/12 revocation during a file download prevents late cache and owner writes',async t=>{

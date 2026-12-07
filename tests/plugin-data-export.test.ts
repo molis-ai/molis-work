@@ -1,7 +1,7 @@
 import { openImagesDatabase } from "./fixtures/plugin-home-stores.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
@@ -217,6 +217,13 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   await mkdir(other);
   await rename(libraries, libraries + ".saved");
   await symlink(other, libraries, "dir");
+  await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
+    { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
+
+  // C-11: readPartitionLibraryItems refuses a partition library carrying a foreign space even if storage-space.json is absent.
+  await rm(libraries, { force: true });
+  await rename(libraries + ".saved", libraries);
+  await rm(join(home.home, "storage-space.json"), { force: true });
   await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
     { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
 });

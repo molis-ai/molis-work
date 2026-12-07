@@ -20,7 +20,6 @@ export const runtimeFailureCodes = {
   "plugin.quarantined": true,
   "plugin.upgrade_required": true,
   "plugin.upgrade_validation_failed": true,
-  "plugin.upgrade_rollback_failed": true,
 } as const;
 
 export function validateManifest(manifest: PluginManifest): void {

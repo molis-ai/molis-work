@@ -275,12 +275,10 @@ function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManife
   const file = scope.assertOwnPath(rawPath);
   const db = openHomeSqliteFile(file, { readOnly: true });
   try {
-    const expected = readStorageSpace(homeDirectory);
-    if (expected) {
-      const actual = readDatabaseSpace(db);
-      if (!actual || JSON.stringify(actual) !== JSON.stringify(expected)) {
-        throw new ActionError("actions.forbidden", "插件分区库不属于当前空间", { kind: "forbidden" });
-      }
+    const expected = readStorageSpace(homeDirectory), actual = readDatabaseSpace(db);
+    if ((actual !== null && (!expected || JSON.stringify(actual) !== JSON.stringify(expected)))
+      || (expected !== null && actual === null)) {
+      throw new ActionError("actions.forbidden", "插件分区库不属于当前空间", { kind: "forbidden" });
     }
     return readTableItems(db, tables);
   } finally { db.close(); }

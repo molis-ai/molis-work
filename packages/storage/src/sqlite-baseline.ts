@@ -1,6 +1,7 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
@@ -133,14 +134,47 @@ export function assertExistingHomeSpace(db: SqliteBaselineDatabase, path: string
   }
 }
 
+const SQLITE_HEADER_MAGIC = Buffer.from("SQLite format 3\0", "ascii");
+
+/** A cleanly closed WAL store would gain `-wal`/`-shm` sidecars if opened normally and refused; pre-check it with `immutable=1`. */
+function isClosedWalStore(path: string): boolean {
+  if (["-wal", "-shm", "-journal"].some(suffix => existsSync(path + suffix))) return false;
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, "r");
+    const header = Buffer.alloc(20);
+    const bytes = readSync(fd, header, 0, 20, 0);
+    return bytes === 20 && header.subarray(0, 16).equals(SQLITE_HEADER_MAGIC) && (header[18] === 2 || header[19] === 2);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Pre-checks `C-11` space ownership via `immutable=1` on a cleanly closed WAL file so refusals leave zero `-wal`/`-shm` sidecars on disk. */
+export function assertExistingHomeSpacePreflight(path: string, home?: string, allowUnbound = false): void {
+  if (!isClosedWalStore(path)) return;
+  const uri = pathToFileURL(path);
+  uri.searchParams.set("immutable", "1");
+  const db = new DatabaseSync(uri, { readOnly: true });
+  try {
+    assertExistingHomeSpace(db, path, home, allowUnbound);
+  } finally {
+    db.close();
+  }
+}
+
 /** Opens an existing Home SQLite store read-only (`C-11` checked); returns `undefined` if missing or empty without creating files. */
 export function openExistingBaselineHomeSqlite(home: string, storeName: string, _baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
   const path = homeSqlitePath(home, storeName);
   const stat = statSync(path, { throwIfNoEntry: false });
   if (!stat || stat.size === 0) return undefined;
+  const allowUnbound = options?.allowUnbound === true;
+  assertExistingHomeSpacePreflight(path, home, allowUnbound);
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    assertExistingHomeSpace(db, path, home, options?.allowUnbound === true);
+    assertExistingHomeSpace(db, path, home, allowUnbound);
     return db;
   } catch (error) {
     db.close();
@@ -240,6 +274,7 @@ interface Held {
   readonly stamp: string;
   readonly unbound: boolean;
   readonly prepared: WeakSet<(db: DatabaseSync) => void>;
+  readonly baselines: WeakSet<SqliteBaseline>;
 }
 interface HeldSlots { readonly homeRoot: string; readonly rawRoot: string; readonly file: string; ro?: Held; rw?: Held }
 
@@ -286,7 +321,7 @@ function stillHeldEntry(file: string, homeRoot: string, kind: "ro" | "rw"): Held
   dropSlot(slots!, kind);
   const otherKind = kind === "ro" ? "rw" : "ro";
   const sibling = slots?.[otherKind];
-  if (sibling && !sibling.db.isTransaction && !slotFresh(file, homeRoot, sibling)) {
+  if (sibling && (!sibling.db.isOpen || (!sibling.db.isTransaction && !slotFresh(file, homeRoot, sibling)))) {
     dropSlot(slots!, otherKind);
   }
   return undefined;
@@ -296,7 +331,7 @@ function ensurePrepared(slots: HeldSlots, kind: "ro" | "rw", entry: Held, prepar
   try { prepare(entry.db); entry.prepared.add(prepare); }
   catch (error) { dropSlot(slots, kind); throw error; }
 }
-function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: DatabaseSync, prepare?: (db: DatabaseSync) => void): Held {
+function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: DatabaseSync, prepare?: (db: DatabaseSync) => void, baseline?: SqliteBaseline): Held {
   const homeRoot = canonicalPath(home), rawRoot = resolve(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const opened = identity(file);
   if (!opened) throw new Error("SQLite store disappeared while it was opened; retry");
@@ -304,7 +339,9 @@ function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: Da
   const stamp = `${++nextSlotGeneration}:${opened.dev}:${opened.ino}:${cur.data}:${cur.schema}:${space}`;
   const prepared = new WeakSet<(db: DatabaseSync) => void>();
   if (prepare) prepared.add(prepare);
-  const entry: Held = { db, ...opened, ...cur, space, stamp, unbound: kind === "ro" && readDatabaseSpace(db) === null, prepared };
+  const baselines = new WeakSet<SqliteBaseline>();
+  if (baseline) baselines.add(baseline);
+  const entry: Held = { db, ...opened, ...cur, space, stamp, unbound: kind === "ro" && readDatabaseSpace(db) === null, prepared, baselines };
   let slots = held.get(file);
   if (!slots) held.set(file, slots = { homeRoot, rawRoot, file });
   closeHeld(slots[kind]);
@@ -315,9 +352,16 @@ function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: Da
 export function heldHomeSqlite(home: string, storeName: string, baseline: SqliteBaseline, prepare?: (db: DatabaseSync) => void): DatabaseSync {
   const homeRoot = canonicalPath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const reused = stillHeldEntry(file, homeRoot, "rw");
-  if (reused) { ensurePrepared(held.get(file)!, "rw", reused, prepare); return reused.db; }
+  if (reused) {
+    if (!reused.baselines.has(baseline)) {
+      applySqliteBaseline(reused.db, file, baseline);
+      reused.baselines.add(baseline);
+    }
+    ensurePrepared(held.get(file)!, "rw", reused, prepare);
+    return reused.db;
+  }
   const db = openBaselineHomeSqlite(home, storeName, baseline);
-  try { prepare?.(db); return rememberSlot(home, storeName, "rw", db, prepare).db; }
+  try { prepare?.(db); return rememberSlot(home, storeName, "rw", db, prepare, baseline).db; }
   catch (error) { db.close(); throw error; }
 }
 
@@ -332,7 +376,8 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
   if (existingOnly) {
     const stat = statSync(file, { throwIfNoEntry: false });
     if (!stat || stat.size === 0) { if (slots) { dropSlot(slots, "ro"); dropSlot(slots, "rw"); } return undefined; }
-    const reused = (!slots?.ro?.db.isTransaction) ? stillHeldEntry(file, homeRoot, "ro") : undefined;
+    const roBusy = Boolean(slots?.ro?.db.isOpen && slots.ro.db.isTransaction);
+    const reused = !roBusy ? stillHeldEntry(file, homeRoot, "ro") : undefined;
     if (reused) {
       if (allowUnbound || !reused.unbound) { ensurePrepared(held.get(file)!, "ro", reused, prepare); return work(reused.db, reused.stamp); }
       dropSlot(held.get(file)!, "ro");
@@ -342,8 +387,10 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
     if (slots?.ro?.db.isOpen && slots.ro.db.isTransaction) {
       try { prepare?.(db); return work(db, `${++nextSlotGeneration}`); } finally { db.close(); }
     }
-    try { prepare?.(db); const entry = rememberSlot(home, storeName, "ro", db, prepare); return work(entry.db, entry.stamp); }
+    let entry: Held;
+    try { prepare?.(db); entry = rememberSlot(home, storeName, "ro", db, prepare); }
     catch (error) { db.close(); throw error; }
+    return work(entry.db, entry.stamp);
   }
   if (slots?.rw?.db.isOpen && slots.rw.db.isTransaction) {
     const own = openBaselineHomeSqlite(home, storeName, baseline);

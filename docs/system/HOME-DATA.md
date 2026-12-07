@@ -278,11 +278,11 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **运行记录在同一时刻：** 助理的运行记录是 `agent-runtime/records.sqlite` 一个 SQLite 库，和别的库一样经 SQLite 备份进快照，一次备份就是一个时刻；`agent-runtime/` 下只带 `records.sqlite`、`checkpoints`、`intake`，出现别的（比如旧版逐条记录的 `records/` 目录）就拒绝快照。
 
-`molis-work home restore --from <备份目录> [--home <Home>] [--json]` 只离线运行：必须取得 Home 写锁（C-12），Host 在运行时拒绝。先核对备份清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（C-11；换机器或换路径是 113-6 的导入，不是恢复），每个路径都是严格相对且不含链接（C-03），哈希与大小都对得上。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志（含备份目录与清单条目），再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`；目录权限一律收窄到 `0o700` 以内。中途中断时，所有入口都以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover` 向前完成（只向前，不回滚）。`--recover` 先核对日志：单元不能是保留项或含着现存保留项的目录，备份目录不在 Home 内，暂存目录在 Home 内；每个尚未换入的单元必须还在暂存区，丢了就从备份目录重新核对哈希后暂存，备份也不在时在动任何东西之前拒绝。所以备份目录要留到恢复完成；中断后它不见了，把同一份快照放回原处再运行 `--recover`。
+`molis-work home restore --from <备份目录> [--home <Home>] [--json]` 只离线运行：必须取得 Home 写锁（C-12），Host 在运行时拒绝。先核对备份清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（C-11；换机器或换路径是 113-6 的导入，不是恢复），每个路径都是严格相对且不含链接（C-03），哈希与大小都对得上。通过后把完整副本暂存在 Home 内再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`；目录权限一律收窄到 `0o700` 以内（`SLIM-14` 已删除 `.molis-home-restore.json` / `home-restore-guard.ts` / `--recover` 恢复锁引擎）。
 
 **恢复就是换回快照：** 恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。命令在开始前用白话说这一点。没有删除记录、没有恢复后的重做。
 
-**版本：** 清单的每个库记 `user_version`。恢复在暂存之前核对快照里的每个库，对照的是这个版本登记的基线，不是 Home 现在有什么：`homeStores()` 登记的库须是基线的版本，表集合与基线完全相同（带空间绑定表时连它一起），每张表结构一致；分区主库（项目的与个人空间的）须带齐项目基线的每张表且结构一致（插件的表在其上）；Home 的每一块（`HOME_BLOCKS`：`home/home.db`、`observation/observation.db`）没有版本、不看 `user_version`，与打开时同一处比较（`homeDatabaseMismatch(块, …)`）：快照里有的登记表须与登记结构一致；登记了而快照里没有的表不算不一致（打开时建）；没人登记的表原样带回、不拒（主人删掉的表留在盘上，没人读它）。其余的库（插件自己的库、目录库）没有登记基线，恢复前只和 Home 里同一路径的现有副本比较版本和两边都有的表；Home 没有它、或现有副本读不出时不比。这类库形状不对时恢复照样换回，之后由它打开时自己的基线检查拒开（报错、不静默用错格式），不在恢复时预判。不一致就以 `host.home_restore.version_mismatch` 整次拒绝，Home 一个字节不动（开发前阶段零迁移，不升级旧快照）。快照写出前对自己的副本做同样的核对，登记库不对就不写快照。
+**基线与结构：** Home 的四块统一库（`HOME_BLOCKS`：`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）与其他 SQLite 库均遵循开发前阶段零迁移（决定 70，`SLIM-05` / `SLIM-14`）：采用 `CREATE TABLE IF NOT EXISTS` 幂等建表，不再设运行期 `user_version` 拒绝或 `host.home_restore.version_mismatch` 预判，仅严守 `C-11` 空间归属、`C-03` 路径防链接、`C-12` 独占写锁与加密认证；`homeDatabaseMismatch` 保留用于块内表结构诊断。
 
 **分区在该在的位置（S-personal-partition-reserved）：** 快照与恢复都核对每个 Home 的分区：`projects/personal` 下不得有任何东西（个人空间只在 `personal-space/`）；目录库列出的每个未回收分区在快照里都有主库，每个主库的根是它自己的分区，每个分区库都有它分区的主库；个人空间总是目录库的一行，所以有个人空间的库就必须有能读的目录库、且个人空间在其中。目录库没列的项目库宿主从不打开，照原样备份、照原样换回。
 

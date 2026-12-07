@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
@@ -369,8 +369,11 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   const writer = openHomeSqliteFile(file);
   let reader: LibraryConnection | undefined;
   try {
+    // C-11: refuse a foreign space binding BEFORE applySqliteBaseline writes any DDL or WAL state to disk.
+    const space = home !== null ? ensureStorageSpace(home) : null;
+    if (space !== null && readDatabaseSpace(writer) !== null) bindDatabaseSpace(writer, space);
     applySqliteBaseline(writer, file, declaration);
-    if (home !== null) bindDatabaseSpace(writer, ensureStorageSpace(home));
+    if (space !== null) bindDatabaseSpace(writer, space);
     writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
     writer.exec("PRAGMA busy_timeout=1000");
     try {

@@ -69,8 +69,8 @@ test("RAC-712 the uninstall purge works for a Home whose parent directory is a l
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
   await catalog.createProject({ display_name: "用户项目", actor_id: "user" });
   catalog.close();
-  // The ledger is what the purge's inventory reads file by file: a store path that is not its real path stops it.
-  openBaselineHomeSqlite(f.realHome, "plugin-libraries", homeStores().get("plugin-libraries")!.library!.baseline).close();
+  // The Home block is what the purge's inventory reads file by file: a store path that is not its real path stops it.
+  openBaselineHomeSqlite(f.realHome, "home", homeStores().get("home")!.library!.baseline).close();
   const service = createDesktopUninstallService({ homeDirectory: f.home, runtimeIntegrationService, webServiceManager });
   const plan = await service.prepare({ purge_user_data: true });
   assert.equal(plan.status, "ready", JSON.stringify(plan.conflicts));

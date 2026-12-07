@@ -115,7 +115,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       && error.code === "plugin.grant_denied");
     await runtime.recover(consumer.installId);
     assert.deepEqual(consumer.client.read(value), first.artifact);
-    assert.throws(() => oldConsumerClient.read(value), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed","plugin.upgrade_rollback_failed"].includes(error.code) && error.kind === "invalid"),
+    assert.throws(() => oldConsumerClient.read(value), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed"].includes(error.code) && error.kind === "invalid"),
       "recovery must not restore authority to stale pre-crash clients");
 
     const noRead = await author("denied", { read: false });

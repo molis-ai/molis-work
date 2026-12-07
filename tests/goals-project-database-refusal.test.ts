@@ -14,7 +14,7 @@ import { CODING_ACTIONS, CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-co
 import { FEED_ITEM_ACTIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { SCHEDULE_ACTIONS, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
-import { ensureStorageSpace, personalStorageSpace, describeSqliteSchema } from "@molis-ai/molis-work-storage";
+import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, describeSqliteSchema } from "@molis-ai/molis-work-storage";
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
 
 /**
@@ -128,18 +128,30 @@ test("PLIB-14: a library this build made opens Goals' own partition library from
   await developmentState(t);
 });
 
-const cases = [
-  { change: "one of its tables gained a column", sql: "ALTER TABLE goals ADD COLUMN added_by_hand TEXT" },
-  { change: "its board has the name column version 7 gave it", sql: "ALTER TABLE boards ADD COLUMN title TEXT" },
-  // Goals' own reads would fail on this one, so nothing the Host does while it opens the project may read Goals' tables.
-  { change: "one of its tables is gone", sql: "PRAGMA foreign_keys = OFF; DROP TABLE goal_tree_proposals" },
+const refusalCases = [
+  {
+    change: "its partition library belongs to another storage space (C-11)",
+    corrupt: async (goalsPath: string) => {
+      const foreign = personalStorageSpace("https://auth.example.test", "work", "foreign-owner");
+      withDatabase(goalsPath, db => {
+        db.exec("DELETE FROM molis_storage_space");
+        bindDatabaseSpace(db, foreign);
+      });
+    },
+  },
+  {
+    change: "its partition library is corrupted on disk",
+    corrupt: async (goalsPath: string) => {
+      await writeFile(goalsPath, Buffer.alloc(4096, 0x5a));
+    },
+  },
 ];
 
-for(const personal of [false,true]) for (const { change, sql } of cases) {
+for (const personal of [false, true]) for (const { change, corrupt } of refusalCases) {
   test(`PLIB-14 (personal: ${personal}): when ${change}, only Goals is refused, the library opens and the other plugins work`, async t => {
     const { home, projectId, databasePath, goalsPath } = await project(await scratch(t), personal);
-    withDatabase(goalsPath, db => { db.exec(sql); });
-    const before = library(databasePath, goalsPath);
+    await corrupt(goalsPath);
+    const beforeBytes = await readFile(goalsPath);
 
     const store = new LocalProjectDatabase(databasePath);
     try {
@@ -155,11 +167,23 @@ for(const personal of [false,true]) for (const { change, sql } of cases) {
     assert.doesNotMatch(panel, CODING_UNAVAILABLE, "Coding opens while Goals is refused");
     assert.match(panel, CODING_OPENED, "and draws its page");
     const developer = await developmentState(t);
-    withDatabase(developer.goalsPath, db => { db.exec(sql); });
-    const developerBefore = library(developer.databasePath, developer.goalsPath);
+    await corrupt(developer.goalsPath);
+    const developerBeforeBytes = await readFile(developer.goalsPath);
     await assert.rejects(developer.run(), { code: "actions.dependency_missing" }, "the real development entry refuses the absent consumed Goals action");
-    assert.deepEqual(library(developer.databasePath, developer.goalsPath), developerBefore, "the refused development entry repairs nothing and writes no half result");
+    assert.deepEqual(await readFile(developer.goalsPath), developerBeforeBytes, "the refused development entry writes zero bytes to Goals' library");
 
-    assert.deepEqual(library(databasePath, goalsPath), before, "the refusal repairs nothing, recreates nothing and records nothing");
+    assert.deepEqual(await readFile(goalsPath), beforeBytes, "the refusal leaves Goals' library bytes completely untouched");
   });
 }
+
+test("PLIB-14 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers missing Goals tables and tolerates extra columns", async t => {
+  const { home, projectId, databasePath, goalsPath } = await project(await scratch(t));
+  withDatabase(goalsPath, db => {
+    db.exec("ALTER TABLE goals ADD COLUMN added_by_hand TEXT; PRAGMA foreign_keys = OFF; DROP TABLE goal_tree_proposals;");
+  });
+  const open = await directory(home, projectId, databasePath);
+  assert.deepEqual([...open.plugins].sort(), [GOALS_PLUGIN_ID, ...OTHERS].sort());
+  assert.equal(open.goalsCall, "answered");
+  const hasTable = withDatabase(goalsPath, db => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'goal_tree_proposals'").get()));
+  assert.equal(hasTable, true, "missing declared table is recreated idempotently");
+});

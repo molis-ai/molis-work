@@ -141,11 +141,13 @@ for (const invalidation of ["cancel", "revoke", "withdraw"] as const) {
 }
 
 const notices = (home: string) => {
-  const path = join(home, "assistant", "assistant.db");
+  const path = homeSqlitePath(home, "home");
   if (!existsSync(path)) return [];
   const db = new DatabaseSync(path, { readOnly: true });
-  try { return db.prepare("SELECT body FROM assistant_notices WHERE kind = 'directory-read'").all().map(row => JSON.parse(String(row.body)) as AssistantNotice); }
-  finally { db.close(); }
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assistant_notices'").get()) return [];
+    return db.prepare("SELECT body FROM assistant_notices WHERE kind = 'directory-read'").all().map(row => JSON.parse(String(row.body)) as AssistantNotice);
+  } finally { db.close(); }
 };
 
 test("S-83 RAC-662 the person takes a grant back at once, and only on the platform's own page", async t => {

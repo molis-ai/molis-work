@@ -9529,7 +9529,6 @@
     "common.error.outcome-unknown": "Couldn’t confirm whether that finished. Refresh to check — it won’t be retried automatically.",
     "common.error.method-not-allowed": "This endpoint doesn’t support that request method.",
     "common.error.endpoint-not-found": "Couldn’t find that endpoint. Refresh the page and try again.",
-    "common.error.stream-overflow": "Progress updates exceeded the limit, so streaming stopped.",
     "common.error.service-stopping": "Molis Work is closing. Reconnect in a moment.",
     "common.error.browser-no-page": "No page is open in the side-panel browser yet.",
     "common.error.browser-file-too-large": "The selected files exceed the 64 MB limit. Choose smaller files and try again.",

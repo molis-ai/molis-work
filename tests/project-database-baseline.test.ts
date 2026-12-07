@@ -15,14 +15,15 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
 const shapeOf = (path: string) => { const db = new DatabaseSync(path, { readOnly: true }); try { return describeSqliteSchema(db); } finally { db.close(); } };
 
-test("PCSYNC-12 a project database at a newer version refuses before WAL or ownership writes and keeps every original byte", t => {
+test("PCSYNC-12 SLIM-05: a project database opens idempotently across user_version values without downgrading user_version", t => {
   for (const ahead of [PROJECT_DATABASE_BASELINE.version + 1, 8, 15]) {
-    const directory = mkdtempSync(join(tmpdir(), `project-v${ahead}-refusal-`)); t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const directory = mkdtempSync(join(tmpdir(), `project-v${ahead}-open-`)); t.after(() => rmSync(directory, { recursive: true, force: true }));
     const path = join(directory, "old.db"), db = new DatabaseSync(path);
     db.exec(`${PROJECT_DATABASE_BASELINE.schema}; PRAGMA user_version = ${ahead};`); db.close();
-    const before = readFileSync(path);
-    assert.throws(() => new LocalProjectDatabase(path), { code: "storage.schema_version_mismatch" });
-    assert.deepEqual(readFileSync(path), before);
+    const reopened = new LocalProjectDatabase(path);
+    try {
+      assert.equal(reopened.db.pragma("user_version", { simple: true }), ahead);
+    } finally { reopened.close(); }
   }
 });
 
@@ -68,8 +69,8 @@ test("RAC-2360 an existing empty file initializes the complete current library a
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped ids is refused without rewriting its schema or rows", () => {
-  const home = mkdtempSync(join(tmpdir(), "attention-version-refusal-")), file = join(home, "project.db");
+test("RAC-2361 ATTN-OWNER-07 SLIM-05: a project with legal namespace-shaped ids opens idempotently without rewriting its rows or user_version", () => {
+  const home = mkdtempSync(join(tmpdir(), "attention-version-open-")), file = join(home, "project.db");
   try {
     const old = new DatabaseSync(file);
     old.exec(PROJECT_DATABASE_BASELINE.schema);
@@ -78,17 +79,13 @@ test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped id
     old.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run("p", "2026-10-24");
     old.prepare("INSERT INTO attention_dispositions (project_id, owner_plugin_uuid, entry_id, status, seen_revision, seen_incarnation, content_digest, by_actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run("p", "7dbf91a7-59c1-407d-97e9-67ad0b76db20", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:entry", "done", 1, "incarnation-1", "a".repeat(64), "user", "2026-10-24");
-    const before = { schema: describeSqliteSchema(old), rows: old.prepare("SELECT * FROM attention_dispositions").all() };
+    const before = { rows: old.prepare("SELECT * FROM attention_dispositions").all() };
     old.close();
-    const bytes = readFileSync(file);
-    assert.throws(() => new LocalProjectDatabase(file), error => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.found === ahead && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
-    assert.deepEqual(readFileSync(file), bytes);
-    const after = new DatabaseSync(file, { readOnly: true });
+    const reopened = new LocalProjectDatabase(file);
     try {
-      assert.equal(after.prepare("PRAGMA user_version").get()!.user_version, ahead);
-      assert.deepEqual(describeSqliteSchema(after), before.schema);
-      assert.deepEqual(after.prepare("SELECT * FROM attention_dispositions").all(), before.rows);
-    } finally { after.close(); }
+      assert.equal(reopened.db.pragma("user_version", { simple: true }), ahead);
+      assert.deepEqual(reopened.db.prepare("SELECT * FROM attention_dispositions").all().map(r => ({ ...r })), before.rows.map(r => ({ ...r })));
+    } finally { reopened.close(); }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -153,18 +150,19 @@ test("a new project database is made at the baseline and starting its partition 
   assert.deepEqual(shapeOf(project.database_path), opened);
 });
 
-test("a project database at another version, or with tables but no version, is refused and left as it is", () => {
-  const directory = mkdtempSync(join(tmpdir(), "project-database-refused-"));
+test("SLIM-05: recovery existingOnly still refuses non-current user_version while normal open applies baseline idempotently", () => {
+  const directory = mkdtempSync(join(tmpdir(), "project-database-open-"));
   try {
     const unversioned = join(directory, "unversioned.db"), later = join(directory, "later.db");
     const raw = new DatabaseSync(unversioned); raw.exec("CREATE TABLE boards (project_id TEXT PRIMARY KEY)"); raw.close();
     const ahead = new DatabaseSync(later); ahead.exec(PROJECT_DATABASE_BASELINE.schema); ahead.exec(`PRAGMA user_version = ${PROJECT_DATABASE_BASELINE.version + 1}`); ahead.close();
     for (const path of [unversioned, later]) {
-      const before = shapeOf(path);
-      assert.throws(() => new LocalProjectDatabase(path), (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.path === basename(path) && !error.message.includes(directory));
-      // J7A-01/J7A-02: recovery refuses the current owner code and preserves the database shape.
+      // J7A-01/J7A-02: recovery existingOnly refuses non-current user_version before writing.
       assert.throws(() => new LocalProjectDatabase(path, { existingOnly: true }), { code: "catalog.project_recovery_unsupported_schema", message: "catalog.project_recovery_unsupported_schema", kind: "invalid" });
-      assert.deepEqual(shapeOf(path), before, "nothing is upgraded in place");
+      const openedStore = new LocalProjectDatabase(path);
+      try {
+        assert.ok("project_root" in describeSqliteSchema(openedStore.db as never).tables);
+      } finally { openedStore.close(); }
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

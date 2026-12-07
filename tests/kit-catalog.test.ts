@@ -356,7 +356,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
 
 test("B-12 gatherKit lists only the reporters, each read anew: a grant taken back or a plugin turned off shows on the very next gather", async () => {
   const PLUGIN_ID = "6f0f3c55-1d8e-4b8a-9a43-0c3f1b1f6a21";
-  const SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Notes", version: "1.0.0", install_id: "i-notes", publisher_label: "Notes" } as const;
+  const SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Notes", install_id: "i-notes", publisher_label: "Notes" } as const;
   const WORDS = { "system:builtin": { name: "Molis Work 自带", description: "内置能力" }, "system:characters": { name: "你的角色", description: "角色" } } as const;
   const reporterView = (provider_id: string, available: boolean, plugin?: boolean): ActionView => ({
     capability_id: `${provider_id}.kit.report`, version: 1,

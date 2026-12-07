@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import {
-  KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE,
+  KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_SCHEMA, KIT_REPORT_OUTPUT_TYPE,
   type KitEntry, type KitKind, type KitPackId, type KitReport, type KitReportedEntry, type KitReportedPack, type KitRoleRef, type KitSource,
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT_TOOLS_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, kitErrors,
@@ -101,6 +101,9 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
           .then(answer => resolve(answer as KitReport), reject);
       });
       caller.signal?.throwIfAborted();
+      if (!matchesKitReportSchema(report, KIT_REPORT_OUTPUT_SCHEMA)) {
+        throw kitErrors.report_invalid("上报内容不符合能力包合同或包含未声明字段");
+      }
       const ids = new Set<string>();
       for (const entry of report.entries) {
         if (ids.has(entry.entry_id)) throw kitErrors.report_invalid(`重复的条目 ${entry.entry_id}`);
@@ -284,4 +287,68 @@ function couldHold(reporter: Reporter, pack: KitPack): boolean {
 const NEEDS_ATTENTION = new Set<KitPackState["kind"]>(["attention", "unknown"]);
 function byAttention(a: KitPack, b: KitPack): number {
   return Number(NEEDS_ATTENTION.has(b.state.kind)) - Number(NEEDS_ATTENTION.has(a.state.kind)) || a.name.localeCompare(b.name);
+}
+
+/**
+ * Enforces the closed `KIT_REPORT_OUTPUT_SCHEMA` directly at the gatherer boundary (`S-kit-catalog`, `C-02`):
+ * any undeclared field (such as a prompt/skill `body`, secret, or raw local path) voids the reporter's whole answer.
+ * `manage.href` pattern validation is left to `safeLocalPathname`, which strips unsafe links per entry.
+ */
+function matchesKitReportSchema(value: unknown, rawSchema: ActionSchema, propertyKey?: string): boolean {
+  const schema = rawSchema as Record<string, unknown>;
+  if ("const" in schema && !isDeepStrictEqual(value, schema.const)) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some(option => isDeepStrictEqual(value, option))) return false;
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const ok = types.some(kind => {
+      if (kind === "null") return value === null;
+      if (kind === "array") return Array.isArray(value);
+      if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
+      if (kind === "integer") return typeof value === "number" && Number.isInteger(value);
+      return typeof value === kind;
+    });
+    if (!ok) return false;
+  }
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) return false;
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength) return false;
+    if (typeof schema.pattern === "string" && propertyKey !== "href" && !new RegExp(schema.pattern, "u").test(value)) return false;
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum) return false;
+  }
+  if (Array.isArray(value) && schema.items && typeof schema.items === "object") {
+    if (!value.every(item => matchesKitReportSchema(item, schema.items as ActionSchema))) return false;
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ActionSchema>;
+    if (Array.isArray(schema.required)) {
+      for (const req of schema.required) {
+        if (!Object.hasOwn(record, req) || record[req] === undefined) return false;
+      }
+    }
+    for (const key of Object.keys(record)) {
+      if (schema.propertyNames && typeof schema.propertyNames === "object"
+        && !matchesKitReportSchema(key, schema.propertyNames as ActionSchema)) return false;
+      const child = record[key];
+      if (Object.hasOwn(properties, key)) {
+        if (child !== undefined && !matchesKitReportSchema(child, properties[key]!, key)) return false;
+      } else if (schema.additionalProperties === false) {
+        return false;
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        if (child !== undefined && !matchesKitReportSchema(child, schema.additionalProperties as ActionSchema, key)) return false;
+      }
+    }
+  }
+  if (schema.not && typeof schema.not === "object" && matchesKitReportSchema(value, schema.not as ActionSchema, propertyKey)) return false;
+  if (Array.isArray(schema.anyOf) && !schema.anyOf.some(branch => matchesKitReportSchema(value, branch as ActionSchema, propertyKey))) return false;
+  if (Array.isArray(schema.oneOf)) {
+    let matches = 0;
+    for (const branch of schema.oneOf) {
+      if (matchesKitReportSchema(value, branch as ActionSchema, propertyKey)) matches += 1;
+    }
+    if (matches !== 1) return false;
+  }
+  return true;
 }

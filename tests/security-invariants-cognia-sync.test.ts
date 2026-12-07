@@ -24,15 +24,35 @@ test('S-129 PCSYNC-01/11/22 knowledge refuses a local scanner path, corrupt orig
  let revision=0;for(const make of bads){b.receive({...next,operationId:'bad:'+revision,revision:++revision,value:make()});assert.equal(b.conflicts().length,1);assert.throws(()=>b.resolve(next.key,'remote',revision));assert.deepEqual(target.materials(),[]);assert.equal(owner.read(m.id).body,'Unique original');}
  b.receive({...next,operationId:'good',revision:++revision});b.resolve(next.key,'remote',revision);assert.equal(target.read(m.id).body,'Unique original');assert.equal(b.next(),null,'applying content has no new work or replication echo');
 });
-test('S-129 PCSYNC-12 N41-PERSONAL-01 Cognia refuses old structure and wrong versions without changing original rows or bytes',t=>{
- // The personal space's library (batch 108: each partition keeps its own), written by hand at the old structure or a newer version.
+test('S-129 PCSYNC-12 N41-PERSONAL-01 Cognia refuses a foreign storage space (C-11) with bytes unchanged and opens idempotently across schema/version',t=>{
  const currentSql=cogniaManifest.databases!.partition!.schema;
- for(const [version,schema,code] of [[1,currentSql+'; DROP TABLE cognia_drafts;','storage.schema_structure_mismatch'],[2,currentSql,'storage.schema_version_mismatch']] as const){
-  const home=mkdtempSync(join(tmpdir(),'cognia-old-schema-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
+ // C-11: foreign-space DB is refused before any DDL or WAL mutation touches disk.
+ {
+  const home=mkdtempSync(join(tmpdir(),'cognia-foreign-space-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+  ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
+  const foreign=personalStorageSpace('https://auth.example.test','work','bob');
+  const file=partitionLibraryFile(home,'personal', COGNIA_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const db=new DatabaseSync(file);db.exec(currentSql);bindDatabaseSpace(db,foreign);db.exec('PRAGMA user_version = 1');
+  db.prepare("INSERT INTO cognia_sources VALUES('keep','original content')").run();db.close();
+  const before=readFileSync(file);
+  assert.throws(()=>openCogniaSyncStore(home),/SPACE_OWNERSHIP_MISMATCH/u);
+  assert.deepEqual(readFileSync(file),before);
+ }
+ // SLIM-05 (Decision 70): same-space DB opens idempotently preserving rows and recreating dropped tables.
+ for(const [version,schema] of [[1,currentSql+'; DROP TABLE cognia_drafts;'],[2,currentSql]] as const){
+  const home=mkdtempSync(join(tmpdir(),'cognia-idempotent-schema-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
   const file=partitionLibraryFile(home,'personal', COGNIA_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,space);db.exec(`PRAGMA user_version = ${version}`);
   db.prepare("INSERT INTO cognia_sources VALUES('keep','original content')").run();db.close();
-  const before=readFileSync(file);assert.throws(()=>openCogniaSyncStore(home),{code});assert.deepEqual(readFileSync(file),before);
+  const opened=openCogniaSyncStore(home);
+  try{
+   const check=new DatabaseSync(file,{readOnly:true});
+   try{
+    assert.equal(check.prepare("SELECT count(*) AS n FROM cognia_sources WHERE id='keep'").get()!.n,1);
+    assert.ok(check.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cognia_drafts'").get());
+   }finally{check.close();}
+  }finally{opened.close();}
  }
 });
 test('S-129 PCSYNC-14 malformed knowledge projections are permanent owner refusals before any byte read',async()=>{

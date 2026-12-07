@@ -1,7 +1,7 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { resolveHomeDirectory, applySqliteBaseline, openHomeBlockDatabase, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
@@ -470,6 +470,11 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
 export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource; manifest: AgentManifest; prompts: readonly AgentPromptText[]; skills?: readonly AgentSkillDefinition[] }
 
 const registries = new Map<string, AgentDefinitions>(), declarations = new Map<string, AgentDeclarations>();
+
+onHeldHomeSqliteReleased(covers => {
+  for (const home of [...registries.keys()]) if (covers(home)) registries.delete(home);
+  for (const home of [...declarations.keys()]) if (covers(home)) declarations.delete(home);
+});
 
 /** A language preview may inspect an already opened register; it must never create its stores. */
 export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(resolveHomeDirectory(homeDirectory));

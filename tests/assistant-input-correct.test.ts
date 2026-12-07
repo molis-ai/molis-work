@@ -11,7 +11,7 @@ import test from "node:test";
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -109,7 +109,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   };
   const stored = async () => {
     for (let tries = 0; ; tries += 1) {
-      const db = new DatabaseSync(join(home, "assistant", "assistant.db"), { readOnly: true });
+      const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
       try {
         return db.prepare("SELECT body FROM assistant_rounds ORDER BY position").all()
           .map(row => JSON.parse(String(row.body)) as { text: string; written_by?: string });

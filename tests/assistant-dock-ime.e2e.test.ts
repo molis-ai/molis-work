@@ -5,15 +5,25 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
-/** Capture the fixture's real registered after hook so both successful deletion and a real permission refusal can be observed. */
+/** Capture all real registered after hooks so both successful deletion and a real permission refusal can be observed. */
 function fixtureCleanup(t: TestContext) {
-  let callback: (() => void | Promise<void>) | undefined;
+  const callbacks: Array<() => void | Promise<void>> = [];
   const context = new Proxy(t, { get(target, key) {
-    if (key === "after") return (hook: () => void | Promise<void>) => { callback = hook; };
+    if (key === "after") return (hook: () => void | Promise<void>) => { callbacks.push(hook); };
     const value = Reflect.get(target, key, target);
     return typeof value === "function" ? value.bind(target) : value;
   } });
-  return { context, async close() { if (callback) await callback(); } };
+  return {
+    context,
+    async close() {
+      const errors: unknown[] = [];
+      for (const hook of callbacks.splice(0).reverse()) {
+        try { await hook(); } catch (error) { errors.push(error); }
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length) throw new AggregateError(errors, "Captured fixture cleanup failed");
+    },
+  };
 }
 
 // AC27: typing Chinese through an input method, the Enter that commits a candidate is the IME's, never a Send — not even with

@@ -8,6 +8,7 @@ import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 export type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+const SIDE_KEYS = /^Mod\+(?:Shift\+|Alt\+)*[A-Za-z0-9]+$/u;
 const CONTROL = /[\u0000-\u001f\u007f]/gu;
 const icons = new Set<string>(registeredIconNames());
 
@@ -24,6 +25,11 @@ function recordKinds(value: unknown): { record_kinds?: string[] } {
   return kinds.length ? { record_kinds: kinds } : {};
 }
 
+function deepLinkAliases(value: unknown): { deep_link_aliases?: string[] } {
+  const aliases = Array.isArray(value) ? [...new Set(value.flatMap(alias => { const clean = key(alias); return clean ? [clean] : []; }))] : [];
+  return aliases.length ? { deep_link_aliases: aliases } : {};
+}
+
 function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
@@ -34,7 +40,9 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     ...(knownIcon(view.icon) ? { icon: view.icon } : {}),
     ...(view.keep_alive === true ? { keep_alive: true } : {}),
     ...(view.accepts_objects === true ? { accepts_objects: true } : {}),
+    ...deepLinkAliases(view.deep_link_aliases),
     ...recordKinds(view.record_kinds),
+    ...(view.slot === "side" && typeof view.keys === "string" && SIDE_KEYS.test(view.keys) ? { keys: view.keys } : {}),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
@@ -125,6 +133,8 @@ export interface ClientDirectoryEntry {
   readonly accepts_objects: boolean;
   /** Record kind → the view that opens it in place and answers `open-record` (its `record_kinds`; the first view listing a kind). */
   readonly record_views?: Readonly<Record<string, string>>;
+  /** Other deep-link surface aliases declared by this plugin's views (`deep_link_aliases`). */
+  readonly deep_link_aliases?: readonly string[];
   readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
@@ -155,6 +165,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
       const navigator = views.find(view => view.slot === "navigator");
       const records: Record<string, string> = {};
       for (const view of views) for (const kind of recordKinds(view.record_kinds).record_kinds ?? []) if (!Object.hasOwn(records, kind)) records[kind] = view.view_id;
+      const aliases = [...new Set(views.flatMap(view => deepLinkAliases(view.deep_link_aliases).deep_link_aliases ?? []))];
       return {
         id: entry.id,
         uuid: entry.plugin_id,
@@ -163,6 +174,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
         accepts_objects: views.some(view => view.accepts_objects === true),
         ...(Object.keys(records).length ? { record_views: records } : {}),
+        ...(aliases.length ? { deep_link_aliases: aliases } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.id),
         ...side(entry.id),

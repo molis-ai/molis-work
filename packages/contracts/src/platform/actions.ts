@@ -543,6 +543,8 @@ export interface ActionSceneDefaultRule {
   readonly options: readonly { readonly key: string; readonly description: string }[];
   /** The object kinds the rule judges; the scene's own `subject_kinds` can be empty when the rule's kinds come from its choice. */
   readonly subject_kinds: readonly string[];
+  /** Optional platform scene IDs (e.g. `home.dock`) whose default rule synthesizes this rule's `subject_kinds` and `options`. */
+  readonly joins?: readonly string[];
 }
 
 /** A real consumer of a judgment, not just a label for a dropdown. */

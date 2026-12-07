@@ -126,10 +126,10 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
     await composerFocused(t, b, v);
   }
   assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), "项目页里写了一半", "the draft was kept while closed");
-  // The discussion is its own app in a frame; typing there, the chord still reaches the shell.
+  // The discussion panel sits in the side pane (unified BLIND-25); focused there, the chord still reaches the shell.
   await b.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' }, cancelable: true }))");
-  await b.waitFor("document.querySelector('[data-side-body=\"discussion\"] iframe')?.contentDocument?.readyState === 'complete' && !!document.querySelector('[data-side-body=\"discussion\"] iframe').contentDocument.querySelector('[data-im-app]')", 15_000);
-  await b.evaluate("document.querySelector('[data-side-body=\"discussion\"] iframe').focus()");
+  await b.waitFor("Boolean(document.querySelector('[data-side-body=\"discussion\"]:not([hidden]) [data-discussion-dock-topics-toggle]'))", 15_000);
+  await b.evaluate("document.querySelector('[data-side-body=\"discussion\"] [data-discussion-dock-topics-toggle]').focus()");
   await v.chord();
   await b.waitFor("document.querySelector('[data-side-tab=\"plugin:issues/capture\"]').getAttribute('aria-selected') === 'true'");
   await composerFocused(t, b, v);

@@ -38,18 +38,20 @@ function homeDockDefaultRule(): ActionSceneDefaultRule | undefined {
   const seenKinds = new Set<string>();
   const seenKeys = new Set<string>();
   for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-    const contributed = entry.home_dock_default;
-    if (!contributed) continue;
-    for (const kind of contributed.subject_kinds) {
-      if (!seenKinds.has(kind)) {
-        seenKinds.add(kind);
-        subject_kinds.push(kind);
+    for (const scene of entry.manifest.action_scenes ?? []) {
+      const contributed = scene.default_rule;
+      if (!contributed?.joins?.includes(HOME_DOCK_SCENE_ID)) continue;
+      for (const kind of contributed.subject_kinds) {
+        if (!seenKinds.has(kind)) {
+          seenKinds.add(kind);
+          subject_kinds.push(kind);
+        }
       }
-    }
-    for (const option of contributed.options) {
-      if (!seenKeys.has(option.key)) {
-        seenKeys.add(option.key);
-        options.push(option);
+      for (const option of contributed.options) {
+        if (!seenKeys.has(option.key)) {
+          seenKeys.add(option.key);
+          options.push(option);
+        }
       }
     }
   }

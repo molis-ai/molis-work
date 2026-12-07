@@ -147,6 +147,7 @@ export const gitManifest: PluginManifest = {
       {
         view_id: "changes",
         slot: "navigator",
+        embeddable: true,
         title: "Git",
         contribution_id: GIT_UI_CONTRIBUTION_ID,
         icon: "git-branch",

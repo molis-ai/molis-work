@@ -398,7 +398,8 @@ function defaultRuleProblems(s: Record<string, unknown>, ruleKeys: Set<string>):
   if (rule === undefined) return [];
   const invalid = `消费场景 ${s.scene_id} 的默认规则无效`;
   if (!isRecord(rule) || typeof rule.function_key !== "string" || !DEFAULT_RULE_KEY.test(rule.function_key) || !isText(rule.name) || rule.name.length > 80
-    || !isText(rule.instructions) || rule.instructions.length > 4000 || !isStrings(rule.subject_kinds) || !Array.isArray(rule.options)
+    || !isText(rule.instructions) || rule.instructions.length > 4000 || !isStrings(rule.subject_kinds)
+    || (rule.joins !== undefined && !isStrings(rule.joins)) || !Array.isArray(rule.options)
     || rule.options.length < 2 || rule.options.length > 20) return [invalid];
   const keys = rule.options.map(option => isRecord(option) && typeof option.key === "string" && DEFAULT_RULE_OPTION_KEY.test(option.key) && isText(option.description) && option.description.length <= 200 ? option.key : null);
   if (keys.includes(null) || new Set(keys).size !== keys.length) return [invalid];

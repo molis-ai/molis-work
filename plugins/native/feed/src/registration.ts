@@ -18,10 +18,7 @@ export const registration: PluginRegistration = {
     stylesheet: FEED_STYLES,
     frameStyleFeatures: ["keep-edits", "source-ladder", "detail-reading"],
     stylesheetPrefixes: ["source-"],
-    surfaceAliases: ["sources"],
     searchRow: { selector: "[data-feed-task-toggle]", idDataset: "feedTaskToggle" },
-    searchRecordKinds: ["source"],
-    reopenRecord: false,
     recordRow: { selector: "[data-feed-entry-id]", idDataset: "feedEntryId" },
   },
 };

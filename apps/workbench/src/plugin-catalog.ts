@@ -69,31 +69,19 @@ function entryFor(projectPluginId: ProjectPluginId): PluginRegistration | undefi
 /** The project keys of the plugins this build turns on in a new project. */
 export const shippedDefaultPlugins = (): string[] => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.default_enabled === true).map(entry => entry.project_plugin_id);
 
-/** Surface aliases declared by built-in plugins (`alias -> canonical project_plugin_id`). */
+/** Surface aliases declared by built-in plugins (`alias -> canonical project_plugin_id`), read from `ui.views[].deep_link_aliases`. */
 export function pluginSurfaceAliases(): Readonly<Record<string, string>> {
   const aliases: Record<string, string> = {};
   for (const entry of SHIPPED_WORKBENCH_PARTS) {
-    for (const alias of entry.workbench.surfaceAliases ?? []) aliases[alias] = entry.project_plugin_id;
+    for (const view of entry.manifest.ui.views ?? []) {
+      for (const alias of view.deep_link_aliases ?? []) aliases[alias] = entry.project_plugin_id;
+    }
   }
   return aliases;
 }
 
 export function resolveSurfaceAlias(surface: string): string {
   return SURFACE_ALIAS_MAP[surface] ?? surface;
-}
-
-/** Search hit kinds per plugin that jump to `searchRow` instead of opening an item tab. */
-export function pluginSearchRecordKinds(): Readonly<Record<string, readonly string[]>> {
-  const kinds: Record<string, readonly string[]> = {};
-  for (const entry of SHIPPED_WORKBENCH_PARTS) {
-    if (entry.workbench.searchRecordKinds?.length) kinds[entry.project_plugin_id] = entry.workbench.searchRecordKinds;
-  }
-  return kinds;
-}
-
-/** Plugins that opt out of auto-reopening their last record on reload. */
-export function pluginNoReopenRecords(): readonly string[] {
-  return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.workbench.reopenRecord === false).map(entry => entry.project_plugin_id);
 }
 
 const SURFACE_ALIAS_MAP = pluginSurfaceAliases();

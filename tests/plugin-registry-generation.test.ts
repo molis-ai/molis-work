@@ -148,23 +148,22 @@ test("W5-02-REG-02: --check takes a catalog_order only as a positive integer lit
   assert.doesNotMatch(problems(feed("catalog_order: 10", `catalog_order: ${NEXT_POSITION}`)), /catalog_order/, "an unused positive integer is accepted");
 });
 
-test("W5-02-REG-02: --check refuses client ids that are not literal short ids, and the retired companions key", () => {
+test("W5-02-REG-02: --check refuses retired registration keys (companions, clientUses, surfaceAliases, searchRecordKinds, reopenRecord, home_dock_default)", () => {
   // What a plugin turns on with it is its Manifest's `dependencies` with `enable_with` since batch 109-1; the registration has no such key.
   assert.match(problems(feed("catalog_order: 10,", 'catalog_order: 10, companions: ["inbox"],')), /has key "companions", which PluginRegistration does not declare/);
-  assert.match(problems(feed("    order: 5,", '    order: 5,\n    clientUses: "inbox",')), /must give "clientUses" literal short ids/);
+  assert.match(problems(feed("    order: 5,", '    order: 5,\n    clientUses: ["inbox"],')), /has workbench key "clientUses", which PluginRegistration's workbench does not declare/);
+  assert.match(problems(feed("    order: 5,", '    order: 5,\n    surfaceAliases: ["sources"],')), /has workbench key "surfaceAliases", which PluginRegistration's workbench does not declare/);
 });
 
 test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or position, and every id it names is in it", () => {
   assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG), []);
   const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
-  const coding = BUILTIN_PLUGIN_CATALOG.find(entry => entry.workbench.clientUses?.length)!;
   const without = (id: string) => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_plugin_id !== id);
   const cases: Array<[string, readonly PluginRegistration[], RegExp]> = [
     ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], /two plugins have the project key feed/],
     ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", catalog_order: 9999 }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
     ["repeated position", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], new RegExp(`two plugins have the catalog position ${feedEntry.catalog_order}`)],
     ["dangling enable_with", without("inbox"), /feed enables 41df8c2c-f1c7-4cd6-8f20-e59848760bc1 with it, which is not in the catalog/],
-    ["dangling clientUses", without(coding.workbench.clientUses![0]!), new RegExp(`${coding.project_plugin_id} names ${coding.workbench.clientUses![0]} in workbench.clientUses, which is not in the catalog`)],
     // PG-070 RAC-767: a plugin's extra class prefixes decide what leaves the shared sheet, so one catalog entry may not take
     // another plugin's id or the platform's own prefixes, and the same prefix cannot be listed twice or by two plugins.
     ["prefix is not a class prefix", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["As-"] } }], /copy: stylesheet prefix As- is not a lowercase class prefix ending in -/],

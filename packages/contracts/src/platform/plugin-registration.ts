@@ -71,8 +71,8 @@ export interface PluginWorkbenchRegistration {
    */
   readonly stylesheetPrefixes?: readonly string[];
   /**
-   * The plugins whose own sheet this plugin's frame links beside its own because it draws their classes (the plugins in
-   * `clientUses` are linked already). Their short ids.
+   * The plugins whose own sheet this plugin's frame links beside its own because it draws their classes (the plugins declared in
+   * `manifest.ui.embedded_plugins` with an embeddable client are linked already). Their short ids.
    */
   readonly stylesheetUses?: readonly string[];
   readonly clientFactory?: string;
@@ -84,12 +84,6 @@ export interface PluginWorkbenchRegistration {
    * holds the result to the same program as the source.
    */
   readonly clientServed?: true;
-  /**
-   * The plugins whose clients this one calls (their short ids). Each ships a bundle of its own, which the page loads beside this
-   * plugin's; their factories reach it as `host.clients[<short id>]` and mount on the ports this plugin gives them, as the
-   * plugin they belong to.
-   */
-  readonly clientUses?: readonly string[];
   /** Browser dependencies prepared before this factory mounts. */
   readonly clientAssets?: readonly string[];
   /** Built-in asset routes served from package specifiers under this plugin's own package (e.g. `{ "/assets/...": "<pkg>/editor" }`). */
@@ -107,12 +101,6 @@ export interface PluginWorkbenchRegistration {
    */
   readonly pageClient?: string;
   readonly searchRow?: PluginSearchRow;
-  /** Surface aliases routed to this plugin's canonical surface (e.g. Feed's `sources`). */
-  readonly surfaceAliases?: readonly string[];
-  /** Search hit kinds that jump to `searchRow` on the plugin's page instead of opening an item tab. */
-  readonly searchRecordKinds?: readonly string[];
-  /** Set `false` when reloading the plugin's page should not auto-reopen the previously selected record. */
-  readonly reopenRecord?: false;
   /**
    * The row a record is opened from on this plugin's page, where it differs from `searchRow`: ⌘/Ctrl- or middle-click on it
    * opens the record as a tab in the plugin's group (specs/plugin-tab-groups).
@@ -166,14 +154,6 @@ export interface PluginRegistration {
   /** Product setup choice for the demo project: set `false` when the plugin has no seeded demo content to show yet. */
   readonly demo_seed?: false;
   /**
-   * Optional subject kinds and recommendation options this built-in plugin contributes to the Home dock's default judgment rule
-   * (`home.dock`), so the Home scene composes its default rule declaratively without naming any plugin's subject kinds or option keys.
-   */
-  readonly home_dock_default?: {
-    readonly subject_kinds: readonly string[];
-    readonly options: readonly { readonly key: string; readonly description: string }[];
-  };
-  /**
    * Each partition's instance, which the Host starts from this declaration (PG-067). Trusted: the Host reads it from this registration
    * only, never from a Manifest or an installed package. The factory takes nothing from the Host: what an instance needs from it is a
    * platform service or an action its Manifest declares (BL-616).
@@ -182,12 +162,6 @@ export interface PluginRegistration {
     readonly create: () => PluginDefinition;
     readonly package_name: string;
     readonly factory_export: string;
-    /**
-     * The chord (`Mod+Shift+<letter>`) that opens this plugin's first side view in the personal space from any partition (R14,
-     * batch 108). Where the personal space has not enabled the plugin yet, the view offers to enable it in one step. Global keys are
-     * the Host's to give.
-     */
-    readonly keys?: string;
   };
   readonly workbench: PluginWorkbenchRegistration;
 }

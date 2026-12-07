@@ -1,4 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
@@ -11,7 +12,7 @@ import { feedFocusReplacement } from "./focus.js";
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
+export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
 export interface FeedPage {
   host: FeedHost;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
@@ -206,6 +207,16 @@ export function feedClient(host: FeedHost): void {
     return page.refresh(event).catch(error => { if (!event.signal.aborted) page.error(error); });
   });
   if (unsubscribe) scope.own(unsubscribe);
+  const unbindRecord = host.onOpenRecord?.(request => {
+    if (request.reason === "restore" || !request.id) return false;
+    const toggle = page.all<HTMLElement>("[data-feed-task-toggle]").find(el => el.dataset.feedTaskToggle === request.id);
+    if (!toggle) return false;
+    toggle.click();
+    toggle.scrollIntoView({ block: "nearest", behavior: "instant" });
+    if (request.text) markRecordText(root, request.text);
+    return true;
+  });
+  if (unbindRecord) scope.own(unbindRecord);
   page.listen("molis-work:select-item" as keyof HTMLElementEventMap, event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
     if (!detail) return;

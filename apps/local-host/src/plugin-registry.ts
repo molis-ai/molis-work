@@ -39,27 +39,31 @@ export function shippedPartByManifestId(pluginId: string): ShippedPart | undefin
 }
 
 /**
- * What makes a catalog unusable (W5-02-REG-02): two entries with one project key, Manifest id or position, or a Manifest
+ * What makes a catalog unusable (W5-02-REG-02): two entries with one project key or Manifest id, or a Manifest
  * `dependencies` entry with `enable_with` that names no plugin of the catalog. scripts/generate-plugin-registry.mjs
  * refuses these in the plugins' sources; this holds the built list to the same, and the Host does not start on one. The platform's
- * own framed surfaces (`host-surfaces.ts`, 47-1 C) are held to it beside the plugins: no shared key or Manifest id.
+ * own framed surfaces (`host-surfaces.ts`, 47-1 C) are passed beside the catalog via `hostSurfaces` and checked for no shared key or Manifest id.
  */
-export function catalogProblems(catalog: readonly (PluginRegistration | HostSurfaceRegistration)[]): string[] {
+export function catalogProblems(
+  catalog: readonly PluginRegistration[],
+  hostSurfaces: readonly HostSurfaceRegistration[] = [],
+): string[] {
   const problems: string[] = [];
-  const once = (what: string, values: readonly (string | number)[]) => {
-    const seen = new Set<string | number>();
+  const all = [...catalog, ...hostSurfaces];
+  const once = (what: string, values: readonly string[]) => {
+    const seen = new Set<string>();
     for (const value of values) {
       if (seen.has(value)) problems.push(`two plugins have ${what} ${value}`);
       seen.add(value);
     }
   };
-  once("the project key", catalog.map(entry => entry.project_plugin_id));
-  once("the Manifest id", catalog.map(entry => entry.manifest.plugin_uuid));
-  once("the catalog position", catalog.flatMap(entry => "catalog_order" in entry ? [entry.catalog_order] : []));
-  for (const entry of catalog) {
+  once("the project key", all.map(entry => entry.project_plugin_id));
+  once("the Manifest id", all.map(entry => entry.manifest.plugin_uuid));
+  for (const entry of all) {
     // The Artifact key is named for its gate (scripts/gates/artifacts-platform-ui.mjs), whichever surfaces the registration lists.
     if (entry.project_plugin_id === ARTIFACTS_PROJECT_PLUGIN_ID || platformSurface(entry.project_plugin_id)) problems.push(`${entry.project_plugin_id}: the project key belongs to the platform, not a Plugin`);
-    if (!("catalog_order" in entry)) continue;
+  }
+  for (const entry of catalog) {
     // A catalog plugin runs once in each partition that enables it; nothing of the catalog runs in the Home (batch 109-3, 113-4).
     if (entry.manifest.runtime?.scope === "home") {
       problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope)`);

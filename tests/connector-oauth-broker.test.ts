@@ -8,8 +8,8 @@ import test from "node:test";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { catalogOAuthMethod } from "@molis-ai/molis-work-integration-catalog";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connector-api-oauth.ts";
-import { connectorProtocolSecrets } from "../apps/local-host/src/connector-protocol-store.ts";
+import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
+import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
 import { connectorMethodsFor } from "../apps/local-host/src/host-connector-methods.ts";
 
 const base = "https://auth.molis.ai";

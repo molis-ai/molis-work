@@ -127,8 +127,6 @@ test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的
     "browser", "plugin-files", "cache",
     "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
     "config/project-arrival.json", "config/ui-locale.json",
-    "config/external-mcp-tools.json", "config/connector-mcp-tools.json",
-    "config/external-mcp-actions.json", "config/connector-mcp-actions.json",
     "computer", "directory-access", "run", "config/desktop.json",
   ].sort());
 });

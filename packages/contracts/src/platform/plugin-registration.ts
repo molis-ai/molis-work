@@ -50,8 +50,6 @@ export interface PluginRegistration {
   };
   /** The plugin's key inside a project (`^[a-z0-9][a-z0-9-]*$`); the Manifest's `plugin_id` stays its identity. */
   readonly project_plugin_id: string;
-  /** Position in the catalog, unique across the build; the derived lists keep this order. */
-  readonly catalog_order: number;
   readonly manifest: PluginManifest;
   /**
    * Each partition's instance, which the Host starts from this declaration (PG-067). Trusted: the Host reads it from this registration

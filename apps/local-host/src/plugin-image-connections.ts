@@ -3,9 +3,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginImageTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { hasConnectorsStore } from "./connectors-store.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { connectorBindingUseId } from "./connector-lifecycle.js";
+import { connectorBindingUseId, hasConnectorsStore, withConnectorConnections } from "./connectors/store.js";
 
 export const imagePortErrors = defineErrorCodes("host", {
   image_target_invalid: "invalid", image_connection_unavailable: "conflict", image_connection_changed: "conflict",

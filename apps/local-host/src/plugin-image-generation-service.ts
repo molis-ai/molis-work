@@ -4,9 +4,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import type { PluginPlatformHome } from "./home-side.js";
-import { hasConnectorsStore } from "./connectors-store.js";
-import { forgetConnectorPluginBindings, hasConnectorPluginBindings, withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorRequest } from "./connector-lifecycle.js";
+import { forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
 

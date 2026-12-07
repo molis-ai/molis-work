@@ -32,7 +32,7 @@ import { projectSurfaceHome } from "./surface-home-http.js";
 import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { precompileActionSchemas, refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
-import { createConnectorMcpDirectory, type ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import { createConnectorMcpDirectory, type ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 import { projectPluginMembershipActionProvider, openProjectWorkspaceProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { artifactActionProvider } from "./artifact-actions.js";
@@ -61,7 +61,7 @@ import { createHostObservation, hostObservationPorts, type HostObservation } fro
 import { createHostSessions, type HostSessions } from "./sessions-actions.js";
 import type { HostSessionsOptions } from "./sessions-ports.js";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
-import { connectorAccountActionProvider } from "./connector-account-actions.js";
+import { connectorAccountActionProvider } from "./connectors/actions.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 import { pluginInstallProviderFor } from "./plugin-trust-actions.js";
@@ -78,7 +78,7 @@ import { prepareProjectActionDirectory, projectActionInstallationsIn, readyAgent
 import fs from "node:fs";
 import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
-import { closeConnectorResources } from "./connector-lifecycle.js";
+import { closeConnectorResources } from "./connectors/store.js";
 import { randomUUID } from "node:crypto";
 import { assertStorageOwner, LocalSqliteJournal, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";

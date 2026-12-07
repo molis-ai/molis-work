@@ -1,7 +1,7 @@
 import type { ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkConnection, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
-import { connectorManagementActions, type ManagedConnectorView } from "../connector-management-actions.js";
+import { connectorManagementActions, type ManagedConnectorView } from "../connectors/actions.js";
 import { WorkExecutor } from "./assistant-executor.js";
 import { agentActions } from "./assistant-directory.js";
 import type { AssistantServicePorts } from "./assistant-service.js";

@@ -7,7 +7,7 @@ import { INBOX_PROJECT_PLUGIN_ID, INBOX_STYLES, createInboxPlugin, inboxManifest
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: INBOX_PROJECT_PLUGIN_ID, catalog_order: 8,
+  project_plugin_id: INBOX_PROJECT_PLUGIN_ID,
   manifest: inboxManifest,
   project_runtime: { create: createInboxPlugin, package_name: "@molis-ai/molis-work-plugin-inbox", factory_export: "createInboxPlugin" },
   workbench: {

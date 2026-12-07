@@ -48,7 +48,7 @@ test("RAC-2466 a service an installed package declares has its settings card, an
   const card = attached.find(entry => entry.connector_id === SERVICE);
   assert.ok(card, "the package's service has a card");
   assert.deepEqual([card.availability, card.source_available, card.title], ["live", true, "Example feed"]);
-  assert.equal(card.uses?.includes("source_pull"), false, "SCAF-06: the Feed account-source use requires a Feed slot");
+  assert.equal(card.uses?.includes("source_pull"), true, "Decision 70 equal-standing: any integration package declaring kind=source and origins gets source_pull without a built-in allowlist");
   assert.ok(card.method_options?.some(method => method.kind === "token" && method.support === "paste"), "its token can be pasted");
   assert.deepEqual(attached.map(entry => entry.connector_id).filter(id => id !== SERVICE), await builtinIds(), "the built-in cards are the same, in the same order");
   await detach(home);
@@ -82,7 +82,7 @@ test("RAC-2468 the connection-management catalog and the setup action know a pac
 });
 
 test("RAC-2469 none of the readers keeps the built-in list or reads the built-in declarations itself", () => {
-  for (const file of ["connector-directory.ts", "web-connector-settings.ts", "web-connectors-settings.ts", "connector-management-actions.ts", "connector-setup.ts", "web-connector-connections.ts"]) {
+  for (const file of ["connectors/directory.ts", "web-connector-settings.ts", "web-connectors-settings.ts", "connectors/actions.ts", "web-connector-connections.ts"]) {
     assert.doesNotMatch(sourceOf(file), /HOST_CONNECTOR_DIRECTORY|builtinIntegrationDeclarations/u, `${file} reads the Home's registry, not a built-in list`);
   }
 });

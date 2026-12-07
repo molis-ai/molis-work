@@ -22,7 +22,7 @@ import type { PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { releasePackagesFor } from './host-plugin-ids.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import { assertConnectorText, connectorWords } from "./connector-words.js";
+import { assertConnectorText, connectorWords } from "./connectors/store.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { readBundledPackages } from './bundled-packages.js';

@@ -4,7 +4,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { declaredRequestService } from "./integration-registry.js";
-import { connectorPluginSlotActions } from "./connector-plugin-slot-actions.js";
+import { connectorPluginSlotActions } from "./connectors/actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

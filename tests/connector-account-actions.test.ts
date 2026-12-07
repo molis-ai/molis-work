@@ -9,7 +9,7 @@ import { actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-w
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { connectorAccountActions, CONNECTOR_ACCOUNT_PERMISSIONS } from "../apps/local-host/dist/connector-account-actions.js";
+import { connectorAccountActions, CONNECTOR_ACCOUNT_PERMISSIONS } from "../apps/local-host/dist/connectors/actions.js";
 
 test("a connected account is read through one registered connector action; connecting grants nothing else", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "connector-account-"));

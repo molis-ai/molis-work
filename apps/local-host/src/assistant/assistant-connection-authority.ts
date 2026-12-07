@@ -3,11 +3,11 @@ import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-w
 import { ActionError, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { connectorSetupChecker, type ConnectorSetupCheckScope } from "../connector-setup-checker.js";
-import { connectorManagementActions, type ManagedConnectorView } from "../connector-management-actions.js";
+import { connectorSetupChecker, type ConnectorSetupCheckScope } from "../connectors/directory.js";
+import { connectorManagementActions, type ManagedConnectorView } from "../connectors/actions.js";
 import { assistantAuthority } from "./assistant-authority.js";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { connectorReadyChecker } from "../connector-ready-checker.js";
+import { connectorReadyChecker } from "../connectors/access.js";
 import { activePermissionService } from "../permission-host.js";
 import { ASSISTANT_STORE_NAME, AssistantStore, type StoredWork } from "./assistant-store.js";
 

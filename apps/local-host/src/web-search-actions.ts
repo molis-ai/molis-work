@@ -1,7 +1,7 @@
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { WEB_SEARCH_QUERY_MAX_CHARS, type WebSearchQueryResponse, type WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
-import { runWebSearch, setWebSearchDefault, webSearchSettings } from "./connector-web-search.js";
+import { runWebSearch, setWebSearchDefault, webSearchSettings } from "./connectors/access.js";
 
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
 export { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY };

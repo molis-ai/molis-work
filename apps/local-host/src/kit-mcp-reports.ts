@@ -1,12 +1,10 @@
-import path from "node:path";
 import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KIT_AGENT_MCP_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { CONNECTOR_MCP_SEEN_PATH, type ConnectorMcpListingChange, type ConnectorMcpSeen } from "./connector-mcp-actions.js";
-import { readJsonFile } from "./mcp-tool-actions.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { readConnectorMcpSeen, type ConnectorMcpListingChange } from "./connectors/outbound-mcp.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallations, type ScopeInstallation } from "./scope-installations.js";
@@ -80,7 +78,7 @@ export const connectorsKitReport = defineKitReportAction("connectors.kit.report"
  * declared the connection when it is in the call's scope, else Molis Work's own. Read from the store and the remembered list.
  */
 export async function connectorsKitEntries(home: string, source: ProjectPluginHost, caller: ActionCallContext): Promise<KitReport> {
-  const say = words(caller.locale), seen = readJsonFile<ConnectorMcpSeen>(path.join(home, CONNECTOR_MCP_SEEN_PATH), {});
+  const say = words(caller.locale), seen = readConnectorMcpSeen(home);
   const connections = withConnectorConnections(home, store => store.list().filter(row => row.auth_method === "mcp").map(row => ({ row, state: store.state(row), declarer: store.view(row).declared_by })));
   if (!connections.length) return { entries: [] };
   const { installations } = await scopeInstallations(source, caller);

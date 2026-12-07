@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCheckObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ModelProviderCheck, ModelProviderHealth, ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { rememberConnectorCheck, withConnectorObservations } from "./connector-observations.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { rememberConnectorCheck, withConnectorObservations } from "./connectors/store.js";
 
 /**
  * A model provider's last real check (batch 13, PF-A04): not a second record of the provider or its key. The key is held by a `model-api`

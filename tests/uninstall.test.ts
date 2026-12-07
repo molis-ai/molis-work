@@ -198,7 +198,6 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
       "browser/profile/Cookies", "cache/research-library/one/HEAD", "directory-access/bookmarks.json",
       "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/project-arrival.json", "config/ui-locale.json",
       "config/desktop.json", "run/presence.json", "run/expired-seen.json",
-      "config/external-mcp-tools.json", "config/connector-mcp-tools.json",
       // SSC-23: the files the person left in the default output directories when projects were deleted.
       "outputs/a-deleted-project/report.md"];
     for (const file of registered) {

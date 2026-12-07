@@ -144,15 +144,15 @@ export { buildSourcePullIntent } from "./source-pull-intent.js";
 export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type IntelligenceCollectResult, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 
 
-export { withConnectorConnections } from "./connector-connection-store.js";
-export { connectLocalMcp } from "./connector-local-mcp-setup.js";
-export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
-export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connector-management-actions.js";
-export { checkConnectorConnection } from "./connector-check-service.js";
-export { connectorUsagesAction } from "./connector-usage-actions.js";
-export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connector-plugin-slot-actions.js";
-export { connectorUsagesSwitchAction } from "./connector-usage-switch.js";
+export { withConnectorConnections } from "./connectors/store.js";
+export { connectLocalMcp } from "./connectors/mcp-transport.js";
+export { callMcpConnectionTool, mcpSessionOwner } from "./connectors/mcp-transport.js";
+export type { McpSessionOwner } from "./connectors/mcp-transport.js";
+export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connectors/actions.js";
+export { checkConnectorConnection } from "./connectors/access.js";
+export { connectorUsagesAction } from "./connectors/actions.js";
+export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connectors/actions.js";
+export { connectorUsagesSwitchAction } from "./connectors/actions.js";
 export { modelProviderSwitch } from "./model-provider-switch.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
@@ -172,46 +172,46 @@ export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
-export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connector-plugin-requests.js";
-export { createConnectorSourcePort, sourceAccountClientFor } from "./connector-source-pull.js";
-export { activateConnectorConnection } from "./connector-activation.js";
+export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
+export { createConnectorSourcePort, sourceAccountClientFor } from "./connectors/access.js";
+export { activateConnectorConnection } from "./connectors/oauth.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
 export { HOST_CODE_OWNERS } from "./host-code-owners.js";
-export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-actions.js";
+export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connectors/actions.js";
 export { webSearchActions } from "./web-search-actions.js";
-export { connectorSetupAction } from "./connector-setup.js";
-export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
-export { connectorAuthorizationStatus } from "./connector-authorization-status.js";
-export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connector-api-oauth.js";
-export { resolveApiConnection } from "./connector-access.js";
+export { connectorSetupAction } from "./connectors/actions.js";
+export { connectorSetupExecuteAction } from "./connectors/actions.js";
+export { connectorAuthorizationStatus } from "./connectors/oauth.js";
+export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connectors/oauth.js";
+export { resolveApiConnection } from "./connectors/access.js";
 export { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 export { handleLocalConnectorsSettingsHttp } from "./web-connectors-settings.js";
-export { startSharedRefresh } from "./connector-shared-refresh.js";
-export { publicOAuthFetch } from "./connector-oauth-send.js";
+export { startSharedRefresh } from "./connectors/oauth.js";
+export { publicOAuthFetch } from "./connectors/oauth.js";
 export { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "./public-https.js";
-export { connectorAccountActionProvider, readConnectorAccount } from "./connector-account-actions.js";
-export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
+export { connectorAccountActionProvider, readConnectorAccount } from "./connectors/actions.js";
+export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 export {
   ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, CONNECTOR_PROTOCOLS_SCHEMA, CONNECTOR_AUTH_TTL_MS,
   ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
   parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
   type ConnectorBindingKey, type ConnectorConnectionDeclarer, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
 } from "./connectors/index.js";
-export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connector-oauth-declarations.js";
-export { listConnectorConnectionViews } from "./connector-connection-views.js";
-export { startDeviceOAuth, pollDeviceOAuth, registerConnectorDevicePolling } from "./connector-device-oauth.js";
+export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
+export { listConnectorConnectionViews } from "./connectors/access.js";
+export { startDeviceOAuth, pollDeviceOAuth, registerConnectorDevicePolling } from "./connectors/oauth.js";
 export { createPeriodicTasks } from "./periodic-tasks.js";
 
 
 export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
-export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
-export { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
+export { McpProcessGroupTransport } from "./connectors/mcp-transport.js";
+export { endLeftoverMcpProcessGroups } from "./connectors/mcp-transport.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
-export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";
+export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connectors/directory.js";
 export type { IntegrationProviderFactory } from "./integration-providers.js";
 
 export { handleHomeDockJudgmentHttp, type HomeDockHttpOptions } from "./home-dock-http.js";
@@ -315,7 +315,7 @@ export { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential
 
 export { createAnySearchTransport } from "./anysearch-transport.js";
 // Home stores' one current schema each (repository-anti-corruption §4.1); compared with the stores' fixtures by tests/home-store-baselines.test.ts.
-export { CONNECTORS_BASELINE } from "./connectors-store.js";
+export { CONNECTORS_BASELINE } from "./connectors/store.js";
 export { CONTEXT_ONBOARDING_HOME_TABLES, withContextJourneys } from "./context-onboarding-store.js";
 // An onboarding round run with the caller's own ports (a stub model), for checking the page while it organizes.
 export { adoptContextJourney, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
@@ -422,8 +422,8 @@ export { PLUGIN_STOP_HOOK_MS } from "./plugin-stop-hook.js";
 
 
 export { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
-export { connectorLocalActions } from "./connector-local-actions.js";
-export { connectorCliActions } from "./connector-cli-actions.js";
+export { connectorLocalActions } from "./connectors/cli.js";
+export { connectorCliActions } from "./connectors/cli.js";
 export { handleProjectRecycleHttp } from "./web-project-recycle.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 

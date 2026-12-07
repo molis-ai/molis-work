@@ -10,7 +10,7 @@ import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredText
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
-import { connectorChangeMark } from "./connector-lifecycle.js";
+import { connectorChangeMark } from "./connectors/store.js";
 
 interface HostTextRequestBase {
   signal?: AbortSignal;

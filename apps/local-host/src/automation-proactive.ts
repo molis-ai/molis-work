@@ -4,7 +4,7 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID, AUTOMATION_OFFER_INTERVAL_MS, AUTOMATI
   type AutomationSuggestion } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { changeOfferRecord, readOfferRecord, type OfferedItem } from "./automation-recommender/index.js";
 import type { HostCardInput } from "./assistant/assistant-offers.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
 
 /**
  * The Assistant bringing up a project's automation by itself (specs/automation-recommender §7, user 2026-11-18): whenever a look at the

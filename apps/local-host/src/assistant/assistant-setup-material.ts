@@ -1,7 +1,7 @@
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { connectorAuthorizationInitiator, connectorAuthorizationStatus, pendingConnectorAuthorizationsForSession } from "../connector-authorization-status.js";
-import { connectorManagementActions } from "../connector-management-actions.js";
+import { connectorAuthorizationInitiator, connectorAuthorizationStatus, pendingConnectorAuthorizationsForSession } from "../connectors/oauth.js";
+import { connectorManagementActions } from "../connectors/actions.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** Current owner facts for unfinished connector setups owned by this work. */

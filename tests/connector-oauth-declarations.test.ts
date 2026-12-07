@@ -484,15 +484,15 @@ test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpret
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
   const files = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith(".ts"));
-  assert.ok(files.includes("connector-api-oauth.ts"));
+  assert.ok(files.includes("connectors/oauth.ts"));
   for (const name of files) {
     const text = read(name);
     assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers|CONNECTOR_ACCOUNT_ORIGINS|CONNECTOR_REQUEST_SERVICES/u, name);
-    if (name !== "connector-oauth-declarations.ts" && name !== "integration-registry.ts") {
+    if (name !== "connectors/oauth.ts" && name !== "integration-registry.ts") {
       assert.doesNotMatch(text, /\bdeclaredAccountOrigins\b/u, name);
     }
   }
-  for (const name of ["connector-api-oauth.ts", "connector-oauth-declarations.ts", "connector-oauth-send.ts"]) {
+  for (const name of ["connectors/oauth.ts"]) {
     assert.doesNotMatch(read(name), /catalogWhoami|["']@molis-ai\/molis-work-integration-|["']@molis-ai\/molis-work-plugin-(?!sdk["'/])/u, name);
   }
 });

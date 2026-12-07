@@ -65,7 +65,7 @@ import { questionErrors } from "../agent-question-card.js";
 import { AssistantQuestionDrafts } from "./assistant-questions.js";
 import { drawAssistantReply } from "./assistant-view-html.js";
 import { recordAssistantWorkStep } from "./assistant-work-records.js";
-import { cancelConnectorAuthorizationsForSession } from "../connector-authorization-status.js";
+import { cancelConnectorAuthorizationsForSession } from "../connectors/oauth.js";
 import { assistantSetupMaterial } from "./assistant-setup-material.js";
 import { currentRoundPageContext } from "./assistant-external-sessions.js";
 import { pageChoices } from "./assistant-pages.js";

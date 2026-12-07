@@ -1,7 +1,7 @@
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { createPluginConnectionsClient } from "@molis-ai/molis-work-plugin-runtime";
-import { createPluginConnectionsPort } from "./connector-plugin-requests.js";
+import { createPluginConnectionsPort } from "./connectors/access.js";
 import type { PluginPlatformHome } from "./home-side.js";
 
 /**

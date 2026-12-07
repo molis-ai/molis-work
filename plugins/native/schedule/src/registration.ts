@@ -6,7 +6,7 @@ import { createSchedulePlugin, SCHEDULE_PROJECT_PLUGIN_ID, scheduleManifest, SCH
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: SCHEDULE_PROJECT_PLUGIN_ID, catalog_order: 9,
+  project_plugin_id: SCHEDULE_PROJECT_PLUGIN_ID,
   manifest: scheduleManifest,
   project_runtime: { create: createSchedulePlugin, package_name: "@molis-ai/molis-work-plugin-schedule", factory_export: "createSchedulePlugin" },
   observation: {

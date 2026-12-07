@@ -2,8 +2,8 @@ import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-wor
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { connectorManagementActions } from "../connector-management-actions.js";
-import { listConnectorSettingsCards } from "../connector-directory.js";
+import { connectorManagementActions } from "../connectors/actions.js";
+import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";

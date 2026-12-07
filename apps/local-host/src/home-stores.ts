@@ -18,7 +18,8 @@ import {
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
-import { CONNECTORS_HOME_TABLES } from "./connectors-store.js";
+import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
+import { OUTBOUND_MCP_HOME_TABLES } from "./connectors/outbound-mcp.js";
 import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
@@ -60,6 +61,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   AGENT_DEFINITIONS_HOME_TABLES,
   AGENT_DECLARATIONS_HOME_TABLES,
   CONNECTORS_HOME_TABLES,
+  OUTBOUND_MCP_HOME_TABLES,
   WEB_SEARCH_HOME_TABLES,
   PERSON_SETTINGS_HOME_TABLES,
   ORIGINAL_FILES_HOME_TABLES,
@@ -101,7 +103,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
-      "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH, "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json")),
+      "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
     ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),
   ]);

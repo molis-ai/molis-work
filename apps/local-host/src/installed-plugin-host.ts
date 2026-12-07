@@ -9,7 +9,7 @@ import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pluginErrors, type PluginContribution, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { homeIntegrationRegistry } from './builtin-integrations.js';
+import { homeIntegrationRegistry } from './integration-registry.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';

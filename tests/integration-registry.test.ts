@@ -227,7 +227,7 @@ test("RAC-488 the registry names no service: the old host file is gone and the k
   for (const file of ["integration-registry.ts", "integration-declarations.ts"]) {
     assert.doesNotMatch(source(`apps/local-host/src/${file}`), /["'`](?:github|gmail|notion|feishu|lark|google-docs|google-drive|catalog)["'`]/u, file);
   }
-  assert.doesNotMatch(source("apps/local-host/src/connector-directory.ts"), /CATALOG_CONNECTORS/u, "the directory is built from declarations");
+  assert.doesNotMatch(source("apps/local-host/src/connectors/directory.ts"), /CATALOG_CONNECTORS/u, "the directory is built from declarations");
   assert.doesNotMatch(source("apps/local-host/src/artifact-document-import.ts"), /CONNECTOR_IDS/u, "document import reads the registry");
 });
 
@@ -452,7 +452,7 @@ const fixtureProvider = () => ({
 });
 
 test("RAC-890 a source's account reads the way its integration plugin says; the Host picks no integration's account function", async () => {
-  const host = source("apps/local-host/src/connector-source-pull.ts");
+  const host = source("apps/local-host/src/connectors/access.ts");
   assert.doesNotMatch(host, /AccountPresentation|sync_kind\s*===/u, "the Feed's Host side names no integration's account");
   const registry = await homeIntegrationRegistry("unused-home", fixtureProvider);
   const github = await registry.bind("github", "source", binding("gh"));

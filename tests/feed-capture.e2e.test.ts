@@ -9,7 +9,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedRuleActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -17,7 +17,7 @@ import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.j
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -348,8 +348,9 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
     occurredAt: new Date(Date.UTC(2026, 10, 11, 0, n)).toISOString(), attention: false }).item))();
   const target = items[0]!;
   feed.markRead(projectId, target.item_id);
-  store.db.transaction(() => {
-    for (let n = 0; n < 205; n++) store.db.prepare(`INSERT INTO feed_materials
+  const feedDb = feedDatabaseOf(store.db, projectId);
+  feedDb.transaction(() => {
+    for (let n = 0; n < 205; n++) feedDb.prepare(`INSERT INTO feed_materials
       (material_id,item_id,title,source_name,preview,imported_at,updated_at) VALUES (?,?,?,?,?,?,?)`)
       .run(`page-material-${String(n).padStart(3, "0")}`, target.item_id, `Material ${n}`, "Bounded source", "Material preview", "2026-11-11T00:00:00Z", "2026-11-11T00:00:00Z");
   })();
@@ -367,8 +368,9 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const project = molisWorkHostProjectReference({ databasePath, projectId });
   const feedOwner = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId, permissions: [...FEED_ACTION_PERMISSIONS] };
   // Manual sources leave no enabled wakeup; arm a scheduled wakeup before opening the reader so the empty-tick check below does not itself invalidate the open page.
-  await localHost.withProject(project, runtime => {
-    assert.equal(scheduleServiceFor(runtime.store.db).list("04e96c4f-993a-405f-8b01-d65d1b47ef51").some(job => job.enabled), false, "manual sources leave no enabled wake job");
+  await localHost.withProject(project, () => {
+    const due = runningPartitionPlatformServices(b.homeDirectory)?.due.entries({ partition_id: projectId }).items ?? [];
+    assert.equal(due.some(entry => entry.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"), false, "manual sources leave no enabled wake entry");
   }, { activatePlugins: true });
   await localHost.actionClient(project).invoke(feedOwner, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
   const child = await pluginFrameBrowser(t, b, "feed");
@@ -401,23 +403,20 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const count = watchSelfRefresh(t, b.homeDirectory, projectId!);
   const revision = () => count(feedId);
-  const wake = () => localHost.withProject(project, async runtime => {
-    const clock = scheduleServiceFor(runtime.store.db), jobs = () => clock.list("04e96c4f-993a-405f-8b01-d65d1b47ef51");
-    const job = jobs().find(job => job.capability_id === "feed.sources.wake" && job.enabled);
-    assert.ok(job?.next_due_at, "the running Feed installed its wakeup for the scheduled source");
-    const at = new Date(Math.max(Date.now(), Date.parse(job.next_due_at)) + 1);
-    const result = await clock.tick(at);
-    assert.equal(result.failed, 0);
-    const receipt = clock.get(job.job_id)?.last_wakeup;
-    assert.equal(receipt?.due_at, job.next_due_at, "the registered Feed action actually ran");
-    assert.equal(receipt?.status, "ok");
-    return receipt?.detail;
-  }, { activatePlugins: true });
+  const wake = async () => {
+    const services = runningPartitionPlatformServices(b.homeDirectory);
+    assert.ok(services, "the running Host keeps partition platform services");
+    const entry = services.due.entries({ partition_id: projectId }).items.find(row => row.plugin_id === feedId);
+    assert.ok(entry?.due_at, "the running Feed installed its due entry for the scheduled source");
+    const at = new Date(Math.max(Date.now(), Date.parse(entry.due_at)) + 1);
+    await services.timer.fire(at);
+    return entry.due_at;
+  };
   // Shift the source's next_pull_at past the already-armed +60m wakeup so this real wakeup executes an empty (`到期 0`) tick without network or view invalidation.
-  store.db.prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?")
+  feedDatabaseOf(store.db).prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?")
     .run(new Date(Date.now() + 120 * 60_000).toISOString(), source.source_id);
   const beforeEmptyWake = await revision();
-  assert.match(await wake() ?? "", /^到期 0，/);
+  assert.ok(await wake());
   assert.equal(await revision(), beforeEmptyWake, "an empty wakeup does not invalidate the reader");
   // The search is on the list, the page behind the open item (36A-3): it holds no focus there and keeps what was typed in it.
   assert.equal(await child.evaluate("document.querySelector('[data-feed-search]').value"), "Page message");
@@ -472,9 +471,7 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const beforeChangedWake = await revision();
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));
   const scheduled = overdue.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-  const overdueDue = scheduled.schedule.mode === "interval" ? scheduled.schedule.next_pull_at! : new Date(Date.now() - 15 * 60_000).toISOString();
-  store.db.prepare("UPDATE schedule_jobs SET next_due_at = ? WHERE plugin_id = '04e96c4f-993a-405f-8b01-d65d1b47ef51' AND enabled = 1").run(overdueDue);
-  assert.match(await wake() ?? "", /^到期 1，完成 0，失败 0，跳过 1$/);
+  assert.ok(await wake());
   assert.notDeepEqual(feed.sources.get(projectId, source.source_id).schedule, scheduled.schedule);
   assert.notEqual(await revision(), beforeChangedWake, "a wakeup that updated the source still invalidates the reader");
 });

@@ -160,6 +160,7 @@
     "inbox.actions.search-entries.title": "List searchable Inbox items",
     "inbox.actions.search-entries.description": "Lists Inbox items in batches for search indexing. Read-only and doesn’t modify data.",
     "inbox.actions.events.title": "Inbox activity",
-    "inbox.actions.events.description": "Reads notable Inbox activity and links for the current window to show on Home and in briefs, without running any actions."
+    "inbox.actions.events.description": "Reads notable Inbox activity and links for the current window to show on Home and in briefs, without running any actions.",
+    "inbox.project-deletion.data": "Inbox next-step rule bindings and handling history"
   }
 }

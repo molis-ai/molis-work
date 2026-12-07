@@ -12,7 +12,7 @@
  * and each word from it starts that wait over. A whole transaction has no total limit (the person's decisions 72 and 99): a body that
  * goes on making statements holds the Host as an in-process plugin's would, until the person quits the app.
  */
-import type { PluginDatabase, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
 import { sendBridgesAs } from "./marshal.js";
@@ -41,9 +41,9 @@ function databaseBridge(database: PluginDatabase, writes: PluginDatabaseWrites):
  * What the plugin's body is handed: the transaction handle's members as plain functions (a getter would be read once, as it crosses). A
  * savepoint calls the plugin's own body back the same way. Nothing else of the handle crosses: no after-commit or before-commit effects.
  */
-function transactionForm(handle: PluginProjectDatabaseTransaction): ExtensionHostTransaction {
+function transactionForm(handle: PluginDatabaseTransaction): ExtensionHostTransaction {
   // A Home library's transaction has no journal.
-  const journal: unknown = (handle as Partial<PluginProjectDatabaseTransaction>).journal;
+  const journal: unknown = handle.journal;
   return {
     get: (sql, parameters) => handle.get(sql, parameters as never),
     all: (sql, parameters) => handle.all(sql, parameters as never),

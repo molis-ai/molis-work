@@ -226,6 +226,7 @@
     "schedule.actions.runs-overview.title": "定期タスクの実行概要",
     "schedule.actions.runs-overview.description": "これから自動実行される予定と、未対応の見逃し実行を一覧表示します。読み取り専用です。",
     "schedule.actions.runs-decide.title": "見逃した定期タスクを処理",
-    "schedule.actions.runs-decide.description": "見逃した定期実行を今すぐ 1 回実行するか、スキップするかを決めます。"
+    "schedule.actions.runs-decide.description": "見逃した定期実行を今すぐ 1 回実行するか、スキップするかを決めます。",
+    "schedule.project-deletion.data": "定期タスクとリマインダー"
   }
 }

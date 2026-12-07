@@ -13,8 +13,8 @@ import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime"
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
+import type { PluginPlatform } from "./plugin-platform.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
-import { projectPluginDatabaseRefusal } from "./project-plugin-databases.js";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { activeLocale, runWithRegisteredText, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { pluginViewText } from "./plugin-host-services.js";
@@ -134,13 +134,12 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
   if (!contribution) {
     const active = platform?.supervisor.state(pluginId);
     const running = active?.status === "running" && active.install_id && platform?.runtime.get(active.install_id).state === "running";
-    const refusal = homeDirectory ? projectPluginDatabaseRefusal(store.db, pluginId) : null;
     const record = active?.install_id ? platform?.runtime.get(active.install_id) : undefined;
     const partitionCode = state.partitions?.failure(pluginId)?.code;
     const code = partitionCode ?? record?.last_error_code;
-    const upgradeRefusal = refusal instanceof ActionError ? refusal : code ? { code } : undefined;
+    const upgradeRefusal = code ? { code } : undefined;
     const upgrade = homeDirectory && upgradeRefusal ? describePluginTablesRefusal(homeDirectory, pluginId, store.path, upgradeRefusal) : undefined;
-    if (upgrade) return { ...unavailableStage(state, entry, refusal?.message ?? ""), restart: null,
+    if (upgrade) return { ...unavailableStage(state, entry, ""), restart: null,
       upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.project_plugin_id }) : null } };
     return unavailableStage(state, entry, projectPluginProblem(state, store, pluginId)?.reason
       ?? uiText.text(active?.status === "starting" ? "workbench.project-plugin-stages.starting" : running
@@ -175,7 +174,7 @@ function unavailableStage(state: ProjectPluginState, entry: StageEntry, reason: 
  * of these states). A plugin the person switched off or whose consent was withdrawn (`plugin.revoked`), one the Runtime blocks, one
  * that was only stopped and one that was uninstalled get no button: a restart must never turn a switched-off plugin back on.
  */
-function restartOffer(platform: ProjectPluginState["platform"], active: PluginSupervisorState | null | undefined): PluginRestartOffer | null {
+function restartOffer(platform: PluginPlatform | null, active: PluginSupervisorState | null | undefined): PluginRestartOffer | null {
   if (!platform || !active?.install_id || (active.status === "blocked" || active.status === "starting") || active.code === "plugin.revoked") return null;
   const installed = platform.runtime.get(active.install_id).state;
   if (installed === "quarantined") return "release-quarantine";
@@ -196,7 +195,7 @@ function nestedContent(state: ProjectPluginState, entry: StageEntry, view: UiCon
   return Object.keys(nested).length ? nested : undefined;
 }
 
-function embeddedViews(platform: ProjectPluginState["platform"], embeddedId: string, slot: UiSlotDescriptor) {
+function embeddedViews(platform: PluginPlatform | null, embeddedId: string, slot: UiSlotDescriptor) {
   const contribution = platform?.supervisor.contribution(embeddedId);
   return contribution?.kind === "app" ? (contribution.views ?? []).flatMap(view => (view.descriptor.surfaces ?? [])
     .filter(surface => surface.target_slot_id === slot.slot_id && slot.accepts.includes(surface.format)).map(surface => ({ view, surface }))) : [];
@@ -210,7 +209,7 @@ function embeddedFragments(state: ProjectPluginState, embeddedId: string, slot: 
 }
 
 /** The same project instances as the nested renderer, captured before any further page-open awaits. */
-export function embeddedStageTextOwners(state: Pick<ProjectPluginState, "platform" | "partitions"> | null, owner: RuntimeStageOwner) {
+export function embeddedStageTextOwners(state: Pick<ProjectPluginState, "partitions"> | null, owner: RuntimeStageOwner) {
   if (!state || owner.scope !== "project") return [];
   return [...new Set(owner.entry.manifest.ui.embedded_plugins ?? [])].flatMap(plugin_id => {
     const platform = projectPluginPlatform(state, plugin_id);

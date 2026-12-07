@@ -371,7 +371,7 @@ test("a changed line of a browser program or a page is a UI change: a script or 
 });
 
 test("the packages whose sources are all UI are UI whatever a file is called; another package's helper is not", () => {
-  for (const dir of ["apps/workbench", "packages/design-system", "packages/ui-host", "packages/im-ui"]) {
+  for (const dir of ["apps/workbench", "packages/design-system", "packages/ui-host"]) {
     const file = `${dir}/src/zzz-helper.ts`;
     assert.deepEqual(realAt(file).ui, [file], dir);
   }

@@ -1,6 +1,7 @@
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 import { nextDailyLocalDue } from "./calendar.js";
+import { isScheduleJobNotFound } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
 import { parseScheduledAgentReply } from "./reply.js";
 import {
@@ -177,8 +178,7 @@ export function pauseOrResumeConversationTask(
       try {
         schedule.setEnabled(task.job_id, false);
       } catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-        if (code !== "scheduler.job_not_found") throw error;
+        if (!isScheduleJobNotFound(error)) throw error;
       }
     }
     return getScheduleConversationTask(db, task.task_id) ?? task;

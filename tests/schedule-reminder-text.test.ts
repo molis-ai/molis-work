@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 import { assertActionInput } from '@molis-ai/molis-work-kernel';
-import { createScheduleReminders, getScheduleReminder, reminderActions, SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_DATABASE,
+import { createScheduleReminders, getScheduleReminder, reminderActions, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE,
   SCHEDULE_REMINDER_WAKEUP } from '@molis-ai/molis-work-plugin-schedule';
 import { wakeupInstallation } from './fixtures/scheduler-owner.js';
 
@@ -19,7 +19,7 @@ const FAMILY = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}';
 function reminderService(t: TestContext) {
   const db = openTestSqlite(':memory:'), now = Date.parse(at);
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   const wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   wake.action(SCHEDULE_REMINDER_WAKEUP, async () => {});
   const schedule = wake.scheduler(db, { now: () => new Date(now) });

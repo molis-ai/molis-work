@@ -29,7 +29,7 @@ export interface FeedSubjects {
  * `sql`, `attention`, `ledger` and the journal's `appendEvent` — and the optional pieces that live outside the project library.
  */
 export interface FeedAssemblyPorts extends Pick<FeedApplicationPorts,
-  "outRules" | "artifacts" | "history" | "captureJudgment" | "homeJudgment" | "inboxJudgment" | "subscribeInboxCreated" | "appendEvent"> {
+  "outRules" | "artifacts" | "deferCapture" | "history" | "captureJudgment" | "homeJudgment" | "inboxJudgment" | "subscribeInboxCreated" | "appendEvent"> {
   readonly sql: FeedSql;
   readonly ledger: FeedModuleOptions["ledger"];
   /** Built once the item and source stores exist; an adapter whose writer vouches for its own subjects ignores the argument. */
@@ -67,6 +67,7 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
     subscribeInboxCreated: ports.subscribeInboxCreated,
     outRules: ports.outRules,
     artifacts: ports.artifacts,
+    deferCapture: ports.deferCapture,
     history: ports.history,
     captureJudgment: ports.captureJudgment,
     inboxJudgment: ports.inboxJudgment,

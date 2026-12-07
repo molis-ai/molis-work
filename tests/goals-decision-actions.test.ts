@@ -92,9 +92,9 @@ test("user decisions share the action path without granting user authority to mo
       "SELECT count(*) AS n FROM project_review_decisions WHERE project_id = ? AND json_extract(record_json, '$.review.target.subject.id') = ?",
     ).get(project.project_id, goal_id) as { n: number }).n));
     const beforeFailure = await cursor(), beforeGovernance = await governanceCount();
-    // The plugin's own tables take no trigger (a statement with one is refused), so the failure comes at the last write of the decision:
-    // the platform's receipt of it, after the Governance record, the event and the applied decision are written.
-    await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER fail_goal_decision_event BEFORE INSERT ON idempotency_records
+    // The plugin's own tables take no trigger (a statement with one is refused), so the failure comes at the last write of the decision in
+    // Goals' own library: the journal receipt, rolling back the consumed decision and preventing the post-commit Governance record.
+    await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec(`CREATE TRIGGER fail_goal_decision_event BEFORE INSERT ON idempotency_records
       WHEN NEW.operation = '${GOALS_PLUGIN_ID}:record_goal_user_decision' AND NEW.idempotency_key = 'atomic-decision'
       BEGIN SELECT RAISE(FAIL, 'injected decision event failure'); END`));
     const failedInput = { ...payload, idempotency_key: "atomic-decision", conclusion: "必须原子保存的用户决定" };
@@ -102,7 +102,7 @@ test("user decisions share the action path without granting user authority to mo
     await assert.rejects(web.submit(pending), { code: "actions.execution_failed" });
     assert.equal(await cursor(), beforeFailure);
     assert.equal(await governanceCount(), beforeGovernance, "failed event append rolls back the preceding Governance record");
-    await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER fail_goal_decision_event"));
+    await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER fail_goal_decision_event"));
     const recovered = await web.submit(pending);
     assert.equal(recovered.replayed, false); assert.equal(await governanceCount(), beforeGovernance + 1);
     assert.equal((await web.submit(pending)).replayed, true);

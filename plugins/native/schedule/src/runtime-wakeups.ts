@@ -54,8 +54,8 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   if (caller.audience !== "plugin" || caller.plugin_install_id !== installId || input.plugin_id !== SCHEDULE_PLUGIN_ID) {
     throw new ActionError("actions.forbidden", "唤醒只接受本安装的调度调用");
   }
-  const job = services.scheduler!.get(input.job_id);
-  if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || job.authorization !== "current" || !services.scheduler!.isExecuting(job.job_id)) {
+  const job = runtime.schedule.get(input.job_id);
+  if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || job.authorization !== "current" || !runtime.schedule.isExecuting(job.job_id)) {
     throw new ActionError("actions.forbidden", "唤醒没有当前执行的提醒");
   }
   const signal = caller.execution_signal ?? caller.signal!;

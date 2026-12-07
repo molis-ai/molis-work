@@ -17,6 +17,20 @@ export function hasApprovalOutcomes(collection: PluginSyncCollection): boolean {
 }
 
 /**
+ * Reads and verifies the decision's declared outcome digest inside the owner's still-open WAL transaction (44B: no plugin code runs),
+ * returning the record with `outcome_digest` attached (or unchanged if the manifest declares no approval outcomes).
+ */
+export function readPluginApprovalOutcomeRecord(db: { prepare(sql: string): { all(...params: string[]): unknown[] } },
+  manifest: PluginManifest, record: ProjectTrustedDecision): ProjectTrustedDecision {
+  const collection = approvalOutcomeCollection(manifest.sync?.collections);
+  if (!collection) return record;
+  const project = record.reference.owner.project_id;
+  const outcome = readApprovalOutcome(db, collection, project, record.decision_id, record.review.target.subject);
+  if (!outcome) throw incompatible();
+  return { ...record, outcome_digest: outcome.digest };
+}
+
+/**
  * The platform reads the decision's result where the owner's Manifest declares it, in the still-open original transaction, and freezes its
  * digest on the decision record (44B: no plugin code runs). An owner that declares no results has none to freeze.
  */

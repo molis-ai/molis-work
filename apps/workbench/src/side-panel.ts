@@ -13,7 +13,7 @@ import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, renderDisc
 /**
  * The right side of the workbench (specs/archive/side-panel; specs/product-flow-governance §4.6.2 口径 1). Host layout only:
  * which view shows, how wide, open or collapsed — and those are kept in the tab workspace's state (`state.side`, the rules
- * in tab-workspace-ops.ts `withSidePane`), not here. What a view shows belongs to its owner — the discussion to im-ui and the
+ * in tab-workspace-ops.ts `withSidePane`), not here. What a view shows belongs to its owner — discussion to `discussion-unified.ts` and the
  * shared server, the browser to the local browser service, files to the plugins that declare file sources, the background
  * tasks to the plugins that report them, a plugin view to that plugin.
  *

@@ -3,9 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import type { PluginArtifactClient, PluginAttentionClient, PluginContextLedgerClient, PluginProjectDatabase, PluginProjectDatabaseTransaction, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE, type PluginArtifactClient, type PluginAttentionClient, type PluginContextLedgerClient, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { assembleFeedApplication, createFeedRuntimePorts, createFeedWriter, FEED_PLUGIN_ID, FEED_PROJECT_DATABASE } from "@molis-ai/molis-work-plugin-feed";
+import { assembleFeedApplication, createFeedRuntimePorts, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
 
 /**
@@ -24,24 +24,34 @@ const standIn = <T extends object>(members: Partial<Record<keyof T, unknown>>): 
 
 function world() {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);");
-  db.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run(PROJECT, AT);
-  db.exec(FEED_PROJECT_DATABASE.schema);
-  db.exec(`CREATE TABLE fake_entries (n INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE, body TEXT NOT NULL);
+  db.exec(FEED_DATABASE.schema);
+  db.exec(`CREATE TABLE fake_foreign_entries (n INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE, body TEXT NOT NULL);
     CREATE TABLE fake_edges (key TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE fake_journal (n INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);`);
   const fail = { attention: false, ledger: false };
   const get = (sql: string, parameters: Params = []) => (db.prepare(sql).get(...parameters as never[]) ?? null) as never;
   const all = (sql: string, parameters: Params = []) => db.prepare(sql).all(...parameters as never[]) as never[];
   const bodies = <T>(table: string) => (all(`SELECT body FROM ${table} ORDER BY rowid`) as Array<{ body: string }>).map(row => JSON.parse(row.body) as T);
-  const entries = () => bodies<Entry>("fake_entries");
+  const mapOwnEntry = (row: Record<string, unknown>): Entry => ({
+    project_id: PROJECT, entry_id: String(row.entry_id), owner_plugin_uuid: FEED_PLUGIN_ID,
+    subject_type: String(row.subject_type) as Entry["subject_type"], subject_id: String(row.subject_id),
+    status: String(row.status) as Entry["status"], reason: String(row.reason) as Entry["reason"],
+    detail: JSON.parse(String(row.detail_json)) as Record<string, unknown>, revision: Number(row.revision),
+    incarnation: String(row.incarnation), created_at: String(row.created_at), updated_at: String(row.updated_at),
+    completed_at: row.completed_at == null ? null : String(row.completed_at),
+  });
+  const ownEntries = () => (all(`SELECT * FROM ${ATTENTION_ENTRIES_TABLE} ORDER BY updated_at DESC, entry_id`) as Array<Record<string, unknown>>).map(mapOwnEntry);
+  const entries = () => [...ownEntries(), ...bodies<Entry>("fake_foreign_entries")];
   const edges = () => bodies<ContextEdge>("fake_edges");
   const journal = () => bodies<{ actorId: string; type: string; objectType: string; objectId: string }>("fake_journal");
   const count = (table: string) => (get(`SELECT count(*) AS n FROM ${table}`) as { n: number }).n;
 
-  const transaction = standIn<PluginProjectDatabaseTransaction>({
+  const transaction = standIn<PluginDatabaseTransaction>({
     get, all,
-    run: (sql: string, parameters: Params = []) => ({ changes: Number(db.prepare(sql).run(...parameters as never[]).changes) }),
+    run: (sql: string, parameters: Params = []) => {
+      if (fail.attention && sql.includes(ATTENTION_ENTRIES_TABLE)) throw new Error("the Inbox refused the entry");
+      return { changes: Number(db.prepare(sql).run(...parameters as never[]).changes) };
+    },
     journal: { appendEvent: (event: unknown) => { db.prepare("INSERT INTO fake_journal (body) VALUES (?)").run(JSON.stringify(event)); return 1; } },
   });
   const transact = <T>(body: () => T): T => {
@@ -49,8 +59,7 @@ function world() {
     try { const result = body(); db.exec("COMMIT"); return result; } catch (error) { db.exec("ROLLBACK"); throw error; }
   };
 
-  let serial = 0;
-  // The platform writes a joined owner's entries under that owner's installation: the writer names no owner, and the fake stamps Feed's.
+  // Outside a write transaction Feed reads merged entries through `services.attention`; writes go directly into `molis_attention_entries`.
   const attention = standIn<PluginAttentionClient>({
     list: () => ({ items: entries(), next_cursor: null }),
     get: (ref: { owner_plugin_uuid: string; entry_id: string }) =>
@@ -58,36 +67,12 @@ function world() {
     findActiveForSubject: () => null,
     findForSubject: (subject: { owner_plugin_uuid: string; subject_type: string; subject_id: string }) =>
       entries().filter(entry => entry.owner_plugin_uuid === subject.owner_plugin_uuid && entry.subject_type === subject.subject_type && entry.subject_id === subject.subject_id),
-    join: (joined: PluginProjectDatabaseTransaction, write: (writer: unknown) => unknown) => write({
-      create: (input: { subject_type: Entry["subject_type"]; subject_id: string; reason: Entry["reason"]; detail?: Entry["detail"]; entry_id?: string }) => {
-        if (fail.attention) throw new Error("the Inbox refused the entry");
-        const same = entries().find(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === input.subject_type
-          && entry.subject_id === input.subject_id && entry.reason === input.reason && (entry.status === "open" || entry.status === "in_progress"));
-        if (same) return { entry: same, created: false };
-        const entry: Entry = { project_id: PROJECT, entry_id: input.entry_id ?? `entry-${++serial}`, owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: input.subject_type,
-          subject_id: input.subject_id, reason: input.reason, status: "open", detail: input.detail ?? {}, revision: 1, incarnation: "incarnation-1", created_at: AT, updated_at: AT, completed_at: null };
-        joined.run("INSERT INTO fake_entries (entry_id, body) VALUES (?, ?)", [entry.entry_id, JSON.stringify(entry)]);
-        return { entry, created: true };
-      },
-      setStatus: (entryId: string, status: Entry["status"], revision?: number) => {
-        const current = attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
-        assert.ok(revision === undefined || revision === current.revision, "the revision Feed read");
-        const next = { ...current, status, revision: current.revision + 1 };
-        joined.run("UPDATE fake_entries SET body = ? WHERE entry_id = ?", [JSON.stringify(next), entryId]);
-        return next;
-      },
-      deleteSubject: (subjectType: Entry["subject_type"], subjectId: string) => {
-        const doomed = attention.findForSubject({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: subjectType, subject_id: subjectId });
-        for (const entry of doomed) joined.run("DELETE FROM fake_entries WHERE entry_id = ?", [entry.entry_id]);
-        return doomed.length;
-      },
-    }),
   });
   const contextLedger = standIn<PluginContextLedgerClient>({
     get: (key: string) => edges().find(edge => edge.key === key) ?? null,
     list: (query?: { type?: string }) => edges().filter(edge => !query?.type || edge.type === query.type),
     history: () => [],
-    join: (joined: PluginProjectDatabaseTransaction, write: (writer: unknown) => unknown) => write({
+    join: (joined: PluginDatabaseTransaction, write: (writer: unknown) => unknown) => write({
       put: (input: ContextEdge) => {
         if (fail.ledger) throw new Error("the ledger refused the edge");
         joined.run("INSERT OR REPLACE INTO fake_edges (key, body) VALUES (?, ?)", [input.key, JSON.stringify(input)]);
@@ -96,9 +81,13 @@ function world() {
       remove: (key: string) => { joined.run("DELETE FROM fake_edges WHERE key = ?", [key]); return null; },
     }),
   });
-  const database = standIn<PluginProjectDatabase>({ get, all, journal: {}, transaction: async () => assert.fail("Feed opens no transaction of its own") });
-  // These cases capture nothing; a capture is pinned through `join` in the bound transaction (RAC-510), proven in feed-runtime-plugin.
-  const artifacts = standIn<PluginArtifactClient>({ join: () => assert.fail("no capture rule runs in these cases") });
+  const database = standIn<PluginDatabase>({ get, all, transaction: async () => assert.fail("Feed opens no transaction of its own") });
+  // These cases capture nothing; post-commit artifact capture via `services.artifacts.{head,readOwn,publish}` is proven in feed-runtime-plugin.
+  const artifacts = standIn<PluginArtifactClient>({
+    head: () => assert.fail("no capture rule runs in these cases"),
+    readOwn: () => assert.fail("no capture rule runs in these cases"),
+    publish: () => assert.fail("no capture rule runs in these cases"),
+  });
   const ports = createFeedRuntimePorts({ projectId: PROJECT, database, attention, contextLedger, artifacts });
   const created: string[] = [];
   const app = assembleFeedApplication({ ...ports, subscribeInboxCreated: listener => ports.subscribeInboxCreated(entry => { created.push(entry.entry_id); listener(entry); }) });
@@ -157,7 +146,7 @@ test("RAC-506 Feed lists and finds the entries it owns, and not another plugin's
   w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.app.ingestItem(ingestInput("a"))));
   const [own] = w.entries();
   const foreign: Entry = { ...own!, entry_id: "entry-goals", owner_plugin_uuid: GOALS, subject_type: "goal_decision", subject_id: "goal-1", reason: "goal_decision" };
-  w.transaction.run("INSERT INTO fake_entries (entry_id, body) VALUES (?, ?)", [foreign.entry_id, JSON.stringify(foreign)]);
+  w.transaction.run("INSERT INTO fake_foreign_entries (entry_id, body) VALUES (?, ?)", [foreign.entry_id, JSON.stringify(foreign)]);
   assert.deepEqual(w.app.listInboxEntries(PROJECT).map(entry => entry.entry_id), [own!.entry_id]);
   assert.equal(w.app.getInboxEntry(PROJECT, own!.entry_id).entry_id, own!.entry_id);
   assert.throws(() => w.app.getInboxEntry(PROJECT, "entry-goals"), { code: "feed.entry_not_found" });
@@ -211,8 +200,8 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   const w = world(); t.after(() => w.db.close());
   const notices: InvalidateTarget[] = [];
   let inside = false;
-  const database = standIn<PluginProjectDatabase>({
-    transaction: async <T>(before: () => Promise<void>, write: (tx: PluginProjectDatabaseTransaction) => T) => {
+  const database = standIn<PluginDatabase>({
+    transaction: async <T>(before: () => Promise<void>, write: (tx: PluginDatabaseTransaction) => T) => {
       await before();
       inside = true;
       try { return w.transact(() => write(w.transaction)); } finally { inside = false; }

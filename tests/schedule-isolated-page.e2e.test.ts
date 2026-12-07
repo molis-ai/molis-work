@@ -7,7 +7,8 @@ const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_ACTION_PERMISSIONS, handleScheduleTaskWakeup, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { openScheduleDatabase } from "./fixtures/schedule-runtime.js";
 
 test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens, resumes, and irreversibly deletes with danger confirmation", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
@@ -94,7 +95,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const round = async (task: { next_due_at: string | null }) => {
     const due = Date.parse(task.next_due_at!);
     await new Promise(resolve => setTimeout(resolve, Math.max(0, due - Date.now()) + 200));
-    await browser.localHost!.withProject(ref, runtime => scheduleServiceFor(runtime.store.db).tick(new Date(due + 1000)));
+    await runningPartitionPlatformServices(browser.homeDirectory)!.timer.fire(new Date(due + 1000));
   };
   const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`, detail = (id: string) => `[data-schedule-detail="${id}"]`;
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
@@ -271,8 +272,11 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
 
   // ④ A round of Alpha's says something important while its detail is open: Alpha is unread. The page reads again on its own (a
   // change through an action) and shows the round, but the person has not opened it since: it stays unread.
-  await browser.localHost!.withProject(ref, runtime => handleScheduleTaskWakeup(runtime.store.db, alpha.task_id,
-    { run: async () => ({ text: "Something needs a look", important: true }) }));
+  const scheduleStorage = openScheduleDatabase(browser.homeDirectory, browser.projectId!);
+  try {
+    await handleScheduleTaskWakeup(scheduleStorage.db, alpha.task_id,
+      { run: async () => ({ text: "Something needs a look", important: true }) });
+  } finally { scheduleStorage.close(); }
   await rename(beta, "Beta v2");
   await child.waitFor(`document.querySelector('${detail(alpha.task_id)} .schedule-turn--assistant') && ${titled(beta.task_id, "Beta v2")}`, 20_000);
   await child.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");

@@ -14,8 +14,8 @@ type GoalWire = { spaceId: string; project: { id: string; title: string }; facts
 test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail atomically even during explicit resolution', async t => {
   const f = await fixture(t), p = f.project.project_id;
   f.edit(0, app => work(app, p)); await f.enable();
-  f.edit(1, (_app, db) => db.appendEvent({ eventId: 'unrelated-target', projectId: p, actorId: 'alice', type: 'artifact.local_note', objectType: 'artifact', objectId: 'private', reason: '本机记录', payload: {}, at: new Date().toISOString() }));
-  const before = f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) }));
+  f.edit(1, (_app, _db, goalsDb) => goalsDb.appendEvent({ eventId: 'unrelated-target', projectId: p, actorId: 'alice', type: 'artifact.local_note', objectType: 'artifact', objectId: 'private', reason: '本机记录', payload: {}, at: new Date().toISOString() }));
+  const before = f.edit(1, (app, _db, goalsDb) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: goalsDb.readEventsDescending(p) }));
   const edits: Array<(w: GoalWire) => void> = [
     w => { w.spaceId = 'foreign'; },
     // A Goals library is one project's, so its rows name no project (batch 109-1); the envelope does.
@@ -36,12 +36,12 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
     f.replica(1, r => r.receive(bad));
     assert.equal(f.replica(1, r => r.conflicts().length), 1);
     assert.throws(() => f.replica(1, r => r.resolve(bad.key, 'remote')));
-    assert.deepEqual(f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) })), before);
+    assert.deepEqual(f.edit(1, (app, _db, goalsDb) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: goalsDb.readEventsDescending(p) })), before);
   }
   const good = { ...f.events[0]!, revision: ++revision, operationId: 'valid-recovery' };
   f.replica(1, r => { r.receive(good); r.resolve(good.key, 'remote'); });
   assert.deepEqual(comparable(f.edit(1, app => app.goalEvents.readState(p, 'goal-main'))), comparable(before.state));
-  assert.ok(f.edit(1, (_app, db) => db.readEventsDescending(p).some(e => e.event_id === 'unrelated-target')));
+  assert.ok(f.edit(1, (_app, _db, goalsDb) => goalsDb.readEventsDescending(p).some(e => e.event_id === 'unrelated-target')));
   assert.equal(f.replica(1, r => r.next()), null);
   // RISK-01 control: a concern citing objects the way Goals writes them is taken, so the refusals above are about the shape.
   const cited = structuredClone(f.events[0]!.value); citeConcern(goalWire(cited) as GoalWire, '[{"kind":"risk","id":"r"}]');

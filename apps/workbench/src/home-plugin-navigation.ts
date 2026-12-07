@@ -7,22 +7,31 @@ import type { PluginDirectory } from "./plugin-directory.js";
 
 /**
  * Home views share their instance; a project side view keeps the project named by its route. A platform part (Shelf, 44B) is in no
- * plugin directory: its tab is drawn from the platform's own surface entry, in every project. A partition plugin with a chord
- * (`project_runtime.keys`, Issues) has its tab in every partition too, showing the personal space's view (R14, batch 108).
+ * plugin directory: its tab is drawn from the platform's own surface entry, in every project. A partition plugin whose side view
+ * declares a chord (`ui.views[].keys`, e.g. Issues) has its tab in every partition too, showing the personal space's view (R14, batch 108).
  */
 export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory = builtinPluginDirectory()): SidePanelPluginTab[] {
   const surfaces = hostSurfaceDirectory();
   const personal = `/projects/${encodeURIComponent(PERSONAL_SPACE_PROJECT_ID)}`;
-  return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.manifest.runtime?.scope === "home" || entry.project_runtime?.keys).flatMap(entry =>
-    ((directory.find(item => item.id === entry.project_plugin_id) ?? surfaces.find(item => item.id === entry.project_plugin_id))?.ui.views ?? []).filter(view => view.slot === "side").map((view, index) => ({
-      key: `${entry.project_plugin_id}/${view.view_id}`, title: view.title,
-      ...(view.context_binding ? { contextOwner: entry.manifest.plugin_uuid, contextSurface: entry.project_plugin_id } : {}),
-      icon: (view.icon ?? "package") as PluginIconName, ...(view.order === undefined ? {} : { order: view.order }),
-      src: entry.project_runtime?.keys ? `${personal}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
-        : routePrefix ? `${routePrefix}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
-        : `/plugins/${encodeURIComponent(entry.project_plugin_id)}?side=${encodeURIComponent(view.view_id)}`,
-      ...(index === 0 && entry.project_runtime?.keys ? { keys: entry.project_runtime.keys } : {}),
-    })));
+  return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.manifest.runtime?.scope === "home"
+    || entry.manifest.ui.views?.some(view => view.slot === "side" && Boolean(view.keys))).flatMap(entry => {
+    const manifestSideKeys = new Map((entry.manifest.ui.views ?? []).filter(view => view.slot === "side" && view.keys).map(view => [view.view_id, view.keys!]));
+    const isHome = entry.manifest.runtime?.scope === "home";
+    return ((directory.find(item => item.id === entry.project_plugin_id) ?? surfaces.find(item => item.id === entry.project_plugin_id))?.ui.views ?? [])
+      .filter(view => view.slot === "side" && (isHome || Boolean(view.keys ?? manifestSideKeys.get(view.view_id))))
+      .map(view => {
+        const chord = view.keys ?? manifestSideKeys.get(view.view_id);
+        return {
+          key: `${entry.project_plugin_id}/${view.view_id}`, title: view.title,
+          ...(view.context_binding ? { contextOwner: entry.manifest.plugin_uuid, contextSurface: entry.project_plugin_id } : {}),
+          icon: (view.icon ?? "package") as PluginIconName, ...(view.order === undefined ? {} : { order: view.order }),
+          src: !isHome && chord ? `${personal}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
+            : routePrefix ? `${routePrefix}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
+            : `/plugins/${encodeURIComponent(entry.project_plugin_id)}?side=${encodeURIComponent(view.view_id)}`,
+          ...(chord ? { keys: chord } : {}),
+        };
+      });
+  });
 }
 
 /** The chords frames hand to the shell: the Home tools', and ⌘\ / Ctrl+\, which collapses or opens the right side. */

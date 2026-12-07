@@ -57,10 +57,6 @@
       "count": 1,
       "remove_by": "S 线（Home 存储与总览/到期底座）；113-8 收官前清零"
     },
-    "apps/local-host/src/home-pages-http.ts": {
-      "count": 2,
-      "remove_by": "X 线（插件宿主）；113-8 收官前清零"
-    },
     "apps/local-host/src/material-pdf-worker.ts": {
       "count": 1,
       "remove_by": "N 线（连接、搜索、知识）；113-8 收官前清零"
@@ -70,7 +66,7 @@
       "remove_by": "N 线（连接、搜索、知识）；113-8 收官前清零"
     },
     "apps/local-host/src/observation-host.ts": {
-      "count": 2,
+      "count": 1,
       "remove_by": "S 线（Home 存储与总览/到期底座）；113-8 收官前清零"
     },
     "apps/local-host/src/plugin-executor.ts": {
@@ -120,10 +116,6 @@
     "apps/local-host/src/web-assistant.ts": {
       "count": 1,
       "remove_by": "P 线「模型与 Coding」组（R 线换包后）；113-8 收官前清零"
-    },
-    "apps/local-host/src/web-project-schedulers.ts": {
-      "count": 2,
-      "remove_by": "S 线（Home 存储与总览/到期底座）；113-8 收官前清零"
     },
     "apps/local-host/src/web-storage-resources.ts": {
       "count": 1,
@@ -479,22 +471,6 @@
     },
     "packages/design-system/src/styles/primitives.ts": {
       "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-dialogs.ts": {
-      "count": 2,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-shell.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-startup.ts": {
-      "count": 2,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-topics.ts": {
-      "count": 4,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
     "packages/plugin-sdk/src/browser.ts": {

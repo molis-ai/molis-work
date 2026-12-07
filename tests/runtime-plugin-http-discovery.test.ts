@@ -9,7 +9,7 @@ import test from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
-import { ensureProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPlatform } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -113,8 +113,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
       finally { finished.resolve(); }
     };
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
-    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, 
-} };
+    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, description: "upgraded" } };
     const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
     const current = await project("Cancel a streamed action");
     const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
@@ -122,7 +121,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
     try {
       const response = await request(path, { method: "POST", body: {}, signal: abort.signal });
       await entered.promise;
-      const platform = await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id));
+      const platform = await host.withProject(current.reference, runtime => runningPluginPlatform(runtime.store, current.project_id, probe.id));
       assert.ok(platform);
       const text = response.text();
       const closed = invalidation === "disconnect" ? assert.rejects(text) : text;
@@ -149,6 +148,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
 
 test("formal Runtime HTTP entry discovers a new registered plugin without a Host ID list", async () => {
   const home = mkdtempSync(join(tmpdir(), "runtime-http-discovery-"));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const database = join(home, "project.db");
   seedDemoBoard(database);
   const store = new LocalProjectDatabase(database);
@@ -156,7 +156,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const shared = pluginActions(store, DEMO_PROJECT_ID);
   let dependencyCalls = 0;
   const installedByHand = new Set<PluginDefinition>();
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: shared, installedByHand,
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions: shared, installedByHand,
     escapeHtml: String, translate: (value: string) => value,
     capabilities: { availability: () => ({ available: true as const }), invoke: async () => { dependencyCalls++; return null as never; } } };
   const pluginId = randomUUID();
@@ -194,11 +194,12 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   });
   installedByHand.add(definition); // BL-588: an unsigned in-process definition the test starts by hand
   try {
-    const { platform } = await ensureProjectPlugins(ports);
+    const state = await ensureProjectPlugins(ports);
+    const platform = projectPluginPlatform(state, "920e5488-c8d1-41dc-a336-5bcfd3581a69");
     assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.ok(report.running.includes(pluginId));
-    // A route the project platform registered before (Git's; Coding keeps a library in each partition and runs on its own platform).
+    // A route the Git instance registered before stays matched after adding a plugin on that platform.
     assert.ok(platform.router().match("GET", "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"), "adding a plugin must preserve previously registered routes");
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -245,6 +246,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   const other = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Other", actor_id: "user" }));
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withCatalog);
   const pluginId = randomUUID();
   const action: ActionDefinition<{ text: string }, { count: number }> = {
     capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
@@ -262,7 +264,8 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       homeDirectory: home, installedByHand, dependencyCheck: hostDependencyCheck(host.client(reference)),
       // The ports the Host gives a project's platform, scenes included: Feed and the Inbox, Runtime plugins since FI-6, start only with them.
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: project.project_id } });
-    assert.ok(started.platform);
+    const hostPlatform = projectPluginPlatforms(started)[0];
+    assert.ok(hostPlatform);
     const definition: PluginDefinition = {
       manifest: { plugin_uuid: pluginId, name: "Web Note",
         kind: "app", publisher: { publisher_id: "example" },
@@ -276,8 +279,8 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       } }], routes: [bindPluginActionRoute(context, action, request => request.body as { text: string })] }; },
     };
     installedByHand.add(definition);
-    await started.platform.start([{ definition }]);
-    return started.platform;
+    await hostPlatform.start([{ definition }]);
+    return hostPlatform;
   });
   const token = "runtime-http-discovery-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
@@ -329,7 +332,7 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
   const project = await f.project("Stop a background action");
   // First activate project fixtures, then grant through the lifecycle API while stopped.
   await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, probe.id));
   assert.ok(platform);
   const installId = platform.supervisor.state(probe.id)!.install_id!;
   await platform.runtime.stop(installId);

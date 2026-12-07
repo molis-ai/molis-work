@@ -21,7 +21,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import type { WebServerOptions, ProjectScheduleRuntime, ResolvedWebRequest } from "./web-types.js";
+import type { WebServerOptions, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebJson as sendJson } from "./web-http.js";
 import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -73,7 +73,6 @@ export async function handleMolisWorkWebRequest(
   webService: MolisWorkWebServiceManager,
   pageToken: string,
   webViewCache: MolisWorkWebViewCache,
-  projectSchedules: Map<string, ProjectScheduleRuntime>,
   ptyHost: MolisWorkPtyHost,
   webUrl: string,
   localHost: MolisWorkLocalHost,
@@ -82,7 +81,7 @@ export async function handleMolisWorkWebRequest(
   agentReady: () => Promise<void>,
 ): Promise<void> {
   const handle = async () => {
-    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken: pageToken, webViewCache, projectSchedules,
+    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken: pageToken, webViewCache,
       ptyHost, webUrl, localHost, composition, agentHost, agentReady };
     if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
       const reader = localPersonCaller(undefined, [], webSurfaceSession());

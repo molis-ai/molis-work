@@ -8,14 +8,14 @@ import { once } from 'node:events';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createScheduledOperationManagement, createScheduledOperations, getScheduledOperation, listScheduledOperations, listScheduledOperationOccurrences,
   prepareScheduledOperation, reconcileScheduledOperations, runScheduledOperation, setScheduledOperationEnabled,
-  createScheduleReminders, getScheduleReminder, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_PROJECT_DATABASE,
+  createScheduleReminders, getScheduleReminder, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_DATABASE,
   SCHEDULE_PLUGIN_ID, SCHEDULE_OPERATION_WAKEUP, type ScheduledOperation, type ScheduledOperationOutcome } from '@molis-ai/molis-work-plugin-schedule';
 import { LocalProjectDatabase, installHostUiText, pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
 import type { ScheduleWakeupControl } from '@molis-ai/molis-work-contracts/services/scheduler';
 import { wakeupInstallation } from './fixtures/scheduler-owner.js';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 
 // Scheduling a job puts the shared label separator into its stored title, through the platform's words: the process needs
 // the Host's text context installed, as a running Host has it (a direct store call has no page scope).
@@ -32,6 +32,7 @@ const descriptor = (generation = 'first') => ({ installationId: identity.install
 async function harness(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'schedule-operations-')), path = join(home, 'project.db'); seedDemoBoard(path, identity.projectId);
   const store = new LocalProjectDatabase(path), clock = { now: new Date(at) }, wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  store.db.exec(SCHEDULE_DATABASE.schema);
   store.db.exec('CREATE TABLE schedule_test_deliveries(summary TEXT, url TEXT)');
   // A Home-less library's installation is kept in the install store beside it (batch 109), as its platform keeps it.
   const repository = pluginInstallRecords(store.db);
@@ -280,7 +281,7 @@ test('skipping an unknown interval keeps its original anchor and advances beyond
 function jobTitles(t: TestContext) {
   const db = openTestSqlite(':memory:'), now = Date.parse(at);
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   const wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   wake.action(SCHEDULE_REMINDER_WAKEUP, async () => {});
   wake.action(SCHEDULE_OPERATION_WAKEUP, async () => {});

@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, scheduleServiceFor, seedDemoBoard,
+  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { reminderActions, scheduledOperationActions, getScheduledOperation, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
+import { createOwnScheduleJobs, reminderActions, scheduledOperationActions, getScheduledOperation } from "@molis-ai/molis-work-plugin-schedule";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
+import { openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 const automaticSchedule: ActionDefinition<{ text: string; at: string }, { reminderId: string }> = {
@@ -69,13 +69,14 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
     await waitAutomatic(async () => (await items()).some(item => item.summary === "Gateway automatic reminder"));
     t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 30));
     assert.deepEqual((await items()).map(item => item.summary).sort(), ["Gateway automatic reminder", "Persisted automatic reminder"]);
-    await host.withProject(project.reference, runtime => {
-      const clock = scheduleServiceFor(runtime.store.db), reminders = clock.list(SCHEDULE_PLUGIN_ID);
+    const scheduleStorage = openScheduleDatabase(home, project.project_id);
+    try {
+      const reminders = createOwnScheduleJobs(scheduleStorage.db).list();
       assert.equal(reminders.length, 2);
-      assert.ok(reminders.every(job => !job.enabled && job.last_wakeup?.status === "ok"));
-      // With no auto-pull Feed sources, Feed registers no enabled wakeup job so the project can idle-sleep.
-      assert.deepEqual(clock.list().filter(job => job.enabled).map(job => [job.plugin_id, job.capability_id]), []);
-    });
+      assert.ok(reminders.every(job => !job.enabled));
+      // With no auto-pull Feed sources and both one-shot reminders finished, no due entry remains so the project can idle-sleep.
+      assert.deepEqual(runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items, []);
+    } finally { scheduleStorage.close(); }
   } finally {
     await served.close(); await host.close();
     if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous;
@@ -96,7 +97,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     catch (error) { revoked = caller.signal?.aborted === true; throw error; }
     finally { late.resolve(); }
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
+  let host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
   let served = await serveTestHost(null, { home, host });
   try {
     const project = await served.createProject("Waiting public job");
@@ -105,7 +106,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     const created = await owner.actions(project.project_id).invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "waiting" }, inbox: true });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
     await Promise.race([entered.promise, new Promise((_, reject) => setTimeout(() => reject(new Error("scheduled dependency did not start")), 10000))]);
-    const closing = disposition === "service" ? served.close() : disposition === "project" ? host.closeProject(project.reference)
+    const closing = disposition === "service" ? Promise.all([served.close(), host.close()]) : disposition === "project" ? host.closeProject(project.reference)
       : served.web.post(`/api/settings/projects/${project.project_id}/delete`, { delete_confirmed: true, idempotency_key: "schedule-resident-delete" });
     await Promise.race([aborted.promise, new Promise((_, reject) => setTimeout(() => reject(new Error("close did not cancel dependency")), 10000))]);
     release.resolve(); await late.promise;
@@ -113,16 +114,25 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     if (disposition === "delete") assert.equal((closed as { deletion: { project_id: string } }).deletion.project_id, project.project_id);
     assert.equal(revoked, true); assert.equal(effects, 0);
     if (disposition === "service") {
+      host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
       served = await serveTestHost(null, { home, host });
-      await host.withProject(project.reference, runtime => {
-        const clock = scheduleServiceFor(runtime.store.db);
-        assert.equal(clock.active, true); assert.equal(clock.list().length, 1);
-        assert.equal(clock.list()[0]!.last_wakeup, null, "cancelled run has no late technical receipt");
-        assert.equal(createLocalFeedApplication(runtime.store.db).snapshot(project.project_id).feed_items.length, 0);
+      await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
+      await waitAutomatic(async () => {
+        const storage = openScheduleDatabase(home, project.project_id);
+        try { return getScheduledOperation(storage.db, created.scheduleId)?.state === "needs_review"; }
+        finally { storage.close(); }
       });
+      await host.withProject(project.reference, runtime => {
+        assert.equal(createLocalFeedApplication(runtime.store.db, undefined, project.project_id).snapshot(project.project_id).feed_items.length, 0);
+      });
+      const storage = openScheduleDatabase(home, project.project_id);
+      try {
+        const jobs = createOwnScheduleJobs(storage.db).list();
+        assert.equal(jobs.length, 1);
+        assert.equal(jobs[0]!.enabled, false, "interrupted operation is disabled until reviewed");
+      } finally { storage.close(); }
       t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 50));
       assert.equal(owner.calls(), 1, "prepared operation is never dispatched again after cancellation");
-      await waitAutomatic(() => host.withProject(project.reference, runtime => getScheduledOperation(runtime.store.db, created.scheduleId)?.state === "needs_review"));
     } else assert.equal(host.status().projects.some(row => row.project_id === project.project_id), false);
   } finally { release.resolve(); await served.close(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -134,7 +144,7 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
   const home = await mkdtemp(join(tmpdir(), "schedule-prepare-stop-")), database = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(database);
-  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
+  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 240_000));
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>();
@@ -149,9 +159,9 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
   const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
   try {
     await host.actionClient(reference).discover(caller);
-    const clock = await host.withProject(reference, runtime => scheduleServiceFor(runtime.store.db));
-    await waitAutomatic(() => clock.list(FEED_PLUGIN_ID).some(job => job.capability_id === "feed.sources.wake"));
-    const waking = clock.tick(new Date(Date.now() + 60_000));
+    const services = runningPartitionPlatformServices(home)!;
+    await waitAutomatic(() => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === "sources"));
+    const waking = services.timer.fire(new Date(Date.now() + 120_000));
     await Promise.race([entered.promise, waking.then(() => { throw new Error("the wakeup returned before its source answered"); })]);
     const before = sources.feed.snapshot(DEMO_PROJECT_ID);
     const closing = host.closeProject(reference);

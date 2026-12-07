@@ -40,8 +40,6 @@ export interface SurfaceRequest {
   delivery_subjects?: ActionSubject[];
   /** Conversation or discussion only. Open the folded subjects in this same place. */
   expanded?: true;
-  /** Home only. The person's pinned order of canonical plugin ids, applied to visible cards only. */
-  home_order?: string[];
   task?: SurfaceTask;
 }
 
@@ -193,12 +191,10 @@ const SLOT_SCHEMA = { type: "object", required: ["kind"],
   else: { not: { anyOf: [{ required: ["plugin_id"] }, { required: ["slot_id"] }] } } } as const;
 const SUBJECTS_SCHEMA = { type: "array", items: ACTION_SUBJECT_SCHEMA } as const;
 const REQUEST_SCHEMA = { type: "object", required: ["slot"], properties: { slot: SLOT_SCHEMA,
-  subjects: SUBJECTS_SCHEMA, delivery_subjects: { ...SUBJECTS_SCHEMA, uniqueItems: true }, expanded: { const: true }, task: { enum: SURFACE_TASKS },
-  home_order: { type: "array", items: text, uniqueItems: true } },
+  subjects: SUBJECTS_SCHEMA, delivery_subjects: { ...SUBJECTS_SCHEMA, uniqueItems: true }, expanded: { const: true }, task: { enum: SURFACE_TASKS } },
   allOf: [
     { if: { required: ["delivery_subjects"] }, then: { required: ["subjects"], properties: { slot: { properties: { kind: { const: "conversation" } } } } } },
     { if: { required: ["expanded"] }, then: { properties: { slot: { properties: { kind: { enum: ["conversation", "discussion"] } } } } } },
-    { if: { required: ["home_order"] }, then: { properties: { slot: { properties: { kind: { const: "home" } } } } } },
   ] } as const;
 const ACTION_SCHEMA = { type: "object", required: ["ref", "primary"], properties: { ref: text, primary: { type: "boolean" },
   provider_id: text, prepared_input: { type: "object", additionalProperties: text }, consequence: { type: "array", items: { enum: SURFACE_CONSEQUENCES }, uniqueItems: true } },
@@ -318,7 +314,8 @@ export type HomeCustomPageBlock = { kind: "custom_page"; block_id: string; asset
 export type HomeBlock =
   | { kind: "platform"; block: HomePlatformBlock; hidden?: true; count?: number }
   | { kind: "plugin"; plugin_id: string; form?: (typeof HOME_BLOCK_FORMS)[number]; hidden?: true; count?: number }
-  | { kind: "text"; block_id: string; title: string; body: string; hidden?: true };
+  | { kind: "text"; block_id: string; title: string; body: string; hidden?: true }
+  | HomeCustomPageBlock;
 /** Per-row override folded into the person's home layout (batch 113 home cut 1b). */
 export interface HomeRowOverride {
   subject: ActionSubject;
@@ -340,6 +337,7 @@ const HOME_BLOCK_SCHEMA = { oneOf: [
     form: { enum: HOME_BLOCK_FORMS }, hidden: { const: true }, count: blockCount } },
   { type: "object", required: ["kind", "block_id", "title", "body"], properties: { kind: { const: "text" }, block_id: text,
     title: { type: "string" }, body: { type: "string" }, hidden: { const: true } } },
+  HOME_CUSTOM_PAGE_BLOCK_SCHEMA,
 ] } as const;
 const HOME_ROW_OVERRIDE_SCHEMA = { type: "object", required: ["subject"], properties: {
   subject: ACTION_SUBJECT_SCHEMA, hidden: { const: true }, form: { enum: PRESENTATION_FORM_KINDS }, pinned_position: { type: "integer", minimum: 0 },

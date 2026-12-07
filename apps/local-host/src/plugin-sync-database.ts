@@ -1,8 +1,10 @@
 import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-sections.js';
 import { createHash } from 'node:crypto';
 import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
 import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
-import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from './project-review-commit.js';
 
 /** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
@@ -12,7 +14,7 @@ export function pluginSyncNamespace(manifest: PluginManifest, collectionId: stri
 
 /** A collection is admitted against exactly one declared physical library; two-library plugins must name it. */
 export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginManifest {
-  const libraries = (['home', 'project', 'partition'] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []);
+  const libraries = (['home', 'partition'] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []);
   const matches = (candidate: PluginDatabaseDeclaration) => candidate.version === declaration.version && candidate.schema === declaration.schema;
   const same = libraries.find(([, candidate]) => candidate === declaration), alike = libraries.filter(([, candidate]) => matches(candidate));
   const database = same?.[0] ?? (alike.length === 1 ? alike[0]![0] : undefined);
@@ -30,12 +32,23 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
   assertPluginSyncDeclarations(manifest, pluginSyncBusinessTables(declaration));
   const businessObjects = Object.entries(describeSqliteBaseline(declaration).tables).flatMap(([table, shape]) => [table, ...shape.indexes.map(index => index.name)]);
   businessObjects.push(...sqliteBaselineTriggers(declaration.schema).keys());
-  const technical = (manifest.sync?.collections ?? []).map(collection => {
+  const isPartition = manifest.databases?.partition !== undefined
+    && (manifest.databases.partition === declaration || (manifest.databases.partition.version === declaration.version && manifest.databases.partition.schema === declaration.schema));
+  const needsConsumedDecisions = isPartition && (
+    (manifest.actions ?? []).some(entry => entry.action.requires_trusted_decision === true)
+    || (manifest.sync?.collections ?? []).some(collection => Boolean(collection.approval_outcomes?.length))
+  );
+  const platformTables = [
+    ...(isPartition ? [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS ")] : []),
+    ...(needsConsumedDecisions ? [PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL] : []),
+  ];
+  const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
     const namespace = pluginSyncNamespace(manifest, collection.id);
     if (businessObjects.some(name => name.toLowerCase().startsWith(namespace + '_'))) throw new Error('SYNC_TECHNICAL_NAME_RESERVED');
     return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? [], namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
-  }).join('\n');
-  return technical ? { ...declaration, schema: declaration.schema + '\n' + technical } : declaration;
+  })].join('\n');
+  const base = declaration.schema.trimEnd();
+  return technical ? { ...declaration, schema: base + (base.endsWith(';') ? '\n' : ';\n') + technical } : declaration;
 }
 
 function pluginSyncJournalSchema(namespace: string): string {

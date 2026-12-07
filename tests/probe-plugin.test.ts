@@ -93,8 +93,8 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
       { state: "running", same: true }, "the same installation, now at the build's Manifest");
     assert.deepEqual(after.methods_after_upgrade, ["probe-notes@1"]);
     assert.equal(after.disable, 200);
-    assert.deepEqual(after.disabled, { route: 403, code: "actions.plugin_disabled", discovered: [], methods: [], state: "disabled" },
-      "disabled in the project: its route, actions and methods are gone");
+    assert.deepEqual(after.disabled, { route: 403, code: "actions.plugin_disabled", discovered: [], methods: [], state: "installed" },
+      "disabled in the project: its per-partition instance stops and its route, actions and methods are gone");
     assert.equal(after.reenable, 200);
     assert.deepEqual(after.reenabled, { notes: ["kept probe note"], state: "running" }, "enabled again, the same installation and its data");
     assert.deepEqual(after.revoked, { start: "plugin.grant_denied", route: 503, discovered: [] }, "without a permission it requires, it does not start");

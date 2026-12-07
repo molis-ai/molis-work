@@ -241,7 +241,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectPortPermissions(parsed));
   problems.push(...artifactDeclarationProblems(parsed));
   problems.push(...inspectContextDeclarations(parsed));
-  problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions, parsed.actions));
+  problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions));
   problems.push(...retiredDeclarationProblems(parsed));
   problems.push(...demoSeedDeclarationProblems(parsed.demo_seed, parsed.actions));
   problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions));

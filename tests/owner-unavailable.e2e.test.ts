@@ -25,8 +25,8 @@ const FEED = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 test("UPG3-04 the start page's entry of a plugin an upgrade stopped has the dot and reads 暂不可用; its card's number stays the same", { timeout: 180_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {
     prepareHome: home => {
-      const db = new DatabaseSync(join(home, "projects", "molis-work-v1-demo", "molis-work.db"));
-      try { db.prepare("UPDATE plugin_project_databases SET version = version + 1 WHERE plugin_id = ?").run(FEED); } finally { db.close(); }
+      const db = new DatabaseSync(partitionLibraryFile(home, DEMO_PROJECT_ID, FEED));
+      try { db.exec("PRAGMA user_version = 99"); } finally { db.close(); }
     },
   });
   if (!browser) return;

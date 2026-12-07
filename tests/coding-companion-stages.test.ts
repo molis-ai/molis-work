@@ -60,10 +60,10 @@ function overriding<T extends object>(target: T, override: Record<string, unknow
   } });
 }
 
-type Platform = NonNullable<State["platform"]>;
+type Platform = NonNullable<ReturnType<NonNullable<State["partitions"]>["platform"]>>;
 /**
  * The state with `contribution(pluginId)` answered by `change`, which gets the real answer; everything else is the real one. Every platform the
- * state answers is decorated alike: the group's and each plugin's own instance in the partition (Coding's).
+ * state answers is decorated alike: each plugin's own instance in the partition.
  */
 function withContribution(state: State, change: (pluginId: string, real: unknown) => unknown): State {
   const decorated = new Map<string, { real: unknown; value: unknown }>(), platforms = new Map<Platform, Platform>();
@@ -84,7 +84,7 @@ function withContribution(state: State, change: (pluginId: string, real: unknown
     return wrapped;
   };
   const partitions = state.partitions;
-  return overriding(state, { platform: of(state.platform), ...partitions ? { partitions: overriding(partitions, {
+  return overriding(state, { ...partitions ? { partitions: overriding(partitions, {
     platform: (pluginId: string) => of(partitions.platform(pluginId)), platforms: () => partitions.platforms().map(platform => of(platform)!) }) } : {} });
 }
 

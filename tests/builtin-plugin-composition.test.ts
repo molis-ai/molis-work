@@ -121,23 +121,26 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
   assert.deepEqual(clients.get('coding')?.assets, ['/assets/molis-work-plugins/git.js']);
 });
 
-test('RAC-541 W5-02-REG-08 a client gets the clients its registration names in clientUses, mounted as the plugin they belong to', () => {
-  const entry = futurePlugin(), at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>): PluginRegistration =>
-    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id) }, workbench: { order, contributions: [], ...workbench } });
-  const user = at('user', 1, { clientFactory: 'host => host.clients.lent({ root: "r" })', clientUses: ['lent'] });
-  const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' });
+test('RAC-541 W5-02-REG-08 a client gets the embeddable clients its Manifest names in ui.embedded_plugins, mounted as the plugin they belong to', () => {
+  const entry = futurePlugin();
+  const lentUuid = testPluginUuid('io.molis.work.lent');
+  const at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>, uiOverrides: Partial<PluginRegistration['manifest']['ui']> = {}): PluginRegistration =>
+    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id), ui: { ...entry.manifest.ui, ...uiOverrides } }, workbench: { order, contributions: [], ...workbench } });
+  const user = at('user', 1, { clientFactory: `host => host.clients[${JSON.stringify(lentUuid)}]({ root: "r" })` }, { embedded_plugins: [lentUuid] });
+  const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' }, { views: [{ view_id: 'main', slot: 'navigator', title: 'Lent', embeddable: true }] });
   const packs = pluginWorkbenchPacks([lent, user]);
   const lentOwn = packs.find(pack => pack.project_plugin_id === 'lent');
   assert.ok(lentOwn?.clientFactory, 'the used plugin ships a bundle of its own');
   const used = packs.find(pack => pack.project_plugin_id === 'user');
   assert.deepEqual(used?.clientAssets, ['/assets/molis-work-plugins/lent.js'], 'its bundle is loaded before the user mounts');
   const factories: Record<string, unknown> = { lent: runInNewContext(`(${lentOwn?.clientFactory})`) };
-  assert.equal(runInNewContext(`(${used?.clientFactory})({ root: 'page', route: path => '/p' + path })`, { molisWorkbenchPluginFactories: factories }), 'r:cacb6ea2-812c-43af-9c4d-c09beed6886d:/p/api/plugins/cacb6ea2-812c-43af-9c4d-c09beed6886d/x', 'it mounts with its own plugin\'s identity, never the user\'s');
-  assert.throws(() => pluginWorkbenchPacks([user, { ...lent, workbench: { ...lent.workbench, clientFactory: undefined } }]), /user uses the client of lent, which has none/);
-  // The build: Coding calls Git's client (its files face reads through the platform, WMD-05); the workbench has no Coding-specific script.
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'coding')?.workbench.clientUses, ['git']);
+  assert.equal(runInNewContext(`(${used?.clientFactory})({ root: 'page', route: path => '/p' + path })`, { molisWorkbenchPluginFactories: factories }), `r:${lentUuid}:/p/api/plugins/${lentUuid}/x`, 'it mounts with its own plugin\'s identity, never the user\'s');
+  assert.throws(() => pluginWorkbenchPacks([user, { ...lent, workbench: { ...lent.workbench, clientFactory: undefined } }]), /user embeds lent, which has no clientFactory/);
+  // The build: Coding declares Git in ui.embedded_plugins and Git declares embeddable: true; the workbench has no Coding-specific script.
+  const gitUuid = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'git')!.manifest.plugin_uuid;
+  assert.ok(BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'coding')?.manifest.ui.embedded_plugins?.includes(gitUuid));
   assert.ok(pluginWorkbenchPacks().find(pack => pack.project_plugin_id === 'git')?.clientFactory, 'git');
-  assert.match(pluginWorkbenchClientAsset('coding') ?? '', /clients: \{ "git": ports => .+ \}/s);
+  assert.match(pluginWorkbenchClientAsset('coding') ?? '', new RegExp(`clients: \\{ "${gitUuid}": ports => .+ \\}`, 's'));
   assert.doesNotMatch(pluginWorkbenchClientAsset('coding') ?? '', /"files": ports =>/);
 });
 

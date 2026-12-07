@@ -8,7 +8,6 @@ import pathUtil from 'node:path';
 import fs from 'node:fs';
 import { existsSync } from "node:fs";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
-import { openProjectPluginDatabases, type ProjectPluginDatabaseOutcome } from "./project-plugin-databases.js";
 import { assertArtifactProjectRoot } from "./artifact-row-storage-policy.js";
 import { assertSqliteLibraryReady } from "@molis-ai/molis-work-storage";
 import { projectDatabases } from "./project-database-paths.js";
@@ -25,8 +24,6 @@ import { partitionDatabasePath, partitionOfDatabasePath } from "@molis-ai/molis-
  */
 export class LocalProjectDatabase extends LocalSqliteStorage {
   readonly replicationDatabase:ReplicaDatabase;
-  /** What happened to each built-in plugin's tables when this library opened; a refused one stops only that plugin. */
-  readonly pluginDatabases: ReadonlyMap<string, ProjectPluginDatabaseOutcome>;
 
   constructor(path: string, options: { existingOnly?: boolean; homeStorage?: { home: string; owner: StorageOwner } } = {}) {
     const home = managedProjectHome(path);
@@ -46,7 +43,6 @@ export class LocalProjectDatabase extends LocalSqliteStorage {
     try {
       if (!options.existingOnly) applySqliteBaseline(this.db, path, PROJECT_DATABASE_BASELINE);
       projectReplicationTriggers(this.db);
-      this.pluginDatabases = options.existingOnly ? new Map() : openProjectPluginDatabases(this.db, path);
       if (home) bindDatabaseSpace(this.db, ensureStorageSpace(home));
       if (project) {
         this.db.pragma("synchronous=EXTRA");

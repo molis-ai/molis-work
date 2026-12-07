@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 
 import * as attentionContracts from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import * as feedContracts from "@molis-ai/molis-work-plugin-feed/contract";
@@ -462,7 +462,7 @@ test("with the real scheduler: a toggle of a job that is gone is schedule.job_no
 test("with the real reminder and timed-operation services: the caller's mistakes are schedule.job_invalid, an identity they cannot take is actions.forbidden, a good call still works", async () => {
   const db = openTestSqlite(":memory:");
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(schedulePlugin.SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(schedulePlugin.SCHEDULE_DATABASE.schema);
   const installation = wakeupInstallation(schedulePlugin.SCHEDULE_PLUGIN_ID);
   installation.action(schedulePlugin.SCHEDULE_REMINDER_WAKEUP, async () => {});
   installation.action(schedulePlugin.SCHEDULE_OPERATION_WAKEUP, async () => {});

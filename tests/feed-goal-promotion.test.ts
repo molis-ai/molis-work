@@ -119,8 +119,8 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
   try {
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
     const before = (await goals()).length;
-    // Goals' own tables take no trigger (a statement with one is refused), so the failure comes at the input's edge in the Context Ledger.
-    await f.host.withProject(f.reference, runtime => runtime.store.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%'
+    // Goals' own tables take no trigger (a statement with one is refused), so the failure comes at the input's edge in Goals' own Context Ledger.
+    await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalsStore.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%'
       BEGIN SELECT RAISE(ABORT, 'injected_promotion_input_failure'); END`));
     await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id }), /injected_promotion_input_failure/);
     const unlinked = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
@@ -131,7 +131,7 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     assert.deepEqual(await receipts(orphan[0]!.goal_id), []);
 
-    await f.host.withProject(f.reference, runtime => runtime.store.db.exec("DROP TRIGGER fail_promotion_input"));
+    await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalsStore.db.exec("DROP TRIGGER fail_promotion_input"));
     const retried = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(retried.goal_id, orphan[0]!.goal_id, "the same key finds the Goal again");
     assert.equal((await goals()).length, before + 1, "no second Goal");
@@ -148,8 +148,8 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     const discard = (goalId: string) => f.person.invoke(goalsActions.trash, { goal_id: goalId, trashed: true, reason: "Discard the leftover", user_confirmed: true, idempotency_key: `discard-${goalId}` });
     const failInput = (on: boolean) => f.host.withProject(f.reference, runtime => on
-      ? runtime.store.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%' BEGIN SELECT RAISE(ABORT, 'injected_promotion_input_failure'); END`)
-      : runtime.store.db.exec("DROP TRIGGER fail_promotion_input"));
+      ? goalApplicationOf(runtime).goalsStore.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%' BEGIN SELECT RAISE(ABORT, 'injected_promotion_input_failure'); END`)
+      : goalApplicationOf(runtime).goalsStore.db.exec("DROP TRIGGER fail_promotion_input"));
     const promote = () => f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     const stillUnlinked = async () => {
       const current = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
@@ -157,6 +157,8 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
       assert.equal(current.revision, item!.revision, "the same revision stays: nothing but the key moves on");
     };
 
+    // Ensure Goals' own partition library is open before attaching the fault-injection trigger.
+    await goals();
     await failInput(true);
     await assert.rejects(promote(), /injected_promotion_input_failure/);
     const [first] = await goals();

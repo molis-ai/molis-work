@@ -573,7 +573,7 @@ test("audit-ui-copy.mjs enforces tightened zh rules, cross-language en/ja leak c
   assert.ok(localeRules("apps/workbench/resources/locales/zh.json", "zh", "workbench.demo.g", "由提供方决定").includes("zh.beginner-jargon"));
   assert.ok(localeRules("apps/workbench/resources/locales/zh.json", "zh", "workbench.demo.h", "选择一个 Character").includes("zh.retired-term"));
   assert.deepEqual(localeRules("apps/workbench/resources/locales/zh.json", "zh", "workbench.mcp-access.provider", "提供方"), []);
-  assert.ok(localeRules("packages/im-ui/resources/locales/zh.json", "zh", "im-ui.demo.thread", "新建 Thread").includes("zh.im-thread-term"));
+  assert.ok(localeRules("apps/workbench/resources/locales/zh.json", "zh", "workbench.discussion.demo-thread", "新建 Thread").includes("zh.im-thread-term"));
   assert.ok(localeRules("apps/workbench/resources/locales/zh.json", "zh", "workbench.demo.i", "未能完成操作，已被拒绝，不予予以处理").includes("zh.bureaucratic-tone"));
 
   // English CJK leak rule + narrow allowlist.

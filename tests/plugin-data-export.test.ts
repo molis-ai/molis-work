@@ -12,7 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
@@ -41,18 +41,18 @@ export default {
     const services = context.services;
     return { kind: "app", views: [], actions: [
       { capability_id: ADD, version: 1, handle: async (caller, input) => {
-        await services.project_database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); });
+        await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); });
         if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });
         return true;
       } },
       { capability_id: LIST, version: 1, handle: () =>
-        services.project_database.all("SELECT CAST(id AS TEXT) AS id, label FROM tp_items ORDER BY id").map(row => ({ id: String(row.id), label: String(row.label) })) },
+        services.database.all("SELECT CAST(id AS TEXT) AS id, label FROM tp_items ORDER BY id").map(row => ({ id: String(row.id), label: String(row.label) })) },
     ] };
   },
 };
 `;
 
-/** A code package that keeps its items in the project's library (`databases.project`) and a note in its declared files (`owner_files`). */
+/** A code package that keeps its items in its own partition library (`databases.partition`) and a note in its declared files (`owner_files`). */
 function exportablePackage(): PluginPackageBundle {
   return codeBundle(packageAuthor(), (files: PackageFiles, manifest: PluginManifest) => {
     const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
@@ -60,7 +60,7 @@ function exportablePackage(): PluginPackageBundle {
       name: "Exportable Notes",
       permissions: ["storage:private", DATABASE.read_permission, DATABASE.write_permission, FILES.read_permission, FILES.write_permission]
         .map(permission => ({ permission, reason: "导出样例" })),
-      databases: { project: DATABASE },
+      databases: { partition: DATABASE },
       owner_files: FILES,
       actions: [
         { capability_id: ACTIONS.add, version: 1, operation: "command", action: { ...common, title: "Add an item", description: "Keep one more item.", kind: "operation", effect: "local_write",
@@ -156,7 +156,8 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
   );
 
   // P2-10 (decision 70, batch 113): the export holds every row however many there are; it no longer stops at 5000.
-  const db = openTestSqlite(projectA.reference.storage_key, { fileMustExist: true });
+  const tpDbPath = partitionPluginScope(home.home, projectA.project_id, THIRD_PARTY_ID, THIRD_PARTY_ID).libraryPath();
+  const db = openTestSqlite(tpDbPath, { fileMustExist: true });
   try {
     db.exec("BEGIN");
     const insert = db.prepare("INSERT INTO tp_items(label) VALUES (?)");

@@ -1198,6 +1198,7 @@
     "goals.actions.items-create.title": "Create goal from line item",
     "goals.actions.items-create.description": "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.",
     "goals.actions.items-next.title": "Read goal next steps",
-    "goals.actions.items-next.description": "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only."
+    "goals.actions.items-next.description": "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.",
+    "goals.project-deletion.data": "Goals, relations, progress and governance records"
   }
 }

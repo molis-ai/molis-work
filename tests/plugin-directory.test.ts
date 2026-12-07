@@ -10,7 +10,7 @@ import type { PersonIntake } from "@molis-ai/molis-work-contracts/platform/actio
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, registeredBuiltinText,
+  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, registeredBuiltinText,
   releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -307,14 +307,15 @@ test("the directory keeps a chosen entry's dependency reasons as one line per pl
 
 test("RAC-605 the Host reads the directory from the Manifests the project's Runtime runs, built-in and installed alike", async () => {
   const home = mkdtempSync(join(tmpdir(), "plugin-directory-"));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const database = join(home, "project.db");
   seedDemoBoard(database);
   const store = new LocalProjectDatabase(database);
   const installedByHand = new Set<PluginDefinition>();
   /** The test acts as the Host's code: each definition it hands the platform is admitted to the process as that object (S-75 ⑥). */
   const admit = (value: PluginDefinition): PluginDefinition => { installedByHand.add(value); return value; };
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: pluginActions(store, DEMO_PROJECT_ID),
-    escapeHtml: String, translate: (value: string) => value, installedByHand };
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const,
+    actions: pluginActions(store, DEMO_PROJECT_ID), escapeHtml: String, translate: (value: string) => value, installedByHand };
   const pluginId = "59b27d03-3be2-4c00-b815-5a9035999fdc";
   const station = startingStation("directory-notes", "笔记", { title: "写一条笔记", hint: "先写下来。" });
   const definition = (name: string): PluginDefinition => admit({
@@ -328,11 +329,14 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     },
   });
   try {
-    const { platform } = await ensureProjectPlugins(ports);
+    const state = await ensureProjectPlugins(ports);
+    const diffId = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "diff")!.manifest.plugin_uuid;
+    const platform = projectPluginPlatform(state, diffId);
     assert.ok(platform);
     const report = await platform.start([{ definition: definition("Directory fixture") }]);
     assert.ok(report.running.includes(pluginId), JSON.stringify(report));
-    const running = runningPluginDirectory(platform.supervisor);
+    const directory = () => projectPluginPlatforms(state).flatMap(instance => runningPluginDirectory(instance.supervisor));
+    const running = directory();
     const diff = running.find(entry => entry.id === "diff")!;
     assert.equal(diff.chosen, true, "a built-in is chosen by the project's plugin list, under the project key the catalog gives it");
     assert.deepEqual(diff.ui.views, BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "diff")!.manifest.ui.views, "it declares what its Manifest declares");
@@ -347,8 +351,8 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     assert.deepEqual(homeStarts(EVERYTHING, taken).filter(start => start.id !== pluginId), homeStarts(EVERYTHING), "starts survive being taken in");
     // RAC-609: a plugin turned off leaves the directory at the next read.
     platform.supervisor.revoke(pluginId);
-    assert.equal(runningPluginDirectory(platform.supervisor).some(entry => entry.plugin_id === pluginId), false, "turned off, it has no entry");
-    assert.ok(runningPluginDirectory(platform.supervisor).some(entry => entry.id === "diff"), "the others stay");
+    assert.equal(directory().some(entry => entry.plugin_id === pluginId), false, "turned off, it has no entry");
+    assert.ok(directory().some(entry => entry.id === "diff"), "the others stay");
   } finally {
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     store.close();
@@ -404,11 +408,13 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data.
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "record_views"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
     // A plugin's entry names its UUID, so a link made where this page's keys are not known still opens it; the platform's own places have none.
     if ("uuid" in entry) assert.match(String(entry.uuid), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");
+    if ("deep_link_aliases" in entry) assert.ok(Array.isArray(entry.deep_link_aliases));
+    if ("record_views" in entry) assert.equal(typeof entry.record_views, "object");
     assert.equal(Object.hasOwn(entry, "personal"), false);
     for (const key of ["side", "side_item"] as const) if (key in entry) assert.match(String(entry[key]), new RegExp(`^plugin:${String(entry.id)}/`, "u"));
   }

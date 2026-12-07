@@ -1,4 +1,4 @@
-import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 // The tables live here, not beside the code that reads them: the manifest declares this file, and tasks, reminders and operations
 // import the manifest, so declaring from them would load the manifest half-made.
@@ -68,14 +68,58 @@ const SCHEDULE_MISSED_RUNS_COLUMNS = `schedule_missed_runs (
 const SCHEDULE_MISSED_RUNS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${SCHEDULE_MISSED_RUNS_COLUMNS};`;
 
 /**
- * Schedule's own tables in each project's library (`databases.project`, PG-020): conversation tasks and their turns, plugin
- * reminders, scheduled operations and their occurrences. The jobs themselves are the Scheduler's, in the library's baseline. The
- * platform makes these the first time the library opens with Schedule and refuses to open them again if their version or shape
- * has changed, stopping only Schedule.
+ * Scheduled job rows owned by Schedule inside its own WAL partition DB (113-4, s-own-library-decisions-1206 #1):
+ * job metadata, recurrence, next_due_at, enabled and authorization; no separate wakeup history or lease columns.
+ * The platform derives due entries via `services.due` and wakes Schedule on time via `onDue`.
  */
-export const SCHEDULE_PROJECT_DATABASE: PluginDatabaseDeclaration = {
+export const SCHEDULE_JOBS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS schedule_jobs (
+    job_id TEXT PRIMARY KEY,
+    plugin_id TEXT NOT NULL,
+    capability_id TEXT NOT NULL,
+    object_ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    recurrence_kind TEXT NOT NULL CHECK (recurrence_kind IN ('once', 'interval')),
+    interval_ms INTEGER,
+    next_due_at TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    authorization TEXT NOT NULL DEFAULT 'current' CHECK (authorization IN ('current', 'needs_confirmation')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (plugin_id, capability_id, object_ref)
+  );
+  CREATE INDEX IF NOT EXISTS schedule_jobs_due_idx
+    ON schedule_jobs(enabled, next_due_at);
+`;
+
+/**
+ * Pending notification intents recorded atomically inside Schedule's own WAL commit (113-4, s-own-library-decisions-1206 #2)
+ * and delivered post-commit via `services.notifications.send` only after re-checking authority (`C-09`).
+ */
+export const SCHEDULE_PENDING_NOTIFICATIONS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS schedule_pending_notifications (
+    key TEXT PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`;
+
+/**
+ * Schedule's own WAL partition library (`databases.partition`, 113-4): conversation tasks and turns, plugin reminders,
+ * scheduled operations and occurrences, missed-run records, scheduled job rows, pending notifications, and overview rows.
+ */
+export const SCHEDULE_DATABASE: PartitionPluginDatabaseDeclaration = {
   version: 1,
-  schema: [SCHEDULE_TASKS_SCHEMA_SQL, SCHEDULE_REMINDERS_SCHEMA_SQL, SCHEDULED_OPERATIONS_SCHEMA_SQL, SCHEDULE_MISSED_RUNS_SCHEMA_SQL].join("\n"),
+  schema: [
+    SCHEDULE_TASKS_SCHEMA_SQL,
+    SCHEDULE_REMINDERS_SCHEMA_SQL,
+    SCHEDULED_OPERATIONS_SCHEMA_SQL,
+    SCHEDULE_MISSED_RUNS_SCHEMA_SQL,
+    SCHEDULE_JOBS_SCHEMA_SQL,
+    SCHEDULE_PENDING_NOTIFICATIONS_SCHEMA_SQL,
+    OVERVIEW_TABLE_SQL,
+  ].join("\n"),
   read_permission: "storage:private",
   write_permission: "storage:private",
+  deletion: { label: { key: "schedule.project-deletion.data" }, order: 65 },
 };

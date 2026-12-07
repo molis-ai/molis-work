@@ -4,12 +4,11 @@ import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/pl
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
 import { feedSync } from './replication.js';
-import { FEED_PROJECT_DATABASE } from "./database.js";
+import { FEED_DATABASE } from "./database.js";
 import { feedPresentation } from "./presentation.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
-import { feedWakeJob } from "./runtime-wake.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
-import { FEED_ACTIONS, WAKE } from "./runtime-actions.js";
+import { FEED_ACTIONS } from "./runtime-actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { feedQueryActions } from "./query-actions.js";
@@ -44,7 +43,7 @@ export const feedManifest: PluginManifest = {
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
-  databases: { project: FEED_PROJECT_DATABASE },
+  databases: { partition: FEED_DATABASE },
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17). An upcoming pull whose
   // time has passed changes with no write, so the overview reads again whenever the person comes back to it.
   overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
@@ -84,7 +83,7 @@ export const feedManifest: PluginManifest = {
   ],
   // The Home says when a connection changed (never which account); the kept job then looks at each account source again.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 }] },
-  background: { jobs: [feedWakeJob, feedReconcileJob], wakeups: [{ action: { capability_id: WAKE.capability_id, version: WAKE.version }, reason: WAKE.action.title }] },
+  background: { jobs: [feedReconcileJob] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "feed" },
     help: {
       default_topic: "page",
@@ -103,6 +102,7 @@ export const feedManifest: PluginManifest = {
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, rail: "core", pinned_default: true, accepts_objects: true,
+        deep_link_aliases: ["sources"], record_kinds: ["source"],
         refresh: { revalidate_on_visible: true, triggers: [HOST_CONNECTION_CHANGED_EVENT] },
         stage_data: { action: feedQueryActions.stage.capability_id, input: FEED_PAGE_INPUTS, object_action: feedQueryActions.reader.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
     ],

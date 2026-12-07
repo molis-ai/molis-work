@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { HOME_PLATFORM_BLOCKS, type HomeBlock, type HomeLayout } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_PLATFORM_BLOCKS, type HomeBlock, type HomeCustomPageBlock, type HomeLayout, type HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { escapeHtml as e, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The person's home layout (batch 113 home cut 1 + 1b + 2, User 12-06 #13):
@@ -10,32 +10,13 @@ import { escapeHtml as e, renderButton, say } from "@molis-ai/molis-work-plugin-
 // - Per-row overrides (`row_overrides`) live inside the same layout row so hiding/styling/pinning an item takes effect at once
 //   and steps back through the same undo/reset.
 
-export interface HomeRowOverride {
-  subject: ActionSubject;
-  hidden?: true;
-  form?: FormKind;
-  pinned_position?: number;
-}
-
-export interface HomeCustomPageBlock {
-  kind: "custom_page";
-  block_id: string;
-  asset_id: string;
-  title: string;
-  hidden?: true;
-}
-
-export type ExtendedHomeBlock = HomeBlock | HomeCustomPageBlock;
-export interface ExtendedHomeLayout {
-  blocks: ExtendedHomeBlock[];
-  row_overrides?: HomeRowOverride[];
-}
+export type { HomeCustomPageBlock, HomeRowOverride };
 
 const word = (key: string, args?: Record<string, number | string>): string => say.text({ owner: "workbench", key: "workbench.home.layout." + key,
   ...(args ? { args: Object.entries(args).map(([name, value]) => typeof value === "number" ? { name, kind: "number" as const, number: value } : { name, kind: "text" as const, text: value }) } : {}) });
 export const layoutWord = word;
 
-export const blockKey = (block: ExtendedHomeBlock): string =>
+export const blockKey = (block: HomeBlock): string =>
   block.kind === "platform" ? "platform:" + block.block
     : block.kind === "plugin" ? "plugin:" + block.plugin_id
       : block.kind === "custom_page" ? "custom_page:" + block.block_id
@@ -43,14 +24,14 @@ export const blockKey = (block: ExtendedHomeBlock): string =>
 
 export const rowOverrideKey = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 
-export function rowOverridesOf(layout: HomeLayout | ExtendedHomeLayout | null | undefined): HomeRowOverride[] {
-  const raw = (layout as ExtendedHomeLayout | null | undefined)?.row_overrides;
+export function rowOverridesOf(layout: HomeLayout | null | undefined): HomeRowOverride[] {
+  const raw = layout?.row_overrides;
   return Array.isArray(raw) ? raw.map(entry => ({ ...entry, subject: { ...entry.subject } })) : [];
 }
 
 /** The blocks the page draws, in order: the saved layout, then any platform block or newly installed plugin it does not name yet (shown by default, User 12-06 #13). */
-export function homeBlocks(layout: HomeLayout | ExtendedHomeLayout | null | undefined, plugins: readonly string[]): ExtendedHomeBlock[] {
-  const blocks: ExtendedHomeBlock[] = layout ? [...(layout as ExtendedHomeLayout).blocks] : [];
+export function homeBlocks(layout: HomeLayout | null | undefined, plugins: readonly string[]): HomeBlock[] {
+  const blocks: HomeBlock[] = layout ? [...layout.blocks] : [];
   const named = new Set(blocks.map(blockKey));
   for (const block of HOME_PLATFORM_BLOCKS) if (!named.has("platform:" + block)) blocks.push({ kind: "platform", block });
   for (const plugin of plugins) if (!named.has("plugin:" + plugin)) blocks.push({ kind: "plugin", plugin_id: plugin });
@@ -71,12 +52,12 @@ export type LayoutEdit =
   | { kind: "row-restore"; subject: ActionSubject }
   | { kind: "row-reset-hidden" };
 
-function withOverrides(blocks: ExtendedHomeBlock[], overrides: HomeRowOverride[]): HomeLayout {
+function withOverrides(blocks: HomeBlock[], overrides: HomeRowOverride[]): HomeLayout {
   const cleaned = overrides.filter(item => item.hidden === true || item.form !== undefined || item.pinned_position !== undefined);
-  return (cleaned.length ? { blocks, row_overrides: cleaned } : { blocks }) as unknown as HomeLayout;
+  return cleaned.length ? { blocks, row_overrides: cleaned } : { blocks };
 }
 
-export function editLayout(blocks: readonly ExtendedHomeBlock[], edit: LayoutEdit, currentOverrides: readonly HomeRowOverride[] = []): HomeLayout | null {
+export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, currentOverrides: readonly HomeRowOverride[] = []): HomeLayout | null {
   const next = [...blocks];
   const overrides = currentOverrides.map(item => ({ ...item, subject: { ...item.subject } }));
   if (edit.kind === "add-text") return withOverrides([{ kind: "text", block_id: edit.block_id, title: "", body: "" }, ...next], overrides);
@@ -105,8 +86,8 @@ export function editLayout(blocks: readonly ExtendedHomeBlock[], edit: LayoutEdi
   }
   const block = next[edit.index];
   if (!block) return null;
-  const without = <Key extends string>(value: ExtendedHomeBlock, key: Key) =>
-    Object.fromEntries(Object.entries(value).filter(([name]) => name !== key)) as ExtendedHomeBlock;
+  const without = <Key extends string>(value: HomeBlock, key: Key) =>
+    Object.fromEntries(Object.entries(value).filter(([name]) => name !== key)) as HomeBlock;
   switch (edit.kind) {
     case "move": {
       const to = edit.index + edit.by;
@@ -139,7 +120,7 @@ export function editLayout(blocks: readonly ExtendedHomeBlock[], edit: LayoutEdi
 }
 
 /** A block's name in the adjusting view. */
-export function blockName(block: ExtendedHomeBlock, owners: Readonly<Record<string, { name?: string } | undefined>>): string {
+export function blockName(block: HomeBlock, owners: Readonly<Record<string, { name?: string } | undefined>>): string {
   if (block.kind === "platform") return word("block." + block.block);
   if (block.kind === "plugin") return owners[block.plugin_id]?.name ?? block.plugin_id;
   if (block.kind === "custom_page") return block.title.trim() || word("custom-block-untitled");
@@ -149,7 +130,7 @@ export function blockName(block: ExtendedHomeBlock, owners: Readonly<Record<stri
 /** The default number of rows a block opens with, when the person has not set one (「自你上次来」 opens with fewer when nothing is new). */
 export const BLOCK_ROWS = { since: 6, recent: 4, next: 3, lede: 3, plugin: 5 } as const;
 /** An outline draws its whole tree; the other platform/plugin blocks open with a number of rows. */
-const defaultRows = (block: ExtendedHomeBlock) =>
+const defaultRows = (block: HomeBlock) =>
   block.kind === "text" || block.kind === "custom_page" || (block.kind === "platform" && block.block === "outline") ? undefined
     : block.kind === "plugin" ? BLOCK_ROWS.plugin
       : BLOCK_ROWS[block.block === "since" ? "since" : block.block === "next" ? "next" : "lede"];
@@ -158,7 +139,7 @@ const control = (label: string, key: string, extra: Record<string, string> = {})
   renderButton({ label, variant: "ghost", size: "sm", attrs: { "data-home-control": key, ...extra } });
 
 /** The quiet controls one block carries while the person adjusts the page. */
-export function adjustControls(block: ExtendedHomeBlock, index: number, total: number): string {
+export function adjustControls(block: HomeBlock, index: number, total: number): string {
   const key = blockKey(block);
   const count = block.kind === "platform" || block.kind === "plugin" ? block.count : undefined;
   const style = block.kind === "plugin" ? `<label class="home-adjust__field"><span>${e(word("style"))}</span><select class="mw-select" data-home-layout-style="${index}">${

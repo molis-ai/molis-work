@@ -42,7 +42,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     server=launch(startArgs);let origin=await listening(server);
     assert.match(await (await fetch(origin+'/continuity')).text(),/把工作接过来/);
     assert.equal((await (await fetch(origin+'/continuity/api/session')).json()).member,null);
-    assert.equal((await fetch(origin+'/im')).status,200);
+    assert.equal((await fetch(origin+'/im/api/session')).status,200);
     const post=(path:string,body:unknown,cookie='')=>fetch(origin+'/continuity/api'+path,{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(body)});
     const bootstrap=JSON.parse(await readFile(join(directory,'server','connect.json'),'utf8'));
     const connected=await post('/connect',{code:bootstrap.code,display_name:'Owner',device_label:'Owner device'});

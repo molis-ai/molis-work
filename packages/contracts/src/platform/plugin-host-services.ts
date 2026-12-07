@@ -88,11 +88,9 @@ export interface PluginHostServices {
   readonly installations?: import("./plugin-installations.js").PluginInstallationClient;
   /** Whether project ids the plugin holds still exist (BL-680); present with `projects:exist`, answers yes or no per id passed and nothing else. */
   readonly projects?: import("./plugin-projects.js").PluginProjectsClient;
-  /** The project's Attention entries (the Inbox's); present with `attention:read` or `attention:write`. Writes join the plugin's project transaction (PG-087, PG-094 S9-0b). */
+  /** The project's Attention entries (the Inbox's); present with `attention:read` or `attention:write` (PG-087, PG-094 S9-0b). */
   readonly attention?: import("./plugin-attention.js").PluginAttentionClient;
-  /** The overview rows of a plugin that keeps its data in the partition's main database and declares `overview_projection` (V17, batch 108). */
-  readonly overview?: import("./plugin-overview.js").PluginOverviewClient;
-  /** The project's Context Ledger edges; present with `context-ledger:read` or `context-ledger:write`. Writes join the plugin's project transaction (PG-087, PG-094 S9-0b). */
+  /** The project's Context Ledger edges; present with `context-ledger:read` or `context-ledger:write`. Writes join the plugin's own library transaction (PG-087, PG-094 S9-0b). */
   readonly contextLedger?: import("./plugin-attention.js").PluginContextLedgerClient;
   /** The consumption scenes this plugin's Manifest declares (`action_scenes`); present with `scenes:use`, only inside the plugin's own running action (S-89). */
   readonly scenes?: import("./plugin-scenes.js").PluginSceneClient;
@@ -111,19 +109,10 @@ export interface PluginHostServices {
    * the (plugin, partition) instance runs in (S-partition-isolation). By Manifest declaration (PG-022).
    */
   readonly database?: import("./plugin-database.js").PluginDatabase;
-  /**
-   * The plugin's own tables in this project's library, present when its Manifest declares `databases.project`. Every statement is
-   * checked against the tables the platform made for it (and the project's root row, which it may read); a statement that reaches
-   * any other table, a schema step or a pragma is refused (specs/archive/plugin-project-database). `journal` is the project's event log and
-   * idempotency records, for a plugin granted `PROJECT_JOURNAL_PERMISSION` (PG-094 S9-0).
-   */
-  readonly project_database?: import("./plugin-database.js").PluginProjectDatabase;
   /** The keys the Manifest declares in `person_settings`, for the person and this plugin's own background (S-person-settings-private). */
   readonly personSettings?: import("./plugin-due.js").PluginPersonSettingsClient;
   /** A per-partition instance's own due entries (`databases.partition`): handed back to `onDue` at their time, waking only this instance. */
   readonly due?: import("./plugin-due.js").PluginDueClient;
-  /** Project wakeups, scoped to this plugin. Writes join its current project database transaction. */
-  readonly scheduler?: import("./plugin-scheduler.js").PluginScheduleClient;
   readonly ownerFiles?: import("./plugin-owner-files.js").PluginOwnerFilesClient;
   /** Read-only access to the superseded plugin's partition library and owner files, only when `supersedes` is declared and granted (S14). */
   readonly predecessor?: PluginPredecessorClient;

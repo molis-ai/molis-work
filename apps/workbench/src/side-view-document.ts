@@ -127,14 +127,15 @@ ${FEEDBACK_CLIENT_SCRIPT}
 }
 
 /**
- * A chord-summoned partition plugin (`project_runtime.keys`, Issues) the personal space has not enabled yet: its tab offers to enable it
+ * A chord-summoned partition plugin (`ui.views[].keys`, e.g. Issues) the personal space has not enabled yet: its tab offers to enable it
  * there in one step, then shows the view (R14, batch 108). The enabling is the market's request, so the person's own catalog decides.
  * This document only stands in for the view's address until then; once enabled, the tab opens the address again and gets the view's
  * own document (a navigation, not a refresh of this one).
  */
 function renderSideEnableDocument(input: SideViewDocumentInput): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-  const entry = SHIPPED_WORKBENCH_PARTS.find(part => part.project_plugin_id === input.projectPluginId && part.project_runtime?.keys);
+  const entry = SHIPPED_WORKBENCH_PARTS.find(part => part.project_plugin_id === input.projectPluginId
+    && part.manifest.ui.views?.some(candidate => candidate.slot === "side" && candidate.view_id === input.viewId && Boolean(candidate.keys)));
   const view = entry && sideEntries([entry.project_plugin_id as ProjectPluginId]).find(side => side.view_id === input.viewId);
   if (!entry || !view) return null;
   const id = JSON.stringify(entry.project_plugin_id), space = JSON.stringify(PERSONAL_SPACE_PROJECT_ID);

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, withFunctionsService, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, withFunctionsService, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { purgeFunctionsProject } from "@molis-ai/molis-work-module-judgment-rules";
 import { createFeedSceneRuntime, feedCaptureScene, feedCaptureSubjectRevision, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -52,7 +55,7 @@ function probe(short: string, options: ProbeOptions = {}) {
     permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, reason: "记自己场景的判断" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, bare, serial, look],
     ...(hasScene ? { action_scenes: [scene] } : {}),
-    databases: { project: { version: 1, read_permission: `${short}:read`, write_permission: `${short}:write`,
+    databases: { partition: { version: 1, read_permission: `${short}:read`, write_permission: `${short}:write`,
       schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` } satisfies PluginDatabaseDeclaration },
 };
   const record = (input: Pick<StepInput, "scene" | "kind" | "project" | "subject" | "forged"> = {}, outcome: "ok" | "needs_review" = "ok", error_code: string | null = null) =>
@@ -93,7 +96,7 @@ function probe(short: string, options: ProbeOptions = {}) {
             case "scene-revoked": await caller.beforeEffect(); state.hook(); await outcome(() => record(subject)); break;
             case "scene-rollback":
               await caller.beforeEffect(); state.sceneOutcome = record({ ...subject, kind: "feed_item" });
-              await state.services!.project_database!.transaction(async () => {}, tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); throw new Error("the plugin's own rows did not follow"); });
+              await state.services!.database!.transaction(async () => {}, tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); throw new Error("the plugin's own rows did not follow"); });
               break;
             case "scene-late":
               await caller.beforeEffect();
@@ -114,26 +117,39 @@ function probe(short: string, options: ProbeOptions = {}) {
 }
 
 async function platform(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), "plugin-judgments-")), file = join(home, "project.db");
+  const home = mkdtempSync(join(tmpdir(), "plugin-judgments-")), file = partitionDatabasePath(home, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(home);
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
-  const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
-    artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => null } });
+  const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), ui = new UiHost();
+  const platforms = new Map<string, ReturnType<typeof createPluginPlatform>>();
+  const makePlatform = (item: Probe) => {
+    const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
+      artifacts, processItems, ui,
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+      home: { directory: home, completeText: () => null },
+      partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
+    platforms.set(item.id, running);
+    return running;
+  };
   t.after(async () => {
     try {
-      await running.closeCoordination();
-      for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
+      for (const running of platforms.values()) {
+        await running.closeCoordination();
+        for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
+      }
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const main = probe("judgemain"), other = probe("judgeother"), lean = probe("judgelean", { scenePermissions: [] }), readonly = probe("judgeread", { grants: [JR] });
   const ungranted = probe("judgeungranted", { grants: [] }), sceneless = probe("judgesceneless", { scene: false });
   const all = [main, other, lean, readonly, ungranted, sceneless];
-  const started = await running.start(all.map(item => ({ definition: registerHostCode(item.definition) })));
-  assert.deepEqual(started.running.toSorted(), all.map(item => item.id).toSorted(), JSON.stringify(started));
+  for (const item of all) {
+    const started = await makePlatform(item).start([{ definition: registerHostCode(item.definition) }]);
+    assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
+  }
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment, failing],
     handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }, { ...failing, handle: () => { throw new ActionError("actions.service_unavailable", "the judgment is down"); } }] });
   const ledger = () => withFunctionsService(home, service => service.listJudgments());
@@ -141,14 +157,21 @@ async function platform(t: TestContext) {
   const seed = (scene: string, subject: string, project: string, outcome: "ok" | "needs_review" = "ok", install?: string) => withFunctionsService(home, service => service.recordSceneJudgment({
     function_key: "seeded", subject: { kind: "feedback", id: subject, project_id: project }, scene_id: scene, outcome,
     suggested_behavior_ids: [], error_code: null, ...(install ? { install_id: install } : {}) }));
-  const installOf = (item: Probe) => running.runtime.list().find(entry => entry.plugin_id === item.id)!.install_id;
+  const runtimeOf = (item: Probe) => platforms.get(item.id)!.runtime;
+  const installOf = (item: Probe) => runtimeOf(item).list().find(entry => entry.plugin_id === item.id)!.install_id;
   const add = async (item: Probe) => {
+    const running = makePlatform(item);
     const { install } = running.runtime.install({ definition: registerHostCode(item.definition), deployment: "local", grants: item.definition.manifest.permissions.map(entry => entry.permission) });
     await running.runtime.start(install.install_id);
     return install.install_id;
   };
-  const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
-  return { home, running, client: actions.client, main, other, lean, readonly, ungranted, sceneless, ledger, seed, noted, installOf, add };
+  const noted = (item: Probe, name: string) => {
+    const path = partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id).libraryPath();
+    if (!existsSync(path)) return false;
+    const db = new DatabaseSync(path, { readOnly: true });
+    try { return db.prepare(`SELECT 1 FROM ${item.short}_notes WHERE text = ?`).get(name) !== undefined; } finally { db.close(); }
+  };
+  return { home, runtimeOf, client: actions.client, main, other, lean, readonly, ungranted, sceneless, ledger, seed, noted, installOf, add };
 }
 
 type Env = Awaited<ReturnType<typeof platform>>;
@@ -285,8 +308,8 @@ test("RAC-844 S-90 a revoked or cancelled caller records nothing, and neither do
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.ok(refused(env.main.state.late as never, "actions.expired"), `a write after the callback ended: ${String((env.main.state.late as Error)?.message)}`);
   const kept = env.main.state.services!.judgments!;
-  const install = env.running.runtime.list().find(item => item.plugin_id === env.main.id)!;
-  await env.running.runtime.stop(install.install_id);
+  const install = env.runtimeOf(env.main).list().find(item => item.plugin_id === env.main.id)!;
+  await env.runtimeOf(env.main).stop(install.install_id);
   // Code a stopped activation left running outside every call is refused without a throw (BL-411): a synchronous method gives nothing back.
   assert.equal(kept.record({ function: judgmentRef, subject: { kind: "feedback", id: "after-stop", project_id: DEMO_PROJECT_ID }, scene_id: env.main.scene.scene_id,
     scene_provenance: { binding_id: "b", binding_revision: "r", function: judgmentRef, subject_revision: "s" }, outcome: "ok", suggested_behavior_ids: [], error_code: null }), undefined);
@@ -300,7 +323,7 @@ test("RAC-845 S-90 the ledger row is in the Home's Functions library and stays w
   const recorded = env.main.state.sceneOutcome as { judgment_id: string };
   assert.ok(recorded.judgment_id, "the record call returned its row");
   assert.deepEqual(subjects(env, env.main.scene.scene_id), [`${DEMO_PROJECT_ID}/rolled-back`], "the ledger row is committed on its own");
-  assert.equal(env.noted("judgemain", "rolled-back"), false, "the plugin's own row did not land: the two are not one transaction");
+  assert.equal(env.noted(env.main, "rolled-back"), false, "the plugin's own row did not land: the two are not one transaction");
   assert.equal(env.ledger()[0]!.scene_provenance?.binding_id, "binding", "the row carries the provenance a later adoption rechecks");
   // The orphan is not harmless (R-60): Feed's recheck stops it only while the binding, the function and the item's content do not hold; where they still hold it is adopted, with the real runtime over the ledger the service reads.
   const rows = [...env.main.state.services!.judgments!.latest(env.main.scene.scene_id)];
@@ -316,7 +339,7 @@ test("RAC-845 S-90 the ledger row is in the Home's Functions library and stays w
   const held = [{ ...rows[0]!, scene_provenance: { ...rows[0]!.scene_provenance!, subject_revision: feedCaptureSubjectRevision(item) } }];
   // The limit, stated plainly (R-60): an object that is there with the content the judgment was made on is adopted although the plugin's own rows never landed.
   assert.equal((await adopted(() => item, held)).recommendations.length, 1, "the same row is adopted when everything it rests on holds, even though the plugin's own transaction rolled back");
-  assert.equal(env.noted("judgemain", "rolled-back"), false, "and the plugin's own row is still absent: latest() is no evidence that a plugin's own rows landed");
+  assert.equal(env.noted(env.main, "rolled-back"), false, "and the plugin's own row is still absent: latest() is no evidence that a plugin's own rows landed");
 });
 
 test("RAC-850 S-90 a plugin that later declares the same scene id reads none of the earlier plugin's judgments", async t => {
@@ -325,8 +348,8 @@ test("RAC-850 S-90 a plugin that later declares the same scene id reads none of 
   const recorded = await inAction(env, env.main, { step: "record", subject: "mine" });
   assert.equal(recorded.error, undefined, String(recorded.error?.message));
   const before = env.installOf(env.main);
-  await env.running.runtime.stop(before);
-  await env.running.runtime.uninstall(before, { retain_private_data: true });
+  await env.runtimeOf(env.main).stop(before);
+  await env.runtimeOf(env.main).uninstall(before, { retain_private_data: true });
   const squatter = probe("judgesquat", { sceneId: scene });
   await env.add(squatter);
   assert.equal(squatter.scene.scene_id, scene, "the new plugin declares the very same scene id");
@@ -349,17 +372,16 @@ test("RAC-851 S-90 uninstalling the plugin deletes its judgments with its data, 
   const remaining = () => env.ledger().map(row => `${row.scene_id.split(".").pop()}/${row.subject.project_id}/${row.subject.id}`).toSorted();
   const all = [`arrived/${DEMO_PROJECT_ID}/host-row`, `arrived/${DEMO_PROJECT_ID}/mine`, `arrived/${DEMO_PROJECT_ID}/theirs`, `arrived/${OTHER_PROJECT}/elsewhere`].toSorted();
   assert.deepEqual(remaining(), all, "the ledger holds both plugins' rows, the Host's, and a row of the same installation in another project");
-  // An uninstall that keeps the plugin's data keeps its judgments.
-  await env.running.runtime.stop(mine);
-  await env.running.runtime.uninstall(mine, { retain_private_data: true });
+  // An uninstall that keeps the plugin's data keeps its judgments, and reinstalling the same UUID adopts them (decision 70; discard_kept_data removed in 60785c9499 / user 12-06 §5.4).
+  await env.runtimeOf(env.main).stop(mine);
+  await env.runtimeOf(env.main).uninstall(mine, { retain_private_data: true });
   assert.deepEqual(remaining(), all, "kept data keeps the rows");
-  // Discarding the kept data (a reinstall that drops it) deletes this project's rows of that installation, not another project's, the Host's or another plugin's.
-  env.running.runtime.install({ definition: registerHostCode(env.main.definition), deployment: "local"});
-  assert.deepEqual(remaining(), all.filter(row => !row.endsWith("/mine")), "the discarded installation's rows in this project are gone");
-  // An uninstall that does not keep the data deletes the rows with it.
-  await env.running.runtime.stop(theirs);
-  await env.running.runtime.uninstall(theirs, { retain_private_data: false });
-  assert.deepEqual(remaining(), [`arrived/${DEMO_PROJECT_ID}/host-row`, `arrived/${OTHER_PROJECT}/elsewhere`].toSorted(), "the plugin's rows are deleted with its data");
+  env.runtimeOf(env.main).install({ definition: registerHostCode(env.main.definition), deployment: "local" });
+  assert.deepEqual(remaining(), all, "reinstalling the same UUID adopts its retained judgments");
+  // An uninstall that does not keep the data deletes this project's rows of that installation, not another project's, the Host's or another plugin's.
+  await env.runtimeOf(env.other).stop(theirs);
+  await env.runtimeOf(env.other).uninstall(theirs, { retain_private_data: false });
+  assert.deepEqual(remaining(), all.filter(row => !row.endsWith("/theirs")), "the plugin's rows are deleted with its data");
 });
 
 test("RAC-846 S-90 deleting the project clears its judgments from the ledger and leaves other projects' alone", async t => {

@@ -226,6 +226,7 @@
     "schedule.actions.runs-overview.title": "定时任务的运行概况",
     "schedule.actions.runs-overview.description": "查看接下来要自动运行的任务，以及还没处理的错过运行；只读。",
     "schedule.actions.runs-decide.title": "处理错过的定时任务",
-    "schedule.actions.runs-decide.description": "决定对一次错过的定时运行立即补跑一次，或直接跳过。"
+    "schedule.actions.runs-decide.description": "决定对一次错过的定时运行立即补跑一次，或直接跳过。",
+    "schedule.project-deletion.data": "定时任务与提醒"
   }
 }

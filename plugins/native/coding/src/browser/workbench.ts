@@ -1,5 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 import type { CodingHost } from "./main/host.js";
 import { mountCodingDirectory } from "./main/directory-mount.js";
 import { mountCodingSubtask } from "./subtask-conversation.js";
@@ -72,7 +73,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     delete codingRoot.dataset.companionOpen;
     codingRoot.dataset.codingResults = "false";
   };
-  const gitBrowser: CompanionBrowser | null = clients.git?.({ root: codingRoot,
+  const gitBrowser: CompanionBrowser | null = clients[GIT_PLUGIN_ID]?.({ root: codingRoot,
     openResult: openCompanionResult, closeResult: closeCompanionResult }) ?? null;
   mountCoding({ ...lent, onRefresh: host.onRefresh, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); closeCompanionResult(); },

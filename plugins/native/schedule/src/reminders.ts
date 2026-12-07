@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { ScheduleTaskDatabase } from "./tasks.js";
-import { scheduleErrors } from "./error.js";
+import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { jobTitle } from "./job-title.js";
 
@@ -52,7 +52,7 @@ function saveNewScheduleReminder(db: ScheduleTaskDatabase, reminder: ScheduleRem
 /** Ends a reminder: its alarm is cancelled and its record removed. The one way a reminder is deleted. */
 export function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, record: ScheduleReminder): void {
     try { schedule.cancel(record.jobId, record.jobOwner); }
-    catch (error) { if (!(error instanceof ActionError) || error.code !== "scheduler.job_not_found") throw error; }
+    catch (error) { if (!isScheduleJobNotFound(error)) throw error; }
     db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(record.id);
 }
 

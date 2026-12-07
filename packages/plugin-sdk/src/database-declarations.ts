@@ -5,7 +5,7 @@ import { isRecord } from "./json-value.js";
 // as this plugin's own is for the Host to check when it starts the plugin. `parsePluginManifest` is the one caller.
 import { partitionDeletionProblems, pinnedRowsProblems } from "./partition-library-declarations.js";
 
-const SCOPES = ["project", "home", "partition"] as const;
+const SCOPES = ["home", "partition"] as const;
 const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission"]);
 /** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
 const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
@@ -18,7 +18,7 @@ export function databaseDeclarationProblems(value: unknown, permissions: Readonl
   if (value === undefined) return [];
   if (!isRecord(value)) return ["databases 必须为对象"];
   const scopes = Object.keys(value).filter(scope => !(SCOPES as readonly string[]).includes(scope));
-  if (scopes.length > 0) return [`databases 只能声明 project（项目库）、home（Home 库）和 partition（分区独立库），不认 ${scopes.join(", ")}`];
+  if (scopes.length > 0) return [`databases 只能声明 home（Home 库）和 partition（分区独立库），不认 ${scopes.join(", ")}`];
   const problems = SCOPES.flatMap(scope => value[scope] === undefined ? [] : declarationProblems(scope, value[scope], permissions));
   // A library of its own in each partition is the plugin's whole store; it does not also keep one in the Home (§4.2 第 2 条).
   if (value.partition !== undefined && value.home !== undefined) problems.push("databases.partition 与 databases.home 不能同时声明：分区独立库就是这个插件在每个分区自己的库");

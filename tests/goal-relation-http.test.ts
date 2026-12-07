@@ -5,7 +5,7 @@ import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
-import { boardSnapshot } from "./fixtures/goal-application.js";
+import { boardSnapshot, goalApplicationFor } from "./fixtures/goal-application.js";
 
 test('Relation HTTP validates direction/type/project scope and replays writes without duplicate history',{timeout:30000},async t=>{
   const b=await openGoalBrowser(t,true);if(!b)return;
@@ -31,6 +31,6 @@ test('Relation HTTP validates direction/type/project scope and replays writes wi
   const deactivated=await post(path,{reason:'验收完毕解除'},'remove-relation');assert.equal(deactivated.status,200);
   assert.equal((await post(path,{reason:'验收完毕解除'},'remove-relation')).body.replayed,true);
   assert.equal(boardSnapshot(b.store, DEMO_PROJECT_ID).relations.find(r=>r.relation_id===first.body.relation_id)?.state,'inactive');
-  const history=b.store.readEventsDescending(DEMO_PROJECT_ID).filter(e=>e.object_id===first.body.relation_id);
+  const history=goalApplicationFor(b.store).goalsStore.readEventsDescending(DEMO_PROJECT_ID).filter(e=>e.object_id===first.body.relation_id);
   assert.equal(history.filter(e=>e.type===`${GOALS_PLUGIN_ID}:relation.added`).length,1);assert.equal(history.filter(e=>e.type===`${GOALS_PLUGIN_ID}:relation.deactivated`).length,1);
 });

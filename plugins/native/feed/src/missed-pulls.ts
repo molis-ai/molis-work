@@ -60,9 +60,7 @@ export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedA
 const OPEN_PART = /^[A-Za-z0-9._:-]+$/;
 
 /**
- * Rebuild the overview in the transaction that changed a scheduled or missed pull: each scheduled source's next pull, and each missed
- * pull nobody decided on, nearest to now first.
- * What is expired and what the person was told stays the Home's (`runExpiredUntold`).
+ * Rebuild the overview in the transaction that changed a scheduled pull: each scheduled source's next pull, nearest to now first.
  */
 export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication, projectId: string, now: number): void {
   rows.removePrefix("scheduled_run", "pull:");

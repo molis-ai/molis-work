@@ -7,7 +7,6 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HomePageDraft } from "@molis-ai/molis-work-contracts/services/home";
 import type { Mainline, MainlineItemResult, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { notesPlugin } from "./fixtures/mainline-items-plugin.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -435,28 +434,6 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
   assert.equal(pluginPageRes.status, 200);
   const { page_id: pluginPageId } = await pluginPageRes.json() as { page_id: string };
 
-  const draft: HomePageDraft = {
-    title: "测试生成首页",
-    entry: "index.html",
-    actions: [],
-    files: [
-      { path: "index.html", media_type: "text/html", text: "<main><h1>门禁测试</h1></main>" },
-      { path: "styles.css", media_type: "text/css", text: "main { padding: var(--s-4); }" },
-      { path: "app.js", media_type: "text/javascript", text: "document.querySelector('main')?.setAttribute('data-ok', '1');" },
-    ],
-  };
-  const savedPageRes = await post("/api/home-pages/drafts/save", { draft });
-  assert.equal(savedPageRes.status, 200, await savedPageRes.clone().text());
-  const savedPage = await savedPageRes.json() as { version: { page_id: string; version: number } };
-  const previewRes = await post("/api/home-pages/preview", {
-    page_id: savedPage.version.page_id,
-    version: savedPage.version.version,
-  });
-  assert.equal(previewRes.status, 200, await previewRes.clone().text());
-  const preview = await previewRes.json() as { page_session_id?: string };
-  const homePageId = preview.page_session_id;
-  assert.ok(homePageId, "generated home page session issued");
-
   const doors: Array<[string, unknown]> = [
     ["/api/mainline/items/read", {}],
     ["/api/mainline/items/view", {}],
@@ -481,7 +458,6 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
   const badCallers: Array<{ label: string; headers: Record<string, string>; authorized: boolean }> = [
     { label: "x-molis-plugin-page", headers: { "x-molis-plugin-page": pluginPageId }, authorized: true },
     { label: "x-molis-context-page", headers: { "x-molis-context-page": pluginPageId }, authorized: true },
-    { label: "generated-home-page", headers: { "x-molis-home-page": homePageId }, authorized: true },
     { label: "anonymous", headers: {}, authorized: false },
   ];
 
@@ -497,15 +473,15 @@ test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/vi
     }
   }
 
-  // Generated home page also gets null line/tasks on ?item= attention read.
-  const homeAtt = await f.request(`${prefix}/api/attention?surface=home&item=${encodeURIComponent(itemId)}`, {
-    headers: { "x-molis-home-page": homePageId },
+  // Plugin page also gets null line/tasks on ?item= attention read.
+  const pluginAtt = await f.request(`${prefix}/api/attention?surface=home&item=${encodeURIComponent(itemId)}`, {
+    headers: { "x-molis-plugin-page": pluginPageId },
   });
-  if (homeAtt.status === 200) {
-    const body = await homeAtt.json() as { line: unknown; tasks: unknown };
-    assert.deepEqual([body.line, body.tasks], [null, null], "generated home page gets no mainline/tasks");
+  if (pluginAtt.status === 200) {
+    const body = await pluginAtt.json() as { line: unknown; tasks: unknown };
+    assert.deepEqual([body.line, body.tasks], [null, null], "plugin page gets no mainline/tasks");
   } else {
-    assert.ok(homeAtt.status >= 400);
+    assert.ok(pluginAtt.status >= 400);
   }
 
   // Verify zero mutations happened on the person's mainline.

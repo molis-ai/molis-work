@@ -159,7 +159,7 @@ for (const phase of ["dispatch", "response"] as const) {
 import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
@@ -232,7 +232,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
     const response = await request(path + suffix); assert.notEqual(response.status, 200, suffix); await response.text();
   }
   assert.equal(reads.object, before); assert.equal(draws.length, rendered, "invalid requests never read or render");
-  const platform = await host.withProject(one.reference, runtime => runningProjectPlatform(runtime.store, one.project_id));
+  const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, id));
   assert.ok(platform); const install = platform.supervisor.state(id)!.install_id!;
   held = { entered: deferred(), release: deferred() }; const wait = held;
   const pending = request(`${path}/objects/held?surface=persisted-detail`);

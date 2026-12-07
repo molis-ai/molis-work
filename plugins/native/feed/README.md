@@ -98,7 +98,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 
 ## 存储层（`src/store/`）
 
-四块，原来是四个包（FI-5 并进来），表由本包的 `FEED_PROJECT_DATABASE` 声明，不在项目库基线里：
+四块，原来是四个包（FI-5 并进来），表由本包的 `FEED_DATABASE`（分区独立 WAL 库）声明，不在项目库基线里：
 
 | 文件 | 内容 | 表 |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 | `store/listener.ts` | `ListenerHost`：持久游标、租约、重试、隔离、原始事件投递与运行收据 | `listener_instances`、`listener_deliveries`、`feed_source_runs` |
 
 - 存取只经 `FeedSql`（`store/sql.ts`：`get`/`all`/`run`/`transaction`，同步，和项目连接与平台的 `PluginDatabaseTransaction` 的交集）。存储层不 import 数据库驱动或 `@molis-ai/molis-work-storage` 的连接；`fromProjectConnection(db)` 从项目连接取得 `FeedSql`（有 `transaction` 的连接给整套接口，事务立即加锁；只读连接只给语句），现在只给测试用；Runtime 里的 Feed 在 `runtime-ports.ts` 用 `fromPluginReader(services.database)`（只读，写和事务都直接拒绝）和 `fromPluginTransaction(transaction)`（平台已开的写事务）包平台给的库。
-- 构造器只存引用：不执行建表语句、不缓存语句或连接、不读 `sqlite_master`。表由声明建（`FEED_PROJECT_DATABASE` 的 `schema` 是 `out-rules.ts` 与 `store/` 下四份建表语句的拼接，与本插件现行结构一致），所以每次调用现建一个 Module 是安全的（FI-6 的 `fromPluginTransaction` 依赖这一点）。测试要自己造库时，先执行对应的 `*_SCHEMA_SQL`。
+- 构造器只存引用：不执行建表语句、不缓存语句或连接、不读 `sqlite_master`。表由声明建（`FEED_DATABASE` 的 `schema` 是 `out-rules.ts`、`store/` 下四份建表语句以及 `ATTENTION_TABLE_SQL`/`OVERVIEW_TABLE_SQL` 的拼接，与本插件现行结构一致），所以每次调用现建一个 Module 是安全的（FI-6 的 `fromPluginTransaction` 依赖这一点）。测试要自己造库时，先执行对应的 `*_SCHEMA_SQL`。
 - 不变量：
   - `FeedModule` 是 `feed_items`、`feed_materials`、处置与 Feed 事件的唯一写入者；入口不导出 Repository 或 Store，也不转出 Storage 的证据正文库（RAC-170）。别的包不读写 `feed_materials`（`scripts/gates/table-owners.mjs`）。
   - 凭据正文不进 Source 记录，只存引用；来源想怎样被听（Sources）与实际游标、租约（Listener）是不同事实，不混。

@@ -9,7 +9,7 @@ import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts
 import {
   createHomeCustomPages, createHomeLayouts, HOME_CUSTOM_PAGES_JOURNAL, HOME_CUSTOM_PAGES_SCHEMA_SQL, HOME_LAYOUT_JOURNAL,
   homeCustomPageOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
-  type ExtendedHomeLayout, type HomeCustomPageAsset,
+  type HomeCustomPageAsset,
 } from "@molis-ai/molis-work-service-surfaces";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -112,19 +112,19 @@ test("HOME-CUT1B row_overrides fold per-item home corrections into home_layouts 
   try {
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
     const subject = { kind: "todo", id: "t-1" };
-    const withHidden: ExtendedHomeLayout = {
+    const withHidden: HomeLayout = {
       blocks: [{ kind: "platform", block: "next" }],
       row_overrides: [{ subject, hidden: true }],
     };
-    const saved = await mine.save(withHidden as unknown as HomeLayout, active, now);
+    const saved = await mine.save(withHidden, active, now);
     assert.deepEqual(homeLayoutRowOverridesAsCorrections(saved.layout), [
       { subject, correction: "remove", form: null, position: null },
     ]);
-    const withForm: ExtendedHomeLayout = {
+    const withForm: HomeLayout = {
       blocks: [{ kind: "platform", block: "next" }],
       row_overrides: [{ subject, hidden: true, form: "card" }],
     };
-    await mine.save(withForm as unknown as HomeLayout, active, now);
+    await mine.save(withForm, active, now);
     assert.deepEqual(homeLayoutRowOverridesAsCorrections(mine.read().layout), [
       { subject, correction: "remove", form: null, position: null },
       { subject, correction: "form", form: "card", position: null },
@@ -135,20 +135,20 @@ test("HOME-CUT1B row_overrides fold per-item home corrections into home_layouts 
       { subject, correction: "remove", form: null, position: null },
     ]);
     // Per-actor replication preserves row_overrides and custom_page blocks.
-    const extended: ExtendedHomeLayout = {
+    const extended: HomeLayout = {
       blocks: [
         { kind: "custom_page", block_id: "cb-1", asset_id: "asset-1", title: "Weekly board" },
         { kind: "platform", block: "next" },
       ],
       row_overrides: [{ subject, form: "card", pinned_position: 0 }],
     };
-    await mine.save(extended as unknown as HomeLayout, active, now);
+    await mine.save(extended, active, now);
     const db = first.db as unknown as ReplicaDatabase;
     const owner = homeLayoutOwner(db, "project-a", "first");
     assert.deepEqual(owner.read()?.layout, extended);
     // Rejects duplicate row_override subjects.
     await assert.rejects(
-      mine.save({ blocks: [], row_overrides: [{ subject, hidden: true }, { subject, form: "card" }] } as unknown as HomeLayout, active, now),
+      mine.save({ blocks: [], row_overrides: [{ subject, hidden: true }, { subject, form: "card" }] }, active, now),
       { code: "actions.input_invalid" },
     );
   } finally { close(); }

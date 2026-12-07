@@ -1,7 +1,7 @@
 import { setTimeout } from "node:timers/promises";
 import type { PluginJobControl, PluginInstallationClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pruneUninstalledSchedules } from "./runtime-uninstall.js";
-import { endExpiredOnce } from "./missed-runs.js";
+import { endExpiredOnce, settleMissedScheduleJobs } from "./missed-runs.js";
 import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
@@ -10,18 +10,23 @@ import type { ScheduleRuntime } from "./runtime-actions.js";
 export async function reconcileSchedule(runtime: ScheduleRuntime, installations: PluginInstallationClient, control: PluginJobControl, report: (message: string | null) => void, changed: () => void = () => undefined): Promise<void> {
   await setTimeout(0, undefined, { signal: control.signal });
   while (!control.signal.aborted) {
-    // A task stopped or set for its next time after its round, or a one-time item ended after its seven days: the open page shows
+    // A task stopped or set for its next time after its round, or a one-time item ended after its missed grace: the open page shows
     // it again (96-2), told once per pass and only by a job whose authority is still current. Set inside Schedule's write; when
     // something after it fails, the page is told anyway (a write that did not go in only costs the page one more read).
     let rescheduled = false;
     const tell = () => { if (rescheduled) { rescheduled = false; changed(); } };
     try {
       await runtime.write(control.beforeEffect, () => {
+        const nowMs = Date.now();
         pruneUninstalledSchedules(runtime, installations);
+        const missed = settleMissedScheduleJobs(runtime.db, runtime.schedule, nowMs);
         reconcileScheduledOperations(runtime.db, runtime.schedule);
         const moved = rescheduleEnabledConversationTasks(runtime.db, runtime.schedule);
-        rescheduled = endExpiredOnce(runtime.db, Date.now()) || moved;
+        rescheduled = endExpiredOnce(runtime.db, nowMs) || missed || moved;
       });
+      control.assert_authority_current();
+      runtime.syncDue();
+      await runtime.drainPendingNotifications(control.beforeEffect);
       // Reconcile finished, but this round may have been cancelled or stripped of authority while it ran: only a still-current job may say so.
       control.assert_authority_current();
       tell();

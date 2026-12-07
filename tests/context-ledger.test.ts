@@ -5,10 +5,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContextAccess, ContextLedgerApi, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
-import { feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
+import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FEED_ITEMS_SCHEMA_SQL, fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { feedLedgerKey, feedLedgerPort } from "./fixtures/feed-ledger.js";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
 const access: ContextAccess = { actor_id: "alice", scope: { kind: "personal", id: "project-a" } };
 const reference = (module: ObjectRef["module"], id: string, version: number | null = null): ObjectRef =>
@@ -105,14 +105,14 @@ function feedHarness() {
   const ledger = createContextLedger(db, { authorize: (request) => request.scope.kind === "personal" });
   let feed: FeedModule;
   let fail = false;
-  db.exec(ATTENTION_SCHEMA_SQL);
-  const attention = new AttentionModule(db, { exists: (_projectId, _type, itemId) => feed.query.exists(itemId) });
+  db.exec(ATTENTION_TABLE_SQL);
+  const attention = ownedFeedPartitionAttention(db);
   const open = (api: ContextLedgerApi = ledger, observe?: (sql: string, count: number) => void) => {
     const sql = fromProjectConnection(db);
     const measured = { ...sql, all: <Row = Record<string, unknown>>(query: string, ...params: unknown[]): Row[] => {
       const rows = sql.all<Row>(query, ...params); observe?.(query, rows.length); return rows;
     } };
-    feed = new FeedModule(measured, feedOwnedAttention(attention), { ledger: feedLedgerPort(api), eventSink: () => { if (fail) throw new Error("event failed"); } });
+    feed = new FeedModule(measured, attention, { ledger: feedLedgerPort(api), eventSink: () => { if (fail) throw new Error("event failed"); } });
     return feed;
   };
   const ingest = (id: string) => feed.commands.ingest({ project_id: "project-a", source_id: "source-a",

@@ -172,6 +172,8 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
       return { ...current, status, revision, updated_at: at, completed_at: completedAt };
     },
     deleteSubject(subjectType: AttentionSubjectType, subjectId: string) {
+      if (!isAttentionName(subjectType) || !isAttentionId(subjectId)) throw attentionErrors.invalid_reference("Inbox Entry 必须引用一个有效对象");
+      if (!attentionDeclares(declaration, subjectType)) throw new ActionError("actions.forbidden", "插件没有在 Manifest 里声明这种对象");
       const where = `FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = ? AND subject_id = ?`;
       const count = Number((tx.get(`SELECT count(*) AS total ${where}`, [subjectType, subjectId]) as { total: number }).total);
       if (count > 0) tx.run(`DELETE ${where}`, [subjectType, subjectId]);

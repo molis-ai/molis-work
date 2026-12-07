@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 import {
   bindScheduleConversationJob, createScheduleActionPorts, createScheduleConversationTask, createScheduleReminderManagement, getScheduleConversationTask, getScheduledOperation, saveScheduledOperation, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
-  endExpiredOnce, noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_DATABASE, SCHEDULE_REMINDER_WAKEUP,
+  endExpiredOnce, noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE, SCHEDULE_REMINDER_WAKEUP,
   REMINDERS_PER_INSTALLATION, SCHEDULE_TASK_WAKEUP_CAPABILITY, writeScheduleRunRows,
 } from "@molis-ai/molis-work-plugin-schedule";
 import type { OverviewScheduledRunRow, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -22,7 +22,7 @@ const identity = { projectId, pluginId: "3b766745-78ad-46fd-9389-7dbb99d6416f", 
 function harness(t: TestContext) {
   const db = openTestSqlite(":memory:"), clock = { now: Date.parse(at) - MINUTE };
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   const write = async (operation: () => void) => { db.transaction(operation).immediate(); };
   const delivered: string[] = [], rounds: string[] = [];
   const wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);

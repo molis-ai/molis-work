@@ -1,6 +1,6 @@
 ---
 description: 开发或修改 Molis Work 任何界面、样式、皮肤、字体、组件、设置页、插件视图、桌面壳或设计原型时，自动加载 molis-design-ui Skill 并保持同步
-globs: DESIGN.md,packages/design-system/**,packages/im-ui/**,packages/ui-host/**,apps/workbench/src/**/*.{ts,css},apps/desktop/webview-placeholder/**,plugins/native/**/src/**/*{ui,view,style,browser,page,fillpage,document,markdown,agent-studio}*.ts,modules/**/src/**/*{ui,style,view}*.ts,docs/design/**,skills/molis-design-ui/**
+globs: DESIGN.md,packages/design-system/**,packages/ui-host/**,apps/workbench/src/**/*.{ts,css},apps/desktop/webview-placeholder/**,plugins/native/**/src/**/*{ui,view,style,browser,page,fillpage,document,markdown,agent-studio}*.ts,modules/**/src/**/*{ui,style,view}*.ts,docs/design/**,skills/molis-design-ui/**
 alwaysApply: false
 ---
 

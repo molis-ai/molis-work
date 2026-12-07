@@ -2,12 +2,19 @@ import { lstatSync, realpathSync, type Stats } from "node:fs";
 import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listProjectRoots, partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { pluginLibraryFile, readDatabaseSpace, readStorageSpace, snapshotFileStat, withSqliteLibraryTransaction, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { pluginLibraryFile, readDatabaseSpace, readStorageSpace, snapshotFileStat, withSqliteLibraryTransaction, type LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ARTIFACT_HOME_SCHEMA, boundArtifactRootRow, type artifactRowReplication } from "./plugin-artifact-row-sql.js";
 import type { ArtifactRootStore } from "./plugin-artifact-row-transaction.js";
 import type { ProjectArtifactRoot } from "./plugin-artifact-root.js";
-import type { ProjectLibrary } from "./plugin-project-library.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
+import type { PluginDatabaseConnection } from "./plugin-database-client.js";
+
+/** The partition's main SQLite library, used for atomic artifact pinning (`withArtifactRootStore`) and platform services. */
+export interface ProjectLibrary {
+  readonly db: PluginDatabaseConnection & { readonly inTransaction?: boolean; readonly open?: boolean };
+  readonly path: string;
+  readonly journal?: { readonly project_id: string; readonly actor_id: string; readonly writer: LocalSqliteJournal };
+}
 
 export interface ArtifactHomeLibrary {
   readonly home: string;

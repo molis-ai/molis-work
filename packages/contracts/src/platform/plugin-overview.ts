@@ -1,7 +1,6 @@
 import type { TextRef } from "./ui-text.js";
 import type { Page, PageRequest, PluginRefreshPolicy } from "./refresh.js";
 import type { StateRingState } from "./ui-state-rings.js";
-import type { PluginDatabaseTransaction } from "./plugin-database.js";
 
 /**
  * The platform's overview table (specs/unified-partition-plugins §6.1, U4/V11, batch 106): a table of a format the platform fixes, which a
@@ -15,12 +14,6 @@ export type OverviewKind = (typeof OVERVIEW_KINDS)[number];
 
 /** The table's name in a partition library; one table holds every kind the plugin declares. */
 export const OVERVIEW_TABLE = "molis_overview_rows";
-/**
- * The platform's own table in each partition's main database (`molis-work.db`), for the plugins that keep their data there (U3; V17, batch
- * 108): the same columns plus the writing installation, which the platform stamps from the instance's trusted identity
- * (`services.overview.join`). A plugin never names it and reaches only its own rows.
- */
-export const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
 
 export const OVERVIEW_TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type OverviewTaskStatus = (typeof OVERVIEW_TASK_STATUSES)[number];
@@ -65,14 +58,6 @@ export const OVERVIEW_TABLE_SQL = `CREATE TABLE ${OVERVIEW_TABLE} (
   PRIMARY KEY (kind, row_id)
 );
 CREATE INDEX ${OVERVIEW_TABLE}_remind ON ${OVERVIEW_TABLE}(remind_at) WHERE remind_at IS NOT NULL;`;
-
-/** The platform's table in each partition's main database: the same columns, kept apart by the writing installation the platform stamps. */
-export const OVERVIEW_MAIN_TABLE_SQL = `CREATE TABLE ${OVERVIEW_MAIN_TABLE} (
-  install_id TEXT NOT NULL CHECK (length(install_id) BETWEEN 1 AND 200),
-  ${OVERVIEW_COLUMNS_SQL},
-  PRIMARY KEY (install_id, kind, row_id)
-);
-CREATE INDEX ${OVERVIEW_MAIN_TABLE}_remind ON ${OVERVIEW_MAIN_TABLE}(remind_at) WHERE remind_at IS NOT NULL;`;
 
 interface OverviewRowBase {
   /** The plugin's own id for the row, stable across writes: the object's id, or the object's id and the occurrence for an event. */
@@ -169,16 +154,6 @@ export interface PluginOverviewRows {
   remove(kind: OverviewKind, rowId: string): void;
   /** Removes every row of a kind whose id starts with `prefix` (a recurring event's occurrences, a run's past times). */
   removePrefix(kind: OverviewKind, prefix: string): void;
-}
-
-/**
- * `services.overview` (V17, batch 108): the overview rows of a plugin that keeps its data in the partition's main database (`databases.project`).
- * Given to a plugin whose Manifest declares `overview_projection`; the rows join the plugin's own transaction there, so they change with the
- * business write they sum up or not at all. The platform stamps the installation; a plugin reaches only its own rows and only its declared kinds.
- * A plugin with a library in each partition writes its own `molis_overview_rows` with `overviewRows` instead.
- */
-export interface PluginOverviewClient {
-  join<T>(transaction: PluginDatabaseTransaction, write: (rows: PluginOverviewRows) => T): T;
 }
 
 /** The platform's provider of the overview read (`overview.read@1`): the Host's own, not a plugin's. */

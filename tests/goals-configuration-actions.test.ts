@@ -82,14 +82,14 @@ test("relation actions preserve original receipts, direction, history, graph rul
       const fixedInput = { ...input, type: event === "relation.added" ? "extends" as const : "corrects" as const, idempotency_key: `atomic-${event}` };
       const created = event === "relation.deactivated" ? await actions.invoke(goalsActions.relationAdd, { ...fixedInput, idempotency_key: "for-remove" }) : null;
       const stable = await snapshot();
-      await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_configuration BEFORE INSERT ON events
+      await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec(`CREATE TRIGGER reject_configuration BEFORE INSERT ON events
         WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:${event}' BEGIN SELECT RAISE(ABORT, 'injected configuration failure'); END`));
       const execute = () => created
         ? actions.invoke(goalsActions.relationDeactivate, { relation_id: created.relation_id, reason: "Remove", idempotency_key: fixedInput.idempotency_key })
         : actions.invoke(goalsActions.relationAdd, fixedInput);
       await assert.rejects(execute(), /injected configuration failure/);
       assert.deepEqual(await snapshot(), stable, "event failure rolls back the relation and audit together");
-      await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_configuration"));
+      await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_configuration"));
       const recovered = await execute(); assert.equal(recovered.replayed, false);
       assert.deepEqual(await execute(), { ...recovered, replayed: true });
     }

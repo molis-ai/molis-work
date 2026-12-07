@@ -1,20 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ATTENTION_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
+import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-// S-88 (PG-032 P4, user decision 2026-10-26): a plugin's scene callback writes an Inbox entry or a ledger edge through
+// S-88 (PG-032 P4, user decision 2026-10-26): a plugin's scene callback writes Attention handling or a ledger edge through
 // `services.attention` / `services.contextLedger` only when the scene itself declares the write permission, the callback may write
-// (not a read-only one) and its own `beforeEffect` already returned. Everything else keeps being refused, and the write joins the
-// plugin's own project transaction.
+// (not a read-only one) and its own `beforeEffect` already returned. Everything else keeps being refused, and ledger writes join the
+// plugin's own partition transaction.
 
 const OWNER = "owner", A_WRITE = "attention:write", L_WRITE = "context-ledger:write";
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
@@ -24,27 +28,22 @@ const judgment: ActionDefinition = { capability_id: "judgments.scene-write", ver
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
 const ref = (id: string) => ({ module: "plugins" as const, id, version: null, scope: { kind: "personal" as const, id: DEMO_PROJECT_ID }, project_id: DEMO_PROJECT_ID, object_type: "probe" });
 
-type Step = "write" | "no-before" | "revoked" | "ledger" | "retained";
+type Step = "write" | "no-before" | "no-before-ledger" | "revoked" | "ledger" | "retained";
 
-/** A plugin of the test: a scene whose callbacks do what `state.step` says, with a table of its own in the project's library. */
+/** A plugin of the test: a scene whose callbacks do what `state.step` says, with its own partition library. */
 function sceneProbe(short: string, scenePermissions: readonly string[]) {
   const id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
   const scene: ActionSceneDefinition = { scene_id: `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback"], event_schema: textInput, input_schema: textInput, result_schema: decisionOutput, permissions: [...scenePermissions] };
   const state = { step: "write" as Step, hook: () => {}, outcome: undefined as unknown, prepared: undefined as unknown, services: undefined as PluginHostServices | undefined,
-    retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>() };
+    retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>(), entryId: "" };
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
-    schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
+    schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);\n${ATTENTION_TABLE_SQL}` };
   const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, A_WRITE, L_WRITE, "attention:read"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene],
-    databases: { project: table }, attention: { subjects: [{ type: "goal_decision", object_kind: "goal", reasons: [{ id: "goal_decision" }] }] },
-};
-  const attempt = (tx: PluginProjectDatabaseTransaction, name: string, services: PluginHostServices) => {
-    tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
-    if (state.step === "ledger") services.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
-    else services.attention!.join!(tx, w => { w.create({ subject_type: "goal_decision", subject_id: name, reason: "goal_decision" }); });
+    databases: { partition: table }, attention: { subjects: [{ type: "goal_decision", object_kind: "goal", reasons: [{ id: "goal_decision" }] }] },
   };
   const definition: PluginDefinition = { manifest, async start(context) {
     state.services = context.services;
@@ -54,23 +53,51 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
       // A read-only callback that tries to write: it is handed no way to.
       prepare: async (_caller, event) => {
         if (state.step === "write") try {
-          await state.services!.project_database!.transaction(async () => {}, tx => { attempt(tx, "from-prepare", state.services!); });
+          await state.services!.database!.transaction(async () => {}, tx => {
+            tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, ["from-prepare"]);
+            state.services!.contextLedger!.join(tx, w => { w.put({ key: "edge-from-prepare", type: "probe.refers", source: ref("from-prepare"), target: ref("from-prepare-target"), cause: "测试" }); });
+          });
           state.prepared = "allowed";
         } catch (error) { state.prepared = error; }
         return { input: event };
       },
       consume: async (caller, input) => {
-        const name = (input as { text: string }).text, own = state.services!, database = own.project_database!;
-        if (state.step === "no-before") { await database.transaction(async () => {}, tx => { attempt(tx, name, own); }); return {}; }
-        if (state.step === "retained") {
-          await caller.beforeEffect();
-          await database.transaction(async () => {}, tx => { own.attention!.join!(tx, w => { state.retained = () => w.create({ subject_type: "goal_decision", subject_id: name, reason: "goal_decision" }); }); });
+        const name = (input as { text: string }).text, own = state.services!, database = own.database!;
+        if (state.step === "no-before") {
+          await own.attention!.setStatus({ owner_plugin_uuid: id, entry_id: state.entryId }, "done", 1);
           return {};
         }
-        await database.transaction(caller.beforeEffect, tx => {
-          if (state.step === "revoked") state.hook();
-          try { attempt(tx, name, own); state.outcome = "allowed"; } catch (error) { state.outcome = error; throw error; }
-        });
+        if (state.step === "no-before-ledger") {
+          await database.transaction(async () => {}, tx => {
+            tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
+            own.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
+          });
+          return {};
+        }
+        if (state.step === "retained") {
+          await caller.beforeEffect();
+          await database.transaction(async () => {}, tx => {
+            own.contextLedger!.join(tx, w => { state.retained = () => w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
+          });
+          return {};
+        }
+        if (state.step === "ledger") {
+          await database.transaction(caller.beforeEffect, tx => {
+            tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
+            try {
+              own.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
+              state.outcome = "allowed";
+            } catch (error) { state.outcome = error; throw error; }
+          });
+          return {};
+        }
+        await caller.beforeEffect();
+        if (state.step === "revoked") state.hook();
+        try {
+          await own.attention!.setStatus({ owner_plugin_uuid: id, entry_id: state.entryId }, "done", 1);
+          await database.transaction(async () => {}, tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); });
+          state.outcome = "allowed";
+        } catch (error) { state.outcome = error; throw error; }
         return {};
       } }] };
   } };
@@ -78,29 +105,59 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
 }
 
 async function platform(t: TestContext, scenePermissions: Record<string, readonly string[]>) {
-  const home = mkdtempSync(join(tmpdir(), "plugin-scene-writes-")), file = join(home, "project.db");
+  const home = mkdtempSync(join(tmpdir(), "plugin-scene-writes-")), file = partitionDatabasePath(home, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(home);
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
-  const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
-    artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: null });
+  const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), ui = new UiHost();
+  const platforms: Array<ReturnType<typeof createPluginPlatform>> = [];
   t.after(async () => {
     try {
-      await running.closeCoordination();
-      for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
+      for (const running of platforms) {
+        await running.closeCoordination();
+        for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
+      }
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const probes = Object.fromEntries(Object.entries(scenePermissions).map(([short, permissions]) => [short, sceneProbe(short, permissions)]));
-  const started = await running.start(Object.values(probes).map(item => ({ definition: registerHostCode(item.definition) })));
-  assert.deepEqual(started.running.toSorted(), Object.values(probes).map(item => item.id).toSorted(), JSON.stringify(started));
+  for (const item of Object.values(probes)) {
+    const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
+      artifacts, processItems, ui,
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+      home: { directory: home, completeText: () => null },
+      partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
+    platforms.push(running);
+    const definition = registerHostCode(item.definition);
+    const started = await running.start([{ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } }]);
+    assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
+  }
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment],
     handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
-  const entry = (name: string) => store.db.prepare("SELECT project_id, reason FROM attention_entries WHERE subject_id = ?").get(name);
-  const edge = (name: string) => store.db.prepare("SELECT actor_id FROM context_edges WHERE edge_key LIKE ?").get(`%:edge-${name}`);
-  const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
-  return { store, client: actions.client, probes, entry, edge, noted };
+  const seedEntry = async (item: ReturnType<typeof sceneProbe>, subjectId: string) => {
+    const created = await item.state.services!.database!.transaction(async () => {}, tx =>
+      attentionEntries(tx, item.definition.manifest.attention).create({ subject_type: "goal_decision", subject_id: subjectId, reason: "goal_decision" }).entry);
+    item.state.entryId = created.entry_id;
+    return created.entry_id;
+  };
+  const withOwnDb = <T>(item: ReturnType<typeof sceneProbe>, read: (db: DatabaseSync) => T, fallback: T): T => {
+    const path = partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id).libraryPath();
+    if (!existsSync(path)) return fallback;
+    const db = new DatabaseSync(path, { readOnly: true });
+    try { return read(db); } finally { db.close(); }
+  };
+  const disposition = (item: ReturnType<typeof sceneProbe>, entryId: string) =>
+    store.db.prepare("SELECT project_id, status FROM attention_dispositions WHERE owner_plugin_uuid = ? AND entry_id = ?").get(item.id, entryId);
+  const edge = (item: ReturnType<typeof sceneProbe>, name: string) =>
+    withOwnDb(item, db => {
+      const row = db.prepare("SELECT actor_id FROM context_edges WHERE edge_key LIKE ?").get(`%:edge-${name}`) as { actor_id: string } | undefined;
+      return row ? { ...row } : undefined;
+    }, undefined);
+  const noted = (item: ReturnType<typeof sceneProbe>, name: string) =>
+    withOwnDb(item, db => db.prepare(`SELECT 1 FROM ${item.short}_notes WHERE text = ?`).get(name) !== undefined, false);
+  return { store, client: actions.client, probes, seedEntry, disposition, edge, noted };
 }
 
 /** The original caller; `revoke` makes its last authority check fail from then on. */
@@ -124,24 +181,26 @@ const refusedFor = (outcome: unknown, why: RegExp) => {
   return error.code === "actions.forbidden" && why.test(error.message ?? "");
 };
 
-test("RAC-847 S-88 a scene that declares attention:write writes an Inbox entry, once its beforeEffect returned, in the plugin's own transaction", async t => {
+test("RAC-847 S-88 a scene that declares attention:write writes Attention handling and contextLedger edges once its beforeEffect returned", async t => {
   const env = await platform(t, { sceneopen: [A_WRITE, L_WRITE], scenelean: [A_WRITE] });
   const open = env.probes.sceneopen!;
+  const entryId = await env.seedEntry(open, "allowed-entry");
   assert.equal(await runScene(env, open, "write", "allowed-entry"), "ran");
-  assert.deepEqual(env.entry("allowed-entry"), { project_id: DEMO_PROJECT_ID, reason: "goal_decision" });
-  assert.ok(env.noted("sceneopen", "allowed-entry"), "the plugin's own row and the entry land in one transaction");
+  assert.deepEqual(env.disposition(open, entryId), { project_id: DEMO_PROJECT_ID, status: "done" });
+  assert.ok(env.noted(open, "allowed-entry"), "the plugin's own row and the handling land after beforeEffect");
   assert.equal(await runScene(env, open, "ledger", "allowed-edge"), "ran");
-  assert.deepEqual(env.edge("allowed-edge"), { actor_id: OWNER });
-  assert.ok(env.noted("sceneopen", "allowed-edge"));
+  assert.deepEqual(env.edge(open, "allowed-edge"), { actor_id: OWNER });
+  assert.ok(env.noted(open, "allowed-edge"), "the plugin's own row and the ledger edge land in one transaction");
 });
 
 test("RAC-848 S-88 a read-only scene callback cannot write, and nothing of its attempt stays", async t => {
   const env = await platform(t, { sceneopen: [A_WRITE, L_WRITE] });
   const open = env.probes.sceneopen!;
+  await env.seedEntry(open, "after-prepare");
   assert.equal(await runScene(env, open, "write", "after-prepare"), "ran");
   assert.ok(refusedFor(open.state.prepared, /只读/), `prepare ran read-only and was refused: ${String((open.state.prepared as Error)?.message)}`);
-  assert.equal(env.entry("from-prepare"), undefined);
-  assert.equal(env.noted("sceneopen", "from-prepare"), false);
+  assert.equal(env.edge(open, "from-prepare"), undefined);
+  assert.equal(env.noted(open, "from-prepare"), false);
 });
 
 test("RAC-848 S-88 a scene that does not declare the permission cannot write it, even though the plugin holds the grant", async t => {
@@ -149,30 +208,38 @@ test("RAC-848 S-88 a scene that does not declare the permission cannot write it,
   const lean = env.probes.scenelean!, bare = env.probes.scenebare!;
   const noEdge = await runScene(env, lean, "ledger", "needs-l-write");
   assert.ok(refusedFor(noEdge, /场景自己声明了这项权限/), `a scene with attention:write only cannot write the ledger: ${String((noEdge as Error).message)}`);
-  assert.equal(env.edge("needs-l-write"), undefined);
-  assert.equal(env.noted("scenelean", "needs-l-write"), false);
+  assert.equal(env.edge(lean, "needs-l-write"), undefined);
+  assert.equal(env.noted(lean, "needs-l-write"), false);
+  const bareEntry = await env.seedEntry(bare, "needs-a-write");
   const noEntry = await runScene(env, bare, "write", "needs-a-write");
   assert.ok(refusedFor(noEntry, /场景自己声明了这项权限/), `a scene that declares nothing writes nothing: ${String((noEntry as Error).message)}`);
-  assert.equal(env.entry("needs-a-write"), undefined);
-  assert.equal(env.noted("scenebare", "needs-a-write"), false);
+  assert.equal(env.disposition(bare, bareEntry), undefined);
+  assert.equal(env.noted(bare, "needs-a-write"), false);
 });
 
 test("RAC-848 S-88 a scene callback writes only after its own beforeEffect returned: a no-op wait in its place is refused", async t => {
   const env = await platform(t, { sceneopen: [A_WRITE, L_WRITE] });
-  const outcome = await runScene(env, env.probes.sceneopen!, "no-before", "skipped-wait");
+  const open = env.probes.sceneopen!;
+  const entryId = await env.seedEntry(open, "skipped-wait");
+  const outcome = await runScene(env, open, "no-before", "skipped-wait");
   assert.ok(refusedFor(outcome, /beforeEffect/), String((outcome as Error).message));
-  assert.equal(env.entry("skipped-wait"), undefined);
-  assert.equal(env.noted("sceneopen", "skipped-wait"), false);
+  assert.equal(env.disposition(open, entryId), undefined);
+  assert.equal(env.noted(open, "skipped-wait"), false);
+  const ledgerOutcome = await runScene(env, open, "no-before-ledger", "skipped-wait-ledger");
+  assert.ok(refusedFor(ledgerOutcome, /beforeEffect/), String((ledgerOutcome as Error).message));
+  assert.equal(env.edge(open, "skipped-wait-ledger"), undefined);
+  assert.equal(env.noted(open, "skipped-wait-ledger"), false);
 });
 
 test("RAC-849 S-88 a caller revoked after the callback's wait writes nothing, and a writer kept past the callback writes nothing", async t => {
   const env = await platform(t, { sceneopen: [A_WRITE, L_WRITE] });
   const open = env.probes.sceneopen!;
+  const entryId = await env.seedEntry(open, "revoked-entry");
   const revoked = await runScene(env, open, "revoked", "revoked-entry");
   assert.ok(refusedFor(revoked, /the caller was revoked/), String((revoked as Error).message));
-  assert.equal(env.entry("revoked-entry"), undefined);
-  assert.equal(env.noted("sceneopen", "revoked-entry"), false);
+  assert.equal(env.disposition(open, entryId), undefined);
+  assert.equal(env.noted(open, "revoked-entry"), false);
   assert.equal(await runScene(env, open, "retained", "kept-entry"), "ran");
   assert.throws(() => open.state.retained!(), (error: ActionError) => refusedFor(error, /仍在执行的事务/));
-  assert.equal(env.entry("kept-entry"), undefined);
+  assert.equal(env.edge(open, "kept-entry"), undefined);
 });

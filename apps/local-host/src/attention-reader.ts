@@ -10,7 +10,7 @@ import { attentionErrors, type AttentionSurfaceEntry } from "@molis-ai/molis-wor
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
-  AttentionDispositions, effectiveAttention, ownedAttentionRows, sharedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
+  AttentionDispositions, effectiveAttention, ownedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
 } from "@molis-ai/molis-work-module-attention-resumption";
 import { pageCursor, checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
@@ -28,11 +28,9 @@ import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install
  * overview's "waiting on you" all go through; nothing is copied into a platform table.
  */
 
-/** Where one owner's entries are: its own library in the partition, or (the shared-library path) the platform's table in the partition's main database. */
+/** Where one owner's entries are: its own library in the partition. */
 export type AttentionOwnerLibrary =
   | { readonly kind: "partition"; readonly path: string }
-  /** The shared-library path: an owner with `databases.project` keeps its entries in `attention_entries`; deleted by the Goals-move PR (batch 113 item 20). */
-  | { readonly kind: "shared" }
   | { readonly kind: "unavailable" };
 
 export interface AttentionOwnerSource {
@@ -100,9 +98,9 @@ function trustedManifestOf(connection: PluginRuntimeDatabase, record: PluginInst
 }
 
 function libraryOf(home: string | undefined, projectId: string, owner: string, installId: string,
-  databases: { readonly partition?: unknown; readonly project?: unknown } | undefined): AttentionOwnerLibrary | null {
+  databases: { readonly partition?: unknown } | undefined): AttentionOwnerLibrary | null {
   // A partition library is located by its owner's UUID alone (`libraries/<plugin_uuid>.db`).
-  if (databases?.partition === undefined) return databases?.project ? { kind: "shared" } : null;
+  if (databases?.partition === undefined) return null;
   if (home === undefined) return null;
   try {
     // The partition layout's path, through the same link checks the instance opens it with: never the plugin's word.
@@ -117,10 +115,9 @@ function libraryOf(home: string | undefined, projectId: string, owner: string, i
 const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
 /** Reads one owner's library: its rows, or `null` when this time it could not be read (a link, not a file, damaged). Closed after the read. */
-function withOwnerRows<T>(source: AttentionOwnerSource, projectId: string, main: Pick<AttentionSqliteDatabase, "prepare">, read: (rows: AttentionOwnerRows) => T, empty: T): T | null {
+function withOwnerRows<T>(source: AttentionOwnerSource, read: (rows: AttentionOwnerRows) => T, empty: T): T | null {
   const library = source.library;
   if (library.kind === "unavailable") return null;
-  if (library.kind === "shared") return read(sharedAttentionRows(main, projectId, source.owner_plugin_uuid));
   let stat: ReturnType<typeof lstatSync>;
   try {
     stat = lstatSync(library.path);
@@ -189,7 +186,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     return owner;
   };
   const records = (owner: AttentionOwnerSource, read: (rows: AttentionOwnerRows) => unknown[]): PluginAttentionEntryRecord[] => {
-    const rows = withOwnerRows(owner, projectId, main, read, []);
+    const rows = withOwnerRows(owner, read, []);
     if (rows === null) throw new ActionError("actions.service_unavailable", "这时读不到这个插件的条目");
     return rows.flatMap(row => recordOf(owner, row) ?? []);
   };
@@ -205,7 +202,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
       for (const owner of owners) {
         if (start && compare(owner.owner_plugin_uuid, start[0]) < 0) continue;
         let after = start && owner.owner_plugin_uuid === start[0] ? start[1] : null;
-        const full = withOwnerRows(owner, projectId, main, rows => {
+        const full = withOwnerRows(owner, rows => {
           for (;;) {
             const batch = rows.page(after, size);
             for (const row of batch) {

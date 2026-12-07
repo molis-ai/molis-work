@@ -6,7 +6,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { tmpdir } from "node:os";
 import { MolisWorkLocalHost, seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
-import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, type ProjectPluginState } from "../apps/local-host/dist/project-plugins.js";
+import type { PluginPlatform } from "../apps/local-host/dist/plugin-platform.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -25,13 +26,12 @@ test("background startup shares its instance with later UI execution adapters an
   };
   const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifact:read"] };
   try {
-    // Batch 113 B1: Coding runs in its own instance in each partition, not in the project's group, so Diff, which the group still runs,
-    // stands for the group here. Coding's own late Agent service is checked on its own instance (coding-plugin-activation.test.ts).
     const [first, concurrent] = await Promise.all([ensureProjectPlugins(ports), ensureProjectPlugins(ports)]);
-    assert.equal(first, concurrent); assert.equal(first.platform?.supervisor.state(DIFF_PLUGIN_ID)?.status, "running", first.error); assert.ok(first.platform);
+    const firstDiff = projectPluginPlatform(first, DIFF_PLUGIN_ID);
+    assert.equal(first, concurrent); assert.equal(firstDiff?.supervisor.state(DIFF_PLUGIN_ID)?.status, "running", first.error); assert.ok(firstDiff);
     assert.equal(capabilityCalls, 0, "discovery must not read business capabilities");
     const later = await ensureProjectPlugins(ports);
-    assert.equal(later.platform, first.platform);
+    assert.equal(projectPluginPlatform(later, DIFF_PLUGIN_ID), firstDiff);
     const directory = await actions.client.discover(caller);
     const count = directory.find(row => row.capability_id === "diff.compare")!;
     assert.ok(count);
@@ -42,16 +42,19 @@ test("background startup shares its instance with later UI execution adapters an
     assert.equal((await actions.client.discover(caller)).length, 0);
     await assert.rejects(actions.client.invoke(caller, count, { before: "closed", after: "closed" }));
     const reopened = await ensureProjectPlugins(ports);
-    assert.notEqual(reopened.platform, first.platform);
-    assert.ok(reopened.platform);
+    const reopenedDiff = projectPluginPlatform(reopened, DIFF_PLUGIN_ID);
+    assert.notEqual(reopenedDiff, firstDiff);
+    assert.ok(reopenedDiff);
     assert.equal((await actions.client.discover(caller)).find(row => row.capability_id === count.capability_id)!.provider.provider_id, count.provider.provider_id);
-    const stop = reopened.platform.runtime.stop.bind(reopened.platform.runtime);
     let stopped = 0;
-    reopened.platform.runtime.stop = async installId => {
-      const receipt = await stop(installId);
-      if (++stopped === 1) throw new Error("one plugin stop failed");
-      return receipt;
-    };
+    for (const platform of projectPluginPlatforms(reopened)) {
+      const stop = platform.runtime.stop.bind(platform.runtime);
+      platform.runtime.stop = async installId => {
+        const receipt = await stop(installId);
+        if (++stopped === 1) throw new Error("one plugin stop failed");
+        return receipt;
+      };
+    }
     // The failed stop is reported (the Host's close goes on with its other owners); the rest are still stopped and revoked.
     await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), /项目插件停止失败/);
     assert.ok(stopped > 1, "one failure cannot leave the other plugin providers live");
@@ -59,8 +62,7 @@ test("background startup shares its instance with later UI execution adapters an
   } finally { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-type RunningPlugin = { readonly id: string; readonly install: string };
-type RunningPlatform = NonNullable<Awaited<ReturnType<typeof ensureProjectPlugins>>["platform"]>;
+type RunningPlugin = { readonly id: string; readonly install: string; readonly platform: PluginPlatform };
 
 async function openProject() {
   const home = mkdtempSync(join(tmpdir(), "project-plugin-close-")), file = join(home, "project.sqlite");
@@ -71,12 +73,12 @@ async function openProject() {
   return { home, store, ports };
 }
 
-/** The plugins the close loop stops, in the loop's own order, and each one's installation. */
-function runningPlugins(platform: RunningPlatform): RunningPlugin[] {
-  return platform.supervisor.enabledPluginIds().flatMap(id => {
-    const state = platform.supervisor.state(id);
-    return state?.status === "running" && state.install_id ? [{ id, install: state.install_id }] : [];
-  });
+/** Every running plugin across this project's per-partition instances, with its own platform and installation. */
+function runningPlugins(state: ProjectPluginState): RunningPlugin[] {
+  return projectPluginPlatforms(state).flatMap(platform => platform.supervisor.enabledPluginIds().flatMap(id => {
+    const entry = platform.supervisor.state(id);
+    return entry?.status === "running" && entry.install_id ? [{ id, install: entry.install_id, platform }] : [];
+  }));
 }
 
 /**
@@ -123,14 +125,11 @@ function throwCleanupErrors(failure: unknown, errors: readonly unknown[]): void 
 
 test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot give is one close failure, is still let go, and the plugins after it still stop and are revoked", async () => {
   const { home, store, ports } = await openProject();
-  let platform: RunningPlatform | undefined;
   let running: RunningPlugin[] = [];
   let saved: Record<string, unknown> | undefined;
   let failure: unknown;
   try {
-    const opened = (await ensureProjectPlugins(ports)).platform;
-    assert.ok(opened);
-    platform = opened;
+    const opened = await ensureProjectPlugins(ports);
     running = runningPlugins(opened);
     assert.ok(running.length > 1, "a project has more than one running plugin");
     // RAC-1922 T-124: the plugin whose record goes is one that offers actions, so letting go of it shows in the action directory too.
@@ -155,19 +154,16 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
     const records = installRecords(store);
     for (const plugin of rest) assert.equal(records.find(record => record.install_id === plugin.install)?.state, "installed", `${plugin.id} stops after the plugin whose record is gone`);
     // RAC-1922: the instance whose record is gone is let go all the same: no contribution kept, no action left in the directory.
-    assert.equal(platform.runtime.contribution(gone.install), null, `${gone.id} keeps no contribution`);
+    assert.equal(gone.platform.runtime.contribution(gone.install), null, `${gone.id} keeps no contribution`);
     assert.deepEqual(offered(await directory(), gone), [], `${gone.id} offers no action after the close`);
     for (const plugin of running) {
-      assert.ok(!platform.supervisor.enabledPluginIds().includes(plugin.id), `${plugin.id} is revoked`);
-      assert.equal(platform.supervisor.state(plugin.id)?.code, "plugin.revoked");
+      assert.ok(!plugin.platform.supervisor.enabledPluginIds().includes(plugin.id), `${plugin.id} is revoked`);
+      assert.equal(plugin.platform.supervisor.state(plugin.id)?.code, "plugin.revoked");
     }
   } catch (error) {
     failure = error;
     throw error;
   } finally {
-    // Nobody stopped the instances the close left running (on the red branch, all of `rest` too); the project is already
-    // forgotten, so release cannot reach them, and each installation is its own cleanup step. A failure before the row was
-    // saved or before the platform was assigned skips only that step.
     const cleanup: Array<() => void | Promise<void>> = [() => {
       if (!saved) return;
       const present = installs(store).prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(saved.install_id);
@@ -176,9 +172,8 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
       installs(store).prepare(`INSERT INTO plugin_runtime_installs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
         .run(...columns.map(column => saved![column]));
     }];
-    const live = platform;
-    if (live) for (const plugin of running) cleanup.push(async () => {
-      if (live.runtime.get(plugin.install).state === "running") await live.runtime.stop(plugin.install);
+    for (const plugin of running) cleanup.push(async () => {
+      if (plugin.platform.runtime.get(plugin.install).state === "running") await plugin.platform.runtime.stop(plugin.install);
     });
     cleanup.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => store.close(), () => rmSync(home, { recursive: true, force: true }));
     const errors = await collectCleanupErrors(cleanup);
@@ -191,15 +186,12 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
 // record is gone is still let go.
 test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails only that installation: the others still stop and the one without a record is still let go", async () => {
   const { home, store, ports } = await openProject();
-  let platform: RunningPlatform | undefined;
   let running: RunningPlugin[] = [];
   let saved: Record<string, unknown> | undefined;
   let corrupt: { install_id: string; record_json: string } | undefined;
   let failure: unknown;
   try {
-    const opened = (await ensureProjectPlugins(ports)).platform;
-    assert.ok(opened);
-    platform = opened;
+    const opened = await ensureProjectPlugins(ports);
     running = runningPlugins(opened);
     assert.ok(running.length > 2, "a project has more than two running plugins");
     const offered = (rows: ReadonlyArray<{ provider: { provider_id: string } }>, plugin: RunningPlugin) => rows.filter(row => [plugin.id, plugin.install].includes(row.provider.provider_id));
@@ -229,9 +221,9 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
     const rows = installs(store).prepare("SELECT install_id, record_json FROM plugin_runtime_installs WHERE install_id <> ?").all(broken.install) as Array<{ install_id: string; record_json: string }>;
     const states = new Map(rows.map(row => [row.install_id, (JSON.parse(row.record_json) as { state: string }).state]));
     for (const plugin of rest) assert.equal(states.get(plugin.install), "installed", `${plugin.id} gets its shutdown stop`);
-    assert.equal(platform.runtime.contribution(gone.install), null, `${gone.id} keeps no contribution`);
+    assert.equal(gone.platform.runtime.contribution(gone.install), null, `${gone.id} keeps no contribution`);
     assert.deepEqual(offered(await directory(), gone), [], `${gone.id} offers no action after the close`);
-    for (const plugin of running) assert.equal(platform.supervisor.state(plugin.id)?.code, "plugin.revoked", `${plugin.id} is revoked`);
+    for (const plugin of running) assert.equal(plugin.platform.supervisor.state(plugin.id)?.code, "plugin.revoked", `${plugin.id} is revoked`);
   } catch (error) {
     failure = error;
     throw error;
@@ -245,9 +237,8 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
       installs(store).prepare(`INSERT INTO plugin_runtime_installs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
         .run(...columns.map(column => saved![column]));
     }];
-    const live = platform;
-    if (live) for (const plugin of running) cleanup.push(async () => {
-      if (live.runtime.get(plugin.install).state === "running") await live.runtime.stop(plugin.install);
+    for (const plugin of running) cleanup.push(async () => {
+      if (plugin.platform.runtime.get(plugin.install).state === "running") await plugin.platform.runtime.stop(plugin.install);
     });
     cleanup.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => store.close(), () => rmSync(home, { recursive: true, force: true }));
     const errors = await collectCleanupErrors(cleanup);
@@ -259,14 +250,13 @@ test("RAC-1454 a crashed installation the supervisor still counts running is not
   const { home, store, ports } = await openProject();
   let failure: unknown;
   try {
-    const platform = (await ensureProjectPlugins(ports)).platform;
-    assert.ok(platform);
-    const running = runningPlugins(platform);
+    const state = await ensureProjectPlugins(ports);
+    const running = runningPlugins(state);
     assert.ok(running.length > 1);
-    const crashed = running[0];
-    await platform.runtime.reportCrash(crashed.install);
-    assert.equal(platform.runtime.get(crashed.install).state, "crashed");
-    assert.equal(platform.supervisor.state(crashed.id)?.status, "running", "the supervisor does not hear about a crash");
+    const crashed = running[0]!;
+    await crashed.platform.runtime.reportCrash(crashed.install);
+    assert.equal(crashed.platform.runtime.get(crashed.install).state, "crashed");
+    assert.equal(crashed.platform.supervisor.state(crashed.id)?.status, "running", "the supervisor does not hear about a crash");
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     const records = installRecords(store);
     // A crash is this partition's instance's own state (batch 109, UPP-06): the Home's one row of the installation stays installed, so
@@ -274,8 +264,8 @@ test("RAC-1454 a crashed installation the supervisor still counts running is not
     assert.equal(records.find(record => record.install_id === crashed.install)?.state, "installed");
     for (const plugin of running.slice(1)) assert.equal(records.find(record => record.install_id === plugin.install)?.state, "installed");
     for (const plugin of running) {
-      assert.ok(!platform.supervisor.enabledPluginIds().includes(plugin.id));
-      assert.equal(platform.supervisor.state(plugin.id)?.code, "plugin.revoked");
+      assert.ok(!plugin.platform.supervisor.enabledPluginIds().includes(plugin.id));
+      assert.equal(plugin.platform.supervisor.state(plugin.id)?.code, "plugin.revoked");
     }
   } catch (error) {
     failure = error;
@@ -294,24 +284,24 @@ test("RAC-1455 every running project plugin is stopped exactly once with preserv
   const { home, store, ports } = await openProject();
   let failure: unknown;
   try {
-    const platform = (await ensureProjectPlugins(ports)).platform;
-    assert.ok(platform);
-    const running = runningPlugins(platform);
+    const state = await ensureProjectPlugins(ports);
+    const running = runningPlugins(state);
     assert.ok(running.length > 0);
-    const stop = platform.runtime.stop.bind(platform.runtime);
     const stopped: Array<{ install: string; options: { preserve_enabled?: boolean } | undefined }> = [];
-    platform.runtime.stop = async (installId, options) => {
-      stopped.push({ install: installId, options });
-      return stop(installId, options);
-    };
+    for (const plugin of running) {
+      const stop = plugin.platform.runtime.stop.bind(plugin.platform.runtime);
+      plugin.platform.runtime.stop = async (installId, options) => {
+        stopped.push({ install: installId, options });
+        return stop(installId, options);
+      };
+    }
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     assert.deepEqual(stopped.map(entry => entry.install).sort(), running.map(plugin => plugin.install).sort());
     for (const entry of stopped) assert.deepEqual(entry.options, { preserve_enabled: true });
     const records = installRecords(store);
     for (const plugin of running) assert.equal(records.find(record => record.install_id === plugin.install)?.state, "installed");
     const reopened = await ensureProjectPlugins(ports);
-    assert.ok(reopened.platform);
-    for (const plugin of running) assert.equal(reopened.platform.supervisor.state(plugin.id)?.status, "running");
+    for (const plugin of running) assert.equal(projectPluginPlatform(reopened, plugin.id)?.supervisor.state(plugin.id)?.status, "running");
   } catch (error) {
     failure = error;
     throw error;
@@ -334,24 +324,25 @@ test("RAC-2051 a project plugin the Supervisor counts as failed while the Runtim
   const { home, store, ports } = await openProject();
   let failure: unknown;
   try {
-    const platform = (await ensureProjectPlugins(ports)).platform;
-    assert.ok(platform);
+    const state = await ensureProjectPlugins(ports);
     // One that publishes no events: the target below carries only the one event type its Manifest does not declare.
-    const running = runningPlugins(platform), failed = running.find(plugin => !platform.supervisor.manifest(plugin.id)?.events?.publishes?.length);
+    const running = runningPlugins(state), failed = running.find(plugin => !plugin.platform.supervisor.manifest(plugin.id)?.events?.publishes?.length);
     assert.ok(failed);
     // Only the definition's Manifest and event types are read before the upgrade is refused; it is never started.
-    const target: PluginDefinition = { manifest: platform.supervisor.manifest(failed.id)!, event_types: [{ event_type_id: "closeprobe.undeclared", type_version: 1, validate: payload => payload }],
+    const target: PluginDefinition = { manifest: failed.platform.supervisor.manifest(failed.id)!, event_types: [{ event_type_id: "closeprobe.undeclared", type_version: 1, validate: payload => payload }],
       start: async () => { throw new Error("an upgrade refused before the Runtime is asked does not start its target"); } };
-    const upgraded = await platform.supervisor.upgrade(failed.id, target);
+    const upgraded = await failed.platform.supervisor.upgrade(failed.id, target);
     assert.deepEqual([upgraded.status, upgraded.install_id, upgraded.code], ["failed", failed.install, "plugin.event_type_undeclared"]);
-    assert.equal(platform.runtime.get(failed.install).state, "running", "the Runtime still runs it");
-    assert.ok(platform.supervisor.enabledPluginIds().includes(failed.id), "and it is still enabled");
-    const stop = platform.runtime.stop.bind(platform.runtime);
+    assert.equal(failed.platform.runtime.get(failed.install).state, "running", "the Runtime still runs it");
+    assert.ok(failed.platform.supervisor.enabledPluginIds().includes(failed.id), "and it is still enabled");
     const stopped: Array<{ install: string; options: { preserve_enabled?: boolean } | undefined }> = [];
-    platform.runtime.stop = async (installId, options) => {
-      stopped.push({ install: installId, options });
-      return stop(installId, options);
-    };
+    for (const plugin of running) {
+      const stop = plugin.platform.runtime.stop.bind(plugin.platform.runtime);
+      plugin.platform.runtime.stop = async (installId, options) => {
+        stopped.push({ install: installId, options });
+        return stop(installId, options);
+      };
+    }
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     assert.deepEqual(stopped.filter(entry => entry.install === failed.install), [{ install: failed.install, options: { preserve_enabled: true } }], "it is stopped once and kept enabled");
     assert.deepEqual(stopped.map(entry => entry.install).sort(), running.map(plugin => plugin.install).sort(), "the running ones are stopped as before");
@@ -359,8 +350,7 @@ test("RAC-2051 a project plugin the Supervisor counts as failed while the Runtim
     const records = installRecords(store);
     for (const plugin of running) assert.equal(records.find(record => record.install_id === plugin.install)?.state, "installed");
     const reopened = await ensureProjectPlugins(ports);
-    assert.ok(reopened.platform);
-    assert.equal(reopened.platform.supervisor.state(failed.id)?.status, "running", "a close is not switching it off");
+    assert.equal(projectPluginPlatform(reopened, failed.id)?.supervisor.state(failed.id)?.status, "running", "a close is not switching it off");
   } catch (error) {
     failure = error;
     throw error;

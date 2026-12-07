@@ -5,7 +5,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionConte
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, ensureProjectPlugins, pluginConsentActions } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, projectPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { consentSubject } from "@molis-ai/molis-work-plugin-runtime";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
@@ -108,7 +108,7 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
     permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
-  }, async start() { return { kind: "app", views: [] }; } };
+  }, async start() { return { kind: "app", views: [], onUpstreamReady() {} }; } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });
   await f.host.shelf!.ready();
   const ledger = new HomeConsentLedger(f.home);
@@ -116,11 +116,10 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
     grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source) }] })[0]!;
   const project = await f.project("Consent live reconciliation"), path = `/projects/${project.project_id}/api/board`;
   assert.equal((await f.request(path)).status, 200);
-  const state = await f.host.withProject(project.reference, runtime => ensureProjectPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems,
-    projectId: project.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: f.home,
-    actions: { registry: f.host.actionRegistry(project.reference), client: f.host.actionClient(project.reference), project_id: project.project_id } }));
-  assert.ok(state.platform, state.error);
-  const wiring = state.platform.wiring;
+  const state = await f.host.withProject(project.reference, runtime => runningProjectPluginState(runtime.store, project.project_id));
+  const platform = state && projectPluginPlatform(state, id);
+  assert.ok(platform, state?.error);
+  const wiring = platform.wiring;
   const port = () => wiring.view().plugins.find(item => item.plugin_id === id)!.ports.find(item => item.port === "text")!;
   assert.deepEqual(port().source, { source_plugin_id: source.plugin_id, source_port: source.port }); assert.equal(port().origin, "default");
 

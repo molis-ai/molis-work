@@ -8,7 +8,6 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { sendLocalWebJson } from "./web-http.js";
 import { readErrorWord } from "./ui-error-words.js";
-import { homePageRequestBound } from "./home-page-authority.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
 
@@ -108,7 +107,7 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
 /** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */
 export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
   canReadPartition: (id: string) => boolean, assertAccountCurrent?: () => void): void {
-  if (pluginPageRequest(request) || homePageRequestBound(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+  if (pluginPageRequest(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
     sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
   }
   const sessionCurrent = captureWebSessionAuthority(), session = webSurfaceSession();

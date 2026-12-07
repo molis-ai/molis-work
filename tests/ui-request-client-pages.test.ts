@@ -7,7 +7,6 @@ import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage, renderPluginDocumentShell
 import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { IM_CLIENT_SCRIPT, IM_STYLES } from "@molis-ai/molis-work-im-ui";
 
 // The platform's stable keys use the same text provider as the running Host.
 installHostUiText();
@@ -119,7 +118,6 @@ test("every page that carries the copy buttons' program also carries the feedbac
     side,
     pluginFrame: renderPluginFrameClientScript(),
     pluginDocument: renderPluginDocumentShell({ id: "p", plugin_id: "p", bundle: "b", title: "P", html: "<p></p>", lang: "zh", project_id: "p1", route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "scope" } }),
-    im: IM_CLIENT_SCRIPT,
     visualFoundation: VISUAL_FOUNDATION_CLIENT_SCRIPT,
   };
   for (const [name, page] of Object.entries(pages)) {
@@ -162,11 +160,13 @@ function fieldFitProgram(script: string): unknown {
   return shape(owner);
 }
 
-test("D0077 D0333: the minified IM page carries the complete shared intrinsic field sizing program and styles", () => {
-  assert.deepEqual(fieldFitProgram(IM_CLIENT_SCRIPT), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "the complete field-fit program survives bundle minification");
-  assert.throws(() => fieldFitProgram(IM_CLIENT_SCRIPT.replace("window.molisFit=", "window.missingFit=")), /exports the actual field-fit program/, "an omitted export is still rejected");
-  assert.notDeepEqual(fieldFitProgram(IM_CLIENT_SCRIPT.replaceAll("textarea[data-fit]", "textarea[data-wrong-fit]")), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "changing the field selector is still detected");
-  assert.ok(IM_STYLES.includes(FIELD_FIT_STYLES), "the IM stylesheet has data-fit's styles");
+test("D0077 D0333: the workbench client carries the complete shared intrinsic field sizing program and styles", () => {
+  const wbScript = renderer.renderMolisWorkWorkbenchClientScript();
+  const wbCss = renderer.renderMolisWorkWorkbenchStylesheet();
+  assert.deepEqual(fieldFitProgram(wbScript), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "the complete field-fit program survives bundle minification");
+  assert.throws(() => fieldFitProgram(wbScript.replace("window.molisFit=", "window.missingFit=")), /exports the actual field-fit program/, "an omitted export is still rejected");
+  assert.notDeepEqual(fieldFitProgram(wbScript.replaceAll("textarea[data-fit]", "textarea[data-wrong-fit]")), fieldFitProgram(FIELD_FIT_CLIENT_SCRIPT), "changing the field selector is still detected");
+  assert.ok(wbCss.includes(FIELD_FIT_STYLES), "the workbench stylesheet has data-fit's styles");
 });
 
 test("a Home plugin page carries the request helper before the plugin's client runs", () => {

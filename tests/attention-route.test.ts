@@ -11,7 +11,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
@@ -236,12 +236,11 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
 // WLN-27: a plugin's transaction that changes no row is no change (Schedule reconciles every five seconds; each word was one
 // more read of every open page). A transaction that writes a row is one.
 test("WLN-27 a plugin library transaction says changed only when it changed a row", async t => {
-  const root = await mkdtemp(join(tmpdir(), "wln27-library-")), dbPath = join(root, "project.db");
+  const root = await mkdtemp(join(tmpdir(), "wln27-library-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  seedDemoBoard(dbPath);
-  const store = new LocalProjectDatabase(dbPath);
-  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
-  t.after(async () => { await library.close(); store.close(); });
+  const scope = partitionPluginScope(root, DEMO_PROJECT_ID, scheduleManifest.plugin_uuid, "wln27");
+  const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
+  t.after(() => { library.close(); });
   let heard = 0;
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);
@@ -520,22 +519,6 @@ test("X1-02 a cursor from a previous Host start resets even when its sequence is
   t.after(events.subscribe(cursor, frame => seen.push(frame)));
   events.attention("p");
   assert.deepEqual(seen, [{ kind: "reset", seq: 1 }, { kind: "attention", partition_id: "p", seq: 2 }]);
-});
-
-test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/events", async t => {
-  const server = createServer((request, response) => {
-    serveShellEvents(request, response, { subscribe: () => () => {} }, () => true);
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const res = await fetch(`http://127.0.0.1:${address.port}/api/events`, {
-    headers: { "x-molis-home-page": "hp-session-forbidden" },
-  });
-  assert.equal(res.status, 403, "GET /api/events with x-molis-home-page must be refused with 403");
-  const body = (await res.json()) as { error?: string };
-  assert.equal(body.error, "当前没有这项操作的权限，可以在设置里检查授权。", "the refusal is said in the person's words, not as a code");
 });
 
 test("X1-02 Last-Event-ID replays retained frames and a missed window produces one reset followed by live frames", async t => {

@@ -20,7 +20,7 @@ Migration: `goal-reorg-f2`
 - 负责：无桌面窗口的服务协议、命令参数与生命周期；通过 `runServer(args, ports)` 接收现有 CLI 组合的端口。
 - 不负责：第二个模型运行时、Goal 或 Artifact 事实、桌面窗口启动。
 - 公开入口：`@molis-ai/molis-work-app-server`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-im-ui`、`@molis-ai/molis-work-module-local-collab`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-module-local-collab`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 恢复不复制 Catalog、不另建成果存储，也不初始化完整的动作提供方。
   - 本包不依赖 Host 或 desktop；本机授权、网关证明和成果恢复适配留在 Host，由产品 CLI 注入。

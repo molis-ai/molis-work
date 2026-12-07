@@ -38,8 +38,8 @@ export function shippedPartByManifestId(pluginId: string): ShippedPart | undefin
 }
 
 /**
- * What makes a catalog unusable (W5-02-REG-02): two entries with one project key, Manifest id or position, a short id in
- * `workbench.clientUses` that names no entry, or a Manifest `dependencies` entry with `enable_with` that names no plugin of the catalog. scripts/generate-plugin-registry.mjs
+ * What makes a catalog unusable (W5-02-REG-02): two entries with one project key, Manifest id or position, or a Manifest
+ * `dependencies` entry with `enable_with` that names no plugin of the catalog. scripts/generate-plugin-registry.mjs
  * refuses these in the plugins' sources; this holds the built list to the same, and the Host does not start on one. The platform's
  * own framed surfaces (`host-surfaces.ts`, 47-1 C) are held to it beside the plugins: no shared key, Manifest id or class prefix.
  */
@@ -64,7 +64,6 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
     if (entry.manifest.runtime?.scope === "home") {
       problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope)`);
     }
-    for (const id of entry.workbench.clientUses ?? []) if (!listed.has(id)) problems.push(`${entry.project_plugin_id} names ${id} in workbench.clientUses, which is not in the catalog`);
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
     for (const dependency of entry.manifest.dependencies ?? []) {
       if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_uuid)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_uuid} with it, which is not in the catalog`);

@@ -1,5 +1,5 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard,
+import { captureHostLog, DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectPluginPlatform, releaseProjectPlugins, seedDemoBoard,
   type HostLogEntry, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
 import { PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -253,6 +253,7 @@ test("RAC-463 BL-521 R-47 a platform's first route whose own call left a row ans
 async function openingRouteFixture(t: TestContext, output: () => unknown,
   options: { arrived?(): void; heard?: Array<Heard & { host: PluginHostEvents }> } = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "molis-work-project-opened-"));
+  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   const file = path.join(directory, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
@@ -262,7 +263,7 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
     const folder = await output();
     return folder ? [folder] : [];
   });
-  const ports: ProjectPluginHttpPorts = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions };
+  const ports: ProjectPluginHttpPorts = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", actions };
   const heard: Array<Heard & { host: PluginHostEvents }> = options.heard ?? [];
   if (!options.heard) {
     const original = PluginHostEvents.prototype.broadcast;
@@ -285,14 +286,15 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
   });
-  const { platform } = await ensureProjectPlugins(ports);
+  const state = await ensureProjectPlugins(ports);
+  const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+  const platform = projectPluginPlatform(state, SCHEDULE);
   assert.ok(platform);
-  // Git receives opening events on the project platform.
-  assert.equal(platform.supervisor.state(GIT)?.status, "running");
+  assert.equal(projectPluginPlatform(state, GIT)?.supervisor.state(GIT)?.status, "running");
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  // Schedule shares this platform with Git. Its ordinary list read needs none of the folder ports under test.
-  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list`);
+  // Schedule's own per-partition platform handles its ordinary list read, which needs none of the folder ports under test.
+  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/${SCHEDULE}/list`);
   const opened = () => heard.filter(item => item.host === platform.hostEvents && item.cause === "project-opened")
     .map(({ workspace_id, cause, queued }) => ({ workspace_id, cause, queued }));
   return { platform, ports, request, opened, heard, finished: () => finished };

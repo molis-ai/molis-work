@@ -290,7 +290,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { untilSetup } = await import("./fixtures/connector-assistant-model.js");
   const { ALT_CODER_ACTIONS, ALT_CODER_NAME, ALT_CODER_PLUGIN_ID, createSharedScenePlugin } = await import("./fixtures/shared-scene-plugin.js");
-  const { ensureSystemAgentService, memoryRuntimePolicy, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
+  const { ensureSystemAgentService, memoryRuntimePolicy, runningPluginPlatform } = await import("@molis-ai/molis-work-app-local-host");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
 
   const alt = createSharedScenePlugin();
@@ -335,8 +335,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const created = await f.call<{ session: { session_id: string } }>(project, codingPrefix + "/sessions", { title: "Shared scene Coding session" });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const sharedBusinessId = created.body.session.session_id;
-  const platform = await f.host.withProject(projectRef, runtime => runningProjectPlatform(runtime.store, project));
-  assert.ok(platform, "project platform running");
+  const platform = await f.host.withProject(projectRef, runtime => runningPluginPlatform(runtime.store, project, ALT_CODER_PLUGIN_ID));
+  assert.ok(platform, "Alt Coder platform running");
   const altInstallId = alt.installId(project);
   assert.ok(altInstallId, "Alt Coder activated in project");
   await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);

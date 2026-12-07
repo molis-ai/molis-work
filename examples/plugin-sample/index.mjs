@@ -78,7 +78,7 @@ export default definePlugin({
     };
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.project_database, manifest.plugin_uuid);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
     const polling = definePollingIntegrationPlugin({ manifest, createProvider: () => provider });
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [

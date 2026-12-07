@@ -1,6 +1,5 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { formatHomePageSubject } from "@molis-ai/molis-work-contracts/services/home";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome } from "@molis-ai/molis-work-kernel";
 
 /**
@@ -33,8 +32,6 @@ export interface ActionCallRecord {
   undeclared_fields?: string[];
   /** Where a command's result did not fit its `output_schema`; the result was handed over as it is (decision 70). Paths and constraints, never values. */
   output_mismatch?: string[];
-  /** The generated homepage or preview subject (`home-page:...` / `home-page-preview:...`) that made this call via the page gateway. */
-  home_page?: string;
   /** Identical consecutive outcomes (a page polling the same command) are one entry: how many, and the latest time. */
   count?: number;
   last_at?: string;
@@ -60,7 +57,7 @@ const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 /** A client asking for ids that do not exist is one entry whatever it asked for; any other repeat needs the same call. */
 const unknownId = (row: ActionCallRecord) => row.refused === true && row.code === "actions.missing";
 const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.actor_id && a.audience === b.audience && a.project_id === b.project_id
-  && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by && a.home_page === b.home_page
+  && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by
   && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
 const lastDistinct = (ids: readonly string[], id: string) => [...ids.filter(other => other !== id), id].slice(-FOLDED);
 /**
@@ -72,10 +69,9 @@ const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
   /^actions\.(input|output)_invalid/.test(outcome.code ?? "") ? outcome.message.split("：")[0]! : outcome.message;
 const ranCommand = (row: ActionCallRecord) => row.operation === "command" && row.refused !== true;
 
-/** Which kind of row a call leaves, if any: every command; a read (or a call to an id nobody has) when it failed or came from a generated home page / preview. */
-function recordedOperation(operation: string, outcome: CallOutcome, hasHomePage: boolean): ActionCallRecord["operation"] | undefined {
+/** Which kind of row a call leaves, if any: every command, and a read (or a call to an id nobody has) when it failed. */
+function recordedOperation(operation: string, outcome: CallOutcome): ActionCallRecord["operation"] | undefined {
   if (operation === "command") return "command";
-  if (hasHomePage && operation === "query") return "query";
   if (outcome.ok) return undefined;
   return operation === "query" ? "query" : "unknown";
 }
@@ -119,7 +115,7 @@ export class ActionCallLog {
   constructor(homeDirectory: string) { this.file = path.join(homeDirectory, RELATIVE_PATH); }
 
   record(caller: CallContext, action: CallDescription, outcome: CallOutcome): void {
-    const operation = recordedOperation(action.operation, outcome, Boolean(caller.home_page));
+    const operation = recordedOperation(action.operation, outcome);
     // A refusal that a page was looking for (an optional area its project does not have) is its answer, not something a person will look up.
     if (!operation || !outcome.ok && outcome.refused && refusalExpected(outcome.code)) return;
     this.write({ at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, version: action.version, provider_id: action.provider_id ?? "",
@@ -128,8 +124,7 @@ export class ActionCallLog {
         ...(operation === "command" && !outcome.refused ? { message: reasonOf(outcome) } : {}) }),
       ...(caller.delegated_by ? { delegated_by: caller.delegated_by } : {}),
       ...(outcome.undeclared_fields?.length ? { undeclared_fields: [...outcome.undeclared_fields] } : {}),
-      ...(outcome.output_mismatch?.length ? { output_mismatch: [...outcome.output_mismatch] } : {}),
-      ...(caller.home_page ? { home_page: formatHomePageSubject(caller.home_page) } : {}) });
+      ...(outcome.output_mismatch?.length ? { output_mismatch: [...outcome.output_mismatch] } : {}) });
     // Only now that the row is in the file may the operation that is waiting for its answer show its number to a person.
     if (currentCallId() === caller.call_id) markCallRecorded();
   }

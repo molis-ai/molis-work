@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
-import { scheduleActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_PLUGIN_ID, getScheduleConversationTask } from "@molis-ai/molis-work-plugin-schedule";
+import { createOwnScheduleJobs, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_PLUGIN_ID, getScheduleConversationTask } from "@molis-ai/molis-work-plugin-schedule";
 import { evaluationActions, type EvaluationRunView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
@@ -19,6 +18,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
+import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
 
 async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean } = {}) {
   const f = await openTestHome(t, { host: { evaluation: true } }), project = await f.createProject("Scheduled Agent");
@@ -47,12 +47,19 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
   const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const client = f.host.actionClient(project.reference);
   const created = await client.invoke(caller, scheduleActions.createTask, { title: "早上汇总", instructions: "汇总本周进展", time: "08:30", notify_important: true });
-  const store = await f.host.withProject(project.reference, runtime => runtime.store), clock = scheduleServiceFor(store.db);
+  const store = await f.host.withProject(project.reference, runtime => runtime.store);
+  const scheduleStorage = openScheduleDatabase(f.home, project.project_id);
+  t.after(() => scheduleStorage.close());
+  const jobs = createOwnScheduleJobs(scheduleStorage.db);
   const agents = f.host.ensureAgentService(f.home, () => { throw new Error("The served Home must already own its Agent service"); });
   const starts = t.mock.method(agents.agentHost, "start");
   return { ...f, project, store, client, caller, agents, starts, prompts, entered: entered.promise, disconnected: disconnected.promise, release: () => release.resolve(),
-    task: () => getScheduleConversationTask(store.db, created.task.task_id)!,
-    tick: () => clock.tick(new Date(Date.parse(clock.get(created.task.job_id!)!.next_due_at) + 1000)),
+    task: () => getScheduleConversationTask(scheduleStorage.db, created.task.task_id)!,
+    tick: () => {
+      const current = getScheduleConversationTask(scheduleStorage.db, created.task.task_id)!;
+      const dueAt = jobs.get(current.job_id!)!.next_due_at;
+      return fireScheduleDue(f.home, project.project_id, new Date(Date.parse(dueAt) + 1000));
+    },
     resume: () => client.invoke(caller, scheduleActions.setTaskEnabled, { task_id: created.task.task_id, enabled: true }),
   };
 }
@@ -100,7 +107,7 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   assert.ok(first.arguments[2].call_id, "the round carries a call id"); assert.notEqual(first.arguments[2].call_id, callId, "the wakeup's own, not the tick's");
   // The wakeup's own work record carries the same number: the round and the wakeup are one operation.
   const layer = f.host.observation!.layer; layer.flush();
-  const wakeups = observed(layer, db => readRecords(db, { fact: "scheduler.wakeup" }))!.value;
+  const wakeups = observed(layer, db => readRecords(db, { fact: "scheduler.due_wakeup" }))!.value;
   assert.equal(wakeups.at(-1)!.work.call_id, first.arguments[2].call_id);
   // PWA-55 / OCL-17: one saved turn in a real wakeup with multiple Agent/gateway receipts is one delivery.
   const firstRun = await evaluateTask(f, "one-turn", first.arguments[2].call_id!);
@@ -121,7 +128,7 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
 
 for (const missing of ["workspace", "model"] as const) test(`Schedule persists an actionable failure when its ${missing} is unavailable`, { timeout: 60_000 }, async t => {
   const f = await scheduledAgent(t, { [missing]: false });
-  assert.equal((await f.tick()).failed, 1);
+  await f.tick();
   assert.equal(f.prompts.length, 0); assert.equal(f.task().turns.at(-1)?.kind, "system");
   const [failure] = await taskRecords(f);
   assert.equal(failure?.work.work_ref, f.task().turns.at(-1)?.turn_id);

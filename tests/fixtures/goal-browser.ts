@@ -3,7 +3,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Socket } from "node:net";
 import { after, type TestContext } from "node:test";
 import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
@@ -193,6 +193,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       await rm(databasePath, { force: true });
       await rm(`${databasePath}-wal`, { force: true });
       await rm(`${databasePath}-shm`, { force: true });
+      await rm(join(dirname(databasePath), "libraries"), { recursive: true, force: true });
       await seed(databasePath, projectId);
     }
   } else if (catalogMode === "empty") {

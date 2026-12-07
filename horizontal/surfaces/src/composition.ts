@@ -26,14 +26,8 @@ export interface ComposeRead {
 }
 
 function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
-  const order = request.home_order;
-  if (order !== undefined && (request.slot.kind !== "home" || !Array.isArray(order)
-    || new Set(order).size !== order.length || order.some(id => typeof id !== "string" || !id.length || id.length > 200))) {
-    throw new ActionError("actions.input_invalid", "首页顺序只接受不重复的插件 id");
-  }
   if (request.slot.kind !== "home") return undefined;
-  if (ports.caller.audience !== "user" && !(ports.caller.audience === "plugin" && ports.caller.home_page?.kind === "home-page"
-    && ports.caller.home_page.project_id === ports.caller.project_id)) throw new ActionError("actions.forbidden", "首页只向本人开放");
+  if (ports.caller.audience !== "user") throw new ActionError("actions.forbidden", "首页只向本人开放");
   if (!ports.caller.project_id) throw new ActionError("actions.scope_mismatch", "首页需要当前项目");
   if (!ports.home) throw surfaceErrors.compose_failed("暂时读不到首页");
   return ports.home;
@@ -90,14 +84,12 @@ export class SurfaceCompositionService {
         }
         current();
       };
-      const corrections: SurfaceCorrectionsSnapshot = home && ports.caller.home_page
-        ? { revision: "0", corrections: [] }
-        : home && ports.homeLayout
-          ? (() => {
-              const items = homeLayoutRowOverridesAsCorrections(ports.homeLayout());
-              return { revision: items.length ? revisionFor(items) : "0", corrections: items };
-            })()
-          : ports.corrections.read(request.slot);
+      const corrections: SurfaceCorrectionsSnapshot = home && ports.homeLayout
+        ? (() => {
+            const items = homeLayoutRowOverridesAsCorrections(ports.homeLayout());
+            return { revision: items.length ? revisionFor(items) : "0", corrections: items };
+          })()
+        : ports.corrections.read(request.slot);
       const read = { request, ports, position, plugins, views, delivered, corrections, deadline, current, retain };
       const result = home ? await composeHome(read, home) : await composeGroup(read);
       current();
@@ -105,7 +97,7 @@ export class SurfaceCompositionService {
       const { actor_id, project_id, audience, plugin_install_id, calling_plugin_uuid } = ports.caller;
       const subjects = !home && request.slot.kind !== "attention" ? request.subjects : undefined;
       const revision = revisionFor([[actor_id, project_id, audience, plugin_install_id, calling_plugin_uuid], request.slot, request.expanded,
-        subjects, [...delivered].sort(), request.home_order, corrections.revision, result, reason]);
+        subjects, [...delivered].sort(), corrections.revision, result, reason]);
       const cached = this.#cache.get(revision);
       if (cached) return structuredClone(cached);
       const candidate: SurfaceDescription = { composed_by: "rules", revision, corrections_revision: corrections.revision, groups: result.groups, ...(reason ? { reason } : {}) };

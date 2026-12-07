@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { HomePluginDatabaseDeclaration, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertPluginHomeSchema, inspectPluginHomeSchema, inspectPluginProjectSchema, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginHomeSchema, inspectPluginHomeSchema, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
 import { describeSqliteSchema, listSqliteObjects } from "@molis-ai/molis-work-storage";
 import { installedLibrarySnapshots, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, packageFiles, payloadOf, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { fixture, person, ref } from "./fixtures/home-sandbox.js";
 
 // A package's own library (`databases.partition`) is checked before it is installed: the same lexical and DDL rules as the platform's
-// Home declarations (`inspectPluginHomeSchema`), without the project's `project_root` exception, run on a scratch database in memory.
+// Home declarations (`inspectPluginHomeSchema`), run on a scratch database in memory.
 
 const declaration: HomePluginDatabaseDeclaration = { version: 1, schema: "CREATE TABLE own_rows (id INTEGER PRIMARY KEY, text TEXT);",
   read_permission: "own:read", write_permission: "own:write" };
@@ -35,15 +35,14 @@ test("RAC2866 Home lexical checks reject non-CREATE statements before scratch ex
   assert.deepEqual(inspectPluginHomeSchema({ ...declaration, schema }, inspector).objects, ["own;index", "own;rows"]);
 });
 
-test("RAC2866 Home has no project_root foreign-key exception; PLIB-03's project wrapper keeps it", () => {
+test("RAC2866 Home and partition declarations reject project_root foreign keys and AUTOINCREMENT", () => {
   const schema = "CREATE TABLE own_rows (project_id TEXT REFERENCES project_root(project_id));";
   assert.throws(() => inspectPluginHomeSchema({ ...declaration, schema }, inspector), invalid);
-  assert.deepEqual(inspectPluginProjectSchema({ ...declaration, schema }, inspector).tables, ["own_rows"]);
   assert.doesNotThrow(() => inspectPluginHomeSchema({ ...declaration, schema: "CREATE TABLE parent(id PRIMARY KEY); CREATE TABLE child(id REFERENCES parent(id));" }, inspector));
   assert.throws(() => inspectPluginHomeSchema({ ...declaration, schema: "CREATE TABLE own_rows (id INTEGER PRIMARY KEY AUTOINCREMENT);" }, inspector), invalid);
 });
 
-test("RAC2866 the 262144 UTF-8 byte and 128 explicit CREATE boundaries are enforced before scratch, without imposing them on project declarations", () => {
+test("RAC2866 the 262144 UTF-8 byte and 128 explicit CREATE boundaries are enforced before scratch", () => {
   const prefix = declaration.schema + "/*汉";
   const exact = prefix + "x".repeat(262144 - Buffer.byteLength(prefix) - 2) + "*/";
   assert.equal(Buffer.byteLength(exact), 262144);
@@ -56,7 +55,6 @@ test("RAC2866 the 262144 UTF-8 byte and 128 explicit CREATE boundaries are enfor
   let scratched = false;
   assert.throws(() => inspectPluginHomeSchema({ ...declaration, schema: oneMore }, { ...inspector, scratch() { scratched = true; return inspector.scratch(); } }), invalid);
   assert.equal(scratched, false);
-  assert.equal(inspectPluginProjectSchema({ ...declaration, schema: oneMore }, inspector).tables.length, 129);
 });
 
 test("RAC2866 a code package whose library DDL is refused is refused at the Host's preview, whoever signed it, and makes no library, ledger or change outside it", async t => {

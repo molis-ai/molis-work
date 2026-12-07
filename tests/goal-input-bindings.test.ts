@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GoalInputBindings } from "./fixtures/goals-modules.js";
-import { GOALS_PROJECT_DATABASE } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_DATABASE } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalInputBindingRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
@@ -18,7 +18,7 @@ const bound = (db: SqliteDatabase) => withLibraryPartition(db, db);
 // project's root row, which the platform's baseline makes (PLIB-13), so a project's root goes in before its board.
 function createLibrary(db: SqliteDatabase): void {
   db.exec(PROJECT_ROOT_SCHEMA_SQL);
-  db.exec(GOALS_PROJECT_DATABASE.schema);
+  db.exec(GOALS_DATABASE.schema);
 }
 
 function insertBoard(db: SqliteDatabase, projectId: string): void {

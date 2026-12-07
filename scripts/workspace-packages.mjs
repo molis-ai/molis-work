@@ -109,21 +109,13 @@ export const WORKSPACE_PACKAGES = [
   entry("apps/server", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "experimental",
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-module-local-collab",
-      "@molis-ai/molis-work-im-ui"
+      "@molis-ai/molis-work-module-local-collab"
     ]
   }),
   entry("modules/local-collab", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-storage",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
-  entry("packages/im-ui", "@molis-ai/molis-work-contracts/services/im", {
-    maturity: "production",
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
@@ -150,8 +142,6 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-artifacts",
-      // The project discussion's object bridge type (batch 15): the parent draws objects into the im-ui frame it hosts.
-      "@molis-ai/molis-work-im-ui",
       "@molis-ai/molis-work-ui-host",
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",
@@ -175,7 +165,6 @@ export const WORKSPACE_PACKAGES = [
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-module-local-collab",
-      "@molis-ai/molis-work-im-ui",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
       "@molis-ai/molis-work-plugin-studio",
       "@molis-ai/molis-work-app-cli",
@@ -212,7 +201,6 @@ export const WORKSPACE_PACKAGES = [
       // Batch 106 (specs/unified-partition-plugins §5, §6.1): the evidence ledger and the settings that follow the person.
       "@molis-ai/molis-work-service-evidence",
       "@molis-ai/molis-work-service-person-settings",
-      "@molis-ai/molis-work-service-home",
       "@molis-ai/molis-work-service-knowledge",
       "@molis-ai/molis-work-service-mainline",
       "@molis-ai/molis-work-service-memory",
@@ -540,22 +528,6 @@ export const WORKSPACE_PACKAGES = [
     capabilities: ["appearance.selection.get.v1", "appearance.selection.apply.v1"],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-design-system",
-      "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-storage"
-    ]
-  }),
-  entry("horizontal/home", "@molis-ai/molis-work-contracts/services/home", {
-    maturity: "slice",
-    capabilities: [
-      "home.pages.v1"
-    ],
-    extraDependencies: {
-      "css-select": "6.0.0",
-      "css-what": "7.0.0",
-      "htmlparser2": "10.1.0",
-      "postcss": "8.5.26"
-    },
-    extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage"
     ]

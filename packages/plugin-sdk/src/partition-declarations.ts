@@ -21,7 +21,7 @@ export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_uuid">
 
 export function partitionDeclarationProblems(manifest: PartitionDeclarationFields): string[] {
   return [
-    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, pluginTextOwner(manifest), Boolean(manifest.ui?.locales)),
+    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, pluginTextOwner(manifest), Boolean(manifest.ui?.locales)),
     ...marketProblems(manifest.market),
     ...dependencyProblems(manifest.dependencies, manifest.plugin_uuid),
     ...personSettingProblems(manifest.person_settings),
@@ -31,13 +31,11 @@ export function partitionDeclarationProblems(manifest: PartitionDeclarationField
 
 const only = (value: Record<string, unknown>, fields: readonly string[]) => Object.keys(value).filter(field => !fields.includes(field));
 
-function overviewProblems(value: unknown, partitionSchema: unknown, mainDatabase: boolean, owner: TextOwner, hasLocales: boolean): string[] {
+function overviewProblems(value: unknown, partitionSchema: unknown, owner: TextOwner, hasLocales: boolean): string[] {
   if (value === undefined) return [];
-  // The table lives in the plugin's own partition library, written exactly as the platform gives it, so the platform can read it; a plugin
-  // that keeps its data in the partition's main database (`databases.project`) writes the platform's table there through `services.overview` (V17).
-  if (partitionSchema === undefined && mainDatabase) { /* the platform's table in the main database */ }
-  else if (typeof partitionSchema !== "string" || !partitionSchema.includes(OVERVIEW_TABLE_SQL)) {
-    return ["overview_projection 要求 databases.partition（schema 原样写入平台的 OVERVIEW_TABLE_SQL），或 databases.project（经 services.overview 写平台在主库的表）"];
+  // The table lives in the plugin's own partition library, written exactly as the platform gives it, so the platform can read it.
+  if (typeof partitionSchema !== "string" || !partitionSchema.includes(OVERVIEW_TABLE_SQL)) {
+    return ["overview_projection 要求 databases.partition（schema 原样写入平台的 OVERVIEW_TABLE_SQL）"];
   }
   if (!isRecord(value)) return ["overview_projection 必须为对象"];
   const extra = only(value, ["kinds", "title_text", "rolling_window", "event_window_days", "refresh"]);

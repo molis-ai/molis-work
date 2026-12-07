@@ -13,18 +13,19 @@ import { PLUGIN_DEVELOPMENT_ACTOR_ID, refuseUnusableDevelopmentLanguage, runPlug
 import { refusePayloadIdentity } from "./management-reference.js";
 import { bindProjectArtifacts } from "./declared-types.js";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
+import { pluginHomeFor } from "./home-side.js";
 import { installHostUiText } from "./ui-text-provider.js";
 
 /**
  * The Hosts made for the developer door (BL-588, S-75 ⑥) have no Home, or only the validated development state's own Home; each is closed when its run ends. The door runs
  * the developer's own source in the Host's process, so it takes only a Host made for that, never an ordinary Host or the Host of a person's Home.
  */
-const developmentHosts = new WeakSet<MolisWorkLocalHost>();
+const developmentHosts = new WeakMap<MolisWorkLocalHost, string | null>();
 
 /** A Host for `developInPrivateHost` alone: no Home, nothing of the person's, the caller closes it. */
 export function createPrivateDevelopmentHost(): MolisWorkLocalHost {
   const host = createMolisWorkLocalHost();
-  developmentHosts.add(host);
+  developmentHosts.set(host, null);
   return host;
 }
 
@@ -81,17 +82,18 @@ export async function runLocalPluginDevelopment(input: {
   // (memory.unavailable) before the plugin directory is read. A new or empty directory is still made only after that check, so a wrong
   // --locale leaves no marker behind.
   let host: MolisWorkLocalHost;
+  const homeDirectory = join(directory, "home");
   if (existingNames?.includes(markerName)) {
-    host = createMolisWorkLocalHost({ homeDirectory: join(directory, "home"), membersWithoutCatalog: "every shipped plugin" });
-    developmentHosts.add(host);
+    host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });
+    developmentHosts.set(host, homeDirectory);
     try { await refuseUnusableDevelopmentLanguage(input.directory, input.locale); }
     catch (error) { await host.close(); throw error; }
   } else {
     await refuseUnusableDevelopmentLanguage(input.directory, input.locale);
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, markerName), JSON.stringify(marker) + "\n", { flag: "wx" });
-    host = createMolisWorkLocalHost({ homeDirectory: join(directory, "home"), membersWithoutCatalog: "every shipped plugin" });
-    developmentHosts.add(host);
+    host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });
+    developmentHosts.set(host, homeDirectory);
   }
   const projectId = "plugin-development";
   try {
@@ -119,7 +121,9 @@ export async function developInPrivateHost(host: MolisWorkLocalHost, reference: 
     // that it runs is this run's alone, as an instance's is, so the durable row says installed while the run's own reads say running.
     const installs = installDatabaseOf(runtime.store.db);
     const repository = installs ? partitionInstanceInstallRecords(installs) : pluginInstallRecords(runtime.store.db);
+    const devHome = developmentHosts.get(host) ?? null;
     return runPluginDevelopment(request, { project_id: runtime.project_id, actor_id: PLUGIN_DEVELOPMENT_ACTOR_ID,
+      ...(devHome ? { home: pluginHomeFor(devHome) } : {}),
       projectLibrary: typeof runtime.store.db.name === "string" ? { db: runtime.store.db, path: runtime.store.db.name } : null,
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: runtime.project_id },
       artifacts: runtime.artifacts, processItems: runtime.processItems, ui: new UiHost(),

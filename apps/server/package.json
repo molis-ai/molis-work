@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "@molis-ai/molis-work-module-local-collab": "workspace:*",
-    "@molis-ai/molis-work-contracts": "workspace:*",
-    "@molis-ai/molis-work-im-ui": "workspace:*"
+    "@molis-ai/molis-work-contracts": "workspace:*"
   },
   "description": "Composable headless server protocol and lifecycle; local adapters are injected by the product CLI.",
   "license": "SEE LICENSE IN LICENSE",

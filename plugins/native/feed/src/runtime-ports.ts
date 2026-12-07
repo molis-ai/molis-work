@@ -1,71 +1,102 @@
 import { randomUUID } from "node:crypto";
 import type { FeedChange } from "./refresh.js";
-import type { AttentionEntryRecord, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionErrors, type AttentionEntryRecord, type AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  PluginArtifactClient, PluginAttentionClient, PluginAttentionEntriesWriter, PluginAttentionEntryInput, PluginContextLedgerClient, PluginContextLedgerWriter,
-  PluginProjectDatabase, PluginProjectDatabaseTransaction,
+import {
+  ATTENTION_ENTRIES_TABLE,
+  type PluginArtifactClient, type PluginArtifactWriter, type PluginAttentionClient, type PluginAttentionEntryInput,
+  type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, type PluginDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertAttentionEntryInput, attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedAssemblyPorts } from "./application-assembly.js";
-import type { FeedArtifactProducer } from "./out-rules.js";
-import { assertAttentionEntryInput } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PLUGIN_ID } from "./identity.js";
+import { feedManifest } from "./manifest.js";
+import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import { fromPluginReader, fromPluginTransaction, type FeedAttentionPort, type FeedLedgerPort, type FeedSql } from "./store/index.js";
 
-/** What the platform gives a Feed installation for one project: its tables, the project's Inbox entries, its Context Ledger and its 成果库. */
+/** One item and its matched capture rules queued during a WAL commit for post-commit artifact registration (`113-4`). */
+export interface PendingFeedCapture {
+  readonly item: FeedItemRecord;
+  readonly matched: readonly FeedOutRuleRecord[];
+}
+
+/** What the platform gives a Feed installation for one partition: its own WAL library, merged Attention, Context Ledger and 成果库. */
 export interface FeedRuntimeServices {
   readonly projectId: string;
-  readonly database: PluginProjectDatabase;
+  readonly database: PluginDatabase;
   readonly attention: PluginAttentionClient;
   readonly contextLedger: PluginContextLedgerClient;
   readonly artifacts: PluginArtifactClient;
 }
 
 /** The ports `assembleFeedApplication` takes, over the platform's services, and the one way to write through them. */
-export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "attention" | "ledger" | "artifacts" | "appendEvent" | "subscribeInboxCreated"> {
+export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "attention" | "ledger" | "deferCapture" | "appendEvent" | "subscribeInboxCreated"> {
   /**
-   * Runs `body` with every port bound to the plugin's current write transaction, so a row, its Inbox entry, its ledger edge, the 成果
-   * it captures and its journal event are one commit or none. `actorId` is the original caller's: the journal records no one else. Outside it the ports
-   * read through the read-only client and refuse every write. Synchronous, like the transaction it joins; the ports are unbound
-   * when it ends, so nothing kept from `body` can write later.
+   * Runs `body` with every port bound to the plugin's current write transaction, so rows, Attention entries (`molis_attention_entries`),
+   * ledger edges (`context_edges`), overview rows (`overview_rows`), and journal events commit together in Feed's own WAL DB.
+   * Artifact capture rules matched during `body` are returned in `pendingCaptures` to be pinned after commit (`113-4`).
    */
-  within<T>(transaction: PluginProjectDatabaseTransaction, actorId: string, body: () => T, changed?: FeedChange): T;
+  within<T>(transaction: PluginDatabaseTransaction, actorId: string, body: () => T, changed?: FeedChange, captures?: PendingFeedCapture[]): T;
   /**
-   * Rebuild Feed's overview at the end of a transaction that changed its projection. Set after the application is assembled.
+   * Rebuild Feed's `overview_rows` at the end of a transaction that changed its projection. Set after the application is assembled.
    */
-  summarizeWith(summarize: (transaction: PluginProjectDatabaseTransaction) => void): void;
+  summarizeWith(summarize: (transaction: PluginDatabaseTransaction) => void): void;
+  /** Adapts the public `PluginArtifactClient` (`head` + `readOwn` + `publish`) for post-commit artifact capture (`113-4`). */
+  artifactWriter(): PluginArtifactWriter;
 }
 
-interface Bound { readonly transaction: PluginProjectDatabaseTransaction; readonly sql: FeedSql; readonly actorId: string; readonly changed: FeedChange }
+interface Bound {
+  readonly transaction: PluginDatabaseTransaction;
+  readonly sql: FeedSql;
+  readonly actorId: string;
+  readonly changed: FeedChange;
+  readonly captures: PendingFeedCapture[];
+}
 
 const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); };
 
+function mapOwnedAttentionRow(projectId: string, row: Record<string, unknown>): AttentionEntryRecord {
+  return {
+    entry_id: String(row.entry_id),
+    project_id: projectId,
+    owner_plugin_uuid: FEED_PLUGIN_ID,
+    subject_type: String(row.subject_type) as AttentionEntryRecord["subject_type"],
+    subject_id: String(row.subject_id),
+    status: String(row.status) as AttentionEntryRecord["status"],
+    reason: String(row.reason) as AttentionEntryRecord["reason"],
+    detail: JSON.parse(String(row.detail_json)) as Record<string, unknown>,
+    revision: Number(row.revision),
+    incarnation: String(row.incarnation),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    completed_at: row.completed_at == null ? null : String(row.completed_at),
+  };
+}
+
 /**
- * Feed's ports over `services.project_database`, `services.attention`, `services.contextLedger` and `services.artifacts`. One set serves a Feed installation for
- * its life: the application built over it keeps its queues between calls, and each call binds the set to its own transaction.
+ * Feed's ports over `services.database` (own WAL partition library), `services.attention`, `services.contextLedger` and `services.artifacts`.
  */
 export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRuntimePorts {
   const reader = fromPluginReader(services.database);
   let bound: Bound | null = null;
   let inboxCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {};
-  let summarize: ((transaction: PluginProjectDatabaseTransaction) => void) | undefined;
+  let summarize: ((transaction: PluginDatabaseTransaction) => void) | undefined;
   const current = (): FeedSql => bound?.sql ?? reader;
   const writing = (): Bound => bound ?? notBound();
   const inProject = (projectId: string): void => {
     if (projectId !== services.projectId) throw new ActionError("actions.forbidden", "调用不属于这个项目");
   };
   const subject = (type: AttentionSubjectType, id: string) => ({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: type, subject_id: id });
-  /**
-   * Feed's tables are in the shared project library, so its entries are written into the platform's table inside its own transaction
-   * (`services.attention.join`, deleted with that form by the Goals-move PR of batch 113 item 20).
-   */
-  const writeAttention = <T>(write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T): T => {
-    const { join } = services.attention;
-    if (!join) throw new ActionError("actions.execution_failed", "Feed's entries have no shared library to be written in");
-    return join(writing().transaction, write);
-  };
-  /** Feed's own entries, read a page at a time; another owner's are that owner's. */
+  const toRecord = (entry: Omit<AttentionEntryRecord, "project_id" | "owner_plugin_uuid">): AttentionEntryRecord => ({
+    ...entry, project_id: services.projectId, owner_plugin_uuid: FEED_PLUGIN_ID,
+  });
+  const ownWriter = () => attentionEntries(writing().transaction, feedManifest.attention);
+  /** Feed's own entries, read from the active WAL tx when writing or through `services.attention` (merged with dispositions) when reading. */
   const ownEntries = (): AttentionEntryRecord[] => {
+    if (bound) {
+      return (bound.transaction.all(`SELECT * FROM ${ATTENTION_ENTRIES_TABLE} ORDER BY updated_at DESC, entry_id`) as Array<Record<string, unknown>>)
+        .map(row => mapOwnedAttentionRow(services.projectId, row));
+    }
     const entries: AttentionEntryRecord[] = [];
     let cursor: string | undefined;
     do {
@@ -75,6 +106,21 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     } while (cursor !== undefined);
     return entries;
   };
+  const getOwnEntry = (entryId: string): AttentionEntryRecord => {
+    if (bound) {
+      const row = bound.transaction.get(`SELECT * FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`, [entryId]) as Record<string, unknown> | null | undefined;
+      if (!row) throw attentionErrors.entry_not_found("找不到这个 Inbox Entry");
+      return mapOwnedAttentionRow(services.projectId, row);
+    }
+    return services.attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
+  };
+  const findOwnSubject = (type: AttentionSubjectType, id: string): AttentionEntryRecord[] => {
+    if (bound) {
+      return (bound.transaction.all(`SELECT * FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id`, [type, id]) as Array<Record<string, unknown>>)
+        .map(row => mapOwnedAttentionRow(services.projectId, row));
+    }
+    return services.attention.findForSubject(subject(type, id));
+  };
   const writeLedger = <T>(write: (writer: PluginContextLedgerWriter) => T): T => services.contextLedger.join(writing().transaction, write);
   const created = <T extends { entry: { entry_id: string }; created: boolean }>(result: T): T => {
     if (result.created) inboxCreated({ project_id: services.projectId, owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: result.entry.entry_id });
@@ -82,7 +128,8 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   };
   const attentionChanged = (type: AttentionSubjectType, id: string) => writing().changed(type === "source_fault" ? "source" : "feed_item", id, ["self", "mainline"]);
   const createEntry = (input: PluginAttentionEntryInput) => {
-    const result = created(writeAttention(writer => writer.create(input)));
+    const raw = ownWriter().create(input);
+    const result = created({ entry: toRecord(raw.entry), created: raw.created });
     if (result.created) attentionChanged(input.subject_type, input.subject_id);
     return result;
   };
@@ -97,12 +144,12 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const attention: FeedAttentionPort = {
     query: {
       list: projectId => (inProject(projectId), ownEntries()),
-      get: (projectId, entryId) => (inProject(projectId), services.attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId })),
-      findForSubject: (projectId, type, id) => (inProject(projectId), services.attention.findForSubject(subject(type, id))),
+      get: (projectId, entryId) => (inProject(projectId), getOwnEntry(entryId)),
+      findForSubject: (projectId, type, id) => (inProject(projectId), findOwnSubject(type, id)),
     },
     commands: {
       create: input => {
-        // Feed names the project, never an owner: the platform writes the entry as Feed's, and an input naming an owner is refused (ATTN-OWNER-02).
+        // Feed names the project, never an owner: the row lives in Feed's own partition library, and an input naming an owner is refused (ATTN-OWNER-02).
         const { project_id: projectId, ...entry } = input;
         inProject(projectId);
         assertAttentionEntryInput(entry);
@@ -114,23 +161,19 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
         createEntry({ subject_type: "feed_item", subject_id: itemId, reason, ...detail === undefined ? {} : { detail } })),
       setStatus: (projectId, entryId, status, expectedRevision) => {
         inProject(projectId);
-        const previous = attention.query.get(projectId, entryId);
-        const entry = writeAttention(writer => writer.setStatus(entryId, status, expectedRevision));
+        const previous = getOwnEntry(entryId);
+        const entry = toRecord(ownWriter().setStatus(entryId, status, expectedRevision));
         if (previous.revision !== entry.revision) writing().changed(entry.subject_type === "source_fault" ? "source" : "feed_item", entry.subject_id, ["self"]);
         return entry;
       },
       deleteSubject: (projectId, type, id) => {
         inProject(projectId);
-        const count = writeAttention(writer => writer.deleteSubject(type, id));
+        const count = ownWriter().deleteSubject(type, id);
         if (count) attentionChanged(type, id);
         return count;
       },
     },
   };
-  // A capture is pinned in the commit of the item it captures (`services.artifacts.join`); a platform without `join` gives Feed nowhere to pin it.
-  const { artifacts: library } = services;
-  const artifacts: FeedArtifactProducer | undefined = library.join === undefined ? undefined
-    : { capture: (projectId, write) => (inProject(projectId), library.join!(writing().transaction, write)) };
   const ledger: FeedLedgerPort = {
     get: (projectId, key) => (inProject(projectId), services.contextLedger.get(key)),
     list: (projectId, query) => (inProject(projectId), services.contextLedger.list(query)),
@@ -138,18 +181,20 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     remove: (projectId, key, cause, recordedAt) => (inProject(projectId), writeLedger(writer => writer.remove(key, cause, recordedAt))),
   };
   return {
-    sql, ledger, artifacts,
+    sql, ledger,
+    deferCapture: (item, matched) => { writing().captures.push({ item, matched }); },
     attention: () => attention,
     appendEvent: (projectId, objectType, objectId, type, reason, payload, at) => {
       inProject(projectId);
       const { transaction, actorId } = writing();
+      if (!transaction.journal) throw new ActionError("actions.unredeemed", "Feed 事务缺少项目日志端口");
       transaction.journal.appendEvent({ eventId: `event-${randomUUID()}`, actorId, type, objectType, objectId, reason, payload, at });
     },
     subscribeInboxCreated: listener => { inboxCreated = listener; },
-    within: (transaction, actorId, body, collect) => {
+    within: (transaction, actorId, body, collect, captures = []) => {
       if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction");
       let overviewChanged = false;
-      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, changed(kind, id, topics) {
+      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, changed(kind, id, topics) {
         overviewChanged ||= topics.includes("overview");
         collect?.(kind, id, topics);
       } };
@@ -160,5 +205,15 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       } finally { bound = null; }
     },
     summarizeWith: value => { summarize = value; },
+    artifactWriter: () => ({
+      head(artifactId) {
+        const head = services.artifacts.head(artifactId);
+        if (!head) return null;
+        const own = services.artifacts.readOwn({ artifact_id: artifactId, version: head.version });
+        const origin_revision = own?.origin.kind === "pinned" ? own.origin.revision : null;
+        return { ...head, origin_revision };
+      },
+      publish: input => services.artifacts.publish(input),
+    }),
   };
 }

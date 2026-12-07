@@ -94,27 +94,18 @@ export function callerSees(c: ActionCallContext): (descriptor: HostCapabilityDes
 }
 
 export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: ActionCallContext): boolean {
-  const homePage = c.home_page;
-  if (homePage) {
-    if (c.project_id !== homePage.project_id || (provider.project_id && provider.project_id !== homePage.project_id)) return false;
-    if (!d.action.audiences.includes("plugin")) return false;
-    if (homePage.kind === "home-page-preview" && d.operation !== "query") return false;
-  }
   return (!c.query_only || (d.operation === "query" && d.action.execution?.cost !== "metered")) && !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id)
     && actionReachesAudience(d.action, c.audience) && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
     && (!c.allowed_actions || allowedAction(c.allowed_actions, d, provider));
 }
 
 /**
- * Whether a plugin is calling as itself (batch 113 P 0a): the plugin audience with the plugin as principal, not on a generated home page. Whether it may call an action is
+ * Whether a plugin is calling as itself (batch 113 P 0a): the plugin audience with the plugin as principal. Whether it may call an action is
  * then the Host's one permission service's answer (`ActionService`'s `pluginPermits`, asked by the registration's availability on admission
- * and before every effect), not the permission strings it holds; a plugin sees what is offered to plugins. Every other caller is still
- * judged by the strings it holds, until its own source is moved to the service: the person's and a generated home page's in P3a, the
- * Agent's in P3f, an outside MCP client's in P3c. This is the one place the two are told apart.
+ * and before every effect), not the permission strings it holds; a plugin sees what is offered to plugins.
  */
 export function pluginPrincipalCall(c: ActionCallContext): boolean {
-  // A generated home page's list is what the person approved on that page version, never a pin a target may replace, whoever it names.
-  return c.audience === "plugin" && c.principal?.kind === "plugin" && !c.home_page;
+  return c.audience === "plugin" && c.principal?.kind === "plugin";
 }
 
 type AllowedIndexState = { first: string; provider: string; index: Map<string, { any: boolean; providers: Set<string> }> | undefined };

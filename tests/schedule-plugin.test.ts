@@ -25,7 +25,7 @@ import {
   scheduleAgentManifest,
   schedulePrompts,
   scheduledTaskRunner,
-  SCHEDULE_PROJECT_DATABASE,
+  SCHEDULE_DATABASE,
   SCHEDULE_READER_ROLE,
   type ScheduleActionPorts,
   scheduleUiContribution, scheduleManifest,
@@ -42,7 +42,8 @@ import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@mo
 test("SYS-15-S1: the zero-port Schedule factory declares valid public services and background actions", () => {
   const plugin = createSchedulePlugin();
   assert.deepEqual(parsePluginManifest(plugin.manifest), plugin.manifest);
-  assert.equal(plugin.manifest.background?.wakeups?.length, 3);
+  assert.equal(plugin.manifest.actions?.filter(item => item.capability_id.endsWith(".wakeup")).length, 3);
+  assert.ok(plugin.manifest.databases?.partition);
 });
 
 const primitives: ScheduleUiModel["primitives"] = {
@@ -335,7 +336,7 @@ test("PWA-149 every round runs the one read-only reader role: project files and 
 
 test("PWA-149 a due round starts the reader role with the task's title, and a failed round is written on the task and does not use up the next one", async () => {
   const db = openTestSqlite(":memory:");
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   try {
     const runs: Array<Record<string, unknown>> = [];
     let fails = false;
@@ -361,19 +362,20 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
 
 /** Schedule started as the Runtime starts it, with the Host's kept job and database contracts; `live()` adds an enabled task without a job. */
 async function startedSchedule() {
-  const db = memoryPluginDatabase(SCHEDULE_PROJECT_DATABASE.schema, ["p1"]);
+  const db = memoryPluginDatabase(SCHEDULE_DATABASE.schema, ["p1"]);
   const controller = new AbortController();
-  let authority = true, closed = false, revokeOnRegister = false, told = 0, stopping = false, jobs = 0;
+  let authority = true, closed = false, revokeOnRegister = false, told = 0, stopping = false;
   let work: ((control: PluginJobControl) => Promise<void>) | undefined, running: Promise<unknown> | undefined;
   const check = () => { controller.signal.throwIfAborted(); if (!authority) throw new Error("authority withdrawn"); };
   const unused = () => { throw new Error("unexpected service call"); };
-  // Setting a task for its next time registers a job; a test may take the job's authority away right then, inside the pass's write.
-  const writer = { register: () => { if (revokeOnRegister) authority = false; return { job_id: `job-${++jobs}` }; }, cancel: unused, setEnabled: unused };
   const plugin = createSchedulePlugin();
   const started = await plugin.start({ project_id: "p1", install_id: "install-schedule", requireGrant() {}, services: {
-    actions: { dependencies: {}, invoke: unused }, project_database: db,
-    scheduler: { list: () => [], get: () => null, isExecuting: () => false, join: (_transaction: object, write: (value: typeof writer) => unknown) => write(writer) },
-    installations: { list: () => [], get: () => undefined }, notifications: { deliver: unused },
+    actions: { dependencies: {}, invoke: unused }, database: db,
+    due: {
+      register: () => { if (revokeOnRegister) authority = false; return { entry_key: "k", due_at: new Date().toISOString() }; },
+      cancel: () => false,
+    },
+    installations: { list: () => [], get: () => undefined }, notifications: { deliver: unused, send: unused },
     ui: { invalidate: () => { told++; if (stopping) throw new Error("the plugin is being stopped"); } },
     background: { keep: (job: string, callback: (control: PluginJobControl) => Promise<void>) => {
       assert.equal(job, "schedule-reconcile"); work = callback; return { done: Promise.resolve(), cancel: unused };

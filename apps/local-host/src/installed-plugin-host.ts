@@ -5,19 +5,20 @@ import { forgetInstalledMemoryScene, forgetProjectInstalledMemoryScenes, remembe
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions } from './installed-plugin-definition.js';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pluginErrors, type PluginContribution, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginContribution, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeIntegrationRegistry } from './builtin-integrations.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { UiHost } from '@molis-ai/molis-work-ui-host';
 import type { LocalProjectDatabase } from './project-database.js';
 import type { PartitionMembershipRead } from './project-plugin-enablement.js';
-import type { PluginPlatform, PluginPlatformOptions } from './plugin-platform.js';
+import { createPluginPlatform, type PluginPlatform, type PluginPlatformOptions } from './plugin-platform.js';
 import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
-import { closePlugin, supervisedInstall } from './plugin-platform-close.js';
 import { type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
@@ -78,9 +79,14 @@ export function installedPluginsStarting(store: LocalProjectDatabase, projectId:
   return !!entry && !entry.current;
 }
 
+function canonicalHomePath(home: string): string {
+  const resolved = resolve(home);
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
 export function ensureInstalledPlugins(options: InstalledPluginHostOptions): Promise<InstalledPluginHost> {
   const boards = hosts.get(options.store) ?? new Map();
-  const identity = { home: resolve(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
+  const identity = { home: canonicalHomePath(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
   const existing = boards.get(options.projectId);
   if (existing) {
     if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new Error('安装运行入口的 Home、用户或项目身份不一致');
@@ -107,7 +113,7 @@ export async function releaseInstalledPlugins(store: LocalProjectDatabase, proje
 async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const { store, projectId, homeDirectory } = options;
   const given = options.actions ?? standaloneActions(projectId);
-  const opened = await projectPlatform(options, given), platform = opened.platform, actions = opened.actions;
+  const opened = await openInstalledRegistry(options, given), platform = opened.platform, actions = opened.actions;
   let closed = false;
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
@@ -145,12 +151,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     switchedOff = new Set(read.state === 'known' ? read.value.disabled : []);
   };
   await readHere();
-  // A package with a library in each partition runs as its own (package, partition) instance (ruling (b), batch 109-3): its running state is that
-  // instance's, so its row is read there while it is open; every other row from the partition's platform. Both read the Home's one install table.
+  // Every installed package runs as its own (package, partition) instance (113-4): its running state is that
+  // instance's, read there while open; `platform` is the management-only handle over the Home's one install table.
   const partitionHost = () => existingPartitionPluginHost(homeDirectory);
   const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.packagedPlatform(pluginId, projectId) ?? platform;
-  const platformOf = async (pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<PluginPlatform> => {
-    if (!manifest?.databases?.partition) return platform;
+  const platformOf = async (pluginId: string, installId: string): Promise<PluginPlatform> => {
     const host = partitionHost();
     if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
     return host.packagedInstance(pluginId, projectId, installId);
@@ -190,7 +195,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const expose = async (release: InstalledRelease): Promise<void> => { if (release.packaged.manifest.kind === 'integration') await integrations.attach(release); };
   const { definition, forget: forgetDefinitions } = installedDefinitions({
     extensionHost: () => homeExtensionHost(homeDirectory),
-    holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platform.runtime.get(installId)) });
+    holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platformNow(definition.manifest.plugin_uuid).runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
     const record = recordFor(release.pluginId);
@@ -222,18 +227,20 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     closed = true; declared.releaseAll(); forgetProjectInstalledMemoryScenes(projectId);
     for (const id of owned) withdraw(id);
     const failures: unknown[] = [];
-    // The platform is the project's: closing the installed plugins stops and revokes theirs, never the built-in ones beside them, and
-    // the project's own release closes the rest (its jobs, its coordination). Closing is not switching a plugin off: see closePlugin.
     try {
       records();
     } catch (error) {
       failures.push(error);
     }
-    for (const pluginId of platform.supervisor.enabledPluginIds()) {
-      if (owned.has(pluginId)) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId), failures);
+    // Every installed package runs in its own (package, partition) instance; stop all of them in ascending order
+    // and unwrap per-instance AggregateErrors so callers see each underlying failure directly.
+    for (const pluginId of [...owned].sort()) {
+      await partitionHost()?.stopSigned(pluginId, projectId).catch(error => {
+        if (error instanceof AggregateError) failures.push(...error.errors);
+        else failures.push(error);
+      });
     }
-    // Its own instances stop with it (ruling (b)); the partition's release stops any it did not list.
-    for (const pluginId of owned) await partitionHost()?.stopSigned(pluginId, projectId).catch(error => { failures.push(error); });
+    await platform.closeCoordination().catch(error => { failures.push(error); });
     live.delete(reloading);
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
   };
@@ -244,14 +251,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
    * where the person switched it off here; an installation that is no longer installed is let go here as where it was taken off.
    */
   const suspended = new Map<string, string>();
-  const stopHere = async (pluginId: string, installId: string) => {
+  const stopHere = async (pluginId: string) => {
     withdraw(pluginId);
     declared.release(pluginId);
-    const running = platformNow(pluginId);
-    running.supervisor.revoke(pluginId);
-    // On the partition's platform the instance lives in its Runtime: it stops before the installation changes under it, as a close stops it, not as
-    // a switch-off (the person's 停用 here stays what `partition_plugins` says).
-    if (running === platform) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId) ?? installId, []);
+    platformNow(pluginId).supervisor.revoke(pluginId);
     await partitionHost()?.stopSigned(pluginId, projectId);
   };
   const reloading = { home: resolve(homeDirectory), projectId,
@@ -259,7 +262,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       const record = recordFor(pluginId);
       if (closed || !owned.has(pluginId) || !record) return;
       suspended.set(pluginId, record.install_id);
-      await stopHere(pluginId, record.install_id);
+      await stopHere(pluginId);
     },
     async reload(pluginId: string) {
       const stopped = suspended.get(pluginId);
@@ -271,7 +274,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (stopped !== undefined) await letGo(pluginId, stopped).catch(error => hostLog.warn("plugins", "partition_let_go_failed", error, { plugin_id: pluginId, install_id: stopped }));
         return;
       }
-      await stopHere(pluginId, record.install_id);
+      await stopHere(pluginId);
       try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
     } };
   /**
@@ -333,7 +336,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // this partition revoked when it was taken out (`takenOut`, now a member again) is not: restoring it starts it again. One revoked by an
         // uninstall stays revoked. One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
         const known = platformNow(pluginId).supervisor.state(pluginId);
-        const back = takenOut.has(pluginId) && known?.code === 'plugin.revoked' && record.state !== 'uninstalled';
+        const back = takenOut.has(pluginId) && (known == null || known.code === 'plugin.revoked') && record.state !== 'uninstalled';
         if (recoveryErrors.has(pluginId) || known != null && !back) continue;
         const release = releaseFor(pluginId);
         if (!release) continue;
@@ -348,7 +351,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         await start;
       }
     }
-    return { platform, platformFor: platformNow, actions, lifecycle, recovery, close, records, releaseFor, recoveryErrors,
+    return { platform, platformFor: platformNow, platformOf, actions, lifecycle, recovery, close, records, releaseFor, recoveryErrors,
       /** Installs a release read from a package; the person's confirmation of its permissions is `consent`. A package of a plugin already installed here is its upgrade (BL-623). */
       /**
        * A package installed into this partition is enabled here (`enableHere`, the project catalog's `partition_plugins`) once its installation
@@ -380,7 +383,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       },
       packageOf: (pluginId: string) => packages.packageForControl(recordFor(pluginId)),
       /** Takes a package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
-      uninstall: (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => uninstallInstalledRecord(lifecycleContext, pluginId, input),
+      uninstall: async (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => {
+        const retained = await uninstallInstalledRecord(lifecycleContext, pluginId, input);
+        await partitionHost()?.stopSigned(pluginId, projectId).catch(() => {});
+        return retained;
+      },
       pendingUninstalls,
       refreshPublicActions,
       /** Restarts a running installed plugin in this partition (e.g. right after `supersedes` install consent is recorded so `services.predecessor` attaches). */
@@ -443,10 +450,28 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
   return { registry: service, client: service, scenes: service, project_id: projectId };
 }
 
-async function projectPlatform(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions']): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
-  const state = await ensureProjectPlugins({ store: options.store, ...openProjectVersionStores(options.store), projectId: options.projectId, actorId: options.actorId ?? 'web-user',
+async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions']): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
+  const versions = openProjectVersionStores(options.store);
+  const state = await ensureProjectPlugins({ store: options.store, ...versions, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
     ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
-  if (!state.platform) throw new Error(state.error ?? '项目插件平台没有启动，安装的插件也无法运行');
-  return { platform: state.platform, actions: projectPlatformActions(options.store, options.projectId) ?? actions };
+  if (state.error) throw new Error(state.error);
+  const resolvedActions = projectPlatformActions(options.store, options.projectId) ?? actions;
+  const host = existingPartitionPluginHost(options.homeDirectory);
+  if (!host) throw new Error('分区插件宿主没有启动，安装的插件无法运行');
+  const storage = new SqlitePluginPrivateStorage(options.store.db);
+  const platform = createPluginPlatform({
+    project_id: options.projectId, actor_id: options.actorId ?? 'web-user', db: options.store.db, journal: options.store,
+    artifacts: versions.artifacts, processItems: versions.processItems, ui: new UiHost(), actions: resolvedActions,
+    privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
+    deleteInstallationData: installId => storage.deleteInstallationData(installId),
+    capturePrivateData: installId => storage.snapshotInstallationData(installId),
+    restorePrivateData: (installId, snapshot) => storage.restoreInstallationData(installId, snapshot as ReturnType<typeof storage.snapshotInstallationData>),
+    ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
+    ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}),
+    home: pluginHomeFor(options.homeDirectory),
+    installDatabase: host.installDb(),
+    managementOnly: true,
+  });
+  return { platform, actions: resolvedActions };
 }

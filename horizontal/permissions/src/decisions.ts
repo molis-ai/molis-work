@@ -83,6 +83,41 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       return db.prepare<[string], { count: number }>("SELECT count(*) AS count FROM project_review_decisions WHERE project_id = ?").get(projectId)?.count ?? 0;
     },
     sameRequest,
+    prepare(input: TrustedReviewCommand, person: Person, frozenChoice: unknown, review: Pick<ProjectTrustedDecision, "review" | "presentation">,
+      at: string, assertCurrent: () => void, originalId: string = randomUUID()): ProjectTrustedDecision {
+      if (person.source.kind !== "person" || person.actor_id !== person.source.actor_id
+        || !person.actor_id.trim() || !person.source.entry.conversation_ref.trim() || !person.source.entry.message_ref.trim()
+        || !["web", "management"].includes(person.source.entry.source)) {
+        throw new ActionError("actions.forbidden", "需要原用户决定和正在提交的项目事务");
+      }
+      const coverage = assertProjectReviewCoverage(review.review, input.reference.owner);
+      assertFrozenProjectReview(review.presentation, coverage, input.choice_id, person.actor_id);
+      requireSynchronous(assertCurrent());
+      if (sameRequest(input, person.actor_id, frozenChoice)) throw new ActionError("actions.conflict", "原决定已经提交");
+      if (db.prepare<[string, string], DecisionRow>("SELECT record_json FROM project_review_decisions WHERE project_id = ? AND decision_id = ?").get(projectId, originalId)) {
+        throw new ActionError("actions.conflict", "原决定已经提交");
+      }
+      const record: ProjectTrustedDecision = {
+        decision_id: originalId, reference: input.reference, decision: input.choice_id, note: input.note ?? null,
+        decided_at: at, actor_id: person.actor_id, source: person.source, request_key: input.request_key,
+        choice_fingerprint: fingerprint(input, person.actor_id, frozenChoice), review: review.review,
+        ...(review.presentation ? { presentation: review.presentation } : {}),
+      };
+      requireSynchronous(assertCurrent());
+      return record;
+    },
+    persist(record: ProjectTrustedDecision): void {
+      const insert = () => {
+        if (db.prepare<[string, string], DecisionRow>("SELECT record_json FROM project_review_decisions WHERE project_id = ? AND decision_id = ?").get(projectId, record.decision_id)) {
+          throw new ActionError("actions.conflict", "原决定已经提交");
+        }
+        db.prepare(`INSERT INTO project_review_decisions
+          (decision_id, project_id, request_id, request_key, record_json, recorded_at) VALUES (?, ?, ?, ?, ?, ?)
+        `).run(record.decision_id, projectId, record.reference.id, record.request_key, canonicalJsonText(record, "null"), record.decided_at);
+      };
+      if (db.inTransaction) insert();
+      else db.transaction(insert).immediate();
+    },
     commit(input: TrustedReviewCommand, person: Person, frozenChoice: unknown, review: Pick<ProjectTrustedDecision, "review" | "presentation">,
       at: string, assertCurrent: () => void, originalId: string = randomUUID()) {
       if (!db.inTransaction || person.source.kind !== "person" || person.actor_id !== person.source.actor_id

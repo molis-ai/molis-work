@@ -122,14 +122,6 @@ export interface StageSceneMetadataAuthority {
   readonly actions: readonly ExactActionReference[];
 }
 
-/** The identity the Host binds to one adopted homepage or preview in a project. */
-export interface HomePageSubject {
-  readonly kind: "home-page" | "home-page-preview";
-  readonly project_id: string;
-  readonly page_id: string;
-  readonly version: number;
-}
-
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -230,8 +222,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly plugin_install_id?: string;
   /** The Host-issued plugin caller this call is made for. Never accepted from business arguments or persisted. */
   readonly host_plugin?: import("./app-host.js").HostPluginCaller;
-  /** The Host-bound identity of a generated homepage or preview session; never accepted from business input. */
-  readonly home_page?: HomePageSubject;
   /**
    * The one original file the person handed the Host in this request (an import through the Host's own entry), set only on the control
    * the Host made for that request and only for the installation whose route received it. It names a path and grants nothing: what a
@@ -553,6 +543,8 @@ export interface ActionSceneDefaultRule {
   readonly options: readonly { readonly key: string; readonly description: string }[];
   /** The object kinds the rule judges; the scene's own `subject_kinds` can be empty when the rule's kinds come from its choice. */
   readonly subject_kinds: readonly string[];
+  /** Optional platform scene IDs (e.g. `home.dock`) whose default rule synthesizes this rule's `subject_kinds` and `options`. */
+  readonly joins?: readonly string[];
 }
 
 /** A real consumer of a judgment, not just a label for a dropdown. */

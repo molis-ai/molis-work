@@ -95,7 +95,7 @@ function harness(plugins: SurfacePlugin[], views: ActionView[], changes: Partial
   return { counts, calls, compose: (input: SurfaceRequest = request) => service.compose(input, ports) };
 }
 
-test("SCS-07 SCS-08 home is personal before reads and a supplied order only ranks visible current catalog entries", async () => {
+test("SCS-07 SCS-08 home is personal before reads and ranks visible current catalog entries deterministically", async () => {
   const a = installation("alpha", 0), b = installation("beta", 1);
   const hidden: SurfacePlugin = { ...installation("hidden", 0), home: undefined };
   const uninstalled = installation("removed", 0, { state: "uninstalled" });
@@ -108,14 +108,7 @@ test("SCS-07 SCS-08 home is personal before reads and a supplied order only rank
   const h = harness([a, b, hidden, uninstalled], []);
   const defaultOrder = await h.compose();
   assert.deepEqual(defaultOrder.groups.slice(1).map(group => group.owner_plugin_id), [a.plugin_id, b.plugin_id]);
-  const pinned = await h.compose({ ...request, home_order: [hidden.plugin_id, uninstalled.plugin_id, b.plugin_id] });
-  assert.deepEqual(pinned.groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
-  assert.notEqual(pinned.revision, defaultOrder.revision);
-  await assert.rejects(h.compose({ ...request, home_order: [b.plugin_id, b.plugin_id] }), { code: "actions.input_invalid" });
-  await assert.rejects(h.compose({ slot: { kind: "discussion" }, home_order: [b.plugin_id] }), { code: "actions.input_invalid" });
-  assert.deepEqual(h.counts, { admission: 2, catalog: 2, directory: 2, corrections: 2, attention: 2, relations: 0 });
-  const longOrder = Array.from({ length: 501 }, (_, index) => ownerId("x" + index));
-  assert.deepEqual((await h.compose({ ...request, home_order: [...longOrder, b.plugin_id] })).groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
+  assert.deepEqual(h.counts, { admission: 1, catalog: 1, directory: 1, corrections: 1, attention: 1, relations: 0 });
 });
 
 test("SCS-08: a dual owner's identical provider and action refs cannot mix Home and project field reads", async () => {
@@ -246,7 +239,7 @@ test("SCS-07 SCS-09 SCS-11 SCS-17 one authorised object pass deduplicates Attent
   }, { overview: async view => view === noteOverview
     ? { summary: { key: "notes.home.summary" }, subjects: [a, b, c, d, e], start: [] }
     : { summary: { key: "feed.home.summary" }, subjects: [source, { ...source }, sync, spoof], start: [] } });
-  const result = await h.compose({ ...request, subjects: [spoof], home_order: [feed.plugin_id] });
+  const result = await h.compose({ ...request, subjects: [spoof] });
   assert.deepEqual(h.counts, { admission: 1, catalog: 1, directory: 1, corrections: 1, attention: 1, relations: 1 });
   assert.deepEqual(values, [
     { view: "note.values", input: { subjects: [a, b, e, c, d], fields: ["edge", "stage"] } },
@@ -526,33 +519,5 @@ test("SCS-08 SCS-09 SCS-17 failed first row reads mark only their overview card 
       assert.equal(card(result, waiting).state, "unreadable");
       assert.equal(card(result, waiting).plugin_card?.summary, undefined);
     }
-  }
-});
-
-test("SPC-11: a live page only composes individually approved public project overviews", async () => {
-  const visible = installation("public", 0), privateOwner = installation("private", 1), unapproved = installation("unapproved", 2);
-  const opened = (name: string, plugin: SurfacePlugin): ActionView => {
-    const view = overview(name, plugin);
-    return { ...view, action: { ...view.action, audiences: ["plugin"] } };
-  };
-  const publicView = opened("public", visible), privateView = overview("private", privateOwner), other = opened("unapproved", unapproved);
-  const caller = { ...person, audience: "plugin" as const, home_page: { kind: "home-page" as const, project_id: project, page_id: "page", version: 1 },
-    allowed_actions: [exact(publicView), exact(privateView), { ...exact(other), provider_id: "old-installation" }] };
-  const reads: string[] = [];
-  const options = { overview: async (view: ActionView) => {
-    reads.push(view.capability_id);
-    return { summary: { key: "public.home.summary" }, subjects: [], start: [] };
-  } };
-  const page = harness([visible, privateOwner, unapproved], [publicView, privateView, other], { caller }, options);
-  const report = await page.compose();
-  assert.deepEqual(reads, [publicView.capability_id]);
-  assert.deepEqual(report.groups, [{ kind: "plugin", owner_plugin_id: visible.plugin_id, state: "ok", items: [],
-    plugin_card: { summary: { owner: visible.plugin_id, key: "public.home.summary" } } }]);
-  assert.equal(page.counts.attention, 0);
-  assert.equal(page.counts.corrections, 0);
-  for (const home_page of [{ ...caller.home_page, kind: "home-page-preview" as const }, { ...caller.home_page, project_id: "another-project" }]) {
-    const denied = harness([visible], [publicView], { caller: { ...caller, home_page } }, options);
-    await assert.rejects(denied.compose(), { code: "actions.forbidden" });
-    assert.equal(denied.counts.catalog, 0);
   }
 });

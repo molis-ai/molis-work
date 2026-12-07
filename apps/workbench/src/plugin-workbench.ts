@@ -1,4 +1,4 @@
-import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginRouteBase, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginFrameStyleFeature, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { declaresOwner, ownedContribution, type OwnedUiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
@@ -22,7 +22,7 @@ import { CODING_COMPANION_STYLES } from "./styles/coding-companions.js";
 import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
 export type { PluginSearchRow } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 
-export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "clientServed" | "clientUses" | "contributions"> {
+export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "clientServed" | "contributions"> {
   readonly project_plugin_id: string;
   readonly plugin_uuid?: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
@@ -50,16 +50,25 @@ const clientOf = (workbench: Registered): string | undefined => workbench.client
 const bundleUrl = (id: string): string => `/assets/molis-work-plugins/${encodeURIComponent(id)}.js`;
 
 /**
- * A client with the clients its registration names in `clientUses`, as `host.clients[<short id>]`. Each used plugin ships a
- * bundle of its own, which the page loads beside this one (`bundleUrl`); its factory takes the ports of the panel it is mounted
- * in and is given its own plugin's identity, so what it asks of its own plugin it asks as that plugin, never as this one.
+ * Embeddable companion plugins declared in `manifest.ui.embedded_plugins` whose views opt in with `embeddable: true`:
+ * each companion ships a bundle of its own, which the page loads beside this plugin's; its factory reaches the caller as
+ * `host.clients[<plugin_uuid>]` and mounts on the ports this plugin gives it, as the plugin it belongs to.
  */
-function withUsedClients(user: Registered, factory: string, all: readonly Registered[], catalog: readonly HostSurfaceRegistration[]): string {
-  const used = (user.clientUses ?? []).map(id => {
-    const lent = all.find(candidate => candidate.project_plugin_id === id), manifest = catalog.find(entry => entry.project_plugin_id === id)?.manifest;
-    if (!lent?.clientFactory || !manifest) throw new Error(`${user.project_plugin_id} uses the client of ${id}, which has none`);
-    const key = JSON.stringify(id), plugin = JSON.stringify(manifest.plugin_uuid), base = JSON.stringify(pluginRouteBase(manifest.plugin_uuid));
-    return `${key}: ports => globalThis.molisWorkbenchPluginFactories[${key}]({ ...host, ...ports, pluginId: ${plugin}, pluginRoute: path => host.route(${base} + path) })`;
+function embeddedClients(manifest: PluginManifest, catalog: readonly HostSurfaceRegistration[]): readonly HostSurfaceRegistration[] {
+  const ids = manifest.ui.embedded_plugins;
+  if (!ids?.length) return [];
+  return ids.flatMap(uuid => {
+    const target = catalog.find(entry => entry.manifest.plugin_uuid === uuid);
+    if (!target || !target.manifest.ui.views?.some(view => view.embeddable === true)) return [];
+    return [target];
+  });
+}
+
+function withUsedClients(user: Registered, factory: string, embedded: readonly HostSurfaceRegistration[]): string {
+  const used = embedded.map(target => {
+    if (!target.workbench?.clientFactory) throw new Error(`${user.project_plugin_id} embeds ${target.project_plugin_id}, which has no clientFactory`);
+    const bundleKey = JSON.stringify(target.project_plugin_id), plugin = JSON.stringify(target.manifest.plugin_uuid), base = JSON.stringify(pluginRouteBase(target.manifest.plugin_uuid));
+    return `${plugin}: ports => globalThis.molisWorkbenchPluginFactories[${bundleKey}]({ ...host, ...ports, pluginId: ${plugin}, pluginRoute: path => host.route(${base} + path) })`;
   });
   return `(host) => (${factory})({ ...host, clients: { ${used.join(", ")} } })`;
 }
@@ -74,13 +83,15 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
   const owners = new Map(catalog.map(entry => [entry.project_plugin_id, entry.manifest]));
   return catalog.flatMap(entry => entry.workbench ? [{ project_plugin_id: entry.project_plugin_id, ...entry.workbench }] : [])
     .sort((a, b) => a.order - b.order)
-    .map((registered, _at, all) => {
-      const { order: _order, clientServed: _served, clientUses, ...rest } = registered, factory = clientOf(registered);
-      const styleUses = [...new Set([...(registered.stylesheetUses ?? []), ...(clientUses ?? [])])];
+    .map((registered) => {
+      const { order: _order, clientServed: _served, ...rest } = registered, factory = clientOf(registered);
+      const embedded = embeddedClients(owners.get(registered.project_plugin_id)!, catalog);
+      const embeddedIds = embedded.map(target => target.project_plugin_id);
+      const styleUses = [...new Set([...(registered.stylesheetUses ?? []), ...embeddedIds])];
       const pack = { ...rest, ...(styleUses.length > 0 ? { stylesheetUses: styleUses } : {}) };
       if (factory === undefined) return pack;
-      const assets = [...(registered.clientAssets ?? []), ...(clientUses ?? []).map(bundleUrl)];
-      return { ...pack, ...(assets.length > 0 ? { clientAssets: assets } : {}), clientFactory: clientUses ? withUsedClients(registered, factory, all, catalog) : factory };
+      const assets = [...(registered.clientAssets ?? []), ...embeddedIds.map(bundleUrl)];
+      return { ...pack, ...(assets.length > 0 ? { clientAssets: assets } : {}), clientFactory: embedded.length > 0 ? withUsedClients(registered, factory, embedded) : factory };
     })
     .map(pack => ({ ...pack, plugin_uuid: owners.get(pack.project_plugin_id)!.plugin_uuid, contributions: pack.contributions.map(contribution => {
       // The platform fills the owner from the Manifest; a contribution that writes one is refused, as the Runtime and `ui:register` refuse it, never overwritten.

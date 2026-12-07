@@ -3,7 +3,7 @@ import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, ty
 import { setTimeout } from "node:timers/promises";
 import { acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ActionError, bindActionHandler, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginExecutionControl, PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDefinition, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalEntryActions } from "./contract/goal-actions.js";
 import { createGoalItemHandlers, createGoalsPresentationHandlers } from "./presentation.js";
 import { createGoalsActionHandlers } from "./actions.js";
@@ -47,7 +47,7 @@ function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
 
 /** Goals receives the platform's own decision in this project. */
 function projectGovernance(sqlite: PluginSqlite, projectId: string, journal: ReturnType<typeof journalOver>,
-  approvalHistory: NonNullable<PluginProjectDatabase["approvalHistory"]>): GovernanceCollaborationModule {
+  approvalHistory: NonNullable<PluginDatabase["approvalHistory"]>): GovernanceCollaborationModule {
   const eventDecisions = new GovernanceEventDecisions(() => {
     const decision = sqlite.currentDecision();
     if (!decision) throw new ActionError("actions.forbidden", "需要平台记录的本人决定");
@@ -90,13 +90,13 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, async start(context) {
+  return { manifest: goalsManifest, partitionSync: syncBindings, async start(context) {
     for (const permission of goalsManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
-    const database = services?.project_database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
+    const database = services?.database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
     const approvalRules = database?.approvalRules, approvalHistory = database?.approvalHistory;
-    if (!projectId || !services || !database || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
-      throw new ActionError("actions.unredeemed", "Goals 需要项目库、项目审批规则、提醒、引用账本、动作目录与后台服务");
+    if (!projectId || !services || !database?.journal || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
+      throw new ActionError("actions.unredeemed", "Goals 需要分区独立库、项目审批规则、提醒、引用账本、动作目录与后台服务");
     }
     const directory = actions.directory;
     const sqlite = new PluginSqlite(), clock = () => new Date();

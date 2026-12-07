@@ -46,7 +46,6 @@ const HOP_SCOPED_CALLER_FIELDS = [
   "calling_install_id",
   "direct_person_entry",
   "assistant_reply",
-  "home_page",
   "delegated_action",
   "retain_background_authority",
   "on_progress",

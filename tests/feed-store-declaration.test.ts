@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { isProjectPluginDatabaseRefusal, LocalProjectDatabase, PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
-import { FEED_PLUGIN_ID, FEED_PROJECT_DATABASE, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { LocalProjectDatabase, openPartitionPluginLibrary, partitionPluginScope, PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, ListenerHost, SignalsModule, SourcesModule, type FeedSql } from "@molis-ai/molis-work-plugin-feed/store";
-import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
-import { describeSqliteSchema } from "@molis-ai/molis-work-storage";
+import { describeSqliteSchema, ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 /**
@@ -84,11 +83,11 @@ const MOVED_INDEXES = ["feed_item_events_project_item_idx", "feed_items_project_
 const statementsOf = (db: DatabaseSync) => Object.fromEntries((db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL").all() as { name: string; sql: string }[]).map(row => [row.name, row.sql]));
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
-test("RAC-2360 RAC-2362 RAC-496 Feed's first declaration owns the complete current tables and indexes beside its out rules", () => {
+test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete current tables and indexes beside its out rules, attention and overview tables", () => {
   const before = new DatabaseSync(":memory:"), declared = new DatabaseSync(":memory:"), baseline = new DatabaseSync(":memory:");
   try {
     before.exec(fixture("goal-event-history/approved.sql"));
-    declared.exec(FEED_PROJECT_DATABASE.schema);
+    declared.exec(FEED_DATABASE.schema);
     baseline.exec(PROJECT_DATABASE_BASELINE.schema);
     const was = statementsOf(before), is = statementsOf(declared);
     for (const name of [...MOVED_TABLES, ...MOVED_INDEXES]) {
@@ -96,50 +95,51 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's first declaration owns the complete curre
       assert.ok(is[name], `${name} is declared by Feed`);
       assert.equal(name in statementsOf(baseline), false, `${name} is not the platform baseline's`);
     }
-    // Declaration 2 (第 25 批, RES-03) adds the missed pulls and nothing else.
-    assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_missed_pulls"].sort(),
-      "and the declaration holds the out rules, the missed pulls and nothing else");
+    const ownExtras = ["molis_attention_entries", "molis_attention_entries_status", "molis_overview_rows", "molis_overview_rows_remind"];
+    assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_missed_pulls", ...ownExtras].sort(),
+      "and the declaration holds the out rules, the missed pulls, attention, overview and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
-    assert.deepEqual(shapeDeclared, { tables: Object.fromEntries([...MOVED_TABLES, "feed_out_rules", "feed_missed_pulls"].map(table => [table, shapeBefore.tables[table]])) }, "complete independent Feed schema: columns, checks, keys and indexes");
-    assert.equal(FEED_PROJECT_DATABASE.version, 1);
+    for (const table of [...MOVED_TABLES, "feed_out_rules", "feed_missed_pulls"]) {
+      assert.deepEqual(shapeDeclared.tables[table], shapeBefore.tables[table], `complete independent Feed schema for ${table}`);
+    }
+    assert.equal(FEED_DATABASE.version, 1);
   } finally { before.close(); declared.close(); baseline.close(); }
 });
 
-const scratch = (t: TestContext) => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-store-declaration-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  return join(directory, "project.db");
-};
-const ledger = (file: string) => {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try { return db.prepare("SELECT plugin_id, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })) as Array<{ plugin_id: string; version: number; tables_json: string }>; } finally { db.close(); }
+const scratchHome = (t: TestContext) => {
+  const home = mkdtempSync(join(tmpdir(), "feed-store-declaration-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  ensureStorageSpace(home);
+  return home;
 };
 
-test("RAC-2360 RAC-496 a new library uses the current baseline, creates Feed's thirteen declared tables and records the current declaration", t => {
-  const file = scratch(t);
-  const bare = new DatabaseSync(file); bare.exec(PROJECT_DATABASE_BASELINE.schema); bare.exec(`PRAGMA user_version = ${PROJECT_DATABASE_BASELINE.version}`);
-  assert.deepEqual(MOVED_TABLES.filter(name => name in statementsOf(bare)), [], "the baseline alone has none");
-  bare.close();
-
-  const opened = new LocalProjectDatabase(file);
+test("RAC-2360 RAC-496 Feed opens its own WAL partition library with its declared tables and sync/journal/ledger schemas while molis-work.db holds none of Feed's tables", t => {
+  const home = scratchHome(t);
+  const projectFile = join(home, "project.db");
+  const opened = new LocalProjectDatabase(projectFile);
   try {
-    const feed = opened.pluginDatabases.get(FEED_PLUGIN_ID);
-    assert.ok(feed && "record" in feed, "Feed's tables are opened with the library");
+    const mainObjects = statementsOf(opened.db as never);
+    assert.deepEqual(MOVED_TABLES.filter(name => name in mainObjects), [], "molis-work.db has none of Feed's tables");
   } finally { opened.close(); }
-  const row = ledger(file).find(entry => entry.plugin_id === FEED_PLUGIN_ID)!;
-  assert.equal(row.version, FEED_PROJECT_DATABASE.version, "a new library records the current declaration (2 since 第 25 批)");
-  const expected = new DatabaseSync(":memory:");
+
+  const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+  const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+  const lib = openPartitionPluginLibrary(scope, home, compiled);
   try {
-    expected.exec(pluginSyncDatabaseDeclaration(feedManifest, FEED_PROJECT_DATABASE).schema);
-    assert.deepEqual((JSON.parse(row.tables_json) as string[]).sort(), Object.keys(statementsOf(expected)).filter(name => name !== "sqlite_sequence").sort(), "the ledger owns exactly the compiled business and synchronization objects");
-  } finally { expected.close(); }
-  const db = new DatabaseSync(file, { readOnly: true });
-  try { assert.deepEqual(MOVED_TABLES.filter(name => !(name in statementsOf(db))), [], "all eleven are there"); } finally { db.close(); }
+    const mode = (lib.writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode;
+    assert.equal(mode, "wal", "Feed's own partition DB runs in WAL mode");
+    const actual = Object.keys(statementsOf(lib.writer as never)).filter(name => name !== "sqlite_sequence" && name !== "molis_storage_space").sort();
+    const expected = new DatabaseSync(":memory:");
+    try {
+      expected.exec(compiled.schema);
+      assert.deepEqual(actual, Object.keys(statementsOf(expected)).filter(name => name !== "sqlite_sequence").sort(),
+        "Feed's partition library holds exactly its compiled business, attention, overview, journal, context-ledger and sync objects");
+    } finally { expected.close(); }
+  } finally { lib.close(); }
 });
 
 test("RAC-2361 RAC-496 a noncurrent library is refused by the Host without rewriting it", t => {
-  const file = scratch(t);
-  // One above the current library (2 since 05②), which no build of this code can have written.
+  const home = scratchHome(t), file = join(home, "project.db");
   const tooNew = PROJECT_DATABASE_BASELINE.version + 1;
   const old = new DatabaseSync(file); old.exec(PROJECT_DATABASE_BASELINE.schema); old.exec(`PRAGMA user_version = ${tooNew}`); old.close();
   assert.throws(() => new LocalProjectDatabase(file), (error: { code?: string; details?: { found?: number; expected?: number } }) => error.code === "storage.schema_version_mismatch" && error.details?.found === tooNew && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
@@ -147,20 +147,17 @@ test("RAC-2361 RAC-496 a noncurrent library is refused by the Host without rewri
   try { assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, tooNew, "and left as it was"); } finally { after.close(); }
 });
 
-// What a refused Feed does at run time is the project's plugin supervisor's since FI-6 deleted the Host's Feed paths: the same edit leaves
-// Feed's actions out of the project's directory while Goals' are there (tests/project-plugin-database-refusal.test.ts, PLIB-04's Feed case).
-// The demo library is arranged over a library nobody started a plugin on and does not check the refusal.
-test("RAC-497 when the library refuses Feed's declaration only Feed stops: the library opens, Goals' tables are there and nothing is repaired", t => {
-  const file = scratch(t);
-  new LocalProjectDatabase(file).close();
-  const edit = new DatabaseSync(file); edit.exec(`UPDATE plugin_project_databases SET version = 99 WHERE plugin_id = '${FEED_PLUGIN_ID}'`); edit.close();
-  const before = ledger(file);
+test("RAC-497 when Feed's own partition library has a noncurrent schema version, only Feed refuses without modifying the file or affecting molis-work.db", t => {
+  const home = scratchHome(t);
+  const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+  const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+  const first = openPartitionPluginLibrary(scope, home, compiled);
+  first.close();
+  const edit = new DatabaseSync(scope.libraryPath());
+  edit.exec("PRAGMA user_version = 99");
+  edit.close();
 
-  const opened = new LocalProjectDatabase(file);
-  try {
-    const feed = opened.pluginDatabases.get(FEED_PLUGIN_ID), goals = opened.pluginDatabases.get(GOALS_PLUGIN_ID);
-    assert.ok(feed && "error" in feed && isProjectPluginDatabaseRefusal(feed.error), "Feed's declaration was refused");
-    assert.ok(goals && "record" in goals, "Goals' was not");
-  } finally { opened.close(); }
-  assert.deepEqual(ledger(file), before, "the refusal repairs and records nothing");
+  assert.throws(() => openPartitionPluginLibrary(scope, home, compiled), { code: "storage.schema_version_mismatch" });
+  const check = new DatabaseSync(scope.libraryPath(), { readOnly: true });
+  try { assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 99, "the refusal repairs nothing"); } finally { check.close(); }
 });

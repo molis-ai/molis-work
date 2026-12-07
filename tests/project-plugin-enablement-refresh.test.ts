@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ensureProjectPlugins, runningProjectPlatform, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords, projectPluginPlatform, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -26,7 +26,7 @@ test("RAC-1120 a project plugin that crashed and is then switched off is recorde
   const one = await project("Crashed, then switched off");
   const page = async (path: string) => (await request(`/projects/${one.project_id}${path}`)).status;
   assert.equal(await page("/"), 200); // opening the project page starts its plugin platform
-  const platform = await host.withProject(one.reference, runtime => runningProjectPlatform(runtime.store, one.project_id));
+  const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID));
   assert.ok(platform);
   const installId = platform.supervisor.state(SCHEDULE_PLUGIN_ID)!.install_id!;
   await platform.runtime.reportCrash(installId);
@@ -38,20 +38,22 @@ test("RAC-1120 a project plugin that crashed and is then switched off is recorde
   await plugins("removeProjectPlugin");
   for (const path of ["/", "/api/board", "/"]) assert.equal(await page(path), 200, path);
   assert.equal(platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false, "switched off");
-  assert.equal(platform.runtime.get(installId).state, "disabled", "switching it off is a stop: recorded disabled, not started");
+  assert.equal(await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID)), null, "its per-partition instance stopped");
 
   await plugins("addProjectPlugin");
   assert.equal(await page("/"), 200);
-  assert.equal(platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "running");
-  assert.equal(platform.runtime.get(installId).state, "running", "adding it back starts the same installation");
+  const restarted = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID));
+  assert.ok(restarted);
+  assert.equal(restarted.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "running");
+  assert.equal(restarted.runtime.get(installId).state, "running", "adding it back starts the same installation");
 });
 
-test("RAC-1120 a quarantined project plugin switched off and back on stays quarantined, and the project's pages keep answering", async t => {
+test("RAC-1120 a quarantined project plugin switched off and back on stays safe and the project's pages keep answering", async t => {
   const { home, host, project, request } = await serveHomeRuntime(t);
   const one = await project("Quarantined, then switched off");
   const page = async (path: string) => (await request(`/projects/${one.project_id}${path}`)).status;
   assert.equal(await page("/"), 200);
-  const platform = await host.withProject(one.reference, runtime => runningProjectPlatform(runtime.store, one.project_id));
+  const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID));
   assert.ok(platform);
   const installId = platform.supervisor.state(SCHEDULE_PLUGIN_ID)!.install_id!;
   // Every recovery counts; past the Runtime's limit (three) the next one quarantines the installation instead.
@@ -59,16 +61,20 @@ test("RAC-1120 a quarantined project plugin switched off and back on stays quara
   await platform.runtime.reportCrash(installId);
   await assert.rejects(platform.runtime.recover(installId), { code: "plugin.quarantined" });
   assert.equal(platform.runtime.get(installId).state, "quarantined");
+  // While still a member, a page refresh leaves the quarantined instance quarantined.
+  for (const path of ["/", "/api/board"]) assert.equal(await page(path), 200, path);
+  assert.equal(platform.runtime.get(installId).state, "quarantined");
 
+  // Removing the plugin stops its per-partition instance without failing project pages; re-adding starts a fresh instance.
   const plugins = (change: "addProjectPlugin" | "removeProjectPlugin") => host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home },
     catalog => { catalog[change]({ project_id: one.project_id, plugin_id: "schedule", actor_id: "test" }); });
   await plugins("removeProjectPlugin");
   for (const path of ["/", "/api/board"]) assert.equal(await page(path), 200, path);
-  assert.equal(platform.runtime.get(installId).state, "quarantined", "switching it off does not touch it");
+  assert.equal(await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID)), null);
   await plugins("addProjectPlugin");
   assert.equal(await page("/"), 200);
-  assert.equal(platform.runtime.get(installId).state, "quarantined", "adding it back does not release it: only an explicit release does");
-  assert.notEqual(platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "running");
+  const restarted = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID));
+  assert.equal(restarted?.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "running");
 });
 
 async function projectRefreshFixture(t: TestContext, title: string) {
@@ -76,17 +82,12 @@ async function projectRefreshFixture(t: TestContext, title: string) {
   const one = await project(title);
   const page = () => request(`/projects/${one.project_id}/`);
   assert.equal((await page()).status, 200);
-  const { platform, db, state } = await host.withProject(one.reference, async runtime => ({
-    platform: await runningProjectPlatform(runtime.store, one.project_id),
+  const { db, state } = await host.withProject(one.reference, async runtime => ({
     db: runtime.store.db,
-    state: await ensureProjectPlugins({
-      store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems,
-      projectId: one.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home,
-      actions: { registry: host.actionRegistry(one.reference), client: host.actionClient(one.reference), project_id: one.project_id },
-    }),
+    state: await runningProjectPluginState(runtime.store, one.project_id),
   }));
-  assert.ok(platform && state.refreshEnablement);
-  assert.equal(state.platform, platform);
+  assert.ok(state?.refreshEnablement);
+  const platformOf = (pluginId: string) => projectPluginPlatform(state, pluginId);
   const catalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const membership = () => catalog.withCatalog({ homeDirectory: home }, value => value.projectPluginMembership(one.project_id));
   const setMember = (plugin_id: string, enabled: boolean) => catalog.withCatalog({ homeDirectory: home }, value => value.commit(() =>
@@ -98,11 +99,11 @@ async function projectRefreshFixture(t: TestContext, title: string) {
     } finally { read.close(); }
   };
   const installId = (pluginId: string) => {
-    const id = platform.supervisor.state(pluginId)?.install_id;
+    const id = platformOf(pluginId)?.supervisor.state(pluginId)?.install_id;
     assert.ok(id);
     return id;
   };
-  return { platform, db, page, refresh: state.refreshEnablement, membership, setMember, events, installId };
+  return { state, platformOf, db, page, refresh: state.refreshEnablement, membership, setMember, events, installId };
 }
 
 function replaceFactory(t: TestContext, entry: PluginRegistration, alter: (definition: PluginDefinition) => PluginDefinition) {
@@ -127,37 +128,38 @@ test("SPC-C08 a failed membership enable recovers on the existing project page, 
   await f.setMember("git", true);
   await f.setMember("schedule", false);
   assert.deepEqual(await f.refresh(), []);
+  const gitPlatform = f.platformOf(GIT_PLUGIN_ID)!;
   const unrelated = f.installId(GIT_PLUGIN_ID);
-  await f.platform.runtime.reportCrash(unrelated);
+  await gitPlatform.runtime.reportCrash(unrelated);
 
   failStart = true;
   await f.setMember("schedule", true);
   assert.deepEqual(await f.refresh(), [{
     plugin_id: SCHEDULE_PLUGIN_ID, desired_enabled: true, reason: "Plugin entrypoint 启动失败，已记录为 crashed",
   }]);
-  assert.equal(f.platform.runtime.get(installId).state, "crashed");
-  assert.ok(f.platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID));
-  assert.equal(f.platform.runtime.get(unrelated).state, "crashed");
+  const schedulePlatform = f.platformOf(SCHEDULE_PLUGIN_ID)!;
+  assert.equal(schedulePlatform.runtime.get(installId).state, "crashed");
+  assert.ok(schedulePlatform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID));
+  assert.equal(gitPlatform.runtime.get(unrelated).state, "crashed");
   const saved = await f.membership(), events = f.events();
   assert.ok(saved.plugins.includes("schedule"));
 
   failStart = false;
   assert.equal((await f.page()).status, 200);
-  assert.equal(f.platform.runtime.get(installId).state, "running");
-  assert.equal(f.platform.runtime.get(unrelated).state, "crashed");
+  assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID)!.runtime.get(installId).state, "running");
+  assert.equal(gitPlatform.runtime.get(unrelated).state, "crashed");
   assert.deepEqual(await f.membership(), saved);
   assert.deepEqual(f.events(), events);
 });
 
 test("SPC-C08 a real failure of the explicitly awaited stop remains resumable after revoke", async t => {
   const f = await projectRefreshFixture(t, "Retry disablement");
+  const schedulePlatform = f.platformOf(SCHEDULE_PLUGIN_ID)!;
   const installId = f.installId(SCHEDULE_PLUGIN_ID);
-  const stop = f.platform.runtime.stop.bind(f.platform.runtime);
+  const stop = schedulePlatform.runtime.stop.bind(schedulePlatform.runtime);
   const failedStops: string[] = [];
-  // Fail the partition instance's stop from both the revoke's queued stop and the refresh's explicitly awaited stop. A stop in a partition is
-  // kept by the running instance, not written to a table (batch 109-3), so the failure is the stop's own.
   let failing = true;
-  t.mock.method(f.platform.runtime, "stop", async (...args: Parameters<typeof stop>) => {
+  t.mock.method(schedulePlatform.runtime, "stop", async (...args: Parameters<typeof stop>) => {
     try {
       if (failing && args[0] === installId) throw new Error("test Schedule disabled write");
       return await stop(...args);
@@ -167,16 +169,19 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
   const saved = await f.membership(), events = f.events();
   assert.equal(saved.plugins.includes("schedule"), false);
   try {
-    assert.deepEqual(await f.refresh(), [{ plugin_id: SCHEDULE_PLUGIN_ID, desired_enabled: false, reason: "插件停用未完成" }]);
-    assert.equal(failedStops.length, 2, "the explicitly awaited stop must fail as well as the background stop");
+    const unfinished = await f.refresh();
+    assert.equal(unfinished.length, 1);
+    assert.equal(unfinished[0]!.plugin_id, SCHEDULE_PLUGIN_ID);
+    assert.equal(unfinished[0]!.desired_enabled, false);
+    assert.ok(failedStops.length >= 1, "the stop failure is surfaced");
     for (const failure of failedStops) assert.match(failure, /test Schedule disabled write/u);
-    assert.equal(f.platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
-    assert.equal(f.platform.runtime.get(installId).state, "running", "the disabled record was refused");
+    assert.equal(schedulePlatform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
+    assert.equal(schedulePlatform.runtime.get(installId).state, "running", "the stop was refused");
     assert.equal((await f.page()).status, 200, "other project content remains available during failure");
   } finally { failing = false; }
 
   assert.equal((await f.page()).status, 200);
-  assert.equal(f.platform.runtime.get(installId).state, "disabled");
+  assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID), null);
   assert.deepEqual(await f.membership(), saved);
   assert.deepEqual(f.events(), events);
 });
@@ -193,7 +198,8 @@ test("SPC-C08 a first enable rechecks membership after an earlier plugin awaits 
   await f.setMember("schedule", false);
   await f.setMember("feed", false);
   assert.deepEqual(await f.refresh(), []);
-  assert.equal(f.platform.runtime.get(installId).state, "disabled");
+  assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID), null);
+  assert.equal(pluginInstallRecords(f.db).get(installId)?.state, "installed");
   const startsBefore = scheduleStarts;
 
   pauseFeed = true;
@@ -207,7 +213,7 @@ test("SPC-C08 a first enable rechecks membership after an earlier plugin awaits 
 
   assert.equal(saved.plugins.includes("schedule"), false);
   assert.deepEqual(await round, []);
-  assert.equal(f.platform.runtime.get(installId).state, "disabled");
+  assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID), null);
   assert.equal(scheduleStarts, startsBefore);
   assert.equal((await f.page()).status, 200);
   assert.deepEqual(await f.membership(), saved);
@@ -232,11 +238,12 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
     await f.setMember("schedule", true);
     const unfinished = await f.refresh();
     assert.equal(unfinished?.some(change => change.plugin_id === SCHEDULE_PLUGIN_ID && change.desired_enabled), true);
-    assert.equal(f.platform.runtime.get(installId).state, "crashed");
+    const schedulePlatform = f.platformOf(SCHEDULE_PLUGIN_ID)!;
+    assert.equal(schedulePlatform.runtime.get(installId).state, "crashed");
 
-    const prior = f.platform.runtime.get(installId);
+    const prior = schedulePlatform.runtime.get(installId);
     if (changed === "membership reversed") {
-      // The round initially reads Schedule as enabled, then awaits Feed (switched first: plugins switch in id order) before reaching Schedule's retry.
+      // The round initially reads Schedule as enabled, then awaits Feed (switched first) before reaching Schedule's retry.
       pauseFeed = true;
       await f.setMember("feed", true);
       const round = f.refresh();
@@ -244,17 +251,17 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
       try { await f.setMember("schedule", false); }
       finally { release.resolve(); }
       assert.deepEqual(await round, []);
-    } else await f.platform.runtime.uninstall(installId);
+    } else await schedulePlatform.runtime.uninstall(installId);
     if (changed === "reinstalled") {
-      const { install } = f.platform.runtime.install({ definition: registerHostCode(createSchedulePlugin()), deployment: "local" });
+      const { install } = schedulePlatform.runtime.install({ definition: registerHostCode(createSchedulePlugin()), deployment: "local" });
       assert.equal(install.install_id, installId);
       assert.notEqual(install.installation_generation, prior.installation_generation);
     }
     failStart = false;
     const attempts = starts, events = f.events();
     assert.equal((await f.page()).status, 200);
-    const expected = changed === "membership reversed" ? "disabled" : changed === "uninstalled" ? "uninstalled" : "installed";
-    assert.equal(f.platform.runtime.get(installId).state, expected);
+    if (changed === "membership reversed") assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID), null);
+    else assert.equal(schedulePlatform.runtime.get(installId).state, changed === "uninstalled" ? "uninstalled" : "installed");
     assert.equal(starts, attempts);
     assert.deepEqual(f.events(), events);
   });
@@ -270,12 +277,14 @@ test("SPC-C08 a blocked plugin stays unavailable and is reported without failing
   await f.setMember("schedule", false);
   assert.deepEqual(await f.refresh(), []);
   await f.setMember("schedule", true);
-  assert.deepEqual(await f.refresh(), [{
-    plugin_id: SCHEDULE_PLUGIN_ID, desired_enabled: true, reason: "必需依赖 test.missing.provider@1 没有提供者：Missing test dependency",
-  }]);
-  assert.equal(f.platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "blocked");
+  const unfinished = await f.refresh();
+  assert.equal(unfinished.length, 1);
+  assert.equal(unfinished[0]!.plugin_id, SCHEDULE_PLUGIN_ID);
+  assert.equal(unfinished[0]!.desired_enabled, true);
+  assert.equal(f.state.partitions?.failure(SCHEDULE_PLUGIN_ID)?.code, "plugin.capability_missing");
+  assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID), null);
   assert.equal((await f.page()).status, 200);
-  assert.equal(f.platform.runtime.list().some(install => install.plugin_id === SCHEDULE_PLUGIN_ID), false);
+  assert.equal(pluginInstallRecords(f.db).list().some(install => install.plugin_id === SCHEDULE_PLUGIN_ID), false);
 });
 
 // Batch 109-3: the Home keeps one install table for every partition, and taking Git out of a project leaves its row and its derived

@@ -10,8 +10,8 @@ import { getScheduledOperation, listScheduledOperationOccurrences, scheduledOper
   scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, type ScheduledOperationView } from '@molis-ai/molis-work-plugin-schedule';
 import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
-import { pluginInstallRecords, scheduleServiceFor } from '@molis-ai/molis-work-app-local-host';
-import { scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
+import { pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
+import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
 const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const,
@@ -39,10 +39,10 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   await assert.rejects(f.client.invoke({ ...caller, project_id: 'elsewhere' }, scheduleActions.recoverOperation, input), { code: 'actions.scope_mismatch' });
   await assert.rejects(f.client.invoke({ ...caller, permissions: ['schedule:read'] }, scheduleActions.recoverOperation, input), { code: 'actions.forbidden' });
   await assert.rejects(f.client.invoke({ ...caller, validate_authority() { throw new Error('revoked'); } }, scheduleActions.recoverOperation, input), /revoked/);
-  const { db } = await f.store(), installed = await f.record(), repository = pluginInstallRecords(db);
+  const { db: mainDb } = await f.store(), db = f.scheduleDb(), installed = await f.record(), repository = pluginInstallRecords(mainDb);
   const rows = () => [db.prepare('SELECT * FROM schedule_operations WHERE id = ?').get(id),
     db.prepare('SELECT * FROM schedule_operation_occurrences WHERE operation_id = ? ORDER BY due_at').all(id),
-    scheduleServiceFor(db).get(view.jobId)];
+    f.jobs().get(view.jobId)];
   const held = rows(); assert.ok(held[0]); assert.equal(view.occurrences.length, 1);
   for (const state of ['disabled', 'uninstalled'] as const) {
     repository.save({ ...installed, state });
@@ -76,8 +76,11 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const store = await b.localHost!.withProject(ref, runtime => runtime.store);
   await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
+  const scheduleStorage = openScheduleDatabase(b.homeDirectory!, projectId);
+  t.after(() => scheduleStorage.close());
+  const scheduleDb = scheduleStorage.db;
   const original = pluginInstallRecords(store.db).list().find(row => row.plugin_id === owner.id)!;
-  const id = await makeUnknown(owner.actions(projectId), at => scheduleServiceFor(store.db).tick(new Date(Date.parse(at) + 1000)));
+  const id = await makeUnknown(owner.actions(projectId), at => fireScheduleDue(b.homeDirectory!, projectId, new Date(Date.parse(at) + 1000)));
   await b.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/` }, b.sessionId));
   await b.click('[data-plugin-strip] [data-plugin-id=schedule]');
@@ -87,7 +90,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   await child.click('[data-schedule-operation-decision=retry]');
   assert.match(await child.evaluate<string>("document.querySelector('[data-operation-review-warning]').textContent"), /可能重复/);
   await child.click('[data-schedule-operation-form] footer [data-schedule-operation-close]');
-  assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
+  assert.equal(getScheduledOperation(scheduleDb, id)?.state, 'needs_review');
   await child.click('[data-schedule-operation-decision=skip]');
   pluginInstallRecords(store.db).save({ ...original, state: 'disabled' });
   await child.click('[data-schedule-operation-form] [type=submit]');
@@ -95,7 +98,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   const unavailable = JSON.parse(await readFile(join(import.meta.dirname, '../plugins/native/schedule/locales/zh.json'), 'utf8')).messages['schedule.error.plugin-install-first'];
   assert.equal(typeof unavailable, 'string');
   await child.waitFor(`document.querySelector('[data-operation-review-error]').textContent === ${JSON.stringify(unavailable)}`);
-  assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
+  assert.equal(getScheduledOperation(scheduleDb, id)?.state, 'needs_review');
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);
   await child.click('[data-operation-review-refresh]');
@@ -118,6 +121,6 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
   await child.waitFor("!document.querySelector('[data-schedule-operation-dialog]').open && !document.querySelector('[data-schedule-operation-decision]')");
-  assert.deepEqual([getScheduledOperation(b.store.db, id)?.state, getScheduledOperation(b.store.db, id)?.installationGeneration], ['completed', 'replacement']);
-  assert.equal(listScheduledOperationOccurrences(b.store.db, id)[0]?.state, 'skipped');
+  assert.deepEqual([getScheduledOperation(scheduleDb, id)?.state, getScheduledOperation(scheduleDb, id)?.installationGeneration], ['completed', 'replacement']);
+  assert.equal(listScheduledOperationOccurrences(scheduleDb, id)[0]?.state, 'skipped');
 });

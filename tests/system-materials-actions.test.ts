@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { installHostUiText, runningProjectPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -39,7 +39,7 @@ async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff
   // Opening the project page starts its plugins, so ports and Diff's inputs are live.
   assert.equal((await fetch(`${f.origin}/projects/${project.project_id}/`, { headers: { origin: f.origin, "x-molis-work-control-token": f.controlToken } })).status, 200);
   const owner = await f.host.withProject(project.reference, opened => opened);
-  const platform = await runningProjectPlatform(owner.store, project.project_id);
+  const platform = await runningPluginPlatform(owner.store, project.project_id, DIFF);
   assert.ok(platform, "the project's plugins are running");
   const actions = f.host.actionClient(project.reference);
   const call = <Output>(definition: ActionReference, input: unknown, caller: ActionCallContext = person(writing, project.project_id)) =>

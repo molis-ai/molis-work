@@ -11,10 +11,7 @@ import type { ActionDefinition } from "./actions.js";
  * partitions without opening one (specs/unified-partition-plugins §6.1, V17); a Home-level owner declares them in Home scope and is asked.
  * Either way each run says its project.
  *
- * A missed run waits for the person for seven days from its `due_at` (user 2026-11-18). One nobody decided on by then is skipped on its
- * own: it leaves the list, a decision on it finds it `gone`, and its owner counts it in `expired` so the panel can say once how many were
- * skipped. Expiry is read from `due_at` and the time asked, never from when the owner last looked, so a computer that was off across the
- * seventh day finds the run expired the moment it is back; a run the person decided on is never counted.
+ * Missed scheduled runs are never caught up after sleep/shutdown (User 12-06 §5.3).
  */
 export const RUNS_OVERVIEW_INPUT_TYPE = "molis.runs.window.v1";
 export const RUNS_OVERVIEW_OUTPUT_TYPE = "molis.runs.overview.v1";
@@ -23,8 +20,6 @@ export const RUN_DECISION_OUTPUT_TYPE = "molis.runs.decided.v1";
 
 /** A run that comes due more than this late is missed: it is recorded and not run on its own. The same number for every owner. */
 export const RUN_MISSED_GRACE_MS = 10 * 60 * 1000;
-/** How long a missed run waits for 「现在做」 or 「跳过」, counted from its `due_at`; at this age it is skipped on its own. */
-export const RUN_MISSED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * `expired_after`: the last moment this owner's summary was told (null: never). An expired run is counted when the person could not
@@ -103,25 +98,4 @@ export function withinRunsWindow(value: string, window: RunsWindow): boolean {
 export function runIsMissed(dueAt: string | number, now: number): boolean {
   const due = typeof dueAt === "number" ? dueAt : Date.parse(dueAt);
   return Number.isFinite(due) && now - due > RUN_MISSED_GRACE_MS;
-}
-/** Whether a missed run that was due at `dueAt` has had its seven days run out at `now` (exactly seven days counts). */
-export function runHasExpired(dueAt: string | number, now: number): boolean {
-  const due = typeof dueAt === "number" ? dueAt : Date.parse(dueAt);
-  return Number.isFinite(due) && now - due >= RUN_MISSED_KEPT_MS;
-}
-/**
- * The bounds an owner keeps in its own query, all ISO instants (owners that keep `due_at` and `missed_at` as ISO text compare them as
- * text): a run is still listed when `due_at > listed_after`; it is counted in `expired` when `due_at <= listed_after` and either
- * `told_at` is null, `due_at > counted_after`, or `missed_at > told_at` (`runExpiredUntold`).
- */
-export interface RunsExpiryBounds { listed_after: string; counted_after: string | null; told_at: string | null }
-export function runsExpiryBounds(window: RunsWindow): RunsExpiryBounds {
-  const now = Date.parse(window.now), told = window.expired_after === null ? null : Date.parse(window.expired_after);
-  return { listed_after: new Date(now - RUN_MISSED_KEPT_MS).toISOString(),
-    counted_after: told === null ? null : new Date(told - RUN_MISSED_KEPT_MS).toISOString(), told_at: told === null ? null : new Date(told).toISOString() };
-}
-/** The same rule for an owner that keeps its missed runs in memory: expired by now, and not yet told. */
-export function runExpiredUntold(run: { due_at: string; missed_at: string }, bounds: RunsExpiryBounds): boolean {
-  const due = Date.parse(run.due_at), told = bounds.told_at === null ? null : Date.parse(bounds.told_at);
-  return due <= Date.parse(bounds.listed_after) && (told === null || due > told - RUN_MISSED_KEPT_MS || Date.parse(run.missed_at) > told);
 }

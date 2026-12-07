@@ -10,7 +10,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { boardSnapshot, GoalProjectApplication } from "./fixtures/goal-application.js";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import { ownedPartitionAttention } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
@@ -376,8 +376,9 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   const historyItem = feed.ingestItem({ source, externalId: "frame-history", title: "已处理的 Frame 事项", summary: "保留历史引用", occurredAt: now, attention: false }).item;
   const history = feed.ensureInboxEntryForFeedItem(projectId, historyItem.item_id, "manual").entry;
   feed.setInboxEntryStatus(projectId, history.entry_id, "done");
-  new GoalProjectApplication(store).goalTreeSubmission.submitGoalTreeProposal({ project_id: projectId, actor_id: "runtime:frame-fixture:session", root_goal_id: "CORE", summary: "Frame 中保留待决定事项", items: [{ item_id: "frame-pending-child", kind: "goal", operation: "create", payload: { goal_id: "frame-pending-child", title: "待确认的 Frame 子目标", outcome: "保留原候选范围" }, source_refs: ["runtime"], reason: "用户确认后创建", confidence: 1 }], idempotency_key: "frame-pending-goal" });
-  const decision = new AttentionModule(store.db, { exists: (_project, kind, id) => kind === "goal_decision" && id === "CORE" }).query.findForSubject(projectId, "goal_decision", "CORE", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")[0]!;
+  const goalsApp = new GoalProjectApplication(store);
+  goalsApp.goalTreeSubmission.submitGoalTreeProposal({ project_id: projectId, actor_id: "runtime:frame-fixture:session", root_goal_id: "CORE", summary: "Frame 中保留待决定事项", items: [{ item_id: "frame-pending-child", kind: "goal", operation: "create", payload: { goal_id: "frame-pending-child", title: "待确认的 Frame 子目标", outcome: "保留原候选范围" }, source_refs: ["runtime"], reason: "用户确认后创建", confidence: 1 }], idempotency_key: "frame-pending-goal" });
+  const decision = ownedPartitionAttention(goalsApp.goalsStore).query.findForSubject(projectId, "goal_decision", "CORE", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")[0]!;
   assert.ok(decision, "Goals creates its own pending decision before the cold picker opens");
   installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
   for (const version of [1, 2]) openProjectVersionStores(store).artifacts.commands.registerVersion({ ...pinnedArtifact("Frame artifact", undefined, String(version)),

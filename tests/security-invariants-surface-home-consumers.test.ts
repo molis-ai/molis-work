@@ -42,9 +42,8 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   t.after(() => { log.record = record; });
   const count = (action: string) => invocations.get(action) ?? 0;
 
-  const empty = await read({ home_order: [owner("coding"), owner("goals")] });
+  const empty = await read();
   for (const id of ["goals", "inbox", "coding", "feed"]) assert.equal(card(empty, id)?.state, "ok", id);
-  assert.equal(empty.groups.find(group => group.kind === "plugin")?.owner_plugin_id, owner("coding"));
   assert.equal(empty.display.rows.length, 0);
   assert.equal(empty.groups.some(group => group.kind === "continue"), false);
   const startGoal = card(empty, "goals")?.plugin_card?.start?.[0];

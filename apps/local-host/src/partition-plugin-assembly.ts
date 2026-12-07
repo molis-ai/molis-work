@@ -14,25 +14,12 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // its library at `<partition root>/libraries/<plugin_uuid>.db`, its plugin files under `<partition root>/plugin-files/<plugin_uuid>/`. Which plugins a partition
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
-// Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
-// a plugin whose Manifest declares `databases.partition` (built-in or a package) is one instance per (plugin, partition); every other
-// plugin of a partition, its main-library plugins and the library-less ones (Git, Diff) among them, runs in that partition's one main-library
-// group instance (`PARTITION_MAIN_GROUP`, user 2026-11-28): one platform over the partition's main library, so same-connection transactions
-// (C7) hold among them. A partition's instances work together as one platform's plugins do (the `PartitionPeers` the partition plugin host
-// keeps for each partition and gives every instance it starts there): they share the partition's one event log, and what one instance accepts
-// the Host offers to the others; and the main library keeps every port binding and output row, so a plugin's output in one instance is a source,
-// a default source too, for an input in another. Which members the group runs is still `partition_plugins`, one by one.
-
-/** Whether a plugin keeps a library in each partition (`databases.partition`): its own (plugin, partition) instance, else the main-library group's member. */
-export function assembledPerPartition(manifest: { readonly databases?: { readonly partition?: unknown } }): boolean {
-  return manifest.databases?.partition !== undefined;
-}
-
-/**
- * The unit id of a partition's main-library group instance (user 2026-11-28): started and stopped as one, while its members are enabled and
- * removed one by one through `partition_plugins`. Not a plugin id (it has no dot), so no plugin can stand in for it.
- */
-export const PARTITION_MAIN_GROUP = "partition-main";
+// Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is one
+// (plugin, partition) instance for every project plugin (built-in DB-owning, built-in DB-less like Git/Diff, fixtures, and installed packages).
+// A partition's instances work together as one platform's plugins do (the `PartitionPeers` the partition plugin host keeps for each partition
+// and gives every instance it starts there): they share the partition's one event log, and what one instance accepts the Host offers to the
+// others; and the main library keeps every port binding and output row, so a plugin's output in one instance is a source, a default source too,
+// for an input in another.
 
 /** Why an instance is started: the four events that may wake a dormant partition (S-partition-wake-scope). */
 export type PartitionWakeReason = "open" | "due" | "push" | "sync";
@@ -57,14 +44,12 @@ export interface PartitionPluginHandle {
 
 export interface PartitionPluginAssemblyOptions<Handle extends PartitionPluginHandle = PartitionPluginHandle> {
   readonly home: string;
-  /** Whether the plugin declares `databases.partition`, so it runs as its own instance per partition; its library is named by its UUID. */
+  /** Whether the plugin is declared to run per partition as its own `(plugin, partition)` instance. */
   partitioned(pluginId: string): boolean;
   /** The plugins enabled in this partition, as `partition_plugins` holds them now. */
   members(partitionId: string): Promise<readonly string[]> | readonly string[];
   /** The plugin's installation in the Home's one install table, or null when it is not installed. */
   installation(pluginId: string): { readonly install_id: string } | null;
-  /** Whether the partition's main-library group instance runs here (`PARTITION_MAIN_GROUP`); its members are its own refresh's to decide. */
-  readonly group?: boolean;
   /** Starts the instance with its scope; production gives it a platform of its own over the partition's files. */
   start(scope: PartitionPluginScope, reason: PartitionWakeReason): Promise<Handle>;
   /** How long an instance with no lease stays up after its last use; the platform's policy, the same for every plugin. */
@@ -135,7 +120,6 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
    * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose.
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
-    if (pluginId === PARTITION_MAIN_GROUP) return this.acquireGroup(partitionId, reason);
     if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const record = this.options.installation(pluginId);
     if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
@@ -153,24 +137,6 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       if (read + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
     }
     return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
-  }
-
-  /**
-   * The partition's main-library group instance, started if it is not running: every partition has one while anything of it is in use, whatever
-   * it enables (an empty group runs no plugin). Two never run at once for one partition, as for a plugin's instance.
-   */
-  private async acquireGroup(partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
-    if (!this.options.group) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
-    const key = keyOf(PARTITION_MAIN_GROUP, partitionId);
-    for (let read = 0; ; read += 1) {
-      if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
-      const seen = this.stops;
-      const stopping = this.stopping.get(key);
-      if (stopping) await stopping.catch(() => {});
-      if (this.stops === seen && !this.closed) break;
-      if (read + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
-    }
-    return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, PARTITION_MAIN_GROUP, PARTITION_MAIN_GROUP), reason);
   }
 
   private async lease(key: string, scopeOf: () => PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
@@ -270,6 +236,8 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         try {
           await handle.stop();
         } catch (error) {
+          // A plugin disable whose stop failed still owns live resources/actions; keep it tracked so the next reconcile retries stopping it.
+          if (reason === "plugin" && !this.closed && !this.running.has(entry.key)) this.running.set(entry.key, entry);
           this.tell(entry.scope, "stop", reason, began, error);
           throw error;
         }

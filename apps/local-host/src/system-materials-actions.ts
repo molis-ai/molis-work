@@ -14,7 +14,7 @@ import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWin
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { runningProjectPlatform } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 
@@ -399,6 +399,6 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
 export function projectMaterialsProvider(runtime: MolisWorkProjectRuntime, client: ActionClient, folders: ProjectCapabilityPorts): ActionProviderRegistration {
   const files = projectWorkspaceFiles(folders), id = runtime.project_id;
   return systemMaterialsActionProvider(id, { client, db: runtime.store.db, processItems: runtime.processItems, artifacts: runtime.artifacts,
-    privateValues: new SqlitePluginPrivateStorage(runtime.store.db), wiring: async () => (await runningProjectPlatform(runtime.store, id))?.wiring ?? null,
+    privateValues: new SqlitePluginPrivateStorage(runtime.store.db), wiring: async () => (await runningProjectPluginPlatforms(runtime.store, id))[0]?.wiring ?? null,
     ...(files ? { windows: (query, from) => files.window(id, query, from), bytes: query => files.read(id, { ...query, kind: "bytes" }) } : {}) });
 }

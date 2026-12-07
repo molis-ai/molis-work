@@ -9,7 +9,7 @@ export function isPluginEventManagementPath(pathname: string): boolean {
 
 /** Called only after the local-user control and project guards, like Runtime upgrade/restart. */
 export async function handlePluginEventHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  input: { events: PluginEventBus; projectId: string; actorId: string }): Promise<void> {
+  input: { events: PluginEventBus; eventsFor?(pluginId: string): PluginEventBus | undefined; projectId: string; actorId: string }): Promise<void> {
   if (url.pathname === "/api/plugins/runtime/events" && request.method === "GET") {
     sendLocalWebJson(response, 200, { pending: input.events.recoveries(input.projectId), history: input.events.recoveryHistory(input.projectId) });
     return;
@@ -19,8 +19,9 @@ export async function handlePluginEventHttp(request: IncomingMessage, response: 
     return;
   }
   try {
-    const body = await readLocalWebBody(request);
-    const resolution = input.events.recover(input.projectId, input.actorId, body as unknown as PluginEventRecoveryInput);
+    const body = await readLocalWebBody(request) as unknown as PluginEventRecoveryInput;
+    const target = typeof body?.subscriber_plugin_id === "string" ? input.eventsFor?.(body.subscriber_plugin_id) ?? input.events : input.events;
+    const resolution = target.recover(input.projectId, input.actorId, body);
     sendLocalWebJson(response, 200, { resolution });
   } catch (error) {
     if (!(error instanceof PluginEventError)) throw error;

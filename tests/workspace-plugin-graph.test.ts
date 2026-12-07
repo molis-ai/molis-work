@@ -10,7 +10,6 @@ import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
   MolisWorkLocalHost,
-  PARTITION_MAIN_GROUP,
   PartitionPeers,
   openHomePluginStore,
   openProjectVersionStores,
@@ -45,12 +44,11 @@ function capturing(
 }
 
 /**
- * One partition of a Home as the Host's assembly runs it (batch 113 B1): Coding keeps a library in each partition, so it runs as its own
- * instance, and the other plugins in the partition's main-library group instance; the two join the partition's `PartitionPeers`, as the
- * partition plugin host has every instance it starts there do. `platform` is the group's. Called again on the same directory after `close`, it
- * opens the project again: the group starts first, as the assembly starts it, and Coding joins after.
+ * One partition of a Home as the Host's assembly runs it (113-4): every plugin runs as its own (plugin, partition) instance, joined to
+ * the partition's `PartitionPeers`. Called again on the same directory after `close`, it opens the project again: the peers start in order
+ * and Coding joins after.
  */
-async function partition(directory: string, group: readonly PluginDefinition[], coding: PluginDefinition = createCodingPlugin()) {
+async function partition(directory: string, others: readonly PluginDefinition[], coding: PluginDefinition = createCodingPlugin()) {
   const file = join(directory, "board.db");
   if (!existsSync(file)) {
     await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
@@ -60,14 +58,29 @@ async function partition(directory: string, group: readonly PluginDefinition[], 
   const ports = { store, ...versions, projectId: DEMO_PROJECT_ID, actorId: "tester", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" as const,
     actions: pluginActions(store, DEMO_PROJECT_ID) };
   const peers = new PartitionPeers();
-  const groupInstance = await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, PARTITION_MAIN_GROUP, PARTITION_MAIN_GROUP),
-    group.map(definition => ({ definition: registerHostCode(definition) })), installs.db, peers);
+  const started = new Map<string, Awaited<ReturnType<typeof startPartitionPluginInstance>>>();
+  for (const definition of others) {
+    const id = definition.manifest.plugin_uuid;
+    started.set(id, await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, id, installIdentity(definition.manifest)),
+      [{ definition: registerHostCode(definition) }], installs.db, peers));
+  }
   const codingInstance = await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, CODING_PLUGIN_ID, installIdentity(codingManifest)),
     [{ definition: registerHostCode(coding) }], installs.db, peers);
+  started.set(CODING_PLUGIN_ID, codingInstance);
   // The test's own writer of 成果 versions over the same library, as before the instances split: it seeds the version a person gives an input.
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  return { store, platform: groupInstance.platform, coding: codingInstance.platform, artifacts,
-    async close() { await codingInstance.stop(); await groupInstance.stop(); store.close(); installs.db.close(); } };
+  return {
+    store,
+    platform: started.get(DIFF_PLUGIN_ID)!.platform,
+    coding: codingInstance.platform,
+    platforms: [...started.values()].map(instance => instance.platform),
+    artifacts,
+    async close() {
+      for (const instance of [...started.values()].reverse()) await instance.stop();
+      store.close();
+      installs.db.close();
+    },
+  };
 }
 
 /** Lets the peers' reads run: they wait for the partition's library to be out of any transaction (`afterTransaction`, one turn of the loop). */
@@ -77,10 +90,9 @@ const settled = async () => { for (let turn = 0; turn < 3; turn += 1) await new 
 test("四个插件在真平台上一起起来，没有一个被依赖挡住", async () => {
   const directory = mkdtempSync(join(tmpdir(), "workspace-graph-"));
   try {
-    // Coding runs as its own instance of the partition, the other three in its main-library group (batch 113 B1); each instance's
-    // supervisor reports what it started, so the four are read across the two.
+    // Every plugin runs as its own (plugin, partition) instance (113-4); each instance's supervisor reports what it started.
     const instances = await partition(directory, [createDiffPlugin(), createGitPlugin(), snapshotReaderPlugin()]);
-    const states = [instances.platform, instances.coding].flatMap(platform => platform.supervisor.enabledPluginIds().map(id => platform.supervisor.state(id)!));
+    const states = instances.platforms.flatMap(platform => platform.supervisor.enabledPluginIds().map(id => platform.supervisor.state(id)!));
     const report = { running: states.filter(state => state.status === "running").map(state => state.plugin_id),
       failed: states.filter(state => state.status === "failed"), blocked: states.filter(state => state.status === "blocked") };
     assert.deepEqual(report.failed, []);

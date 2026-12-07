@@ -131,9 +131,8 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   const lifecycleEvidence: Array<{ event: string; call_id?: string; audience?: string; audit?: string; available?: boolean; aborted?: boolean }> = [];
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  let version = 0;
   const definition = (withState: boolean) => admit(definePlugin({ manifest: { plugin_uuid: "25122526-b655-4eb2-a8e2-357782206dd4", name: "A4 owner",
-    kind: "app", publisher: { publisher_id: "example" }, ...(version > 1 ? { upgrade_compatibility: { compatible_from_versions: Array.from({ length: version - 1 }, (_, index) => `1.0.${index}`) } } : {}), entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取资料" }], actions: [source, reader, ...(withState ? [state] : [])],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [bindSearchEntriesHandler(source, () => listed ? [{ subject, title: "原始资料", revision: "1", summary: "", updated_at: null, content: "context", open: { surface: "a4", id: "one" } }] : []),
@@ -148,8 +147,9 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
       } }] : []),
     ] }; },
   }));
+  const withState = definition(true), withoutState = definition(false);
   const runtime = await projectPluginRuntime(host, reference);
-  const install = runtime.install({ definition: definition(true), deployment: "local", grants: ["artifact:read"] }).install.install_id;
+  const install = runtime.install({ definition: withState, deployment: "local", grants: ["artifact:read"] }).install.install_id;
   // Installed straight into the project's Runtime, beside its supervisors: registered there as the developer entry does, so the permission
   // service counts it enabled while it is installed or running (batch 113 P3: its platform services ask the service, C-09).
   t.after(runsOutsideSupervisors(host, project, runtime));
@@ -164,7 +164,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   await client.invoke(person, searchActions.rebuild, { scope: "project" }); await client.invoke(agent, knowledgeActions.list, {});
   assert.deepEqual({ ...cards.get(project, subject), state: original.state }, original);
   await assert.rejects(client.invoke(agent, knowledgeActions.read, { subject }), { code: "knowledge.unreadable" });
-  await runtime.upgrade({ install_id: install, definition: definition(false) }); await freshCaller();
+  await runtime.upgrade({ install_id: install, definition: withoutState }); await freshCaller();
   await client.invoke(person, searchActions.rebuild, { scope: "project" }); await client.invoke(agent, knowledgeActions.list, {});
   assert.equal(cards.get(project, subject)?.state, "missing", "adopted token + removed state action is unknown, not deleted or a legacy source");
   await runtime.stop(install); await freshCaller();
@@ -173,7 +173,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   assert.deepEqual(cards.get(project, subject), opaque, "a missing provider preserves even an old opaque card");
   await runtime.start(install); await freshCaller(); await client.invoke(person, searchActions.rebuild, { scope: "project" }); await client.invoke(agent, knowledgeActions.list, {});
   assert.equal(cards.get(project, subject), null, "only a current available no-state unadopted source keeps the previous absent-card behavior");
-  listed = true; available = true; await runtime.upgrade({ install_id: install, definition: definition(true) }); await freshCaller();
+  listed = true; available = true; await runtime.upgrade({ install_id: install, definition: withState }); await freshCaller();
   await client.invoke(person, searchActions.rebuild, { scope: "project" });
   await untilSetup(async () => { await client.invoke(agent, knowledgeActions.list, {}); return cards.get(project, subject)?.state === "ready" ? true : undefined; }, "the same provider has a newly current card", 20_000);
   const receipts = cards.receipts(project, { limit: 10, offset: 0 }).total;

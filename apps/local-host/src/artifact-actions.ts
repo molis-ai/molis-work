@@ -13,7 +13,7 @@ import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
-import { runningProjectPlatform } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
 
 /**
@@ -113,11 +113,11 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
         } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
       },
       // Plugin input ports that take a version's type (artifact-positioning, 2026-10-04); only a project whose plugins run has them.
-      pluginInputs: async artifact => artifactPluginInputs(await runningProjectPlatform(runtime.store, runtime.project_id), artifact),
+      pluginInputs: async artifact => artifactPluginInputs(await runningProjectPluginPlatforms(runtime.store, runtime.project_id), artifact),
       bindPluginInput: async (artifact, input, caller) => {
-        const platform = await runningProjectPlatform(runtime.store, runtime.project_id);
+        const platforms = await runningProjectPluginPlatforms(runtime.store, runtime.project_id);
         await caller.beforeEffect();
-        return bindArtifactPluginInput(platform, artifact, input, caller.actor_id, runtime.project_id);
+        return bindArtifactPluginInput(platforms, artifact, input, caller.actor_id, runtime.project_id);
       },
       importSources: () => runWithMolisWorkHome(home, documentImportConnectionStatus),
       importOffered: () => runWithMolisWorkHome(home, documentImportOffers),

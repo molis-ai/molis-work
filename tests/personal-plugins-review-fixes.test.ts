@@ -48,7 +48,7 @@ import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host"
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
-import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -411,19 +411,22 @@ test("AIC-01 D-16 HTTP 保存不带版本、后存的为准；带来的旧版本
 
 test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", async () => {
   await withHome(async home => {
+    await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
     const databasePath = join(home, "board.db");
     await seedDemoGoals(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      const { platform } = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID,
-        actorId: "web-user", homeDirectory: home, actions: pluginActions(store, DEMO_PROJECT_ID) });
-      assert.ok(platform, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
+      const state = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID,
+        actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actions: pluginActions(store, DEMO_PROJECT_ID) });
+      assert.ok(projectPluginPlatforms(state).length > 0, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
       // A plugin's market words are its Manifest's `summary` since W5-02 PR-B (B2); the registration no longer carries them.
       const shipped = BUILTIN_PLUGIN_CATALOG.filter(entry => Boolean(entry.manifest.summary));
       const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.project_plugin_id));
       for (const entry of shipped) {
         if (packed.has(entry.project_plugin_id)) continue;
         assert.equal(entry.manifest.kind, "app", `${entry.project_plugin_id} 缺少静态装配`);
+        const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
+        assert.ok(platform, `${entry.project_plugin_id} 未启动分区实例`);
         assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.project_plugin_id);
         const contribution = platform.supervisor.contribution(entry.manifest.plugin_uuid);
         assert.equal(contribution?.kind, "app");

@@ -17,7 +17,8 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { sendLocalWebJson as sendJson } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ensureProjectPlugins, projectPluginPlatforms, type ProjectPluginState } from "./project-plugins.js";
+import type { PluginPlatform } from "./plugin-platform.js";
+import { ensureProjectPlugins, projectPluginPlatforms } from "./project-plugins.js";
 import { renderProjectRuntimeStages, stageErrorsOf, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory } from "./plugin-directory.js";
 import { isInstalledPackage } from "./installed-plugin-common.js";
@@ -54,7 +55,7 @@ async function projectSettingsRequirements(homeDirectory: string | undefined, st
     .map(plugin => ({ plugin_id: plugin.plugin_id, installed: plugin.installed || installed.has(plugin.plugin_id) })));
 }
 
-function installedPackageOn(platform: NonNullable<ProjectPluginState["platform"]>, pluginId: string): boolean {
+function installedPackageOn(platform: PluginPlatform, pluginId: string): boolean {
   const installId = platform.supervisor.state(pluginId)?.install_id;
   if (!installId) return false;
   try { return isInstalledPackage(platform.runtime.get(installId)); }

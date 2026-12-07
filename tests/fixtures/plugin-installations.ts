@@ -1,5 +1,5 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact, type PluginRuntimeDatabase, type PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import path from "node:path";
@@ -58,7 +58,7 @@ export function recordInstallation(library: InstallDatabase, manifest: PluginMan
  * over the partition's records: one would keep the plugin's lifecycle where no reader of the partition sees it.
  */
 export async function projectPluginRuntime(host: MolisWorkLocalHost, reference: Parameters<MolisWorkLocalHost["withProject"]>[0]) {
-  const platform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, reference.project_id), { activatePlugins: true });
+  const [platform] = await host.withProject(reference, runtime => runningProjectPluginPlatforms(runtime.store, reference.project_id), { activatePlugins: true });
   if (!platform) throw new Error(`the plugins of ${reference.project_id} do not run`);
   return platform.runtime;
 }

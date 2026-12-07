@@ -37,7 +37,7 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const entry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId);
   const manifest = pluginId === undefined ? undefined : platform?.supervisor.manifest(pluginId);
   const stage = entry ?? (manifest ? { project_plugin_id: manifest.plugin_uuid, manifest } : undefined);
-  const owner = stage && runtimeStageOwner(state ?? { platform: null }, stage).owner;
+  const owner = stage && runtimeStageOwner(state ?? {}, stage).owner;
   if (!owner || owner.view.descriptor.contribution_id !== contribution_id
     || !owner.view.descriptor.surfaces?.some(item => item.surface_id === surface && item.target_slot_id === target_slot_id))
     throw new ActionError("actions.forbidden", "原舞台实例不可用");

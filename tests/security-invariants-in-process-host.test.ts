@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { homeProbePlugin, probePlugin } from "./fixtures/probe-plugin.js";
 
 // BL-588, S-75 ⑥ (RAC-996): in the resident Host, what runs in its process without `host` trust is the Host's test fixtures, as the very objects it
@@ -25,7 +25,7 @@ test("RAC-996 S-75 the project's Runtime runs the Host's fixtures and refuses ot
   await host.shelf!.ready();
   assert.equal("runtime" in host.shelf!, false, "the fixed platform Shelf mount exposes no plugin install runtime");
   await host.localPersonContext(reference); // looking at the project's actions starts its Runtime
-  const projectPlatform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
+  const projectPlatform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, given.id));
   assert.ok(projectPlatform, "the project's platform is running");
   assert.equal(projectPlatform.supervisor.state(given.id)?.status, "running", "the project's fixture runs");
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_REGISTRY, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import {
   PROJECT_WORKSPACE_PROVIDER_ID,
   partitionPluginActions,
@@ -407,7 +407,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
 
   // Open the project runtime and force runtime refresh failure after commit: error observation must preserve partition_id.
   assert.equal((await f.request(`/projects/${project.project_id}/`)).status, 200);
-  const platform = await f.host.withProject(project.reference, async runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const platform = await f.host.withProject(project.reference, async runtime => runningPluginPlatform(runtime.store, project.project_id, SCHEDULE_PLUGIN_ID));
   assert.ok(platform);
   // Taking a member out of a partition stops its instance there; the stop is kept in the running instance, not in a table (batch 109-3), so the
   // failure is injected at the partition instance's own stop.

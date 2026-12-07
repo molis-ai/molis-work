@@ -16,7 +16,7 @@ import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
-import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
+import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPluginState, type ProjectPluginState } from "./project-plugins.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
 import { hostLog } from "./host-log.js";
 import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
@@ -161,7 +161,8 @@ export async function withPreparedProject<Result>(source: ProjectPluginHost, ref
   operation: (runtime: MolisWorkProjectRuntime) => Result | Promise<Result>, activatePlugins = false): Promise<Result> {
   if (inLanguagePreview()) {
     const result = await source.host.withExistingRuntime(reference, async runtime => {
-      if (!await runningProjectPlatform(runtime.store, runtime.project_id)
+      const state = await runningProjectPluginState(runtime.store, runtime.project_id);
+      if (!state || state.error
         || source.options.homeDirectory && !await runningInstalledPlugins(runtime.store, runtime.project_id)) throw languagePreviewUnavailable();
       return { value: await operation(runtime) };
     });
@@ -180,7 +181,8 @@ export async function prepareInstalledPlugins(source: ProjectPluginHost, referen
   // The installed plugins run on the project's platform (47-1 B): one that did not start runs none of them, and its page says why.
   // Preparing reads never starts the project's plugins: only a caller that activates them (or a platform already running) brings them in,
   // so a page's several prepared reads do not each re-read the project's plugin list either.
-  const ready = opened ? !!opened.platform : !!await runningProjectPlatform(runtime.store, runtime.project_id);
+  const state = opened ?? await runningProjectPluginState(runtime.store, runtime.project_id);
+  const ready = !!state && !state.error;
   if (!ready) return;
   await (await installedPluginsOf(source, reference, runtime, true)).refreshPublicActions();
 }

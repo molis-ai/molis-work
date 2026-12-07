@@ -7,7 +7,7 @@ import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MolisWorkLocalHost, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
@@ -47,7 +47,7 @@ async function partitionJobs(t: TestContext, probe: ReturnType<typeof jobProbe>,
     await f.host.inspectActions(person(probe.permissions, space(name).project_id), space(name).reference);
     return stored(key, name);
   };
-  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningProjectPlatform(runtime.store, space(name).project_id)))!;
+  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningPluginPlatform(runtime.store, space(name).project_id, probe.id)))!;
   return { f, home: f.home, host: f.host, actions, caller, space, stored, reopenedStored, remove, platform, platformOf, install_id: install.install_id };
 }
 

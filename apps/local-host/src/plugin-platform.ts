@@ -148,6 +148,8 @@ export interface PluginPlatformOptions {
    * behalf when it installs a plugin here, as for a source in this platform's own start list (`PluginSupervisor` `peerSources`).
    */
   peerSources?: (pluginId: string) => PluginPlatformEntry | undefined;
+  /** Management-only registry handle (never runs plugins): skip attaching an empty supervisor to the artifact directories. */
+  managementOnly?: boolean;
 }
 
 export interface PluginPlatform {
@@ -157,6 +159,8 @@ export interface PluginPlatform {
    * the Home install table, so the partition's other readers read this instance's record through them (`plugin-install-records.ts`).
    */
   readonly installRecords: PluginRuntimeRepository;
+  /** Whether this platform instance holds in-memory lifecycle state for `pluginId` (including hand-started test fixtures outside Supervisor). */
+  hasInstanceRecord(pluginId: string): boolean;
   invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
     reference: import("@molis-ai/molis-work-contracts/platform/actions").ExactActionReference, input: Input,
     control: import("@molis-ai/molis-work-contracts/platform/plugin").PluginExecutionControl): Promise<Output>;
@@ -251,7 +255,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   if (options.partitionScope && (!homeInstalls || homeInstalls === options.db || options.partitionScope.partition_id !== options.project_id)) {
     throw new Error("分区插件实例要用 Home 的安装表，且只在它自己的分区里运行");
   }
-  const records = homeInstalls ? partitionInstanceInstallRecords(installDb) : pluginInstallRecords(installDb);
+  const instanceRecords = homeInstalls ? partitionInstanceInstallRecords(installDb) : null;
+  const records: PluginRuntimeRepository = instanceRecords ?? pluginInstallRecords(installDb);
   let closed = false;
   // In a per-partition assembly, `records` overlays only this instance's in-memory running state; the installation
   // directory (`services.installations` and `services.notifications`) must see every running peer instance in this partition.
@@ -281,8 +286,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
     ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
-  const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
-  const unwatchArtifacts = installedArtifacts.watch(artifactView), unbindArtifacts = bindProjectArtifacts(options.db, artifactView);
+  const artifactView = options.managementOnly ? undefined : supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
+  const unwatchArtifacts = artifactView ? installedArtifacts.watch(artifactView) : () => {};
+  const unbindArtifacts = artifactView ? bindProjectArtifacts(options.db, artifactView) : () => {};
   const wiring = new PluginInputGraph({
     projectId: options.project_id, lifecycle: supervisor, canReadCommitted: () => options.db.inTransaction !== true,
     repository: new SqlitePluginWiringRepository(options.db), systemSources: SYSTEM_OUTPUT_SOURCES,
@@ -321,6 +327,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   });
   return {
     runtime, installRecords: records,
+    hasInstanceRecord: pluginId => instanceRecords?.hasLocal(pluginId) ?? false,
     invokeOwnedAction: (expected, reference, input, control) => executor.invokeOwnedAction(expected, reference, input, control),
     supervisor, events, hostEvents, wiring,
     stopProjectJobs: async projectId => {
@@ -396,7 +403,7 @@ function projectLibraryOf(options: PluginPlatformOptions): ProjectLibrary | null
   return { db, path: db.name, ...(journal ? { journal: { project_id: options.project_id, actor_id: options.actor_id, writer: journal } } : {}) };
 }
 
-type PartitionInstanceState = Pick<PluginInstanceRecord, "installation_generation" | "package_digest" | "manifest_digest" | "state" | "recovery_count" | "last_error_code" | "updated_at">;
+type PartitionInstanceState = Pick<PluginInstanceRecord, "plugin_id" | "installation_generation" | "package_digest" | "manifest_digest" | "state" | "recovery_count" | "last_error_code" | "updated_at">;
 
 function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginInstanceRecord): boolean {
   return stored.installation_generation !== next.installation_generation
@@ -425,7 +432,7 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
  * member row (`partition_plugins.disabled_at`, user decision 2026-11-28), never in the Home row: after a restart the partition's installed
  * plugins restore it off from there (`installedPackageRecovery`'s `heldOffHere`), recorded here as `disabled` again, until the person enables it.
  */
-export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository {
+export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository & { hasLocal(pluginId: string): boolean } {
   const base = pluginInstallRecords(db);
   const local = new Map<string, PartitionInstanceState>();
   const project = (stored: PluginInstanceRecord | null): PluginInstanceRecord | null => {
@@ -447,6 +454,10 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
     return stored.state === "running" ? { ...stored, state: "installed" } : stored;
   };
   return {
+    hasLocal: pluginId => {
+      for (const state of local.values()) if (state.plugin_id === pluginId) return true;
+      return false;
+    },
     get: installId => project(base.get(installId)),
     list: () => base.list().map(stored => project(stored)!),
     save(record: PluginInstanceRecord) {
@@ -464,6 +475,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
         base.save({ ...record, state: "installed", recovery_count: 0, last_error_code: null });
       }
       local.set(record.install_id, {
+        plugin_id: record.plugin_id,
         installation_generation: record.installation_generation,
         package_digest: record.package_digest,
         manifest_digest: record.manifest_digest,

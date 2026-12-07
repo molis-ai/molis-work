@@ -25,10 +25,10 @@ export interface ProjectPluginHttpPorts extends ProjectPluginPorts {
 /** How many plugin deliveries wait on the person in this project; the market resolves them (the page's attention read). */
 export async function pluginEventsPending(ports: ProjectPluginHttpPorts): Promise<number> {
   const record = await ensureProjectPlugins(ports);
-  if (!record.platform) throw new Error(record.error ?? "插件运行平台未能启动");
-  // Every platform of the project (its own and each per-partition instance) reads the one event table of this partition's database, so
-  // one of them counts each delivery once; the event management route reads the same one.
-  return record.platform.events.recoveries(ports.projectId).length;
+  if (record.error) throw new Error(record.error);
+  // Every per-partition instance reads the one event table of this partition's database, so one of them counts each delivery once.
+  const first = projectPluginPlatforms(record)[0];
+  return first ? first.events.recoveries(ports.projectId).length : 0;
 }
 
 export async function handleProjectPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ProjectPluginHttpPorts): Promise<boolean> {
@@ -38,9 +38,16 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   if (pluginRoute && !isPluginOrPlatformId(pluginRoute[1])) return false;
   if (!runtimeUpdates && !runtimeEvents && !pluginRoute) return false;
   const record = await ensureProjectPlugins(ports);
-  if (!record.platform) { sendLocalWebJson(response, 503, { error: record.error ?? "插件运行平台未能启动" }); return true; }
+  if (record.error) { sendLocalWebJson(response, 503, { error: record.error }); return true; }
   if (runtimeEvents) {
-    await handlePluginEventHttp(request, response, url, { events: record.platform.events, projectId: ports.projectId, actorId: ports.actorId });
+    const first = projectPluginPlatforms(record)[0];
+    if (!first) { sendLocalWebJson(response, 503, { error: "插件运行平台未能启动" }); return true; }
+    await handlePluginEventHttp(request, response, url, {
+      events: first.events,
+      eventsFor: pluginId => projectPluginPlatform(record, pluginId)?.events,
+      projectId: ports.projectId,
+      actorId: ports.actorId,
+    });
     return true;
   }
   if (runtimeUpdates) {
@@ -52,9 +59,10 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     return true;
   }
   const pluginId = pluginRoute![1]!, platform = projectPluginPlatform(record, pluginId);
-  // A plugin with a library in each partition answers from its own instance here; one that did not start is unavailable, not unknown.
+  // A plugin that is not part of this partition falls through to 404; one that failed to start here answers 503.
   if (!platform) {
     const failure = record.partitions?.failure(pluginId);
+    if (!failure && !record.partitions?.runs(pluginId)) return false;
     sendLocalWebJson(response, 503, { error: failure?.reason ?? "插件已停止", ...failure?.code ? { code: failure.code } : {} });
     return true;
   }

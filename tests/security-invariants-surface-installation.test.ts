@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { runningProjectPlatform, PluginInstallService, PluginPackageStore, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords, runningProjectPluginPlatforms, PluginInstallService, PluginPackageStore, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -139,9 +139,12 @@ test("QEA-82 SCS-16 an unreadable package installation only refuses its actual r
   const pending: PluginDefinition[] = [];
   const h = await fixture(t, { pluginFixtures: { project: pending } }), client = h.projectClient(), caller = person();
   await client.discover(caller);
-  const platform = await h.host.withProject(h.reference, runtime => runningProjectPlatform(runtime.store, caller.project_id!));
+  const { platform, records } = await h.host.withProject(h.reference, async runtime => ({
+    platform: (await runningProjectPluginPlatforms(runtime.store, caller.project_id!))[0],
+    records: pluginInstallRecords(runtime.store.db),
+  }));
   assert.ok(platform);
-  const recordOf = (id: string) => platform.runtime.list().find(record => record.plugin_id === id && record.state !== "uninstalled") ?? null;
+  const recordOf = (id: string) => records.list().find(record => record.plugin_id === id && record.state !== "uninstalled") ?? null;
   const missingId = "2cf38870-fe33-45a0-9f4a-2754e44cdeb7";
   const missing = surfaceManifest({ pluginId: missingId, scope: "project", prefix: "missing.notes" });
   const unsigned = { ...missing, presentation: undefined, publisher: { publisher_id: "fixture" } };

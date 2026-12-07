@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import type { VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -63,7 +63,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
   const { localHost, projectId } = browser;
   assert.ok(localHost && projectId);
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
-  const platform = await localHost.withProject(reference, runtime => runningProjectPlatform(runtime.store, projectId));
+  const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId, SCHEDULE_PLUGIN_ID));
   assert.ok(platform);
   const installation = platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.install_id;
   assert.ok(installation);
@@ -114,7 +114,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
   const recovered = await fetch(browser.origin + currentPath);
   assert.equal(recovered.status, 200);
   await recovered.arrayBuffer();
-  assert.equal(platform.runtime.get(installation).state, "disabled");
+  assert.equal(await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId, SCHEDULE_PLUGIN_ID)), null);
   const disabled = await membership(browser, projectId);
   await browser.web.post(settings(projectId), { plugin_id: "schedule", expected_revision: disabled.revision });
   const marketObservation = await membership(browser, projectId);
@@ -164,7 +164,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
   };
   await openOther();
   const otherRef = molisWorkHostProjectReference({ projectId: other.project_id, databasePath: other.database_path });
-  const otherPlatform = await localHost.withProject(otherRef, runtime => runningProjectPlatform(runtime.store, other.project_id));
+  const otherPlatform = await localHost.withProject(otherRef, runtime => runningPluginPlatform(runtime.store, other.project_id, SCHEDULE_PLUGIN_ID));
   const otherInstall = otherPlatform?.supervisor.state(SCHEDULE_PLUGIN_ID)?.install_id;
   assert.ok(otherPlatform && otherInstall);
   const beforeStop = await membership(browser, other.project_id);
@@ -221,5 +221,5 @@ test("SPC-C08 picker and market save from their own observations, report committ
     assert.equal(otherPlatform.runtime.get(otherInstall).state, "running", "index retry leaves runtime recovery to the existing project page");
   } finally { faultInReceipt = false; failReadback = false; allowOtherStop(); }
   await openOther();
-  assert.equal(otherPlatform.runtime.get(otherInstall).state, "disabled");
+  assert.equal(await localHost.withProject(otherRef, runtime => runningPluginPlatform(runtime.store, other.project_id, SCHEDULE_PLUGIN_ID)), null);
 });

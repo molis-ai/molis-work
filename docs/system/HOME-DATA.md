@@ -133,7 +133,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 当前个人版同步结构在主线平台／插件边界上维护空间归属与技术日志；业务字段仍归原 owner。开发前阶段项目库固定为干净第 1 版基线，改结构直接原地修改基线，零升级段。
 
 
-基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/permissions`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Inbox、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
+基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/permissions`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；全部有状态插件（含第 113 批 `113-4 ②` 迁出的 Inbox、Goals、Feed、Schedule）均在各自独立 WAL 分区库 `<分区根>/libraries/<plugin_uuid>.db` 建表，不再向 `molis-work.db` 写业务表（原 `databases.project`、`plugin_project_databases`、`plugin_overview_rows`、共享 `attention_entries`/`attention_events` 与 `schedule_jobs`/`schedule_wakeups`/`schedule_action_bindings` 均已删除）：
 
 | owner | 段 | 表 |
 | --- | --- | --- |
@@ -144,17 +144,13 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `packages/storage` | `LOCAL_JOURNAL_SCHEMA_SQL` | `events`、`idempotency_records`（共享日志，见 4.5） |
 | | `LOCAL_OPAQUE_BLOB_SCHEMA_SQL` | `opaque_blobs` |
 | `modules/context-ledger` | `CONTEXT_LEDGER_SCHEMA` | `context_edges` |
-| `modules/attention-resumption` | `ATTENTION_SCHEMA_SQL` | `attention_entries`、`attention_events` |
+| `modules/attention-resumption` | `ATTENTION_SCHEMA_SQL` | `attention_dispositions`（分区级本人对关注项的处置记录；各插件的关注条目与事件落在各自独立分区库内） |
 | `modules/projects` | `PROJECT_GUIDANCE_SCHEMA_SQL`（`src/project-guidance.ts`） | `guidance_entries`、`guidance_revisions`（项目长期说明及其修订，第 44 批从 Goals 接过来） |
 | `modules/acceptance` | `ACCEPTANCE_SCHEMA_SQL`（`src/schema.ts`） | `acceptance_subjects`、`acceptance_requirements`、`acceptance_deliveries`、`acceptance_checks`、`acceptance_decisions`（要求与认可，第 44 批从 Home 库搬进项目库），`acceptance_sync_resolving`（同步冲突选择时的临时标记） |
-| `packages/plugin-runtime` | `PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL` | `plugin_runtime_installs`（一行一份安装记录的 JSON） |
-| | `PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL` | `plugin_runtime_release_artifacts` |
-| | `PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL` | `plugin_private_values`（每个启用的 Runtime 插件的私有值） |
+| `packages/plugin-runtime` | `PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL` | `plugin_private_values`（每个启用的 Runtime 插件的私有值） |
 | | `PLUGIN_EVENTS_SCHEMA_SQL` | `plugin_events`、`plugin_event_cursors`、`plugin_event_resolutions` |
 | | `PLUGIN_NOTIFICATIONS_SCHEMA_SQL` | `plugin_notifications` |
 | | `PLUGIN_WIRING_SCHEMA_SQL` | `plugin_port_bindings`、`plugin_port_artifact_bindings`、`plugin_input_groups`、`plugin_port_outputs` |
-| | `PLUGIN_PROJECT_DATABASES_SCHEMA_SQL` | `plugin_project_databases`（插件的表的账本：谁的、哪个发布者、第几版） |
-| `horizontal/scheduler` | `SCHEDULER_SCHEMA_SQL` | `schedule_jobs`、`schedule_wakeups`、`schedule_action_bindings` |
 | `modules/projects` | `MATERIAL_RECENT_USES_SCHEMA_SQL`（`src/material-recent.ts`） | `material_recent_uses`（每个调用方在这个项目里「最近用过」的资料引用，只记引用不记正文；现行干净 v1 基线已不含旧的 `project_browsing_settings`） |
 | `apps/local-host` | `PROJECT_REPLICATION_SCHEMA_SQL` | 成果库、过程项及已批准 Studio 例外的项目内复制状态与触发器表（`*_replica_*`） |
 | `horizontal/surfaces` | `SURFACE_CORRECTIONS_SCHEMA_SQL`（`src/schema.ts`） | `surface_corrections`（本人对位置中对象的形态、固定和移走选择，不存正文；包含在现行干净 v1 基线内，按 actor 与位置隔离，随项目库备份和删除） |
@@ -162,18 +158,17 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `horizontal/permissions` | `PROJECT_APPROVALS_SCHEMA_SQL`（`src/schema.ts`） | `project_review_decisions`、`project_approval_rules`（平台可信用户决定与项目审批规则，第 39 批落入项目库） |
 | `apps/local-host` | `PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL`（`src/project-runtime-settings.ts`） | `project_runtime_settings`、`project_runtime_setting_receipts`（项目选定的 Agent 运行时及操作回执，仅 `apps/local-host` 读写，Coding 与 Characters 经 `projects.settings.runtime.read` 取） |
 
-项目库的表由这份基线建。个别 owner 打开时还会执行 `IF NOT EXISTS`（见 BL-context-ledger-initialize-schema），在这里是空操作；开发前阶段改任何一段直接原地修改 v1 基线，版本号保持 `1`。
+项目库的表由这份基线建。个别 owner 打开时还会执行 `IF NOT EXISTS`（见 BL-context-ledger-initialize-schema），在这里是空操作；开发前阶段改任何一段直接原地修改 v1 基线，版本号保持 `1`。安装记录与发行物归档均位于 Home 唯一表 `<Home>/plugin-runtime/plugin-runtime.db`，项目主库不存安装表。
 
-插件自己的表不在基线里（规则见 [PLUGIN-DEVELOPMENT 项目库里插件自己的表](../platform/PLUGIN-DEVELOPMENT.md#项目库里插件自己的表)）：插件在 Manifest 的 `databases.project` 声明，宿主开库时经平台的打开函数第一次建表、在账本 `plugin_project_databases` 记一行（列与拒绝码见上面链接），之后每次打开核对发布者、版本和形状，不符只停这个插件（`apps/local-host/src/project-plugin-databases.ts`）。现在声明了的：
+### 4.2.1 分区插件独立库 `<分区根>/libraries/<plugin_uuid>.db`
 
-| 插件 | 库版本 | 表 |
-| --- | --- | --- |
-| Feed（`plugins/native/feed/src/database.ts`；语句分在 `out-rules.ts` 与 `store/` 下） | 1（现行完整声明） | `feed_out_rules`、`feed_items`、`feed_materials`、`feed_item_events`、`feed_sources`、`source_events`、`signals`、`signal_revisions`、`signal_events`、`listener_instances`、`listener_deliveries`、`feed_source_runs` |
-| Goals（`plugins/native/goals/src/project-database.ts`；语句分在同目录的 `project-database-{goals,event-facts,event-state,governance}.ts`） | 1 | `boards`、`goals`、`acceptance_criteria`、`goal_relations`、`goal_trash_records`、`goal_trash_relation_records`、`input_bindings`、`goal_requirement_links`、`goal_event_configs`、`goal_event_config_versions`、`goal_event_types`、`goal_event_requirement_bindings`、`goal_work_events`、`goal_event_state_owners`、`goal_event_agreements`、`goal_event_progress_summaries`、`goal_event_concerns`、`goal_event_decision_requests`、`goal_event_applied_decisions`、`goal_event_closures`、`goal_event_work_status`、`goal_tree_proposals`、`goal_tree_proposal_items`、`goal_tree_item_effects`（24 张）。审批规则/决定（第 39 批）、规划方法（第 41 批）、项目指导与要求认可表（第 44 批）均已迁出或删除。 |
-| Inbox（`plugins/native/inbox/src/database.ts`） | 1 | `inbox_scene_bindings` |
-| Schedule（`plugins/native/schedule/src/database.ts`） | 1 | `schedule_conversation_tasks`、`schedule_conversation_turns`、`schedule_plugin_reminders`、`schedule_operations`、`schedule_operation_occurrences` |
+自第 113 批（`113-4 ②`）起，全部有状态内置插件与第三方安装包统一通过 Manifest `databases.partition` 在各自独立 WAL 分区库（`<分区根>/libraries/<plugin_uuid>.db`）建表，并按 `(plugin, partition)` 独立实例化（已删除 `PARTITION_MAIN_GROUP`、`ProjectPluginPlatform`、`databases.project`、`services.project_database`、`services.overview` 与 `services.scheduler`）。总览行写各自库内 `molis_overview_rows`，到期唤醒走 `services.due`，跨插件通知走 `services.notifications.send` 异步投递：
 
-各插件的库版本记在账本行里，发版时按 `docs/releases/CHECKLIST.md` §3 各一行核对。`boards` 的 `project_id` 指向 `project_root`，不再存项目名（名字的主人是目录库）。Goal 与 Governance 两个存储模块已并入插件包（`src/module/`、`src/governance/`，S9-3），读写这些表的 SQL 与建表的包是同一个包，`tooling/gates/table-owners.json` 的 `shared` 里这批登记已删。
+- **Feed**（`plugins/native/feed/src/database.ts`）：`feed_out_rules`、`feed_items`、`feed_materials`、`feed_item_events`、`feed_sources`、`source_events`、`signals`、`signal_revisions`、`signal_events`、`listener_instances`、`listener_deliveries`、`feed_source_runs` 与 `molis_overview_rows`、`attention_entries`、`attention_events`。
+- **Goals**（`plugins/native/goals/src/project-database.ts`）：`boards`、`goals`、`acceptance_criteria`、`goal_relations`、`goal_trash_records`、`goal_trash_relation_records`、`input_bindings`、`goal_requirement_links`、`goal_event_*`、`goal_tree_*` 及 `attention_entries`、`attention_events`。
+- **Inbox**（`plugins/native/inbox/src/database.ts`）：`inbox_scene_bindings`。
+- **Schedule**（`plugins/native/schedule/src/database.ts`）：`schedule_jobs`、`schedule_wakeups`、`schedule_action_bindings`、`schedule_conversation_tasks`、`schedule_conversation_turns`、`schedule_plugin_reminders`、`schedule_operations`、`schedule_operation_occurrences`、`schedule_pending_notifications` 与 `molis_overview_rows`。
+- 以及 Dataset、Form、Pages、PPT、灵光、Todo、Issues、Risk、Coding、Workflows、Images、Cognia 等独立分区库插件。
 
 ### 4.3 Sessions（已下线，不在当前 Home 登记）
 

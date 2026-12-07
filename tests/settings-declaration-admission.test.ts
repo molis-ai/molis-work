@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -77,6 +77,7 @@ async function setup(t: TestContext) {
   ]);
   const admitted = new Set<PluginDefinition>();
   const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null, pluginFixtures: { installed: admitted } });
+  host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
   t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   /** The Home's one install table, where every partition's installations and their archived releases are kept. */
   const installs = join(directory, "plugin-runtime", "plugin-runtime.db");
@@ -92,7 +93,7 @@ async function setup(t: TestContext) {
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       await host.localPersonContext(reference);
       return host.withProject(reference, async running => {
-        const platform = await runningProjectPlatform(running.store, running.project_id);
+        const [platform] = await runningProjectPluginPlatforms(running.store, running.project_id);
         assert.ok(platform);
         const runtime = platform.runtime;
         return { runtime, library: project.database_path, archive,

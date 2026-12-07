@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, projectActionAvailability, runningPluginPlatform, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginInstallRecords, projectActionAvailability, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -50,12 +50,8 @@ export interface Shipped {
   titles(web: Web, routes: string, call: Call): Promise<string[]>;
 }
 
-/**
- * A plugin that keeps a library in each partition (`databases.partition`) runs as its own instance in each partition (batch 107): its
- * installation is the Home's, and its running state is that instance's. Taken out of a project, the instance there stops and the
- * installation stays as it was installed.
- */
-export const partitioned = (pluginId: string) => !!BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId)?.manifest.databases?.partition;
+/** Every project plugin runs as its own (plugin, partition) instance (113-4): taken out of a project, the instance there stops and the Home installation stays `installed`. */
+export const partitioned = (_pluginId: string) => true;
 
 /** What the person's own list shows of a thing: its title. */
 export const titlesOf = (items: ReadonlyArray<{ title: string }>) => items.map(item => item.title);
@@ -95,10 +91,8 @@ export function declared(pluginId: string): string[] {
 /** Where the plugin is, for one Host: its routes in the project, the person's directory, and its installation. */
 export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope">) {
   const routes = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${plugin.plugin_id}`;
-  const platform = async () => await served.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
-  /** The platform the plugin runs on in the project: its own instance there when it is partitioned, else the one above. */
-  const own = async () => partitioned(plugin.plugin_id)
-    ? await served.host.withProject(project.reference, (runtime: { store: Parameters<typeof runningPluginPlatform>[0] }) => runningPluginPlatform(runtime.store, project.project_id, plugin.plugin_id)) : await platform();
+  /** The platform the plugin runs on in the project: its own (plugin, partition) instance there. */
+  const own = async () => await served.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, plugin.plugin_id));
   const call: Call = async <Output,>(capability_id: string, version: number, input: unknown) =>
     await served.host.actionClient(project.reference).invoke(await served.host.localPersonContext(project.reference), { capability_id, version }, input) as Output;
   return {
@@ -112,10 +106,10 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
         .map(view => `${view.capability_id}@${view.version}`).sort();
     },
     async installation() {
-      // The running state is the instance's in the partition (batch 109-3, its main-library group instance or its own); while none runs
-      // there (taken out of the project), the installation is what the Home's one install table records.
+      // The running state is the instance's in the partition; while none runs there (taken out of the project),
+      // the installation is what the Home's one install table records.
       const record = (await own())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id)
-        ?? (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
+        ?? await served.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).list().find(item => item.plugin_id === plugin.plugin_id));
       return record ? { install_id: record.install_id, state: record.state, manifest_digest: record.manifest_digest, execution: record.execution, grants: [...record.grants] } : null;
     },
   };

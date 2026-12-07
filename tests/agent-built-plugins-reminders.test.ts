@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { getScheduleReminder, reminderActions, scheduledOperationActions, getScheduledOperation, listScheduledOperationOccurrences } from "@molis-ai/molis-work-plugin-schedule";
-import { runningProjectPlatform } from "../apps/local-host/dist/project-plugins.js";
+import { runningPluginPlatform, runningProjectPluginPlatforms } from "../apps/local-host/dist/project-plugins.js";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
@@ -19,8 +19,9 @@ test("a plugin reminder reaches the Inbox under its plugin's name; uninstall rem
   const store = await f.store();
   assert.ok(createLocalFeedApplication(store.db, undefined, f.project.project_id).snapshot(f.project.project_id).attention_entries.some(row => row.subject_id === items[0]!.item_id && row.status === "open"));
   assert.deepEqual(await f.sdk.invoke(reminderActions.cancel, first), { cancelled: false });
-  const platform = await runningProjectPlatform(store, f.project.project_id); assert.ok(platform);
-  await platform.runtime.uninstall((await f.record()).install_id, { retain_private_data: true });
+  const rec = await f.record();
+  const platform = (await runningPluginPlatform(store, f.project.project_id, rec.plugin_id)) ?? (await runningProjectPluginPlatforms(store, f.project.project_id))[0]; assert.ok(platform);
+  await platform.runtime.uninstall(rec.install_id, { retain_private_data: true });
   await f.tick(new Date(Date.now() + 2 * 86400000).toISOString());
   assert.equal(f.calls(), 0); assert.equal((await f.inbox()).length, 1, "removed creators cannot deliver while cleanup is pending");
   // The normal kept reconciliation job owns cleanup while the uninstall record is current.

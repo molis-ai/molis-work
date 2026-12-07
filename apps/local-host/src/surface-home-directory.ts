@@ -154,7 +154,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const platform = sandbox ? installed?.platform : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const active = record.state === "running" && activation?.status === "running" && activation.install_id === record.install_id && !!exact;
-    const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? { platform: null }, stage).owner : undefined;
+    const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? {}, stage).owner : undefined;
     const route = active && exact ? sandbox
       ? projectPackageRoute(record, exact, installed)
       : owner && owner.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined

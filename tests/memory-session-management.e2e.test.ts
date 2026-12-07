@@ -632,7 +632,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} real Run leav
 
 test("BL-memory-shared-scene-session-binding Chrome management pages distinguish two plugins sharing coding scene and handle revocation", { timeout: 120_000 }, async t => {
   const { ALT_CODER_ACTIONS, ALT_CODER_NAME, ALT_CODER_PLUGIN_ID, createSharedScenePlugin } = await import("./fixtures/shared-scene-plugin.js");
-  const { runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
+  const { runningPluginPlatform } = await import("@molis-ai/molis-work-app-local-host");
   const registerChrome = closeChromeBeforeHost(t);
   const alt = createSharedScenePlugin();
   const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对。"),
@@ -643,7 +643,7 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   // Create Coding session and Alt Coder session with the EXACT SAME business session_id in the same project & coding scene.
   const codingTarget = await codingWork(f, "双插件共享场景 Coding 会话");
   const sharedId = codingTarget.id;
-  const platform = await f.host.withProject(projectRef, runtime => runningProjectPlatform(runtime.store, project));
+  const platform = await f.host.withProject(projectRef, runtime => runningPluginPlatform(runtime.store, project, ALT_CODER_PLUGIN_ID));
   assert.ok(platform);
   const altInstallId = alt.installId(project)!;
   assert.ok(altInstallId);

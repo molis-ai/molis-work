@@ -5,7 +5,7 @@ import * as composer from "@molis-ai/molis-work-contracts/platform/composer";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -179,7 +179,7 @@ test("S-composer-source-call the source's words come from the running release's 
     return entry && [entry.provider, entry.title];
   };
   assert.deepEqual(await english(), [prefix, "测试笔记"], "a release whose activation has no language files keeps the words it declared");
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
+  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, owner));
   const activation = platform?.supervisor.activeInstance(owner)?.source?.()?.activation;
   assert.ok(activation, "the source runs in the project's Runtime");
   const messages = (locale: string) => locale === "en" ? { [`${key}.directory.name`]: "Word notes", [`${key}.source.title`]: "Test notes" }

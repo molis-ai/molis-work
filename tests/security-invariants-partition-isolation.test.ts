@@ -170,25 +170,25 @@ function partitionNotes(): PluginDefinition {
   } as PluginDefinition;
 }
 
-// Batch 107: the Host runs the six plugins with a library in each partition as one instance per (plugin, partition). The partition is the one
-// the instance runs for, never one a call names (S-31), and a deleted project's library does not come back from a call begun before (S-18, S-52).
-test("UPP-06 S-partition-isolation the old project platform refuses to run a plugin with a library in each partition", async () => withPartitions(async (home, a) => {
-  // Since batch 107 such a plugin is the per-partition assembly's (above); handed to a project platform anyway, the platform itself refuses it.
+// Batch 107 / 113-4: every project plugin runs as one instance per (plugin, partition) with a `partitionScope`; a platform created without
+// a `partitionScope` refuses to run a plugin declaring `databases.partition` and opens no library.
+test("UPP-06 S-partition-isolation a platform without partitionScope refuses to run a plugin with a library in each partition", async () => withPartitions(async (home, a) => {
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const store = new LocalProjectDatabase(partitionRoot(home, a) + "/molis-work.db");
   const definition = partitionNotes();
-  const ports = { store, ...openProjectVersionStores(store), projectId: a, actorId: "local-person", homeDirectory: home, actions: pluginActions(store, a),
-    escapeHtml: String, translate: (value: string) => value, installedByHand: new Set([definition]) };
+  const storage = new SqlitePluginPrivateStorage(store.db);
+  const platform = createPluginPlatform({
+    project_id: a, actor_id: "local-person", db: store.db, journal: store, ...openProjectVersionStores(store),
+    ui: new UiHost(), actions: pluginActions(store, a), home: null,
+    privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
+  });
   try {
-    const { platform } = await ensureProjectPlugins(ports);
-    assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.equal(report.running.includes(PLUGIN), false, JSON.stringify(report));
     const refusedState = platform.supervisor.state(PLUGIN)!;
     assert.equal(platform.runtime.get(refusedState.install_id!)?.last_error_code, "plugin.declaration_invalid", "refused for its declaration, before any library");
-    // Opening the partition starts its built-in per-partition plugins with their libraries; this one has none there.
     assert.equal(existsSync(partitionLibraryFile(home, a, PLUGIN)), false, "no library was opened for it");
-  } finally { await releaseProjectPlugins(store, a); store.close(); }
+  } finally { await platform.closeCoordination(); store.close(); }
 }));
 
 test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with a library in each partition the library of the project it runs in; a call naming another project or none is refused and makes no library", async t => {
@@ -641,9 +641,8 @@ test("UPP-21 BFP-06 each partition sees its current plugin state while one crash
   const stateOf = (p: typeof a) => f.host.withProject(p.reference, runtime => runningProjectPluginState(runtime.store, p.project_id));
   const inA = await stateOf(a), inB = await stateOf(b);
   assert.ok(inA && inB);
-  assert.equal(inA.platform?.supervisor.state(DATASET) ?? null, null, "the project platform does not run it");
   const own = projectPluginPlatform(inA, DATASET), other = projectPluginPlatform(inB, DATASET);
-  assert.ok(own && other && own !== other && own !== inA.platform, "each partition runs its own instance");
+  assert.ok(own && other && own !== other, "each partition runs its own instance");
   assert.equal(own.supervisor.state(DATASET)?.status, "running");
   assert.deepEqual(existingPartitionPluginHost(f.home)?.assembly.instances().filter(item => item.plugin_id === DATASET).map(item => item.partition_id).sort(),
     [a.project_id, b.project_id].sort());
@@ -728,7 +727,7 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
       .filter(item => item.partition_id === a.project_id && item.plugin_id !== "partition-main").map(item => item.plugin_id).sort();
     const enabledIn = () => second.withProject(a.reference, async runtime => {
       const state = await runningProjectPluginState(runtime.store, a.project_id);
-      return [state?.platform, ...state?.partitions?.platforms() ?? []].flatMap(platform => platform ? [...platform.supervisor.enabledPluginIds()] : []);
+      return (state?.partitions?.platforms() ?? []).flatMap(platform => [...platform.supervisor.enabledPluginIds()]);
     });
     const dueIn = () => duePartitionsForInstall(f.home, installId);
 
@@ -792,9 +791,9 @@ test("UPP-21 a failed round when the catalog is bound converges on the next requ
 });
 
 // A bound catalog that no longer lists the project (recycled here or by sync) is not a membership of nothing: the read is unknown, so the
-// running member keeps running, nothing is disabled or unwired, and a group instance started then enables no shipped plugin. A project that
+// running member keeps running, nothing is disabled or unwired, and a refresh starts no new shipped plugin. A project that
 // is really deleted is wound down only by the project deletion service.
-test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists is unknown: its running member keeps running, nothing is disabled or unwired, and a new group instance there enables no shipped plugin", { timeout: 120_000 }, async t => {
+test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists is unknown: its running member keeps running, nothing is disabled or unwired, and a refresh starts no new shipped plugin", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t);
   const a = await f.project("分区 A", ["dataset"]);
   await f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.create, { title: "A" });
@@ -804,10 +803,10 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
   services.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: a.project_id }, { entry_key: "k", due_at: new Date(Date.now() + 3_600_000).toISOString() });
   const disabled = t.mock.method(services, "pluginDisabled");
   const shipped = new Set(host.plugins());
-  const startedIn = () => host.assembly.instances().filter(item => item.partition_id === a.project_id && item.plugin_id !== "partition-main").map(item => item.plugin_id).sort();
+  const startedIn = () => host.assembly.instances().filter(item => item.partition_id === a.project_id).map(item => item.plugin_id).sort();
   const enabledIn = () => f.host.withProject(a.reference, async runtime => {
     const state = await runningProjectPluginState(runtime.store, a.project_id);
-    return [state?.platform, ...state?.partitions?.platforms() ?? []].flatMap(platform => platform ? [...platform.supervisor.enabledPluginIds()] : []).filter(id => shipped.has(id)).sort();
+    return (state?.partitions?.platforms() ?? []).flatMap(platform => [...platform.supervisor.enabledPluginIds()]).filter(id => shipped.has(id)).sort();
   });
   const dueIn = () => duePartitionsForInstall(f.home, installId);
   const wiringRows = () => f.host.withProject(a.reference, runtime => ["plugin_port_bindings", "plugin_input_groups"].flatMap(table => {
@@ -829,15 +828,6 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
   assert.equal(disabled.mock.callCount(), 0, "nothing was disabled: no due entry or overview row is dropped");
   assert.deepEqual(dueIn(), [a.project_id]);
   assert.deepEqual(await wiringRows(), wiringBefore, "no wiring row was bound or taken off");
-
-  // The main-library group starts again while A is unlisted: it enables no shipped plugin of its own.
-  await host.assembly.stopPlugin("partition-main", a.project_id);
-  await host.refresh(a.project_id);
-  assert.ok(host.assembly.started("partition-main", a.project_id), "the group is up again");
-  assert.deepEqual(await enabledIn(), [DATASET, SCHEDULE].sort(), "the new group instance enables no shipped plugin; only the members that were already running are");
-  assert.equal(disabled.mock.callCount(), 0);
-  assert.deepEqual(dueIn(), [a.project_id]);
-  assert.deepEqual(await wiringRows(), wiringBefore);
 });
 
 // An unknown membership stops nothing, so the recycle bin cannot lean on it: both ways a project goes there close it first, through the one

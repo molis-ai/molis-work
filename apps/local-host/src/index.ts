@@ -153,7 +153,6 @@ export { withConnectorConnections } from "./connector-connection-store.js";
 export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
 export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";
 export { connectorUsagesAction } from "./connector-usage-actions.js";
@@ -190,8 +189,7 @@ export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-reco
 export { webSearchActions } from "./web-search-actions.js";
 export { connectorSetupAction } from "./connector-setup.js";
 export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
-export { connectorSetupIntentAction } from "./connector-setup-intent.js";
-export { connectorAuthorizationStatus, holdConnectorAuthorizationsForSession } from "./connector-authorization-status.js";
+export { connectorAuthorizationStatus } from "./connector-authorization-status.js";
 export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connector-api-oauth.js";
 export { resolveApiConnection } from "./connector-access.js";
 export { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";

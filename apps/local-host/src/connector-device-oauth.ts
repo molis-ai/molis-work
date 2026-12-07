@@ -182,7 +182,7 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
         // The token is claimed once: a second poll finds the record taken.
         withConnectorProtocols(home, store => store.consume(state, origin)); terminal = true;
         const result = await commitApiOAuth(home, state, config, method, tokens, send, owners, secrets, owner?.word);
-        return result.status === "pending" ? result : { status: "authorized" as const, connection_id: result.connection!.connection_id };
+        return { status: "authorized" as const, connection_id: result.connection.connection_id };
       });
     } catch (error) {
       if (ownsSession) {

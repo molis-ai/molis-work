@@ -36,27 +36,24 @@ test("ASC-18: rejecting controls on an idle work changes neither its stored choi
   } finally { service.continuations.close(); db.close(); }
 });
 
-test("ASC-34: a failed latest Send keeps a durable pause and draft, including when setup ownership cannot be held", async () => {
-  for (const holdFails of [false, true]) {
-    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-    const ports = { pages: async () => ["home"], host: async (): Promise<AgentHost> => { throw new Error("runtime unavailable"); },
-      authority: async () => { throw new Error("must not dispatch"); },
-      holdSetups: () => { if (holdFails) throw new Error("setup storage unavailable"); } };
-    const service = new AssistantService(store, ports, "user");
-    const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "personal" }, origin: null });
-    store.update("user", work.work_id, null, { session_id: "waiting-session" });
+test("ASC-34: a failed latest Send keeps a durable pause and draft", async () => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const ports = { pages: async () => ["home"], host: async (): Promise<AgentHost> => { throw new Error("runtime unavailable"); },
+    authority: async () => { throw new Error("must not dispatch"); } };
+  const service = new AssistantService(store, ports, "user");
+  const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "personal" }, origin: null });
+  store.update("user", work.work_id, null, { session_id: "waiting-session" });
+  try {
+    await assert.rejects(service.send({ work_id: work.work_id, request_id: "latest-failed", text: "只查资料，别保存" }, {}));
+    const saved = store.get("user", work.work_id);
+    assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "只查资料，别保存");
+    service.continuations.close();
+    const restarted = new AssistantService(new AssistantStore(db), ports, "user");
     try {
-      await assert.rejects(service.send({ work_id: work.work_id, request_id: `latest-${holdFails}`, text: "只查资料，别保存" }, {}));
-      const saved = store.get("user", work.work_id);
-      assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "只查资料，别保存");
-      service.continuations.close();
-      const restarted = new AssistantService(new AssistantStore(db), ports, "user");
-      try {
-        assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
-        assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
-      } finally { restarted.continuations.close(); }
-    } finally { service.continuations.close(); db.close(); }
-  }
+      assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
+      assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
+    } finally { restarted.continuations.close(); }
+  } finally { service.continuations.close(); db.close(); }
 });
 
 test("ASC-34: an earlier Send failing after a newer accepted input cannot replace its draft or pause it", async () => {
@@ -98,31 +95,6 @@ test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared d
   }
 });
 
-test("ASC-34: a newer Send whose setup hold fails invalidates the older Send before failure and preserves its own draft", () => {
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  let holds = 0;
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async () => { throw new Error("No round should start"); }, holdSetups: () => {
-      if (++holds === 2) {
-        assert.equal(first.current(), false, "the old Send loses authority before the new setup hold runs");
-        throw new Error("setup storage unavailable");
-      }
-    } }, "user");
-  const work = store.create({ actor_id: "user", title: "Waiting work", scope: { kind: "personal" }, origin: null });
-  const first = service.continuations.begin(store.update("user", work.work_id, null, { session_id: "waiting-session" }), "First draft");
-  try {
-    assert.throws(() => service.continuations.begin(store.get("user", work.work_id), "Newer unsent draft"), /setup storage unavailable/);
-    assert.equal(first.current(), false, "failure must not restore the earlier Send's authority");
-    assert.equal(service.continuations.currentInput(work.work_id)(), false, "the failed new Send leaves no live token");
-    const saved = store.get("user", work.work_id);
-    assert.equal(saved.continuation_hold, "input"); assert.equal(saved.draft, "Newer unsent draft");
-    first.accept(); first.end();
-    assert.deepEqual(store.get("user", work.work_id), saved, "late acceptance cannot clear the failed newer input or change its revision");
-    assert.equal(service.continuations.pending(), false);
-  } finally { service.continuations.close(); db.close(); }
-});
-
 // PWA-136: a late acceptance does not resume a work its parent stopped.
 test("ASC-34: late Send acceptance preserves a delegated work stopped directly by its parent", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -144,7 +116,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
 });
 
 
-test("ASC-36: explicit keep-connections stops and withdraws business before retaining setups; default stop cancels", async t => {
+test("ASC-36: explicit keep-connections stops and withdraws business without cancelling setups; default stop cancels", async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-control-keep-"));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
@@ -153,9 +125,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business before reta
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), events: string[] = [];
   let workId = "";
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No business round may start"); },
-    cancelSetups: () => { events.push("cancel"); }, retainSetups: async () => {
-      assert.equal(store.get("user", workId).continuation_hold, "stopped"); assert.ok(events.includes("withdraw")); events.push("retain");
-    } }, "user");
+    cancelSetups: () => { events.push("cancel"); } }, "user");
   // The SDK wait mechanism has separate live coverage; this test isolates the control/owner ordering.
   t.mock.method(service.continuations, "view", async () => ({ wait: { wait_id: "control-fixture", state: "waiting" } }));
   t.mock.method(service.continuations, "withdraw", async () => { events.push("withdraw"); return true; });
@@ -167,7 +137,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business before reta
       store.update("user", workId, null, { session_id: session.session_id }); events.length = 0;
       const stopped = await service.control(workId, { kind: "stop", ...(keep ? { keep_connections: true } : {}) });
       assert.equal(stopped.work.state, "stopped"); assert.equal(service.continuations.pending(), false);
-      assert.deepEqual(events, keep ? ["withdraw", "retain"] : ["cancel", "withdraw"]);
+      assert.deepEqual(events, keep ? ["withdraw"] : ["cancel", "withdraw"]);
     }
     for (const input of [{ kind: "stop", keep_connections: "yes" }, { kind: "pause", keep_connections: true }]) {
       await assert.rejects(service.control(workId, input as never), /明确选择/);

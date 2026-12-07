@@ -343,7 +343,7 @@ Work 助理的单轮材料接收最多 20 份材料、100000 字符文本，图�
 个人版首用交付按 `specs/personal-cloud-sync/personal-trial.md` 执行。个人项目永久删除在唯一 ProjectDeletionService 拒绝；回收和恢复仍可用。HTTP 云端永久清理在打开服务前拒绝。
 助理接入等待的状态由 SDK 任务图持有。Host 的 `connector-setup-checker.ts` 只读原会话的接入请求，并从助理 owner 重查当前权限；`assistant-continuations.ts` 读取 SDK 接续，在原对话中按最新要求开下一轮。等待时不调模型，暂停与停止的本人选择单独保留；默认停止会撤回该会话尚未提交的接入请求，已提交连接保留；显式 `keep_connections: true` 先停止业务与撤回等待，再保留该会话有效接入，不能使已停止业务再开轮。该路径依赖 App-tools 等待支持，完整证据记录在 `specs/assistant-service-connections/spec.md`。
 
-接入提交由 `connector-authorization-commit.ts` 汇合：本人在原工作发来新要求时，连接 owner 暂缓该会话的未完成请求；协议完成材料放在现有加密本人操作记录中。`connectors.setup.resolve` 只接受同一会话当前意图修订的保留/取消，释放时再次核对原连接修订。公开状态不含完成材料和凭据。回归：`tests/security-invariants-connector-intent.test.ts`、`tests/connector-mcp.test.ts`、`tests/connector-setup.e2e.test.ts`。
+接入提交由 `connector-authorization-commit.ts` 汇合：协议核验完成后遵循行为即授权（Decision 70 / SLIM-04）直接提交生效，不再设二次确认暂缓（`commit_held` / `connectors.setup.resolve`）；公开状态不含协议秘钥和凭据。回归：`tests/security-invariants-connector-intent.test.ts`、`tests/connector-mcp.test.ts`、`tests/connector-setup.e2e.test.ts`。
 
 免凭据 HTTP/SSE MCP 可经 `connectors.setup.execute@1` 执行已准备的请求，只接收授权请求 id，并核对同一用户、项目、会话及当前意图。需要凭据或本人登录时仍返回受保护表单。请求前和连接提交前复核授权、取消及 Host 生命周期，重复执行读取同一请求状态；已有外部服务进程不由 Host 接管。生产路径及取消、撤权、关闭、暂缓、重启、停用回归在 `tests/connector-mcp.test.ts`。
 

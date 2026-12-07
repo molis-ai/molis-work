@@ -1,10 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorErrors, type ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { submitConnectorActivation } from "./connector-authorization-commit.js";
-import type { ConnectorActivation } from "./connector-activation.js";
 import { assertConnectorAuthorizationPending, beginConnectorAuthorization, finishConnectorAuthorization } from "./connector-authorization-status.js";
 import { checkConnectorSetupSubmission } from "./connector-setup-submission.js";
 import { saveConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
@@ -46,8 +45,8 @@ export interface OAuthConfiguration extends ConnectorProtocolConfiguration {
   brokerOrigin?: string;
   clientSource?: "product" | "custom";
   /**
-   * Who declared the method when the authorization started, and what it declared (W5-11 §3.2). Never saved with the connection: a result
-   * held for the person's intent keeps them in its private completion, to be judged once more before it takes effect.
+   * Who declared the method when the authorization started, and what it declared (W5-11 §3.2). Checked again on callback before commit
+   * (`assertStillDeclared`); never saved with the connection.
    */
   plugin?: Omit<OAuthServiceOwner, "method" | "word">;
   fingerprint?: string;
@@ -103,20 +102,6 @@ export async function assertStillDeclared(config: OAuthConfiguration, owners: OA
     throw new ApiOAuthError("声明这个服务的插件在授权期间已停用或变更，请重新连接");
   }
   if (methodFingerprint(owner) !== config.fingerprint) throw new ApiOAuthError("这个服务的授权方式在授权期间已变更，请重新连接");
-}
-/**
- * The last check before a held result takes effect (W5-11 §3.3 step 5): rules 6 and 7 once more, against what the completion pinned.
- * A generic flow's completion that pinned nothing is refused; the dedicated flows (Gmail, Notion) save no OAuth configuration and pin
- * nothing yet (slices 6 and 7).
- */
-export async function assertHeldOAuthDeclared(home: string, completion: ConnectorActivation, owners: OAuthOwners = registryOwners(home)): Promise<void> {
-  if (completion.kind !== "oauth") return;
-  if (completion.protocol?.protocol !== "oauth" || !completion.declaration) throw connectorErrors["connector.connection.invalid"]("无法确认声明这个服务的插件，请重新连接");
-  try {
-    await assertStillDeclared({ ...completion.protocol as OAuthConfiguration, ...completion.declaration }, owners);
-  } catch (error) {
-    throw connectorErrors["connector.connection.invalid"](error instanceof ApiOAuthError ? error.message : "无法确认声明这个服务的插件，请重新连接");
-  }
 }
 export class ApiOAuthError extends Error {
   /** `refused`: the token endpoint said no (`tokenEndpointRefused`), not a network failure or a 5xx. `status`: the service's HTTP answer. */
@@ -402,11 +387,11 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
     binding: { plugin_id: config.plugin!.plugin_id, endpoint: oauthEndpointFingerprint(method) } };
   delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.returnTo;
   const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, expectedRevision: config.previousRevision },
-    credentials, protocol: saved, declaration: { plugin: config.plugin!, fingerprint: config.fingerprint! }, input: { connectionId: config.connectionId, serviceId: config.serviceId,
+    credentials, protocol: saved, input: { connectionId: config.connectionId, serviceId: config.serviceId,
       displayName: config.displayName, accountLabel: label, accessRef: secrets.reference("access"),
       refreshRef: refreshToken ? secrets.reference("oauth") : null, expiresRef: expires ? secrets.reference("expires") : null, stableAccountValidated: true } });
-  if (result.status === "connected") rememberVerifiedAccount(home, config.connectionId, { login: label, ...(config.context.account_id ? { account_id: config.context.account_id } : {}) });
-  if (result.status !== "pending") finishOAuthReturn(home, config.returnTo, state, { connected: config.connectionId, service: config.serviceId });
+  rememberVerifiedAccount(home, config.connectionId, { login: label, ...(config.context.account_id ? { account_id: config.context.account_id } : {}) });
+  finishOAuthReturn(home, config.returnTo, state, { connected: config.connectionId, service: config.serviceId });
   return { service_id: config.serviceId, ...result, ...(config.returnTo ? { return_to: config.returnTo } : {}) };
 }
 const refreshes = new Map<string, SharedRefresh<string>>();

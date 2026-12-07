@@ -8,9 +8,7 @@ import { ActionError, bindActionClient, type BoundActionClient } from '@molis-ai
 
 import { getScheduledOperation, listScheduledOperationOccurrences, scheduledOperationActions,
   scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, type ScheduledOperationView } from '@molis-ai/molis-work-plugin-schedule';
-import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
-import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
-import { pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
+import { molisWorkHostProjectReference, pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
 import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
@@ -69,7 +67,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
 
 test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the reviewed run on the installation current at submit', { timeout: 60_000 }, async t => {
   const owner = scheduledOwnerPlugin(); owner.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
-  const b = await openGoalBrowser(t, true, seedDemoBoard, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "schedule");
   const projectId = b.projectId!;
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });

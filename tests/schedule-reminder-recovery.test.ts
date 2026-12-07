@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { actionReachesAudience, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { createOwnScheduleJobs, getScheduleReminder, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, reminderActions } from "@molis-ai/molis-work-plugin-schedule";
-import { molisWorkHostProjectReference, pluginInstallRecords, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { openScheduleDatabase, scheduledOwnerPlugin, scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
@@ -95,7 +95,7 @@ test("BL-missed-runs-never-expire 重新定时 and 删除 use their declared aud
 
 test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list marked skipped and is set for a new time from its detail", { timeout: 120_000 }, async t => {
   const ownerPlugin = scheduledOwnerPlugin();
-  const b = await openGoalBrowser(t, true, seedDemoBoard, null, undefined, undefined, {}, { project: [ownerPlugin.definition] }); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [ownerPlugin.definition] }); if (!b) return;
   const { origin, projectId, command, sessionId } = b;
   const { click, evaluate, waitFor } = await pluginFrameBrowser(t, b, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });

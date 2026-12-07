@@ -1,6 +1,6 @@
 import { SYSTEM_TABS_FACTORY, SCROLL_MEMORY_FACTORY } from "./system-tabs.js";
 import { SIDE_PANE_FACTORY } from "../../side-panel.js";
-import { recordRows, searchRows } from "../../search-rows.js";
+import { platformSearchRows } from "../../search-rows.js";
 import { pluginSurfaceAliases } from "../../plugin-catalog.js";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
@@ -31,12 +31,17 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const pool = document.querySelector("[data-surface-pool]");
   if (!root || !panesEl || !pool) return { pluginTitle: (plugin) => plugin, homeNavigationFrom: () => () => false, apply() {}, openPlugin() {}, openPluginRecord() {}, openItem() {}, openBeside() {}, setExclusive() {}, restore() {}, isExclusive() { return false; },
     leavePlugin() { return false; }, closeCover() { return false; }, openCover() {}, registerCover() {}, noteCover() {}, coverPlace() { return ""; }, goHistory() { return false; }, shownPlugin() { return null; }, exclusive() { return null; } };
-  const RECORD_ROWS = ${JSON.stringify(recordRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())};
-  // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8) and
-  // where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
+  const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())};
+  // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8),
+  // declared search/record rows (113-B1) and where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
   const readDirectory = ${readClientPluginDirectory.toString()};
   let directory = readDirectory(document);
   const placeOf = (plugin) => directory.find((entry) => entry.id === plugin);
+  const recordRowOf = (plugin) => { const row = placeOf(plugin)?.record_row; return row ? [plugin, row.selector, row.id_dataset] : null; };
+  const searchRowOf = (plugin) => { const row = placeOf(plugin)?.search_row; return row ? [plugin, row.selector, row.id_dataset] : PLATFORM_SEARCH_ROWS.find(([id]) => id === plugin) || null; };
+  const safeQueryAll = (scope, selector) => { try { return [...scope.querySelectorAll(selector)]; } catch { return []; } };
+  const safeClosest = (element, selector) => { try { return element?.closest(selector) || null; } catch { return null; } };
+  const rowOf = (plugin) => recordRowOf(plugin) || searchRowOf(plugin);
   const iconOf = (plugin) => placeOf(plugin)?.icon ?? "package";
   // A plugin whose only place is a side view (the directory's \`side\`) opens there: the right side is a pane of this workspace, so
   // it is the side's own open (recall or open, never a second copy), not an event sent before the workspace knows.
@@ -369,10 +374,9 @@ ${TAB_WORKSPACE_DRAG_PART}
   /* Covers (settings, project settings, market, capabilities) are opened by their owners, who register how;
      history and the bar reopen them the same way. */
   const coverOpeners = new Map();
-  // Search keeps owner-specific save/select behavior, including inside a split pane.
-  const SEARCH_ROWS = ${JSON.stringify(searchRows())};
+  // Search and record rows are read dynamically from the live plugin directory (113-B1).
   const DIRECTORY_HUES = Object.fromEntries(directory.filter((entry) => entry.hue).map((entry) => [entry.id, entry.hue]));
-  const pluginGroups = (${PLUGIN_TAB_GROUPS_FACTORY})({ getState: () => state, ops, apply: () => apply(), persist, readText, rows: RECORD_ROWS.concat(SEARCH_ROWS), embedded, notify: notifyParent, editable: (node) => editable(node), appendTab, removed: removedPlugin, hues: DIRECTORY_HUES });
+  const pluginGroups = (${PLUGIN_TAB_GROUPS_FACTORY})({ getState: () => state, ops, apply: () => apply(), persist, readText, rows: rowOf, embedded, notify: notifyParent, editable: (node) => editable(node), appendTab, removed: removedPlugin, hues: DIRECTORY_HUES });
   // The right side, drawn from state.side; a tab closed there joins the closed groups, so ⌘⇧T reopens whichever closed last.
   // A main tab moved there shows in the workbench's own pane page, as a split pane does (07-S2).
   const paneUrl = (paneId, plugin, item, title, view) => {
@@ -407,8 +411,8 @@ ${TAB_WORKSPACE_DRAG_PART}
     const surface = target?.closest("[data-work-surface]");
     if (!surface) return;
     const plugin = ops.pluginOfSurface(surface.dataset.workSurface);
-    const spec = SEARCH_ROWS.find(([id]) => id === plugin);
-    const row = spec ? target.closest(spec[1]) : null;
+    const spec = searchRowOf(plugin);
+    const row = spec ? safeClosest(target, spec[1]) : null;
     const itemId = row && surface.contains(row) ? row.dataset[spec[2]] : "";
     const pane = ops.focused(state);
     if (!itemId || !pane || state.exclusive || pane.activeTabId || pane.viewPlugin !== plugin || openRecords[plugin] === itemId) return;
@@ -425,7 +429,7 @@ ${TAB_WORKSPACE_DRAG_PART}
       const plugin = ops.pluginOfSurface(surface.dataset.workSurface);
       if (surface.getAttribute("data-expanded") === "true") {
         // A record opened without its row being clicked (a note just created): the row the plugin marks as chosen names it.
-        const spec = SEARCH_ROWS.find(([id]) => id === plugin);
+        const spec = searchRowOf(plugin);
         if (spec) setTimeout(() => {
           const pane = ops.focused(state);
           if (!pane || state.exclusive || pane.activeTabId || pane.viewPlugin !== plugin || historyLock) return;

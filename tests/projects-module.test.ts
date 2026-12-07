@@ -380,3 +380,12 @@ test("Host Catalog reaches Projects only through the public module entrypoint", 
     "Project-owned tables must not be queried or mutated by the Host Catalog",
   );
 });
+
+test("113-B1 D-01 default initial project plugins come from modules/projects preset data rather than built-in registration flags", () => {
+  assert.ok(projectsExports.DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS.length > 0, "preset data declares initial plugin UUIDs");
+  const resolved = projectsExports.defaultInitialProjectPluginIds([
+    { project_plugin_id: "other", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000001" } },
+    { project_plugin_id: "schedule", manifest: { plugin_uuid: projectsExports.DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS[0]! } },
+  ]);
+  assert.deepEqual(resolved, ["schedule"]);
+});

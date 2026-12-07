@@ -5,6 +5,7 @@ import type { HostSurfaceRegistration, PluginRegistration } from "@molis-ai/moli
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
 // The platform's facts about the plugins this build ships, derived in this one place from the plugins' own registrations
@@ -41,7 +42,7 @@ export function shippedPartByManifestId(pluginId: string): ShippedPart | undefin
  * What makes a catalog unusable (W5-02-REG-02): two entries with one project key, Manifest id or position, or a Manifest
  * `dependencies` entry with `enable_with` that names no plugin of the catalog. scripts/generate-plugin-registry.mjs
  * refuses these in the plugins' sources; this holds the built list to the same, and the Host does not start on one. The platform's
- * own framed surfaces (`host-surfaces.ts`, 47-1 C) are held to it beside the plugins: no shared key, Manifest id or class prefix.
+ * own framed surfaces (`host-surfaces.ts`, 47-1 C) are held to it beside the plugins: no shared key or Manifest id.
  */
 export function catalogProblems(catalog: readonly (PluginRegistration | HostSurfaceRegistration)[]): string[] {
   const problems: string[] = [];
@@ -55,7 +56,6 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
   once("the project key", catalog.map(entry => entry.project_plugin_id));
   once("the Manifest id", catalog.map(entry => entry.manifest.plugin_uuid));
   once("the catalog position", catalog.flatMap(entry => "catalog_order" in entry ? [entry.catalog_order] : []));
-  const listed = new Set(catalog.map(entry => entry.project_plugin_id));
   for (const entry of catalog) {
     // The Artifact key is named for its gate (scripts/gates/artifacts-platform-ui.mjs), whichever surfaces the registration lists.
     if (entry.project_plugin_id === ARTIFACTS_PROJECT_PLUGIN_ID || platformSurface(entry.project_plugin_id)) problems.push(`${entry.project_plugin_id}: the project key belongs to the platform, not a Plugin`);
@@ -69,26 +69,8 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
       if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_uuid)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_uuid} with it, which is not in the catalog`);
     }
   }
-  // Extra class prefixes a plugin declares for its own rules (PG-070): they decide which rules leave the shared sheet, so one
-  // must not equal or cover a plugin's id namespace or repeat another prefix; the platform's own prefixes are not a plugin's.
-  const claimed = new Map<string, string>();
-  for (const entry of catalog) {
-    for (const prefix of entry.workbench.stylesheetPrefixes ?? []) {
-      if (!/^[a-z][a-z0-9]*-$/u.test(prefix)) problems.push(`${entry.project_plugin_id}: stylesheet prefix ${prefix} is not a lowercase class prefix ending in -`);
-      else if (PLATFORM_STYLE_PREFIXES.has(prefix)) problems.push(`${entry.project_plugin_id}: stylesheet prefix ${prefix} is the platform's`);
-      else if ([...listed].some(id => id === prefix.slice(0, -1) || id.startsWith(prefix))) problems.push(`${entry.project_plugin_id}: stylesheet prefix ${prefix} repeats a plugin's id`);
-      const owner = claimed.get(prefix);
-      if (owner !== undefined) problems.push(owner === entry.project_plugin_id
-        ? `${entry.project_plugin_id} lists stylesheet prefix ${prefix} twice`
-        : `${owner} and ${entry.project_plugin_id} both claim stylesheet prefix ${prefix}`);
-      else claimed.set(prefix, entry.project_plugin_id);
-    }
-  }
   return problems;
 }
-
-/** The platform's own class prefixes, which no plugin's extra prefix may take. */
-const PLATFORM_STYLE_PREFIXES = new Set(["mw-", "pc-"]);
 
 const CATALOG_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS);
 if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CATALOG_PROBLEMS.join("; ")}`);
@@ -224,12 +206,13 @@ function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"):
 
 /**
  * The registry Projects validates against, derived from what this build ships. Every partition, the personal space included, starts
- * with the plugins marked `default_enabled` (Schedule) and nothing else: there is no personal-space list of its own (decision 66, user
- * 2026-11-25, batch 108). The person enables the rest; a quick entry that needs one offers to enable it in one step.
+ * with the initial preset in `modules/projects/presets/default-project-plugins.json` and nothing else: there is no personal-space
+ * list of its own (decision 66, batch 108; preset data moved out of built-in registrations in batch 113 D-01). The person enables
+ * the rest; a quick entry that needs one offers to enable it in one step.
  */
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
-  initial: () => PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.default_enabled).map(entry => entry.project_plugin_id),
+  initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS),
   companions: pluginId => shippedCompanions(pluginId, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
   requires: pluginId => shippedCompanions(pluginId, "required"),

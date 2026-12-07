@@ -3,7 +3,7 @@
  * covers plugins and objects that were never opened; each plugin still owns how its object opens. Tools and quick actions
  * are local shortcuts filtered here.
  */
-import { searchRows } from "../../search-rows.js";
+import { platformSearchRows } from "../../search-rows.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Drop repeated plugin records before the result cap, so a second copy cannot crowd out a different record.
@@ -43,7 +43,16 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[char]));
   const inTerminal = (target) => Boolean(target?.closest?.(".xterm"));
-  const RECORD_ROWS = ${JSON.stringify(searchRows().map(([plugin]) => plugin))};
+  const PLATFORM_SEARCH_ROWS = ${JSON.stringify(platformSearchRows().map(([plugin]) => plugin))};
+  let RECORD_ROWS = [], RECORD_VIEWS = {};
+  // Read search rows and record views dynamically from the runtime plugin directory so built-in, studio, and installed plugins behave identically (113-B1).
+  const readDirectoryRows = (doc = document) => {
+    const entries = JSON.parse(doc?.querySelector("script[data-plugin-directory]")?.textContent || "[]");
+    RECORD_ROWS = [...new Set([...PLATFORM_SEARCH_ROWS, ...entries.filter((entry) => entry.search_row).map((entry) => entry.id)])];
+    RECORD_VIEWS = Object.fromEntries(entries.filter((entry) => entry.record_views).map((entry) => [entry.id, entry.record_views]));
+  };
+  readDirectoryRows();
+  document.addEventListener("molis-work:plugins-changed", (event) => readDirectoryRows(event.detail?.next || document));
   const takeSearchHits = ${takeSearchHits.toString()};
   // The palette lives on project pages; a page served from one database without a catalog (the fixture server) is a project page without a catalog id.
   const hasProject = Boolean(projectId) || document.body.hasAttribute("data-board-view");
@@ -53,9 +62,6 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   // A hit from another partition (the personal space or another project) opens in its own space. A page without a catalog id has no
   // other partitions: its hits are its own, opened in place.
   const away = (hit) => home || (Boolean(hit.project_id) && Boolean(projectId) && hit.project_id !== projectId);
-  // Which view of a plugin opens a kind of record in place and answers \`open-record\` (its \`record_kinds\`).
-  const RECORD_VIEWS = Object.fromEntries(JSON.parse(document.querySelector("script[data-plugin-directory]")?.textContent || "[]")
-    .filter((entry) => entry.record_views).map((entry) => [entry.id, entry.record_views]));
   // A hit opened in another space is handed to that space's page through this tab's session: the record and its matched words never
   // ride in the address.
   const LANDING = "molis-work:search-landing";

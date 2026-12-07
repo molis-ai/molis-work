@@ -102,6 +102,8 @@ export const goalsManifest: PluginManifest = {
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],
+    style_features: ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"],
+    record_row: { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" },
     page_routes: GOALS_PAGE_ROUTES,
     views: [
       { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,

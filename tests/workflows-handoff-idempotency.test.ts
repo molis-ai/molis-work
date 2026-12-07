@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { WORKFLOWS_ACTION_PERMISSIONS, createWorkflowContentPorts, handoffKey, workflowsActions as w, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_ACTION_PERMISSIONS, createWorkflowContentPorts, handoffKey, workflowsActions as w, type Workflow, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 
 const PROJECT = "project-handoff";
 
@@ -159,4 +165,97 @@ test("an AI handoff whose run changed while the model wrote is written over the 
     assert.equal(done.steps[0]!.handoff?.output.title, "留下的整理稿");
     assert.equal(pages.list().length, 1, "the kept answer was handed on once");
   } finally { release.resolve(); pages.close(); await host.close(); db.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("QEA-64 · a real generated pending handoff can finish after its model is disabled, without generating or receiving twice", { timeout: 60_000 }, async t => {
+  const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
+  const secondEntered = Promise.withResolvers<void>(), releaseSecond = Promise.withResolvers<void>();
+  t.after(() => releaseSecond.resolve());
+  const model = await scriptedModelServer(t, () => "已生成的固定标题\n\n这一份生成正文只交付一次。");
+  const home = await realpath(await mkdtemp(join(tmpdir(), "workflow-pending-model-")));
+  await seedConfiguredModels(home, [{ provider_id: "workflow-model", model_id: "fixture" }], model.base);
+  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
+  const proj = await f.project("生成后恢复项目", ["feed", "pages", "workflows"]);
+  const project = proj.project_id;
+  const path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
+  const item = await f.host.withProject(proj.reference, async ({ store }) => {
+    const source = createLocalFeedSourceService(store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "pending-generated-content" }).source;
+    const feed = createLocalFeedApplication(store.db);
+    const ingested = feed.ingestItem({ source, externalId: "original", title: "原始材料", summary: "待整理", body: "本次原始材料的正文", occurredAt: new Date().toISOString(), attention: false }).item;
+    await feed.flushPendingJudgments();
+    return ingested;
+  });
+
+  const workflow = (await f.web.post<{ workflow: Workflow }>(path, {
+    title: "生成后恢复",
+    chain: {
+      stations: [{ plugin: "feed" }, { plugin: "pages" }],
+      links: [{ kind: "ai", title_template: "", body_template: "", instructions: "整理为一篇保留完整正文的短文" }],
+    },
+  })).workflow;
+  const start = async () => (await f.web.post<{ instance: WorkflowInstance }>(`${path}/${workflow.workflow_id}/instances`, { item_id: item.item_id })).instance;
+  const run = await start(), fresh = await start();
+  const store = openWorkflowsStore(f.home, project), pages = openPagesStore(f.home, project);
+  t.after(() => { store.close(); pages.close(); });
+  const receive = run.chain.stations[1]!.content!.actions.receive!;
+  const invoke = ActionService.prototype.invoke;
+  let deliveries = 0;
+  t.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<typeof invoke>) {
+    const result = await invoke.apply(this, args);
+    if (args[1].capability_id === receive.capability_id && args[0].project_id === project) {
+      deliveries++;
+      if (deliveries === 1) throw new Error("Fixture generated delivery receipt lost");
+      if (deliveries === 2) { secondEntered.resolve(); await releaseSecond.promise; }
+    }
+    return result;
+  });
+
+  // First continue generates content via the real SDK and delivers to Pages, then loses the receipt.
+  const firstFail = await f.request(`${path}/instances/${run.instance_id}/continue`, { method: "POST", body: {} });
+  assert.ok(firstFail.status >= 400, `lost delivery receipt must fail HTTP response (${firstFail.status})`);
+  const pending = store.instance(run.instance_id).steps[0]!.pending!;
+  assert.ok(pending);
+  assert.equal(pending.output.body, "这一份生成正文只交付一次。");
+  assert.equal(deliveries, 1);
+  assert.equal(pages.list().length, 1);
+  const calls = model.requests.length;
+  assert.ok(calls > 0, "the real SDK actually requested the generated content");
+
+  // Disable the configured model via settings HTTP route.
+  await f.web.post("/api/settings/models/workflow-model", {
+    display_name: "fixture", base_url: model.base, api_format: "anthropic-messages",
+    enabled: false, prompt_cache: "off", models: [{ model_id: "fixture", enabled: true }], check_connection: true,
+  });
+  const readRun = await f.web.get<{ instance: WorkflowInstance; ai_available: boolean }>(`${path}/instances/${run.instance_id}`);
+  assert.equal(readRun.ai_available, false);
+  assert.ok(readRun.instance.steps[0]!.pending, "pending generated output remains attached when model is disabled");
+  assert.equal(model.requests.length, calls);
+  assert.equal(deliveries, 1);
+
+  // Continuing the already-generated pending handoff completes without calling the model again or creating a duplicate page.
+  const resuming = f.request(`${path}/instances/${run.instance_id}/continue`, { method: "POST", body: {} });
+  await secondEntered.promise;
+  assert.equal(model.requests.length, calls, "resuming a fixed pending output does not ask the model again");
+  releaseSecond.resolve();
+  const resumedResp = await resuming;
+  assert.equal(resumedResp.status, 200, await resumedResp.clone().text());
+  const finished = store.instance(run.instance_id);
+  assert.equal(finished.status, "done");
+  assert.equal(finished.steps[0]!.handoff?.key, pending.key);
+  assert.deepEqual(finished.steps[0]!.handoff?.output, pending.output);
+  assert.equal(deliveries, 2);
+  assert.equal(pages.list().length, 1, "idempotent Pages receive does not duplicate the page");
+  assert.equal(model.requests.length, calls);
+
+  // A fresh unprepared AI link still requires an enabled model and cannot continue.
+  const freshFail = await f.request(`${path}/instances/${fresh.instance_id}/continue`, { method: "POST", body: {} });
+  assert.ok(freshFail.status >= 400, `unprepared AI link must fail when model is disabled (${freshFail.status})`);
+  const freshBody = await freshFail.json() as { code?: string; error?: string };
+  assert.equal(freshBody.code, "workflows.not_ready");
+  assert.match(String(freshBody.error ?? ""), /模型/u);
+  assert.equal(store.instance(fresh.instance_id).steps[0]!.pending, undefined);
+  assert.equal(model.requests.length, calls);
+  assert.equal(pages.list().length, 1);
 });

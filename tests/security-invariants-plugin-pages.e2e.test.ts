@@ -10,13 +10,15 @@ import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15-V2: local media is allowed while independent network, socket and owner-credential access is refused.
 
 test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its broker or navigate to owner HTML", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   await browser.command("Network.enable", {}, browser.sessionId);
   t.after(browser.on("Target.attachedToTarget", params => {
@@ -95,7 +97,7 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
 // S-extension-host-isolation, C-10: the one nested frame a plugin frame may hold is a `blob:` document the page made itself (a PDF shown in place).
 // That document keeps the frame's sandbox and policy: it loads, and no script in it runs, inline or as a handler, so it cannot reach past the page.
 test("SEC: C-10 a blob document a plugin page frames itself loads but runs no script of its own", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
   await browser.surfaceReady("cognia"); await child.waitFor("document.querySelector('[data-cognia-rows]')");
@@ -118,7 +120,7 @@ test("SEC: C-10 a blob document a plugin page frames itself loads but runs no sc
 // addresses the parent used to click through now open the settings surface in place; a shareable link address that is not
 // a settings address changes nothing, and neither path needs a gesture the page does not have.
 test("SYS-15 S-47 a page link never navigates the owner document: a settings address opens the settings surface in place", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, sessionId));
@@ -149,7 +151,7 @@ test("SYS-15 S-47 a page link never navigates the owner document: a settings add
 // S-47 (user decision 2026-11-14): the one address a page link may send the owner document to is another project's bare home.
 // The same project with a query, a deeper path of it, or a fragment still changes nothing.
 test("WBR-24 S-47 a page link opens another project's home and nothing else of it: a query, a deeper path or a fragment moves nothing", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   const other = (await createProject(browser.web, "另一个项目")).project_id, projectId = browser.projectId;
@@ -172,7 +174,7 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
 });
 
 test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "shelf");
   // The IPC adapter is simulated; the opaque page, trusted picker, authorization and Shelf import are production paths.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `if(window===top){
@@ -218,7 +220,7 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
 
 
 test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and cannot be selected by an arbitrary URL", {timeout:60_000}, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t,browser,"cognia");
   const embedded = await pluginFrameBrowser(t,browser,"pages",'iframe[data-plugin-embedded="pages"]');
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
@@ -251,7 +253,7 @@ test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and ca
 });
 
 test("D0033-02 S-47 plugin printing reaches the trusted print document without executing supplied HTML", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     globalThis.molisWorkbenchPluginFactories = new Proxy({}, { set(target, name, factory) {
       target[name] = host => { globalThis.__printDocument = html => host.printDocument(html); return factory(host); };
@@ -296,7 +298,7 @@ test("D0033-02 S-47 plugin printing reaches the trusted print document without e
 });
 
 test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, its token or IPC and cannot use another owner's bridge", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const ownerFrame = '[data-side-body="plugin:shelf/side"] iframe';
   const child = await pluginFrameBrowser(t, browser, "shelf", ownerFrame);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
@@ -318,7 +320,7 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
 });
 
 test("S-ui-text-page FSS-08 a replacement document before first connection never receives the frame port", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const { command, sessionId, origin, waitFor, evaluate, navigate } = browser;
   // A project's plugin frame (Cognia's): the standalone Home page that framed the test Home plugin went with the Home runtime in batch 109-3.
   const probe = { key: "cognia", frame: 'iframe[data-plugin-frame="cognia"]' };
@@ -372,7 +374,7 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
 });
 
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
       factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
@@ -407,7 +409,7 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
 });
 
 test("D0124 S-47 refresh cooldown survives the document reload", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__refreshDocument=crypto.randomUUID()" }, browser.sessionId);
   await pluginFrameInitScript(t, browser, `
     window.__refreshDocument=crypto.randomUUID();
@@ -434,7 +436,7 @@ test("D0124 S-47 refresh cooldown survives the document reload", { timeout: 90_0
 
 // D0109 / S-47: use the actual child SDK and parent bridge, but keep the browser's print UI out of this lifecycle check.
 test("D0109 S-47 scriptless print frames release on timeout, afterprint and owner disposal", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     const factories = {};
     globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
@@ -473,7 +475,7 @@ test("D0109 S-47 scriptless print frames release on timeout, afterprint and owne
 });
 
 test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page through its opaque frame", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const paths: string[] = [];
   const server = createServer((req, res) => {
     paths.push(req.url ?? "");
@@ -518,7 +520,7 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
 // Gate 1 · C-01/C-02/C-10/S-47: `readPageFragment` on a plugin's own declared `pageRoute` extracts ONLY that plugin's
 // embedded document on the parent side — never the shell's live `molis-work-page-session` proof or sibling plugin surfaces.
 test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     const factories = {};
     globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
@@ -553,7 +555,7 @@ test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis
 // Gate 1 · C-08/C-10/S-17/S-47: `projectReview` requires active frame focus + fresh user activation on both `request`
 // and `decide`, restricts `action.provider_id` to the calling plugin, rejects forged tokens, and consumes tokens once decided.
 test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, unfocused/no-gesture frames, forged tokens and replays", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const projectId = browser.projectId!;
   const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
   const goalsApp = new GoalProjectApplication(browser.store);
@@ -670,7 +672,7 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
 // Gate 1 · C-09/C-10/C-11/S-15/S-47: `frameAssets.readBlock` carries `x-molis-plugin-page` and enforces server-side
 // `artifacts:read` manifest+grant checks and live `UnifiedPermissionService` checks on stage object blocks.
 test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const projectId = browser.projectId!;
   await addProjectPlugin(browser.web, projectId, "feed");
 

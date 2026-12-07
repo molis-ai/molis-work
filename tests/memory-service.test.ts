@@ -56,14 +56,24 @@ test("A2-M2 signed executors survive history, undo and reopen even when input cl
   const plugin = { kind: "plugin", plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } as const;
   const workflow = { kind: "workflow", workflow_id: "cleanup" } as const, mcp = { kind: "mcp_client", client_id: "client" } as const;
   const scheduled = { kind: "scheduled_task", task_id: "daily" } as const;
-  for (const [principal, expected] of [[ctx.principal, "person"], [{ kind: "assistant" }, "assistant"], [plugin, plugin],
-    [mcp, mcp], [workflow, workflow], [scheduled, scheduled], [{ kind: "system" }, "policy"]] as const)
-    assert.deepEqual(memoryCaller({ ...ctx, principal }).by, expected);
+  const run = { runtime_session_id: "session-a2-m2", runtime_memory: { plugin_id: "system.assistant", current_scene: "common",
+    class_restrictions: { policy_version: 1 as const, taxonomy_version: 1 as const, personal: [], project: [] } } };
+  for (const [principal, extra, expected] of [
+    [ctx.principal, {}, "person"],
+    [{ kind: "assistant" }, { audience: "agent" as const, ...run }, "assistant"],
+    [plugin, { audience: "plugin" as const }, plugin],
+    [mcp, { audience: "mcp" as const }, mcp],
+    [workflow, { audience: "workflow" as const }, workflow],
+    [scheduled, { audience: "workflow" as const }, scheduled],
+    [{ kind: "system" }, { audience: "workflow" as const }, "policy"],
+  ] as const)
+    assert.deepEqual(memoryCaller({ ...ctx, ...extra, principal }).by, expected);
   assert.deepEqual(memoryCaller({ ...ctx, audience: "workflow", delegated_by: plugin.plugin_uuid }).by, plugin);
 
   const env = await memoryHome(t), service = await env.open();
   const owner = memoryCaller(ctx);
-  const helper = memoryCaller({ ...ctx, audience: "agent", principal: { kind: "assistant" } });
+  // A Run (`purpose: "task"`) may only read and propose (Prologue Floor #5); the Assistant's management write carries `purpose: "management"`.
+  const helper = { ...memoryCaller({ ...ctx, audience: "agent", principal: { kind: "assistant" }, ...run }), purpose: "management" as const };
   const request = { scope: "personal" as const, text: "Use numbered lists for weekly notes", said: "Use numbered lists for weekly notes", by: plugin };
   const created = await keep(service, helper, request), id = created.memory!.memory_id;
   const edit = { memory_id: id, action: "update" as const, expected_version: created.memory!.version, text: "Use dated weekly notes", by: mcp };

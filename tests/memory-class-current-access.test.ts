@@ -24,12 +24,14 @@ test("explicit-only stops task bodies but preserves authorized person recall and
   assert.deepEqual((await service.page(owner, { scope: "personal" })).items, []);
 });
 
-// MEM-CLASS-02: trusted agent audience + non-human principal identifies a Runtime even when its actor_id has no agent prefix.
+// MEM-CLASS-02: a non-human principal (even under user audience) or agent audience identifies a Runtime even when its actor_id has no agent prefix.
 test("a Runtime without the original Run recipe cannot become the person through a non-agent actor id", async t => {
   const f = await openTestHome(t), client = f.host.homeActionClient();
   const human = person(MEMORY_PERMISSIONS);
-  const runtime: ActionCallContext = { ...human, audience: "agent", principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
-  await assert.rejects(client.invoke(runtime, memoryActions.list, { scope: "personal" }), { code: "memory.unavailable" });
+  const nonHumanUnderUser: ActionCallContext = { ...human, principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
+  const agentRuntime: ActionCallContext = { ...human, audience: "agent", principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
+  await assert.rejects(client.invoke(nonHumanUnderUser, memoryActions.list, { scope: "personal" }), { code: "memory.unavailable" });
+  await assert.rejects(client.invoke(agentRuntime, memoryActions.list, { scope: "personal" }), { code: "memory.unavailable" });
   assert.deepEqual((await client.invoke(human, memoryActions.list, { scope: "personal" })).items, []);
 });
 

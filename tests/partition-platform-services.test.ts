@@ -421,8 +421,8 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
   assert.equal(overviewReaderKind(localPerson), "person");
   assert.equal(overviewReaderKind(personalAssistant), "assistant");
   for (const [label, forged] of [
-    ["assistant missing audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime" }],
-    ["assistant empty work id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:" }],
+    ["assistant missing audit_actor_id", { ...localPerson, audience: "agent", principal: { kind: "assistant" } }],
+    ["assistant empty work id", { ...localPerson, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:" }],
     ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", principal: { kind: "system" }, audit_actor_id: "agent:rt:s1" }],
     ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
     ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],

@@ -1878,13 +1878,13 @@ mod tests {
 
     #[test]
     fn s14_tiered_ipc_caller_check_accepts_only_main_window_on_active_origin() {
-        let local = Url::parse("http://127.0.0.1:4173/projects/p1?desktop=1").unwrap();
+        let local = Url::parse("http://127.0.0.1:4173/projects/p1").unwrap();
         assert!(super::ipc_caller_allowed("main", Some(&local)));
         assert!(!super::ipc_caller_allowed("other", Some(&local)));
         assert!(!super::ipc_caller_allowed("main", None));
         for refused in [
-            "http://127.0.0.1:4174/projects/p1?desktop=1",
-            "http://localhost:4173/projects/p1?desktop=1",
+            "http://127.0.0.1:4174/projects/p1",
+            "http://localhost:4173/projects/p1",
             "https://127.0.0.1:4173/",
             "http://user@127.0.0.1:4173/",
             "tauri://localhost/index.html",

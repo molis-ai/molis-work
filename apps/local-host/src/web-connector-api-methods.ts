@@ -9,7 +9,7 @@ import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, 
 import { inspectApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { inspectMcpConnection } from "./connector-mcp.js";
-import { connectorAuthorizationFailed } from "./connector-authorization-return.js";
+import { connectorAuthorizationEnded } from "./connector-authorization-return.js";
 import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connector-mcp-actions.js";
 import { connectorAuthorizationStatus } from "./connector-authorization-status.js";
 import { saveConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
@@ -33,9 +33,12 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     if (request.method === "GET" && isOAuthCallback(url.pathname)) {
       const result = await completeApiOAuth(home, { origin, callback: `${origin}${url.pathname}`, state: url.searchParams.get("state") || "",
         code: url.searchParams.get("code") || "", error: url.searchParams.get("error") || undefined, iss: url.searchParams.get("iss") ?? undefined });
-      response.writeHead(302, { location: result.status === "pending" ? `/settings/connections?setup=${result.authorization_id}`
-        : oauthReturnLocation("return_to" in result ? result.return_to : undefined, "connected")
-          ?? `/settings/connectors?connected=${encodeURIComponent(result.service_id)}&connection=${encodeURIComponent(result.connection.connection_id)}`, "cache-control": "no-store" }); response.end(); return true;
+      // A request held for the person's decision goes on in the connection settings; one the onboarding started returns there.
+      const back = result.status === "pending" ? `/settings/connections?setup=${result.authorization_id}`
+        : oauthReturnLocation("return_to" in result ? result.return_to : undefined, "connected");
+      if (back) { response.writeHead(302, { location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" }); response.end(); }
+      else if (result.status !== "pending") connectorAuthorizationEnded(response, "connected", { service: result.service_id, connection: result.connection.connection_id });
+      return true;
     }
     if (request.method !== "POST") { json(response, 405, { error: "请使用应用内连接操作" }); return true; }
     const body = await readLocalWebBody(request);
@@ -101,8 +104,8 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     if (request.method === "GET" && isOAuthCallback(url.pathname)) {
       const cancelled = url.searchParams.get("error") === "access_denied";
       const back = error instanceof ApiOAuthError ? oauthReturnLocation(error.returnTo, cancelled ? "cancelled" : "failed") : undefined;
-      if (back) { response.writeHead(302, { location: back, "cache-control": "no-store" }); response.end(); }
-      else connectorAuthorizationFailed(response, error instanceof ApiOAuthError ? error.serviceId : undefined, cancelled);
+      if (back) { response.writeHead(302, { location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" }); response.end(); }
+      else connectorAuthorizationEnded(response, cancelled ? "cancelled" : "failed", { service: error instanceof ApiOAuthError ? error.serviceId : undefined });
       return true;
     }
     json(response, 400, { error: error instanceof ApiOAuthError || error instanceof ConnectorCliError || error instanceof ActionError || (item && error instanceof Error) ? error.message : "连接失败，请检查应用配置、回调地址及权限后重试" });

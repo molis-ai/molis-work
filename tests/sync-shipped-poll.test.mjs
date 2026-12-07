@@ -33,7 +33,7 @@ test('T6 polls all declared shipped collections without reopening a library or r
   await sync.refreshCatalog();
   const selections = sync.status().collections.map(row => row.selection);
   for (const plugin of plugins) for (const collection of plugin.manifest.sync.collections) {
-    assert.ok(selections.some(s => s.plugin_id === plugin.manifest.plugin_uuid && s.collection_id === collection.id), collection.id);
+    assert.ok(selections.some(s => s.plugin_uuid === plugin.manifest.plugin_uuid && s.collection_id === collection.id), collection.id);
   }
   assert.ok(selections.some(row => row.collection_id === 'copies'));
   await sync.save({ spaceId: space.spaceId, revision: 0, selections });

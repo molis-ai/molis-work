@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Server } from "node:http";
-import { MolisWorkLocalHost, LocalHost, HomePluginHost, ensureSystemAgentService, captureHostLog, hostLog, molisWorkHostProjectReference, runningPluginPlatform, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, LocalHost, ShelfPart, ensureSystemAgentService, captureHostLog, hostLog, molisWorkHostProjectReference, runningPluginPlatform, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACCOUNT_PROVIDER_ID } from "@molis-ai/molis-work-service-account";
@@ -140,7 +140,7 @@ test("RAC-105-A-07: an early lease never makes an existing SDK or unknown busine
 function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pending: boolean; reason: unknown; borrowed?: boolean; configureFailure?: boolean }) {
   const { mode, pending, reason, borrowed = false, configureFailure = false } = options;
   const gate = deferred(), entered = deferred();
-  const originalHostClose = MolisWorkLocalHost.prototype.close, originalPluginsClose = HomePluginHost.prototype.close;
+  const originalHostClose = MolisWorkLocalHost.prototype.close, originalPluginsClose = ShelfPart.prototype.close;
   const originalConfigure = MolisWorkLocalHost.prototype.configurePersonalPlanning;
   const originalRegistry = LocalHost.prototype.actionRegistry;
   const originalKernelClose = LocalHost.prototype.close, originalOn = Server.prototype.on, originalServerClose = Server.prototype.close;
@@ -156,7 +156,7 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
       for (const host of teardownOnly) await originalHostClose.call(host);
       await borrowedHost?.close();
     } finally {
-      MolisWorkLocalHost.prototype.close = originalHostClose; HomePluginHost.prototype.close = originalPluginsClose;
+      MolisWorkLocalHost.prototype.close = originalHostClose; ShelfPart.prototype.close = originalPluginsClose;
       MolisWorkLocalHost.prototype.configurePersonalPlanning = originalConfigure;
       LocalHost.prototype.actionRegistry = originalRegistry;
       LocalHost.prototype.close = originalKernelClose; Server.prototype.close = originalServerClose;
@@ -177,7 +177,7 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
       return registry.registerProvider(registration);
     } };
   };
-  HomePluginHost.prototype.close = async function () {
+  ShelfPart.prototype.close = async function () {
     state.pluginCloses++; entered.resolve();
     if (state.pluginCloses === 1) await gate.promise;
     if (state.rejectRemaining > 0) { state.rejectRemaining--; throw cleanupFailure; }

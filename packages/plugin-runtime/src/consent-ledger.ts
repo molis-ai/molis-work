@@ -1,30 +1,20 @@
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery, type PermissionGrantRecord,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConsentGrant, PluginConsentGranter, PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import type { PluginRuntimeDatabase } from "./repository.js";
+import type { PluginConsentGrant, PluginConsentGranter, PluginConsentKind, PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { consentGranter } from "./consent-rules.js";
 
-// Plugin Runtime owns the Home-wide consent ledger, keyed by plugin UUID, kind and declaration.
+// Plugin declaration consents (default_wiring, default_group, local_directory) converge onto UnifiedPermissionService
+// (`permission_grants` in home.db under `scope: home`, `subjectKey: plugin:<uuid>`, `capability: plugin:consent:<kind>:<subject>`),
+// with zero parallel `plugin_consents` SQLite table (batch 113 P3b, Decision 70).
 
-/**
- * The table as one current schema; the Host composes it into the Home Runtime store's baseline.
- */
-export const PLUGIN_CONSENT_SCHEMA_SQL = `
-    CREATE TABLE IF NOT EXISTS plugin_consents (
-      consent_id TEXT PRIMARY KEY,
-      plugin_id TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('default_wiring', 'default_group', 'local_directory')),
-      subject TEXT NOT NULL,
-      manifest_digest TEXT NOT NULL,
-      granted_at TEXT NOT NULL,
-      granted_by TEXT NOT NULL CHECK (granted_by IN ('user', 'host_build')),
-      revoked_at TEXT
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS plugin_consents_active ON plugin_consents (plugin_id, kind, subject) WHERE revoked_at IS NULL;
-    CREATE INDEX IF NOT EXISTS plugin_consents_plugin ON plugin_consents (plugin_id);
-`;
+export const PLUGIN_CONSENT_CAPABILITY_PREFIX = "plugin:consent:";
+export const pluginConsentCapability = (kind: PluginConsentKind, subject: string): string =>
+  `${PLUGIN_CONSENT_CAPABILITY_PREFIX}${kind}:${subject}`;
 
 /** What one install gives the ledger: the consents for the Manifest it installed. */
 export interface PluginConsentEntry {
@@ -54,6 +44,27 @@ export interface PluginConsentLedger {
   revoke(consentId: string, at: string): PluginConsentRecord | null;
 }
 
+/** Narrow synchronous backend satisfied by `LocalPermissionService` (`horizontal/permissions`). */
+export interface PermissionConsentBackend {
+  listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[];
+  applySync(
+    caller: PermissionCaller,
+    ops: readonly {
+      readonly kind: "store";
+      readonly input: PermissionGrantInput;
+      readonly effect?: "allow" | "deny";
+      readonly grantId?: string;
+      readonly liftsDeny?: boolean;
+    }[],
+  ): void;
+}
+
+const CONSENT_PERSON_CALLER: PermissionCaller = {
+  principal: { kind: "human", entry: "workbench" },
+  project_id: null,
+};
+
+const VALID_KINDS: ReadonlySet<string> = new Set(["default_wiring", "default_group", "local_directory"]);
 const key = (row: { plugin_id: string; kind: string; subject: string }) =>
   JSON.stringify([row.plugin_id, row.kind, row.subject]);
 
@@ -68,7 +79,7 @@ function defaultWiringReadsSystemSource(subject: string): boolean {
 function newRows(entry: PluginConsentEntry, existing: readonly PluginConsentRecord[]): PluginConsentRecord[] {
   const rows: PluginConsentRecord[] = [];
   for (const grant of entry.grants) {
-    if (!["default_wiring", "default_group", "local_directory"].includes(grant.kind)) {
+    if (!VALID_KINDS.has(grant.kind)) {
       throw pluginErrors.state_invalid("不认识的同意种类");
     }
     const same = existing.filter(row => key(row) === key({ ...entry, ...grant }));
@@ -82,6 +93,74 @@ function newRows(entry: PluginConsentEntry, existing: readonly PluginConsentReco
       manifest_digest: entry.manifest_digest, granted_at: entry.at, granted_by: entry.granted_by, revoked_at: null });
   }
   return rows;
+}
+
+interface StoredConsentCoverage {
+  readonly kind: PluginConsentKind;
+  readonly subject: string;
+  readonly manifest_digest: string;
+  readonly granted_by: PluginConsentGranter;
+  readonly granted_at: string;
+  readonly revoked_at: string | null;
+  readonly seq?: number;
+  readonly prior?: readonly (PluginConsentRecord & { readonly seq?: number })[];
+}
+
+function parseCoverage(grant: PermissionGrantRecord): StoredConsentCoverage | undefined {
+  if (!grant.capability.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX) || !grant.subjectKey.startsWith("plugin:")) return undefined;
+  const raw = grant.coverage as Partial<StoredConsentCoverage> | undefined;
+  if (!raw || typeof raw.kind !== "string" || !VALID_KINDS.has(raw.kind) || typeof raw.subject !== "string"
+    || typeof raw.manifest_digest !== "string" || (raw.granted_by !== "user" && raw.granted_by !== "host_build")
+    || typeof raw.granted_at !== "string") {
+    return undefined;
+  }
+  return {
+    kind: raw.kind as PluginConsentKind,
+    subject: raw.subject,
+    manifest_digest: raw.manifest_digest,
+    granted_by: raw.granted_by,
+    granted_at: raw.granted_at,
+    revoked_at: grant.effect === "deny" ? (typeof raw.revoked_at === "string" ? raw.revoked_at : grant.createdAt) : null,
+    ...(typeof raw.seq === "number" ? { seq: raw.seq } : {}),
+    ...(Array.isArray(raw.prior) ? { prior: raw.prior } : {}),
+  };
+}
+
+/** Projects one `permission_grants` row (`plugin:consent:*`) into its historical + current `PluginConsentRecord`s. */
+export function pluginConsentsFromGrant(grant: PermissionGrantRecord): Array<PluginConsentRecord & { readonly seq?: number }> {
+  const cov = parseCoverage(grant);
+  if (!cov) return [];
+  const plugin_id = grant.subjectKey.slice("plugin:".length);
+  const prior = (cov.prior ?? []).map(item => ({
+    consent_id: item.consent_id,
+    plugin_id: item.plugin_id,
+    kind: item.kind,
+    subject: item.subject,
+    manifest_digest: item.manifest_digest,
+    granted_at: item.granted_at,
+    granted_by: item.granted_by,
+    revoked_at: item.revoked_at,
+    ...(typeof item.seq === "number" ? { seq: item.seq } : {}),
+  }));
+  const current: PluginConsentRecord & { readonly seq?: number } = {
+    consent_id: grant.grantId,
+    plugin_id,
+    kind: cov.kind,
+    subject: cov.subject,
+    manifest_digest: cov.manifest_digest,
+    granted_at: cov.granted_at,
+    granted_by: cov.granted_by,
+    revoked_at: cov.revoked_at,
+    ...(cov.seq !== undefined ? { seq: cov.seq } : {}),
+  };
+  return [...prior, current];
+}
+
+function stripSeq(row: PluginConsentRecord & { readonly seq?: number }): PluginConsentRecord {
+  return {
+    consent_id: row.consent_id, plugin_id: row.plugin_id, kind: row.kind, subject: row.subject,
+    manifest_digest: row.manifest_digest, granted_at: row.granted_at, granted_by: row.granted_by, revoked_at: row.revoked_at,
+  };
 }
 
 /** A ledger kept in memory, for a Runtime or a test that has no Home. */
@@ -105,55 +184,139 @@ export class MemoryPluginConsentLedger implements PluginConsentLedger {
   }
 }
 
-interface ConsentRow { consent_id: string; plugin_id: string; kind: PluginConsentRecord["kind"]; subject: string; manifest_digest: string;
-  granted_at: string; granted_by: PluginConsentGranter; revoked_at: string | null }
+/**
+ * Consent ledger converged onto `UnifiedPermissionService` (`permission_grants` in `home.db`, batch 113 P3b).
+ * Zero parallel `plugin_consents` SQLite table; revocations immediately emit `onRevoked` (`C-09`) and store a lasting
+ * explicit `deny` row preserving the original `consent_id` and first `revoked_at` timestamp (S-77).
+ */
+export class PermissionConsentLedger implements PluginConsentLedger {
+  constructor(private readonly resolveBackend: () => PermissionConsentBackend) {}
 
-function consentFromRow(row: ConsentRow): PluginConsentRecord {
-  return { ...row };
-}
+  private listWithSeq(backend: PermissionConsentBackend, pluginId: string): Array<PluginConsentRecord & { readonly seq?: number }> {
+    const grants = backend.listGrantsSync({
+      scopeKey: "home",
+      subjectKey: `plugin:${pluginId}`,
+      capabilityPrefix: PLUGIN_CONSENT_CAPABILITY_PREFIX,
+    });
+    const rows = grants.flatMap(pluginConsentsFromGrant);
+    rows.sort((left, right) => {
+      if (left.seq !== undefined && right.seq !== undefined && left.seq !== right.seq) return left.seq - right.seq;
+      if (left.granted_at !== right.granted_at) return left.granted_at < right.granted_at ? -1 : 1;
+      return left.consent_id < right.consent_id ? -1 : left.consent_id > right.consent_id ? 1 : 0;
+    });
+    return rows;
+  }
 
-const REVOKE_CONSENT_SQL = "UPDATE plugin_consents SET revoked_at = ? WHERE consent_id = ? AND revoked_at IS NULL";
-
-/** Read every recorded consent across all plugins without mutating or creating tables. */
-export function readPluginConsents(db: Pick<PluginRuntimeDatabase, "prepare">): PluginConsentRecord[] {
-  return (db.prepare("SELECT * FROM plugin_consents ORDER BY rowid").all() as ConsentRow[]).map(consentFromRow);
-}
-
-/** The ledger in the Home Runtime store (`PLUGIN_CONSENT_SCHEMA_SQL`). */
-export class SqlitePluginConsentLedger implements PluginConsentLedger {
-  constructor(private readonly db: PluginRuntimeDatabase & { readonly isTransaction?: boolean }) {}
   record(entry: PluginConsentEntry): PluginConsentRecord[] {
-    const written = (): PluginConsentRecord[] => {
-      const rows = newRows(entry, this.consents(entry.plugin_id));
-      for (const row of rows) this.insert(row);
-      return rows;
-    };
-    return this.transaction(written);
+    const backend = this.resolveBackend();
+    const existingWithSeq = this.listWithSeq(backend, entry.plugin_id);
+    const existing = existingWithSeq.map(stripSeq);
+    const written = newRows(entry, existing);
+    if (written.length === 0) return [];
+    let nextSeq = existingWithSeq.reduce((max, row) => Math.max(max, row.seq ?? 0), 0);
+    const ops = written.map(row => {
+      nextSeq += 1;
+      const prior = existingWithSeq.filter(prev => key(prev) === key(row) && prev.revoked_at !== null);
+      const coverage: StoredConsentCoverage = {
+        kind: row.kind,
+        subject: row.subject,
+        manifest_digest: row.manifest_digest,
+        granted_by: row.granted_by,
+        granted_at: row.granted_at,
+        revoked_at: null,
+        seq: nextSeq,
+        ...(prior.length ? { prior } : {}),
+      };
+      return {
+        kind: "store" as const,
+        grantId: row.consent_id,
+        effect: "allow" as const,
+        liftsDeny: entry.granted_by === "user",
+        input: {
+          scope: { kind: "home" as const },
+          subjectKey: `plugin:${row.plugin_id}`,
+          capability: pluginConsentCapability(row.kind, row.subject),
+          origin: "action_as_grant" as const,
+          source: entry.granted_by === "user" ? ("ui_toggle" as const) : ("install_consent" as const),
+          coverage: coverage as unknown as Readonly<Record<string, unknown>>,
+        },
+      };
+    });
+    backend.applySync(CONSENT_PERSON_CALLER, ops);
+    return written.map(copyConsent);
   }
-  private insert(row: PluginConsentRecord): void {
-    this.db.prepare(`INSERT INTO plugin_consents (consent_id, plugin_id, kind, subject, manifest_digest, granted_at, granted_by, revoked_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`).run(row.consent_id, row.plugin_id, row.kind, row.subject,
-      row.manifest_digest, row.granted_at, row.granted_by);
-  }
-  private transaction<T>(written: () => T): T {
-    // One transaction so the check and the writes see the same rows, unless the caller already holds one.
-    if (this.db.isTransaction === true) return written();
-    this.db.exec("BEGIN IMMEDIATE");
-    try { const rows = written(); this.db.exec("COMMIT"); return rows; }
-    catch (error) { rollbackPreservingError(error, () => this.db.exec("ROLLBACK")); throw error; }
-  }
+
   consents(pluginId: string): PluginConsentRecord[] {
-    return (this.db.prepare("SELECT * FROM plugin_consents WHERE plugin_id = ? ORDER BY rowid").all(pluginId) as ConsentRow[]).map(consentFromRow);
+    return this.listWithSeq(this.resolveBackend(), pluginId).map(stripSeq);
   }
+
   consent(consentId: string): PluginConsentRecord | null {
-    const row = this.db.prepare("SELECT * FROM plugin_consents WHERE consent_id = ?").get(consentId) as ConsentRow | undefined;
-    return row ? consentFromRow(row) : null;
+    const grants = this.resolveBackend().listGrantsSync({
+      scopeKey: "home",
+      capabilityPrefix: PLUGIN_CONSENT_CAPABILITY_PREFIX,
+    });
+    for (const grant of grants) {
+      for (const row of pluginConsentsFromGrant(grant)) {
+        if (row.consent_id === consentId) return stripSeq(row);
+      }
+    }
+    return null;
   }
+
   revoke(consentId: string, at: string): PluginConsentRecord | null {
-    this.db.prepare(REVOKE_CONSENT_SQL).run(at, consentId);
-    return this.consent(consentId);
+    const backend = this.resolveBackend();
+    const grants = backend.listGrantsSync({
+      scopeKey: "home",
+      capabilityPrefix: PLUGIN_CONSENT_CAPABILITY_PREFIX,
+    });
+    for (const grant of grants) {
+      const cov = parseCoverage(grant);
+      if (!cov) continue;
+      // Historical already-revoked row: keep original timestamp unchanged (S-77).
+      const priorMatch = cov.prior?.find(item => item.consent_id === consentId);
+      if (priorMatch) return stripSeq(priorMatch);
+      if (grant.grantId !== consentId) continue;
+      const plugin_id = grant.subjectKey.slice("plugin:".length);
+      if (grant.effect === "deny") {
+        return {
+          consent_id: grant.grantId, plugin_id, kind: cov.kind, subject: cov.subject,
+          manifest_digest: cov.manifest_digest, granted_at: cov.granted_at, granted_by: cov.granted_by, revoked_at: cov.revoked_at,
+        };
+      }
+      const nextCoverage: StoredConsentCoverage = {
+        kind: cov.kind,
+        subject: cov.subject,
+        manifest_digest: cov.manifest_digest,
+        granted_by: cov.granted_by,
+        granted_at: cov.granted_at,
+        revoked_at: at,
+        ...(cov.seq !== undefined ? { seq: cov.seq } : {}),
+        ...(cov.prior ? { prior: cov.prior } : {}),
+      };
+      // Atomic allow→deny transition preserving consent_id, emitting `onRevoked` after COMMIT (C-09, S-77).
+      backend.applySync(CONSENT_PERSON_CALLER, [{
+        kind: "store",
+        grantId: grant.grantId,
+        effect: "deny",
+        input: {
+          scope: { kind: "home" },
+          subjectKey: grant.subjectKey,
+          capability: grant.capability,
+          origin: "explicit_grant",
+          source: "ui_toggle",
+          coverage: nextCoverage as unknown as Readonly<Record<string, unknown>>,
+        },
+      }]);
+      return {
+        consent_id: grant.grantId, plugin_id, kind: cov.kind, subject: cov.subject,
+        manifest_digest: cov.manifest_digest, granted_at: cov.granted_at, granted_by: cov.granted_by, revoked_at: at,
+      };
+    }
+    return null;
   }
 }
+
+export const CONSENT_ACTOR = LOCAL_PERSON_ACTOR_ID;
 
 /**
  * The installation record and grants are already saved when this runs. Project installs and the Home consent ledger can be in

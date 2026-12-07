@@ -122,7 +122,8 @@ export class PersonalSync {
   private device:ReturnType<typeof syncDevicePreference>;
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
-  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch}) {
+  /** `onTransfer`: bytes of a cycle or a conflict moved, or a transfer began or ended; the indicator's status changed with them. */
+  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch;onTransfer?:()=>void}) {
     validateSyncEndpoint(options.endpoint);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
@@ -158,13 +159,14 @@ export class PersonalSync {
     return withSyncDatabase(this.options.home,run);
   }
   private trackTransfer(kind:'cycle'|'conflict') {
-    const progress={kind,done:0,total:0};
-    this.transfers.add(progress);
+    const progress={kind,done:0,total:0},told=()=>{try{this.options.onTransfer?.();}catch{/* telling never fails a transfer */}};
+    this.transfers.add(progress);told();
     const onProgress:NonNullable<BlobChannel['onProgress']>=delta=>{
       progress.total+=delta.total;
       progress.done=Math.min(progress.total,progress.done+delta.done);
+      told();
     };
-    return {onProgress,finish:()=>this.transfers.delete(progress)};
+    return {onProgress,finish:()=>{if(this.transfers.delete(progress))told();}};
   }
   private get transferBytes(){
     const total={done:0,total:0};
@@ -193,10 +195,12 @@ export class PersonalSync {
     const result=await this.exclusive(async()=>{
       this.assert();
       await this.registry.refresh();
-      const parsed=parseSpaceSyncPolicy(policy,this.options.spaceId);
-      const known=new Set(this.registry.current().map(r=>syncNamespace(r.selection)));
-      const old=new Set(this.policy().selections.map(syncNamespace));
-      if(parsed.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw new Error('此同步格式尚未接入');
+      const input=parseSpaceSyncPolicy(policy,this.options.spaceId);
+      const known=new Map(this.registry.current().map(r=>[syncNamespace(r.selection),r.selection]));
+      const old=new Map(this.policy().selections.map(s=>[syncNamespace(s),s]));
+      if(input.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw new Error('此同步格式尚未接入');
+      // Host-declared properties (cascade_children) come from the registration, never from the editor's input.
+      const parsed={...input,selections:input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!)};
       for(const registration of this.registry.current())if(parsed.selections.some(s=>syncNamespace(s)===syncNamespace(registration.selection)))assertSyncDependencies(registration,this.registry.current(),parsed);
       return this.cache(parseSpaceSyncPolicy(await this.request('/v1/policy',parsed,'PUT'),this.options.spaceId));
     });

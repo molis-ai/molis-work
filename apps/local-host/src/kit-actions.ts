@@ -1,6 +1,6 @@
 import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
-import { gatherKit } from "@molis-ai/molis-work-service-kit";
-import { bindActionHandler, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { gatherKit, type KitClient } from "@molis-ai/molis-work-service-kit";
+import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -21,13 +21,13 @@ import { actionProviderReaders, resolveActionProviderTitle, workbenchDisplayRead
 // caller's own client, and the Host's own reporters that are not another owner's — the Agent tools and the plugin pack headers.
 
 /** The kit's query and the Host's own reporters, registered once with the Host's platform providers (the connectors' rides on its own provider). */
-export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => ActionClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string; permissions?: () => UnifiedPermissionService | undefined }): ActionProviderRegistration[] {
+export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => KitClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string; permissions?: () => UnifiedPermissionService | undefined }): ActionProviderRegistration[] {
   return [kitProvider(ports.clientFor, ports.plugins), agentToolsKitProvider(), agentMcpKitProvider(ports.library, ports.plugins),
     ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins), mcpAccessKitProvider(ports.permissions ?? (() => undefined))] : [])];
 }
 
 /** `kit.catalog.list@1`, registered once at Home as `system.kit`: the person's own, gathered on every call through their own client. */
-export function kitProvider(clientFor: (caller: ActionCallContext) => ActionClient, plugins?: ProjectPluginHost): ActionProviderRegistration {
+export function kitProvider(clientFor: (caller: ActionCallContext) => KitClient, plugins?: ProjectPluginHost): ActionProviderRegistration {
   return { provider: { provider_id: KIT_PROVIDER_ID, title: "能力包", title_text: { owner: "workbench", key: "workbench.provider.kit" }, kind: "system" }, definitions: [kitCatalogActions.list],
     handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale), localizedProviderTitle(plugins, caller)))] };
 }
@@ -38,7 +38,7 @@ function localizedProviderTitle(plugins: ProjectPluginHost | undefined, caller: 
   const readerForOwner = actionProviderReaders(owner => {
     const release = installed?.releaseFor(owner);
     return release ? release.packaged.localePacks ?? null : undefined;
-  }, plugins?.homePlugins());
+  }, plugins?.shelf());
   return view => resolveActionProviderTitle(view.provider, { locale: caller.locale, readerForOwner });
 }
 

@@ -1,9 +1,5 @@
 # UI Platform
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient`）。插件页面可按需预留框区，只有进入可见范围的框区才挂载。Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
-> 本文中涉及旧 `plugin-styles` 硬拦、静态插件表的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步更新。
-
 ## 1. 分工
 
 - `apps/workbench`：产品 Shell、导航、页面装配和 Host Client。
@@ -127,7 +123,7 @@ Planning contribution 通过显式 renderPage 原语使用原设置页外框，�
 
 UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` 由 Workbench 或独立页面实例化，提供 `mountPluginClient(root)`。它拥有挂载去重、文档/祖先 hidden 变化、卸载取消与资源清理；不拥有插件状态。Images、Coding 及子面板、Git 伴随面板和独立 Diff、Host 审查视图、Builder 两套界面、Shelf 及结果面板已接入，Pages 与灵光在离开时收回空白项这一处也用它（`whenVisible` 与 `own`）。同源 iframe 还观察父页面的隐藏与移除。API、隐藏/卸载差异及异步响应检查见 [UI Host README](../../packages/ui-host/README.md#浏览器生命周期)。浏览器回归覆盖真实请求中止、SSE 断开重连、隐藏轮询停止及同一 DOM 重新挂载。
 
-Visible tabs of a Home session elect one reader for `GET /api/events`. Each SSE ID contains the Host startup UUID and its sequence. A restarted Host or expired replay window sends `reset`. The project chooser and project pages resume from their rendered cursors. A follower checks its first live frame against the startup UUID in its document. The shell forwards matching notifications to registered `host.onRefresh` handlers and queues a hidden view’s work until it becomes visible. Git and Schedule keep pending changes while an edit or review is active. Fixed artifacts retain their selected version.
+Visible tabs of a Home session elect one reader for `GET /api/events`. Each SSE ID contains the Host startup UUID and its sequence. A restarted Host or expired replay window sends `reset`. The project chooser and project pages resume from their rendered cursors. A follower checks its first live frame against the startup UUID in its document. The shell forwards matching notifications to registered `host.onRefresh` handlers and queues a hidden view’s work until it becomes visible. Git and Schedule keep pending changes while an edit or review is active. Fixed artifacts retain their selected version. The same stream carries the shell's own Home-wide state as `platform` frames that name only a topic (`appearance`, `sync`, `connections`); the appearance, the sync indicator and the connection card reread through their own authorized reads on that word, on `reset` and after a reconnect, and none of them polls or opens a stream of its own (B-09, B-12).
 
 A running installation publishes changes with `services.ui.invalidate(target)`. Its UUID and partition come from the activation. Commands use their declared invalidations, with `self` as the default. The publisher can address a view or an aggregate directly. Empty subjects or metadata exceeding 16 KiB cause a whole-topic refresh in the same partition. For a bounded list, the Host sends verified objects together and sends a whole-topic hint if any object cannot be read. A page showing a deleted object can then reread through its grant. Each receiver checks its authority at delivery. A stopped activation cannot notify current pages.
 

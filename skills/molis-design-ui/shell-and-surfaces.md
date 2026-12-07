@@ -1,48 +1,48 @@
-# 外壳结构、独立表面与桌面原生约束
+# Shell Structure, Standalone Surfaces & Desktop Native Constraints
 
-Molis Work 只有一套空间外壳。插件、模块与设置页只往既定挂载位提供内容，不自建顶栏、第二套全局侧栏或第二个对话入口（极少数整页特例仅限于 `specs/shell-page-exceptions/spec.md`）。
-
----
-
-## 1. 主工作台骨架（顶部方案 C + 连续纸页 + 底栏第十三版）
-
-1. **顶部栏（44px 方案 C「纸上的页签」）**：
-   - 左上角唯一一格 `项目 › 事项`（默认显示 `项目名 › 项目主页`；有等你决定的事项时仅在格内挂琥珀计数，无常驻留用插件、无 `⌥1..9`）。
-   - 中间为页签条：当前激活页签长在下方纸面上，顶部 `2px` `--accent` 细冠；右侧紧跟 `＋` 起始页按钮打开插件/新建入口。
-   - 右端只留两键：**侧边栏开关** 与 **分屏**。
-   - 桌面端左侧预留 `var(--desktop-window-safe-inline-start, 88px)` 给 macOS 红绿灯，全屏态自动回缩为 `0`（**严禁硬编码 `84px` 等死像素**）。
-2. **主工作区与 11 视图右侧栏**：
-   - 二叉树分屏纸页，每个窗格容器 `.tab-pane-body` / `.tab-workspace-exclusive` 声明 `container: plugin-stage / inline-size`。
-   - 右侧栏视图（内置平台面板：`项目资料 / 浏览器 / 电脑 / 讨论 IM / 停靠对话 / 按需帮助` + 置物架，以及各插件按 Opt-In Manifest 动态声明的侧栏视图——**按决定 70 `SLIM-20` 严禁在平台代码硬编码具体插件名或静态白名单**），打开/收起与宽度归宿主控制，插件通过 `molis:side-open` 请求切入。**后台任务既不是标题栏项也不是右侧栏页签**（对齐 `DESIGN.md` 与决定 48/53 ③），一律从对话栏右上角入口或信息栏「在办」进入（需要常驻对照时可将事件卡停靠进右侧「对话」）。
-   - 左下侧逐项验收栏（`320px`）由平台按需呼出；情境浮条 `mw-ctx` 与全局搜索 `⌘K` 为唯二浮动工具入口。
-3. **底栏第十三版（三块等高 `74px` 浮岛，间距统一）**：
-   - **左 · 账户条**：头像（同步状态是头像右下角一个点）+ 名字 + 三圆键（**通知**、**插件 → 直达插件市场**、**设置**）；通知弹层锚定在左下角通知键上方，不从屏幕正中弹出。
-   - **中 · 统一输入框**：固定在窗口正中（宽度按窗口档位锁定），回车发送；收起对话时右上角显示 `办完 / 在办 / 接下来` 三个计数键与展开键；展开后向上生长为「与输入框同宽的对话栏 + 位于卡叠上方的右侧信息栏」（无旧标签栏、无 `.work-reply-peek`）。
-   - **右 · 「该你」卡叠**：展示待你决定的卡片（主动作墨青实底、次动作轻按），底部写明「别的事项还有 N 件」。
-   - **窄屏与触控**：`(max-width: 600px), (pointer: coarse)` 下所有可点目标 ≥ `44px`，输入框 `16px / 22px` 防 iOS 缩放；`< 480px` 输入框场景控件自动收进「更多」。
+Molis Work has one spatial shell. Plugins, modules, and settings pages contribute content into established host slots rather than inventing custom top bars, secondary global sidebars, or duplicate composers (the few full-page exceptions are enumerated in `specs/shell-page-exceptions/spec.md`).
 
 ---
 
-## 2. 独立表面与文档壳完整性清单（漏一项即算缺陷）
+## 1. Main Workbench Skeleton (Plan C Top Bar + Continuous Paper + Helm v13 Bottom Bar)
 
-凡独立产出 HTML 文档的表面，**上线前必须逐项核对以下 5 条**：
+1. **Top bar (`44px`, Plan C "Tabs on Paper")**:
+   - Single top-left breadcrumb pill `Project › Item` (defaults to `Project › Home`; displays an amber badge count inside the pill when decisions await you; no pinned permanent plugins, no `⌥1..9`).
+   - Center tab strip: active tab joins the paper sheet below with a `2px --accent` top crown, followed by the `+` start-page button opening plugin/create launchers.
+   - Far right keeps only two toggles: **Sidebar** and **Split pane**.
+   - On desktop, reserve `var(--desktop-window-safe-inline-start, 88px)` on the left for macOS traffic lights, collapsing to `0` in fullscreen (**never hard-code `84px`**).
+2. **Main workspace & right side panel**:
+   - Binary-tree split-pane sheets; each `.tab-pane-body` / `.tab-workspace-exclusive` declares `container: plugin-stage / inline-size`. Only the currently visible N panes mount live plugin iframes.
+   - Right side panel hosts platform views (Project Materials, Browser, Computer, Team Discussion, Docked Assistant, On-Demand Help, Shelf) plus plugin-declared Opt-In Manifest side views (**never hard-code plugin names or static whitelists in platform code**). Open/close state and width belong to the Host; plugins request focus via `molis:side-open`. **Background tasks live neither in the title bar nor as a right-sidebar tab** — open them from the composer's top-right strip or the "In progress" info bar.
+   - Bottom-left itemized acceptance rail (`320px`) opens on demand; context toolbar `mw-ctx` and global search `⌘K` are the only floating tool launchers.
+3. **Helm v13 bottom bar (three equal-height `74px` floating islands, uniform spacing)**:
+   - **Left · Account bar**: Avatar (with sync status dot at bottom-right) + display name + three circular icon buttons (**Notifications**, **Plugins → Directory**, **Settings**). The notifications popover anchors directly above the bottom-left notifications button, never centered on screen.
+   - **Center · Unified composer**: Centered at window-tier width, Enter to send. When collapsed, top-right shows `Done / Active / Up next` counters and expand toggle; expanding grows upward into a composer-width conversation sheet plus a right-side info panel above the decision deck.
+   - **Right · "Your turn" deck**: Pending decision cards (primary CTA in solid ink-teal, secondary light button) with a footer counter for remaining items across other threads.
+   - **Narrow & touch**: Under `(max-width: 600px), (pointer: coarse)`, all interactive targets are `≥ 44px` and inputs use `16px / 22px` to prevent iOS zoom; below `480px`, composer scene controls fold into "More".
 
-| 表面 | 必须挂载的 Head 与样式 | 必须挂载的客户端脚本 | 常见踩坑 |
+---
+
+## 2. Standalone Surface & Document Shell Completeness Checklist
+
+Every standalone HTML document must satisfy all five requirements before shipping:
+
+| Surface | Required Head & Styles | Required Client Scripts | Common Pitfalls |
 | --- | --- | --- | --- |
-| **主工作台 / 设置覆盖层** | `appearanceHead()` + 同步 `<head>` `THEME_BOOTSTRAP_SCRIPT` + 完整工作台/设置样式（含 `INTERACTION_OPTION_STYLES`） | 全套共享脚本 | 禁止同一份样式表在 `page-assets.ts` 重复拼装两遍 |
-| **独立设置页 `/settings/*`** | `appearanceHead()` + 同步主题引导 + 含 `KNOWLEDGE_PICKER_STYLES`（`PLUGIN_TRUST_SETTINGS_STYLES` 随 `113-5`/`113-6` 删签名体系退役） | 同覆盖层 | 顶部红绿灯安全区读 `--desktop-window-safe-inline-start`，不写死 `84px` |
-| **插件舞台框 `plugin-frame` / `plugin-document-shell`** | `appearanceHead()` + 同步主题引导 + 插件基础样式（与 `102-1` `<80 KB` `molis-work-plugin-base.css` 同步） | `MICRO_INTERACTION`、`CRAFT_FINISH`、`REFLOW`、`COPY_FEEDBACK`、`STATE_RING`、`SELECT_MENU`、`MEDIA_ZOOM`、`DROP_ZONE`、`OVERFLOW_FADE`、`FIELD_FIT`、`FLOATING_DETAILS`、`TIP`、`SCROLL_FOLLOW`、`SHOW_MORE`、`STREAM_TEXT` | 漏 `appearanceHead()` 会让 Folio 皮肤与字体全部失效 |
-| **侧栏视图 `side-view-document` & Home 插件 `home-plugin-page`** | `appearanceHead()` + 同步主题引导 + `--r-sheet` 纸面圆角 | 补齐 `SELECT_MENU`、`STATE_RING`、`CRAFT_FINISH`、`REFLOW`、`COPY_FEEDBACK`、`SCROLL_FOLLOW` | 不能因为脚本缺失导致侧栏下拉菜单或状态环失灵 |
-| **IM 讨论（过渡期 `packages/im-ui`，`113-6`/`113-8` 并入统一聊天底座）** | `appearanceHead()` + `renderSkinScope` + `renderShapeTokens` + `renderControlMetrics` + `CRAFT_FINISH_STYLES` + `THEME_BOOTSTRAP_SCRIPT` 放 `<head>`（禁止 `defer` 引起白屏闪） | `MICRO_INTERACTION`、`CRAFT_FINISH`、`REFLOW`、`COPY_FEEDBACK`、`STATE_RING`、`SCROLL_FOLLOW`、`FIELD_FIT` | 仅调 `renderShellTokens()` 会导致 `--r-tag`/`--control-h`/`--dur-*` 全部未定义 |
-| **到达 / 选择 / 更新确认 / 账号入口** | 全部页面（含 `renderPersonalAccountEntry` 及 `D-40` B 保留的桌面端二进制全屏更新确认页；旧数据升级等待页 `upgrade-opening` 已在 `113-8` 删除）必挂 `appearanceHead()`；桌面态样式只写在 `html[data-native-desktop="true"]` 下（桌面窗口自己挂这个标记，页面不按请求判断桌面、不往地址里加桌面参数） | 按需引导与微交互 | 把桌面样式写在 `body[data-native-desktop]` 上或按地址参数判断桌面，会让 macOS 红绿灯压住标题 |
-| **组件板子 iframe（`/bar` `/navigation` `/conditions` `/assistant`）** | 必挂 `appearanceHead()` | 对应样本脚本 | 漏挂会导致切皮肤/切字体时子框纹丝不动 |
-| **桌面占位页与独立导出 HTML**（`webview-placeholder`、`fillpage`、`continuity`、Markdown/Document 导出） | 使用语义变量与当前视觉基线，禁用旧 Linear `#5e6ad2` 紫色 | 无额外运行时依赖 | **`apps/desktop/webview-placeholder/` 严守无 `'unsafe-inline'` 静态 CSP（`102-2`），样式只能外链 `.css`，严禁内联 `<style>`** |
+| **Main workbench / Settings overlay** | `appearanceHead()` + synchronous `<head>` `THEME_BOOTSTRAP_SCRIPT` + full workbench/settings CSS (incl. `INTERACTION_OPTION_STYLES`) | Full shared script set | Never concatenate the same stylesheet twice in `page-assets.ts` |
+| **Standalone settings `/settings/*`** | `appearanceHead()` + synchronous theme bootstrap + `KNOWLEDGE_PICKER_STYLES` | Same as overlay | Always read `--desktop-window-safe-inline-start` for traffic-light clearance (never hard-code `84px`) |
+| **Plugin stage `plugin-frame` / `plugin-document-shell`** | `appearanceHead()` + synchronous theme bootstrap + base plugin styles (`molis-work-plugin-base.css`, `<80 KB`) | `MICRO_INTERACTION`, `CRAFT_FINISH`, `REFLOW`, `COPY_FEEDBACK`, `STATE_RING`, `SELECT_MENU`, `MEDIA_ZOOM`, `DROP_ZONE`, `OVERFLOW_FADE`, `FIELD_FIT`, `FLOATING_DETAILS`, `TIP`, `SCROLL_FOLLOW`, `SHOW_MORE`, `STREAM_TEXT` | Omitting `appearanceHead()` breaks skins and F1 typography inside the iframe |
+| **Side views `side-view-document`** | `appearanceHead()` + synchronous theme bootstrap + `--r-sheet` paper radius | `SELECT_MENU`, `STATE_RING`, `CRAFT_FINISH`, `REFLOW`, `COPY_FEEDBACK`, `SCROLL_FOLLOW` | Missing scripts break `.mw-select` menus and state rings in side views |
+| **Team discussion chat** | `appearanceHead()` + `renderSkinScope` + `renderShapeTokens` + `renderControlMetrics` + `CRAFT_FINISH_STYLES` + synchronous `THEME_BOOTSTRAP_SCRIPT` in `<head>` (never `defer`) | `MICRO_INTERACTION`, `CRAFT_FINISH`, `REFLOW`, `COPY_FEEDBACK`, `STATE_RING`, `SCROLL_FOLLOW`, `FIELD_FIT` | Calling only `renderShellTokens()` leaves `--r-tag` / `--control-h` / `--dur-*` undefined |
+| **Arrival / Project picker / Update confirmation / Account entry** | All pages (including `renderPersonalAccountEntry` and the preserved desktop binary update confirmation screen) must include `appearanceHead()`. Desktop-specific CSS targets `html[data-native-desktop="true"]` only (stamped by the desktop shell; never branch on `?desktop=1` query params) | On-demand onboarding & micro-interactions | Targeting `body[data-native-desktop]` or `?desktop=1` lets macOS traffic lights overlap headers |
+| **Catalog sub-iframes (`/bar`, `/navigation`, `/conditions`, `/assistant`)** | Must include `appearanceHead()` | Specimen scripts | Omitting `appearanceHead()` stops sub-frames from updating when skins/fonts switch |
+| **Desktop placeholder & standalone exported HTML** (`webview-placeholder`, `fillpage`, `continuity`, Markdown/Document exports) | Semantic tokens aligned with current visual baseline (no legacy `#5e6ad2` purple) | Zero extra runtime dependencies | **`apps/desktop/webview-placeholder/` enforces static CSP with zero `'unsafe-inline'` — external `.css` only, never inline `<style>`** |
 
 ---
 
-## 3. 到达与桌面壳体连续性规则
-- 到达页与项目选择页使用同一套浅/深语义令牌与控件高度，绝不在进项目瞬间跳变字号、按钮高度或色彩温度。
-- 桌面端点击「打开设置 / 模型设置」永远留在应用内覆盖层或应用内路由，**严禁调用外部浏览器链接把用户踢出桌面 App**（反例：`plugin-builder` 历史缺陷）。
-- 桌面菜单栏胶囊（`capsule`）已随第 44 批删除，禁止在文档、样式或特例页中引用或复生。
+## 3. Arrival, Discussion Sidebar & Desktop Shell Continuity
 
-The team discussion sidebar uses the existing IM message, draft, follow and copy components. Forward visibility and focus changes to the Host transport. Keep the author’s draft accessible after access is withdrawn and remove shared history from the view.
+- Arrival and project-picker pages share identical light/dark semantic tokens and control heights so entering a project never jumps type scale, button height, or color temperature.
+- Desktop "Open Settings / Model Settings" links always stay inside the in-app overlay or in-app route — **never kick the user out to an external system browser**.
+- The legacy desktop menu-bar capsule (`capsule`) is retired; never reference or reintroduce it.
+- The team discussion sidebar reuses the unified chat message, draft, follow, and copy components, forwards visibility and focus changes to the Host transport, preserves the author's draft when access is withdrawn, and clears shared history from view immediately.

@@ -28,7 +28,7 @@ const read = view("fixture.read", "read", "query"), write = view("fixture.write"
 const ref = (row: ActionView) => ({ capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id });
 
 function permissions(t: test.TestContext) {
-  const held = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const held = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(() => held.close());
   return held.service;
 }

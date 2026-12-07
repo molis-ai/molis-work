@@ -15,7 +15,7 @@ const sourceOf = (projectId: string, artifact: string): ShelfArtifactSource => (
 
 test("BL-680 RAC-1066-BATCH Shelf queries 201 origins in bounded batches and keeps known answers when one batch fails", { timeout: 90_000 }, async t => {
   const served = await serveHomeRuntime(t);
-  await served.host.homePlugins!.ready();
+  await served.host.shelf!.ready();
   const store = openTestShelfStore(served.home), ids = Array.from({ length: 201 }, (_, index) => `origin-${index}`);
   const items = [];
   for (const [index, id] of ids.entries()) items.push(await store.admit({ filename: `${id}.md`, bytes: Buffer.from(`copy-${index}`),
@@ -45,7 +45,7 @@ test("BL-680 RAC-1066 a copy from a deleted project stays on the Shelf and is ma
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
   t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS; else process.env.MOLIS_WORK_LOCAL_TOOLS = prior; });
   const served = await serveHomeRuntime(t);
-  await served.host.homePlugins!.ready();
+  await served.host.shelf!.ready();
   const kept = (await served.project("BL-680 kept")).project_id, gone = (await served.project("BL-680 gone")).project_id;
   const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
   const shelf = bindActionClient(served.host.homeActionClient(), () => user);

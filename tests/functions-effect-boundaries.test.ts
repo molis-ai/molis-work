@@ -42,15 +42,14 @@ test("AAP-06 closing before Home startup finishes never opens a late Functions c
   const home = await mkdtemp(join(tmpdir(), "functions-start-close-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disposing = Promise.withResolvers<void>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  // Home startup is held at the Home plugin host's start: no Home runtime runs an ordinary plugin since batch 109-3, so no slow Home
-  // fixture plugin can hold it there.
-  const ready = host.homePlugins!.ready.bind(host.homePlugins);
-  t.mock.method(host.homePlugins!, "ready", async (...args: Parameters<typeof ready>) => { entered.resolve(); await release.promise; return ready(...args); });
+  // Home startup is held at the platform Shelf part's start (batch 113-4 deleted HomePluginHost).
+  const ready = host.shelf!.ready.bind(host.shelf);
+  t.mock.method(host.shelf!, "ready", async (...args: Parameters<typeof ready>) => { entered.resolve(); await release.promise; return ready(...args); });
   const services = new Set<FunctionsService>(), list = FunctionsService.prototype.list, close = FunctionsService.prototype.close;
   const reads = t.mock.method(FunctionsService.prototype, "list", function(this: FunctionsService) { services.add(this); return list.call(this); });
   t.mock.method(FunctionsService.prototype, "close", function(this: FunctionsService) { services.delete(this); return close.call(this); });
-  const closePlugins = host.homePlugins!.close.bind(host.homePlugins);
-  t.mock.method(host.homePlugins!, "close", () => { disposing.resolve(); return closePlugins(); });
+  const closeShelf = host.shelf!.close.bind(host.shelf);
+  t.mock.method(host.shelf!, "close", () => { disposing.resolve(); return closeShelf(); });
   t.after(async () => {
     release.resolve(); await host.close();
     for (const service of services) close.call(service);

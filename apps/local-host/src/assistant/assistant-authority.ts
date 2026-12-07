@@ -80,7 +80,7 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _i
  * own — separate from Coding's and external agents'.
  */
 export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
-  & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "homePlugins" | "connectorMcp">>, work: StoredWork, disabled: () => ReadonlySet<string>,
+  & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp">>, work: StoredWork, disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
   offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
   /** Told after a command succeeded, with the action as offered, so the work can keep a relation to what it changed. */
@@ -232,7 +232,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
             const catalog = originalCatalog.length ? originalCatalog
               : view.action.delegation && view.action.delegation !== "confirmation-only" && view.action.delegation.targets.length
                 ? await discover(validate, sessionId) : [];
-            return assistantActionDelegation({ projectActionInstallations: installations, homePlugins: localHost.homePlugins },
+            return assistantActionDelegation({ projectActionInstallations: installations, shelf: localHost.shelf },
               work, view, input, catalog, confirmationRequired,
               (reader, kind, id) => localHost.prepareActionReview({ ...caller, permissions: reader.action.permissions }, reader,
                 { subjects: [{ kind, id }], fields: [] }, reference).assertCurrent);

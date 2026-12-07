@@ -99,7 +99,7 @@ function draftWords(home: string, journey: ContextJourney, host: MolisWorkLocalH
   const partitionPlatform = existingPartitionPluginHost(home)?.platform(owner, partitionId);
   const record = partitionPlatform
     ? partitionPlatform.installRecords.list().find(item => item.plugin_id === owner && item.state !== "uninstalled")
-    : host.homePlugins?.installation(owner);
+    : host.shelf?.installation(owner);
   const sourceProjectId = partitionPlatform ? partitionId : null;
   if (!record || record.plugin_id !== owner || record.state !== "running") return [];
   const drafted = journey.drafts;
@@ -111,7 +111,7 @@ function draftWords(home: string, journey: ContextJourney, host: MolisWorkLocalH
     installation_generation: record.installation_generation }, keys, () => {
     const now = partitionPlatform
       ? existingPartitionPluginHost(home)?.platform(owner, partitionId)?.installRecords.get(record.install_id)
-      : host.homePlugins?.installation(record.install_id);
+      : host.shelf?.installation(record.install_id);
     if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(record, now)) throw new ActionError("actions.forbidden", "草稿文字的来源已变化");
   });
   return ref ? [{ ref, owner, positions: ["onboarding:drafts"], ...(sourceProjectId !== null ? { partition_id: sourceProjectId } : {}) }] : [];

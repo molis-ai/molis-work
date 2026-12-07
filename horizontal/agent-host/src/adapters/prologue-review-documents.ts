@@ -161,10 +161,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   const exactPermissions = new WeakMap<Pending, ExactPermission>();
   return {
     async read(ref) {
-      const pending = await runtime.effects.pendings.read(ref);
-      if (!pending || pending.expiresAtMs === undefined) return pending;
-      const clock = await host.readClock();
-      return { ...pending, expiresAtWallMs: clock.wallTimeMs + pending.expiresAtMs - clock.monotonicMs };
+      return runtime.effects.pendings.read(ref);
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different

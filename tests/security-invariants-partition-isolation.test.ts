@@ -599,7 +599,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
   } finally { t.mock.timers.reset(); }
 });
 
-test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers only reminders younger than seven days, once", async t => {
+test("B2R-03 B2R-04 Jelly resumes beyond its original window, skips reminders missed during shutdown (User 12-06 §5.3), and delivers upcoming reminders once", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Sleeping calendar", ["jelly"]);
   const assembly = existingPartitionPluginHost(f.home);
   assert.ok(assembly?.services);
@@ -607,7 +607,8 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers only r
   const client = bindActionClient(f.host.actionClient(project.reference), () => runtimePerson(jellyActions.createSeries.action.permissions, project.project_id));
   const dayAt = (offset: number) => new Date(start + offset * 86_400_000).toISOString().slice(0, 10);
   const start = Date.now(), keys: string[] = [];
-  for (const offset of [92, 95]) {
+  // Day 95 was missed while shut down (not caught up under User 12-06 §5.3); Day 99 is due at 09:55 UTC when Jelly wakes on Day 99.
+  for (const offset of [95, 99]) {
     const day = dayAt(offset);
     const { series } = await client.invoke(jellyActions.createSeries, { series: { title: "Day " + offset, start_date: day, end_date: day, until: day,
       time_zone: "UTC", start_time: 600, end_time: 660, reminder_minutes: 5, weekdays: [new Date(day).getUTCDay() || 7] } });
@@ -677,7 +678,7 @@ test("UPP-21 BFP-06 each partition sees its current plugin state while one crash
   other.installRecords.save({ ...current, grants: current.grants.filter(grant => grant !== "extra:probe") });
   assert.equal(homeRows.get(installId)?.grants.includes("extra:probe"), false, "and the Home store reads what an instance wrote");
   assert.equal(own.runtime.get(installId).grants.includes("extra:probe"), false);
-  assert.equal(f.host.homePlugins?.installations().some(record => record.plugin_id === DATASET), false, "it is not listed as a Home plugin");
+  assert.equal(f.host.shelf?.records().some(record => record.plugin_id === DATASET), false, "it is not listed on the platform Shelf mount");
 });
 
 test("UPP-21 batch 107 taking a plugin out of a partition stops its instance there and drops its due entries there; the other partition keeps both", async t => {

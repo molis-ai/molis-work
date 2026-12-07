@@ -365,11 +365,8 @@ test("ONB-22/29/30: adopting a Shelf device preference from a project and contin
   const preview = await previewWheel();
   const accepted = await local.invoke(a.apply, { preview_id: preview.preview_id, part_ids: ["engine"], request_id: "before-stop" });
   assert.equal(accepted.steps[0]?.state, "applied");
-  const platform = await running.host.homePlugins!.ready();
-  const installation = platform.supervisor.state(shelfManifest.plugin_uuid)?.install_id;
-  assert.ok(installation);
-  platform.supervisor.revoke(shelfManifest.plugin_uuid);
-  await platform.runtime.stop(installation);
+  await running.host.shelf!.ready();
+  await running.host.shelf!.close();
   assert.equal((await previewWheel()).parts[0]?.decision, "skip");
   const unavailable = await local.invoke(a.revert, { adoption_id: accepted.adoption_id, request_id: "after-stop" });
   assert.deepEqual(unavailable.undo.steps[0], { part_id: "engine", state: "skipped", reason: "owner_unavailable" });

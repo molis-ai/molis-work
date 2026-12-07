@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionService } from "@molis-ai/molis-work-kernel";
-import { DEMO_PROJECT_ID, HomePluginHost, readOriginalFile, registerOriginalFile, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DEMO_PROJECT_ID, readOriginalFile, registerOriginalFile, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -123,74 +120,14 @@ for (const execution of ["native", "sandbox"] as const) {
     await revoked("after non-retaining reinstall");
   });
 
-  // The Home's runtime admits no in-process definition since batch 109-3 (it runs only the Host's own surfaces), so a native Home
-  // installation is no longer something there is; its sandboxed installation still goes through the same uninstall cleanup.
-  if (execution === "sandbox") test(`S-45 RAC-473 a Home uninstall drops only its original-file authorizations regardless of retained private data (${execution})`, { timeout: 60_000 }, async t => {
-    const r = rows(t), probe = ownerFilesProbe("recordshome" + execution, "home"), other = ownerFilesProbe("otherhome" + execution, "home"), actions = new ActionService();
-    if (execution === "sandbox") { probe.sandboxed(); other.sandboxed(); }
-    const valuesOnStart: unknown[] = [], marker = "kept Home private record";
-    probe.behavior.start = context => {
-      const storage = context.services!.storage!, previous = storage.get("private-marker");
-      valuesOnStart.push(previous);
-      if (previous === null || previous === undefined) storage.set("private-marker", marker);
-    };
-    const host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries: [] });
-    r.closeBeforeRemove(() => host.close());
-    const runtime = (await host.ready()).runtime, definition = probe.withoutFiles();
-    const install = async (discard = false) => {
-      const record = runtime.install({ definition: admit({ ...definition }), deployment: "local", grants: probe.permissions,
-        ...(discard ? { discard_kept_data: true } : {}) }).install;
-      await runtime.start(record.install_id); return record;
-    };
-    const install_id = (await install()).install_id;
-    const otherInstall = runtime.install({ definition: admit(other.withoutFiles()), deployment: "local", grants: other.permissions }).install.install_id;
-    const mine = { plugin_id: probe.id, install_id, project_id: null, record_key: "doc" };
-    const kept = [{ ...mine, project_id: DEMO_PROJECT_ID }, { ...mine, project_id: DEMO_PROJECT_ID + "0" }, { ...mine, install_id: install_id + "0" },
-      { ...mine, plugin_id: other.id, install_id: otherInstall }];
-    // The Home's installation is the only one of its identity, so its slot and the record bindings under every project go with it (BL-596).
-    const lastBindings: Array<[string, string, string]> = [
-      [probe.id, pluginBindingScope({ install_id, project_id: DEMO_PROJECT_ID, record_key: "src-1" }), "feed"],
-      [probe.id, pluginBindingScope({ install_id, project_id: DEMO_PROJECT_ID + "0", record_key: "src-1" }), "feed"],
-      [probe.id, pluginBindingScope({ install_id }), "account"],
-    ];
-    const bindings: Array<[string, string, string]> = [[other.id, pluginBindingScope({ install_id: otherInstall }), "account"]];
-    for (const key of kept) await r.original(key);
-    for (const [pluginId, scope, slot] of [...lastBindings, ...bindings]) r.bind(pluginId, scope, slot);
-    const revoked = async (when: string) => {
-      assert.equal(await r.readable(mine), false, `${when}: the Home original-file grant is rejected`);
-      for (const key of kept) assert.equal(await r.readable(key), true, `${when}: ${JSON.stringify(key)}`);
-      for (const [pluginId, scope, slot] of bindings) assert.equal(r.bound(pluginId, scope, slot), true, `${when}: another plugin's ${scope} stays`);
-      for (const [pluginId, scope, slot] of lastBindings) assert.equal(r.bound(pluginId, scope, slot), false, `${when}: BL-596 takes ${scope} with the last installation`);
-      r.contentsUnchanged();
-    };
-
-    await r.original(mine);
-    await runtime.uninstall(install_id, { retain_private_data: true });
-    await revoked("after retaining Home uninstall");
-    await install();
-    assert.equal(valuesOnStart.at(-1), marker, "Home private KV survives the retaining uninstall");
-    await revoked("after retaining Home reinstall");
-
-    await runtime.uninstall(install_id, { retain_private_data: true });
-    await r.original(mine);
-    await install(true);
-    await revoked("after discarding Home reinstall");
-
-    await r.original(mine);
-    await runtime.uninstall(install_id, { retain_private_data: false });
-    await revoked("after non-retaining Home uninstall");
-    await install();
-    await revoked("after non-retaining Home reinstall");
-  });
+  // Batch 113-4 ① removed HomePluginHost: all plugin installations and uninstallations run in project partitions (RAC-472).
 }
 
-for (const scope of ["project", "home"] as const) for (const execution of ["native", "sandbox"] as const) {
-  // No native Home installation since batch 109-3 (the Home's runtime admits no in-process definition): Home cases run sandboxed only.
-  const points: Array<"original" | "binding"> = scope === "project" ? ["original", "binding"] : execution === "sandbox" ? ["original"] : [];
+for (const execution of ["native", "sandbox"] as const) {
+  const scope = "project" as const;
+  const points: Array<"original" | "binding"> = ["original", "binding"];
   // Each title is written out in full, so the security table can name it (the S-20 gate reads a title's literal text).
-  const title = scope === "project"
-    ? `S-45 S-71 RAC-472 retaining reinstall refuses failed authorization deletion in the same and a new Runtime (${scope}, ${execution})`
-    : `S-45 RAC-473 retaining reinstall refuses failed authorization deletion in the same and a new Runtime (${scope}, ${execution})`;
+  const title = `S-45 S-71 RAC-472 retaining reinstall refuses failed authorization deletion in the same and a new Runtime (${scope}, ${execution})`;
   for (const point of points) test(`${title} ${point}`, { timeout: 60_000 }, async t => {
     const r = rows(t), probe = ownerFilesProbe(`fault${scope}${execution}${point}`, scope);
     if (execution === "sandbox") probe.sandboxed();
@@ -200,32 +137,29 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
       valuesOnStart.push(previous);
       if (previous === null || previous === undefined) storage.set("private-marker", marker);
     };
-    let project: ReturnType<typeof ownerFilesProject> | undefined, projectFile: string | undefined, host: HomePluginHost | undefined;
+    let project: ReturnType<typeof ownerFilesProject> | undefined, projectFile: string | undefined;
     const open = async () => {
-      if (scope === "project") { project = ownerFilesProject(r.home, projectFile ? { file: projectFile } : {}); projectFile = project.file; return project.platform.runtime; }
-      const actions = new ActionService();
-      host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries: [] });
-      return (await host.ready()).runtime;
+      project = ownerFilesProject(r.home, projectFile ? { file: projectFile } : {}); projectFile = project.file; return project.platform.runtime;
     };
-    const close = async () => { if (project) { await project.close(); project = undefined; } if (host) { await host.close(); host = undefined; } };
+    const close = async () => { if (project) { await project.close(); project = undefined; } };
     r.closeBeforeRemove(close);
     let runtime = await open();
     const definition = probe.withoutFiles(), install = () => runtime.install({ definition: admit({ ...definition }), deployment: "local", grants: probe.permissions }).install;
     const first = install(), install_id = first.install_id;
     await runtime.start(install_id);
-    const mine = { plugin_id: probe.id, install_id, project_id: scope === "project" ? DEMO_PROJECT_ID : null, record_key: "doc" };
+    const mine = { plugin_id: probe.id, install_id, project_id: DEMO_PROJECT_ID, record_key: "doc" };
     const kept = { ...mine, project_id: DEMO_PROJECT_ID + "0" };
     await r.original(mine); await r.original(kept);
     const ownRecord = pluginBindingScope({ install_id, project_id: DEMO_PROJECT_ID, record_key: "doc" });
-    if (scope === "project") r.bind(probe.id, ownRecord, "feed");
-    const keptBindings = [pluginBindingScope({ install_id }), pluginBindingScope({ install_id, project_id: scope === "home" ? DEMO_PROJECT_ID : DEMO_PROJECT_ID + "0", record_key: "doc" })];
+    r.bind(probe.id, ownRecord, "feed");
+    const keptBindings = [pluginBindingScope({ install_id }), pluginBindingScope({ install_id, project_id: DEMO_PROJECT_ID + "0", record_key: "doc" })];
     for (const binding of keptBindings) r.bind(probe.id, binding, "account");
     const release = failAuthorizationDelete(t, r.home, point);
     await assert.rejects(() => runtime.uninstall(install_id, { retain_private_data: true }), /injected authorization deletion failure/);
     const removed = runtime.get(install_id);
     assert.equal(removed.state, "uninstalled"); assert.equal(removed.retain_private_data, true);
     assert.equal(await r.readable(mine), point === "original", "a binding failure follows a committed original-file revocation");
-    if (scope === "project") assert.equal(r.bound(probe.id, ownRecord, "feed"), true, "the failed binding deletion leaves a real residual authorization");
+    assert.equal(r.bound(probe.id, ownRecord, "feed"), true, "the failed binding deletion leaves a real residual authorization");
     const refuses = () => {
       assert.throws(install, { code: "plugin.executor_failed" }, "cleanup must fail before publishing a new installation");
       assert.deepEqual(runtime.get(install_id), removed, "failure preserves the uninstalled row and its generation");
@@ -241,7 +175,7 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
     await runtime.start(install_id);
     assert.equal(valuesOnStart.at(-1), marker, "authorization cleanup and its retries never discard the private KV");
     assert.equal(await r.readable(mine), false, "the running reinstall cannot reuse the old file selection");
-    if (scope === "project") assert.equal(r.bound(probe.id, ownRecord, "feed"), false, "the running reinstall has no old record binding");
+    assert.equal(r.bound(probe.id, ownRecord, "feed"), false, "the running reinstall has no old record binding");
     assert.equal(await r.readable(kept), true);
     for (const binding of keptBindings) assert.equal(r.bound(probe.id, binding, "account"), false, "the retried cleanup of the last installation takes its shared slot and its bindings under other projects too (BL-596)");
     r.contentsUnchanged();

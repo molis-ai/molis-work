@@ -231,7 +231,7 @@ export function createLocalWebAssets(ports: {
 
 const DECLARED_CLIENT_ASSET_SPECIFIERS = new Map<string, string>();
 for (const entry of shippedParts()) {
-  const pkg = ("project_runtime" in entry ? entry.project_runtime?.package_name : undefined) ?? entry.runtime?.package_name;
+  const pkg = ("project_runtime" in entry ? entry.project_runtime?.package_name : undefined) ?? ("package_name" in entry ? entry.package_name : undefined);
   if (!pkg || !entry.workbench.clientAssetSpecifiers) continue;
   for (const [pathname, specifier] of Object.entries(entry.workbench.clientAssetSpecifiers)) {
     if (specifier.startsWith(pkg + "/")) DECLARED_CLIENT_ASSET_SPECIFIERS.set(pathname, specifier);

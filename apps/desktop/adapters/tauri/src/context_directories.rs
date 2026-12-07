@@ -606,9 +606,8 @@ mod tests {
     #[test]
     fn caller_is_only_the_main_local_onboarding_page() {
         for address in [
-            "http://127.0.0.1:4173/onboarding?desktop=1",
+            "http://127.0.0.1:4173/onboarding",
             "http://localhost:4173/onboarding",
-            "http://[::1]:4173/onboarding?desktop=1",
             "http://[::1]:4173/onboarding",
         ] {
             assert!(trusted_location("main", &Url::parse(address).unwrap()));

@@ -1,43 +1,32 @@
-# 交付流程：每个插件都走这八步
+# Delivery: Eight Steps Every Plugin Follows
 
-官方插件（手写、接进产品）和插件创作台生成的插件走同一套流程，只是每一步由谁来做不同。跳步的代价总是在验收时才看见，所以不要跳；用不到的产物可以省，但那一步的判断要做。
+Hand-written plugins and Studio-authored plugins follow the same delivery progression; only who executes each step differs. Omit unnecessary paperwork, never the judgment behind a step.
 
-| # | 阶段 | 做什么 | 做完的标准 |
-|---|---|---|---|
-| 1 | 弄清需求 | 用 [SKILL.md](SKILL.md) 的四问：人在看什么、什么时刻、点下去发生什么、还要给谁用 | 四问都答得出。答不出的只问一轮，问真正会改变做法的点；不问样式和示例内容 |
-| 2 | 比较方案 | 给 2–3 个在页面结构或关键行为上真正不同的方案，各写使用路径和取舍 | 每个方案能说清"最适合谁、放弃了什么"；不是换名字 |
-| 3 | 写说明书 | 功能清单（每件事的输入输出）、每件事的例子、界面由哪几块组成、验收步骤 | 说明书自洽：例子对得上输入输出，验收从空数据开始能走通，每件事都有界面入口 |
-| 4 | 选定能力与组件 | 每件事要用的平台能力、每块界面用的 UI 目录组件，从合法候选里定下来 | 只用能力目录和 UI 目录里有的；用到本项目还没启用的插件，开工前由用户确认启用 |
-| 5 | 绘制与接通 | 界面按说明书放组件；功能写成代码并接上能力 | 每件事单独过关后才接通；不能用的部分明确标"待接通" |
-| 6 | 检查 | 合同未被改、类型、打包、越权、测试与例子、隔离运行 | 全部关卡通过；失败原因原文可见 |
-| 7 | 验收 | 像真人一样按验收步骤点一遍 | 主路径、空态、出错、窄屏都走过；全部通过才可以发布 |
-| 8 | 发布与接替 | 按唯一 UUID 发布（不设插件版本号、零运行期签名）；安装行为即授权且卸载重装保留权限 | No version or migration burden: upgrading means installing a new plugin with a new UUID; a way to take over an old UUID's data comes later |
+| Step | Work | Done when |
+| --- | --- | --- |
+| 1. Understand the request | Answer the four questions from [SKILL.md](SKILL.md): what object, what moment, what happens on click, and who else calls it. | All four are clear; ask at most one clarifying round on implementation-changing gaps (never bikeshed styling or dummy copy). |
+| 2. Compare approaches | Consider 2–3 meaningfully different structures or flows with clear tradeoffs. | Each states who it serves best and what it gives up. |
+| 3. Specify | Define capabilities, inputs/outputs, data model, UI views, and acceptance scenarios. | Spec is self-consistent, works from empty data, and every action has a clear entry point. |
+| 4. Choose platform integrations & primitives | Pick Opt-In Manifest scenarios (`S01..S22`), platform services, and `mw-*` primitives from `/__ui/catalog`. | Uses public contracts only; no hard-coded private hooks. |
+| 5. Implement | Write Manifest (`plugin_uuid`), partition DB schema (`databases.partition`), action handlers, routes, `srcdoc` browser client, and 3-locale packs. | Every declared view, route, and action is wired and compiles cleanly. |
+| 6. Verify | Run isolated unit tests (`createIsolatedPluginHarness`), type checks, `molis-work plugin pack` / build advisories, and sandbox execution. | All security floors (`C-01..C-12`) and tests pass; advisories reviewed. |
+| 7. Accept in browser | Walk through empty state, main flow, error preservation, narrow pane, dark mode, and reset/re-run. | Live browser interaction matches user expectations. |
+| 8. Publish & replace | Package and install by unique `plugin_uuid` (no plugin version, no runtime signing); long-lived grants persist across uninstall/reinstall. | Replacement with changed bytes prompts confirmation once; breaking DB change ships under a new UUID. |
 
-对象有持久状态时，先确认能力和主人，再照[状态与转换](state-machine.md)定义合法转换和 Manifest 声明。
+If an object has multi-actor durable state, define legal transitions after confirming capabilities and ownership ([state-machine.md](state-machine.md)).
 
-## 谁来做
+## First-Party vs Plugin Studio
 
-| 阶段 | 官方插件 | 生成插件（插件创作台） |
-|---|---|---|
-| 1–3 | 作者写 `specs/{slug}/spec.md` | 主线设计出方案和说明书（格式见 [generated-design.md](generated-design.md)）；宿主检查自洽，能自动整理的写明整理了什么 |
-| 4 | 作者按 [ui.md](ui.md) 和 [capabilities.md](capabilities.md) 选 | 能力在写说明书之前定：方案里写的每个能力，由系统算出同一提供方、同读写类别、同样贴近这项功能的候选，Jev 选定（Jev 不可用时沿用主线设计的选择）。组件在说明书之后定：Jev 从合法候选里挑，只有一个时按规则，拿不准时问用户 |
-| 5 | 作者写 Manifest、UI、客户端、Host 接线 | UI Agent 放组件；代码 Agent 按 [generated-code.md](generated-code.md) 写每件事的代码与测试 |
-| 6 | T0/T1 隔离测试 + 类型检查 + `molis-work plugin pack`（日常 PR 不跑 `full-suite`） | 宿主关卡 G1–G6（合同冻结、类型、打包、越权、测试与例子、沙箱运行） |
-| 7 | 浏览器走一遍主路径 | 宿主用无头浏览器按验收步骤走一遍（G7） |
-| 8 | Publish by unique UUID (no plugin version; taking over an old UUID's data comes later) | `113-5` 起创作台转特化 Coding Agent + Advanced Settings + Isolated Test Sandbox，一键随时安装（无版本号/签名升级仪式） |
+| Step | Hand-written / Built-in | Plugin Studio (Coding Agent) |
+| --- | --- | --- |
+| 1–4 | Author writes `specs/{slug}/spec.md` and selects [UI](ui.md) + [capabilities](capabilities.md). | Coding Agent clarifies scope in conversation and reads user-configured **Advanced Settings** (`platformIntegration`, design, testing) injected as soft guidance. |
+| 5 | Implement Manifest, partition DB, actions, client bundle, and Host registration. | Coding Agent edits real TypeScript/Manifest/locale files in the draft folder using workspace tools. |
+| 6 | Run T0/T1 isolated tests (`createIsolatedPluginHarness`), type checks, and `plugin pack`. | Run `plugin_builder.build` + `plugin_builder.sandbox.test` / `sandbox.preview` inside the Isolated Test Sandbox (temporary partition DB + `ExtensionHost` + isolated `srcdoc` preview). Advisories never block install. |
+| 7 | Click through the main flow in a browser. | Interactive live preview at `/studio-sandbox/<build_uuid>` (`sandbox="allow-scripts allow-forms"`, writes isolated to sandbox DB only). |
+| 8 | Publish / register by unique UUID. | One-click Studio **Install plugin** (`plugin_builder.package` → workbench 1-step install sheet → trusted confirmation). |
 
-## 按模型能力伸缩
+## What Counts as Verified
 
-流程固定，每一步用什么做随当前模型的能力增减；缺某种能力就跳过对应的增强，主线不变，也不报错。
-
-- **只有文字**：方案阶段用真实组件实时预览每个方案。
-- **能出图**（图片插件里配置了生图服务）：方案阶段另给每个方案一张效果图，每个方案只请求一次，失败不重试（可能已经计费）。画图不耽误选择，用户可以先选。效果图只定方向；最终样子以用真实组件画出的预览为准，效果图里出现目录没有的东西时，以预览为准并说明。
-- **能读图**：验收后加一轮截图走查，看空态、密度、对齐、文案是否符合 [ui.md](ui.md)。
-
-## 什么算"验过了"
-
-- **物理测试隔离、童子军迁移与 T0/T1 纪律（决定 85）**：仓库内插件单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件，禁跨插件存在性、总数、硬编码文案或私有 DOM 断言）；改到存量插件时顺手将其重型整机单测迁至 `createIsolatedPluginHarness` 并清重复；防滑坡红线——仅允许删改白盒脆性测试（硬编码文案、精确总数、私有 DOM 或无故拉起整机），严禁删改 `C-01..C-12` 拒绝或公开合同断言，且必须在 PR 说明列出清单与理由；编码循环跑 **T0**（单包构建 + `node --test` 单文件，2–10 s，免全局机器槽），PR 定稿前跑 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`），日常插件 PR 不跑 `full-suite`（详见 [authoring.md](authoring.md#测试) 与 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）。
-- **效率自检三节点（`pnpm dev:efficiency`）**：会话中段（约每 30 分钟 / 25 次工具调用或连续 2 次测试/CI 失败后）跑 `--hours 4`，命中 `TEST_SPAM`/`BUILD_SPAM`/`CI_POLL_LOOP`/`GIT_CHURN`/`COORD_SPAM`/`NON_DEV_RATIO_HIGH > 40%` 立即停下纠偏；T1 交接跑 1 次 `--hours 24` 并记录红灯与纠偏；每周或阶段关口（`57`/`76`/`90`）跑 `--hours 168`，保持非开发空转 `< 30%`。
-- 单元测试通过 ≠ 可以发布。改了可见界面，要在浏览器里把主路径真的点一遍。
-- 用了平台能力的功能，要在真实安装后用一次真实能力（试用和验收阶段用的是替身；联网在安装前只真的读取）。
-- 声称完成时附上证据：跑了什么、看到了什么、哪一步没验到。没验到的要说出来。
+- **Physical test isolation & T0/T1 discipline (Decision 85)**: Single-plugin unit tests default to `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (zero unrelated built-in plugins mounted; throws `ISOLATED_HOST_CROSS_PLUGIN_DENIED` on accidental cross-plugin calls) and forbid cross-plugin, total-count, hard-coded copy, or private-DOM assertions. Under the Boy Scout rule, migrate heavy legacy full-host unit tests to `createIsolatedPluginHarness` when editing a plugin; never weaken or remove `C-01..C-12` refusal or public contract assertions, and list any edited/removed brittle tests in the PR body. Use **T0** during coding (`pnpm --filter <pkg> run build` + single-file `node --test`, 2–10 s) and **T1** once before review (`pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm secrets:check`); routine plugin PRs never run `full-suite`. See [authoring.md](authoring.md#testing) and [PARALLEL-DEVELOPMENT.md](../../docs/system/PARALLEL-DEVELOPMENT.md).
+- **Periodic efficiency check (`pnpm dev:efficiency`)**: Run `--hours 4` mid-session to catch workflow waste early (`TEST_SPAM`, `BUILD_SPAM`, `CI_POLL_LOOP`, `GIT_CHURN`, `COORD_SPAM`, `NON_DEV_RATIO_HIGH > 40%`), `--hours 24` at T1 handoff, and `--hours 168` at stage gates.
+- Unit tests alone do not prove visible UI changes — click through the main path in a real browser and report what was run, what passed, and what was not verified.

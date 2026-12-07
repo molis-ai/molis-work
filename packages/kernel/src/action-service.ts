@@ -86,10 +86,23 @@ function notedFields(dropped: readonly string[]): string[] {
 }
 
 /**
- * Why a workflow cannot run this action yet, or undefined when it can. Until 「执行前先问」 reaches workflow-audience calls (a station, a
- * plugin's `actions:delegate` call, notification delivery, demo seeding; P3b puts them on the permission service's check(), whose step 5
- * asks the person), what cannot be taken back does not run: the call stops with this reason and nothing was deleted or sent. Kept inside
- * the kernel on purpose — it is removed in the P3b PR together with the workflows step-list filter, so no caller may depend on it.
+ * Whether a `workflow`-audience call is a direct person-initiated plugin delegation (`actions:delegate`, `delegated_audience === "user"`,
+ * `principal.kind === "human"`, not a scene binding): the Host's `pluginPermits` port (`apps/local-host/src/permission-host.ts`) runs first
+ * and enforces `setOffByPluginPage` through `UnifiedPermissionService.check()` under `plugin:<P>` (`C-08`), so an untrusted plugin iframe
+ * cannot silently invoke `destructive` / `external_send` actions on page load, while a direct trusted person action (`action_as_grant`) passes.
+ * All non-human or bare `workflow` callers (`workflow`, `mcp_client`, `assistant`, `scheduled_task`, `plugin`, `system`, scene bindings,
+ * bare `audience: "workflow"` without `delegated_by`, or non-user `delegated_audience`) remain blocked here (`C-08`, `S-irreversible-callers`).
+ */
+function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
+  return context.principal?.kind === "human"
+    && context.delegated_by !== undefined
+    && context.delegated_audience === "user"
+    && context.scene_binding === undefined;
+}
+
+/**
+ * Why a workflow cannot run this action yet, or undefined when it can. Non-human and bare workflow-audience calls cannot invoke
+ * `destructive` or `external_send` actions without explicit per-step approval (`C-08`, `S-irreversible-callers`).
  */
 function workflowIrreversibleRefusal(effect: EffectClass): string | undefined {
   return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。"
@@ -215,7 +228,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
             if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "没有权限服务，经插件转交的调用不能放行");
             return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
           }
-          const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
+          const waits = context.audience === "workflow" && !humanInitiatedDelegatedCall(context)
+            ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
           if (waits) return unavailable("actions.unavailable", waits);
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           const own = handler.availability?.(context) ?? { available: true };

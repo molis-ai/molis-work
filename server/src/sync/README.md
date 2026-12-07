@@ -10,6 +10,10 @@ Account capacity comes from the operator binding `SYNC_QUOTA_BYTES` (a non-negat
 
 In signed mode, GET requests to `/v1/round`, `/v1/changes`, `/v1/quota`, `/v1/blobs/status` and `/v1/blobs/chunk` may use an Auth read proof. The Worker verifies issuer, audience, scope, token hash, time window and Ed25519 signature before caching the subject and expiry by issuer, application and token hash. The cache expires at the proof's expiry (maximum lifetime 30 seconds). A JWKS refresh that retires a key invalidates cached identities. Other routes use live Auth. Both modes derive the database space from the verified subject. Blob reads also require the current collection selection.
 
+## Policy and namespaces
+
+`PUT /v1/policy` reads `spaceId`, `revision` and, for each selection, `plugin_uuid` and `collection_id`; any other field is ignored and stored unchanged. A collection's namespace is exactly `["<plugin_uuid>","<collection_id>"]`. A selection without `plugin_uuid` is refused; no older field is read in its place. A selection may carry `cascade_children: true`, which the desktop Host sets only on the project catalog: its namespaces are recorded in `sync_policy.cascades`, and when maintenance permanently purges one of their keys it also purges every other collection's key whose JSON-array key starts with that key, releasing their bytes and attachments. Maintenance matches no package or collection name.
+
 ## Changes and receipts
 
 `POST /v1/changes` accepts a single mutation object, or an envelope with one field `changes` containing 1–20 such objects. A single request retains its 530,000-byte limit and optional `x-molis-sync-after` followup. Batch bodies may occupy up to 2 MiB of UTF-8 including whitespace. Each value retains the 512 KiB limit. Oversized bodies or batches return 413. Empty or malformed batches and a followup cursor on a batch return 400.

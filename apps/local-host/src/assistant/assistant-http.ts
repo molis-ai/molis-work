@@ -224,7 +224,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       roles: async project => {
         // One read of each record source for every role offered (09 §3.4), never one per role.
         const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
-        const homeRows = () => ports.localHost.homePlugins?.installations() ?? [];
+        const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
         return scopedRoles(project?.project_id ?? null, projectRows, homeRows, definitions().offeredRoles(),
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },

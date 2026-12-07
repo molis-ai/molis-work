@@ -29,7 +29,7 @@ export const FULL_REGRESSION = {
   /**
    * "local-host 的装配、workbench 外壳": 25 files, from three places (how each got on the list is checked against the READMEs by
    * tests/affected-tests.test.ts, so this account cannot drift from them again):
-   *  - 17 that the two packages' READMEs name by file name. By table ("从哪里读代码"): local-host's project-host, home-plugins, local-host,
+   *  - 17 that the two packages' READMEs name by file name. By table ("从哪里读代码"): local-host's project-host, shelf-part, local-host,
    *    project-capabilities, web-server, mcp-server, system-agent-service, home-side (binds a Host to its Home and its Agent service,
    *    W3-06 D0), and workbench's ui-composition,
    *    shell-page-renderer, home-plugin-page, scripts/client/initialization, browser-assets. By prose: the workbench README's invariants name
@@ -51,7 +51,7 @@ export const FULL_REGRESSION = {
     // apps/local-host: 项目运行实例装配, 插件装配, Host Client 与调用生命周期, 能力绑定, Web 请求与 Home 装配, 对外 MCP 装配, Agent/Git 装配, 跨 Module 应用组合,
     // and the binding of the Workbench renderer to this host
     "apps/local-host/src/project-host.ts",
-    "apps/local-host/src/home-plugins.ts",
+    "apps/local-host/src/shelf-part.ts",
     "apps/local-host/src/project-plugins.ts",
     "apps/local-host/src/local-host.ts",
     "apps/local-host/src/project-capabilities.ts",

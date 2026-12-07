@@ -21,7 +21,7 @@ export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory 
       src: entry.project_runtime?.keys ? `${personal}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
         : routePrefix ? `${routePrefix}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
         : `/plugins/${encodeURIComponent(entry.project_plugin_id)}?side=${encodeURIComponent(view.view_id)}`,
-      ...(index === 0 && (entry.runtime?.keys ?? entry.project_runtime?.keys) ? { keys: (entry.runtime?.keys ?? entry.project_runtime?.keys)! } : {}),
+      ...(index === 0 && entry.project_runtime?.keys ? { keys: entry.project_runtime.keys } : {}),
     })));
 }
 

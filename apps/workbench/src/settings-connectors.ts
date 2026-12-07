@@ -178,7 +178,6 @@ export function renderConnectorsSettings(
   return `<section class="settings-document" aria-labelledby="settings-title" data-connectors-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div><p>${uiText("workbench.settings-connectors.connect-apps-use-bring-work-tools-into-molis")}</p>${networkDoc}</header>
     <div class="settings-body">
-      <p class="settings-form-error" data-connectors-error hidden></p>
       <div class="settings-connector-catalog" data-connectors-list>
         <div class="settings-connector-tools"><label class="settings-connector-field settings-connector-search" data-connectors-by-service><span>${uiText("workbench.settings-connectors.search-services")}</span><input class="mw-input" type="search" data-connectors-search placeholder="${uiText("workbench.settings-connectors.search-gmail-notion-feishu")}"></label>${viewSwitch}</div>
         <div class="settings-connector-catalog" data-connectors-by-service>

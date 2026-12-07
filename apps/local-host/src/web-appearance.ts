@@ -11,7 +11,8 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
 import { readLocalWebBody, refuseLocalWebRequest, requestHost, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { appearanceLocale, type WebLocale } from "./web-locale.js";
-import { captureWebSessionAuthority, webPageToken, webRequestAuthenticated } from "./web-sessions.js";
+import { webPageToken, webRequestAuthenticated } from "./web-sessions.js";
+import { platformChanged } from "./platform-changes.js";
 
 const selectionPath = "/api/ui/appearance";
 const same = (first: UiDefinitionRef, second: UiDefinitionRef): boolean => first.id === second.id && first.revision === second.revision;
@@ -37,51 +38,32 @@ export function createWorkbenchAppearancePorts(owner: AppearanceOwner<WebLocale>
   };
 }
 
-/** Own the HTTP response lifetime; subscriptions and choices themselves belong to the selected Home. */
-export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: MolisWorkLocalHost, controlToken: string, assertAccountCurrent?: () => void) {
-  const streams = new Set<ServerResponse>();
+/**
+ * The Home's appearance over HTTP: read it, or put a choice to use. A change, from here or anywhere else, is said once on the Home's
+ * page bus (`platform` frame, topic `appearance`); every top-level page rereads it from `GET /api/ui/appearance`.
+ */
+export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: MolisWorkLocalHost, controlToken: string, home: string, assertAccountCurrent?: () => void) {
   const ports = createWorkbenchAppearancePorts(owner);
-
-  /**
-   * Says only that the choice changed; the page rereads it. The first event marks the stream as open, so a change made between the
-   * page's render and its connection is reread too.
-   */
-  function events(response: ServerResponse): void {
-    const sessionCurrent = captureWebSessionAuthority();
-    const send = (event: "ready" | "changed") => {
-      if (response.writableEnded || response.destroyed) return;
-      try { sessionCurrent(); assertAccountCurrent?.(); }
-      catch { response.end(); return; }
-      response.write(`event: ${event}\ndata: {}\n\n`);
-    };
-    const unsubscribe = owner.subscribe(() => send("changed"));
-    streams.add(response);
-    response.once("close", () => { streams.delete(response); unsubscribe(); });
-    response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
-    response.flushHeaders();
-    send("ready");
-  }
+  const unsubscribe = owner.subscribe(() => platformChanged(home, "appearance"));
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean> {
-    const stream = url.pathname === `${selectionPath}/events`;
-    if (!stream && url.pathname !== selectionPath) return false;
-    // A stream carries the proof from the document that opened it. A current cookie by itself cannot reconnect an old document.
+    if (url.pathname !== selectionPath) return false;
+    // A read or a write carries the proof from the document that sent it. A current cookie by itself cannot speak for an old document.
     if (pluginPageRequest(request) || !request.headers["x-molis-work-page-session"] || !webPageToken(request) || !webRequestAuthenticated(request, controlToken)
       || (request.headers.origin !== undefined && request.headers.origin !== `http://${requestHost(request)}`)
       || (request.headers["sec-fetch-site"] !== undefined && request.headers["sec-fetch-site"] !== "same-origin")) {
       refuseLocalWebRequest(response); return true;
     }
     assertAccountCurrent?.();
-    if (stream && request.method === "GET") { events(response); return true; }
     const cancel = new AbortController();
     const entry = { signal: cancel.signal, assertCurrent: assertAccountCurrent };
     const disconnected = () => { if (!response.writableFinished) cancel.abort(new ActionError("actions.cancelled", "外观请求连接已断开")); };
     response.once("close", disconnected);
     try {
-      if (!stream && request.method === "GET") {
+      if (request.method === "GET") {
         await bindLocalWebAction(host, undefined, actions.get, entry).invoke(actions.get, {});
         sendLocalWebJson(response, 200, { current: ports.current() });
-      } else if (!stream && request.method === "POST") {
+      } else if (request.method === "POST") {
         // The body is checked by the action's own input schema.
         const apply: ActionDefinition<unknown, UiAppearanceApplied> = actions.apply;
         const { selection } = await bindLocalWebAction(host, undefined, apply, entry).invoke(apply, await readLocalWebBody(request, 8_192));
@@ -102,5 +84,5 @@ export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: Mo
     return true;
   }
 
-  return { handle, close() { for (const stream of streams) stream.end(); } };
+  return { handle, close: unsubscribe };
 }

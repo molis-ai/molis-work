@@ -37,7 +37,7 @@ test('PCSYNC-01/11/12/15/22 Messages and exact evidence cross actual Host/Rust/D
  for(const home of homes)await recordShippedEnabledConsentAtHome(home,p.project_id,['feed']);
  for(const home of homes)runtimes.push(await runtimePersonalSync(home,space,()=>{},{authOrigin:'https://auth.example.test',accessToken:async()=>'alice'}));
  const clients=runtimes.map(runtime=>runtime.sync);
- const select=id=>{const collection=feedManifest.sync.collections.find(row=>row.id===id);assert.ok(collection);return {plugin_id:feedManifest.plugin_uuid,collection_id:id,schema_version:collection.schema_version};};
+ const select=id=>{const collection=feedManifest.sync.collections.find(row=>row.id===id);assert.ok(collection);return {plugin_uuid:feedManifest.plugin_uuid,collection_id:id};};
  const selected=['source_descriptions','messages'].map(id=>({selection:select(id)}));
  await clients[0].save({...clients[0].policy(),selections:selected.map(c=>c.selection)});await clients[0].run();await clients[1].run();clients.forEach(c=>assert.equal(c.status().error,null));
  const restored=await runtimes[1].withCatalog({homeDirectory:homes[1]},c=>c.listProjects().find(row=>row.project_id===p.project_id));assert.ok(restored);const target=new LocalProjectDatabase(restored.database_path);t.after(()=>target.close());

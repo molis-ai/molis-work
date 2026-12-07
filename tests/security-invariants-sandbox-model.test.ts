@@ -97,7 +97,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
   // platform's supervisor is the partition's enabled set. Without it, a platform with no Home answers from its installation's grants.
   let supervisor: ReturnType<typeof createPluginPlatform>["supervisor"] | undefined;
   const permissions = options.permissionService
-    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
     : undefined;
   if (permissions) t.after(permissions.close);
   const platform = createPluginPlatform({ actions: shared, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,

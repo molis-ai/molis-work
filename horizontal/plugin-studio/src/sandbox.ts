@@ -31,12 +31,35 @@ export interface StudioSandboxCall {
   readonly invalidated: readonly unknown[];
 }
 
+/** What preparing a live `srcdoc` preview of the draft's latest build in the sandbox returned. */
+export interface StudioSandboxPreview {
+  /** The build is running in the sandbox and ready to preview. */
+  readonly ok: boolean;
+  readonly problems: readonly StudioSandboxProblem[];
+  readonly build_uuid: string;
+  readonly plugin_uuid: string;
+  /** Identifies this sandbox instance; invalidated immediately on reset or draft delete (C-09). */
+  readonly instance_id?: string;
+  /** Whether the build includes a `client.mjs` browser module to mount in the preview iframe. */
+  readonly has_client: boolean;
+  /** Dedicated sandbox-only preview page URL (C-10 `srcdoc` host; openable by a headless browser too). */
+  readonly preview_url?: string;
+  /** Signed `client.mjs` module URL guarded by `Origin: null` + `sec-fetch-dest: script` + HMAC (C-01). */
+  readonly client_url?: string;
+  /** Actions contributed by the running sandbox instance. */
+  readonly actions: readonly { readonly capability_id: string; readonly version: number }[];
+  /** Views registered by the running sandbox instance. */
+  readonly views: readonly string[];
+}
+
 export interface StudioSandboxPort {
   /** Stops what ran before for this draft, empties its sandbox and starts the current build in it. `signal` ends the caller's wait at once. */
   start(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }, signal?: AbortSignal): Promise<StudioSandboxReport>;
   /** Calls one of the running build's actions; a build not started yet is started first. `signal` ends the caller's wait at once. */
   invoke(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null },
     call: { readonly capability_id: string; readonly version?: number; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
+  /** Prepares a live isolated `srcdoc` preview for the draft's latest build (starting it in the sandbox if needed). */
+  preview(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }, signal?: AbortSignal): Promise<StudioSandboxPreview>;
   /**
    * Stops the draft's sandbox and removes its data and staged code; the next start begins empty. It never waits behind a start or a call
    * that does not return: those are cut off.

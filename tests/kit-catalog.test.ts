@@ -4,7 +4,8 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
@@ -79,8 +80,10 @@ test("CPK-02: the installation selects the current package and its save time", {
   // Only the package selected by the installation record is retained after replacement.
   await h.install(contentBundle(publisher, { skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
   const store = new PluginPackageStore(h.f.home), retained = store.releasesOf(CONTENT_PLUGIN_ID);
-  assert.deepEqual(retained.map(pkg => pkg.digest), [store.load(CONTENT_PLUGIN_ID).digest], "only the installed package remains");
+  assert.deepEqual(retained.map(pkg => pluginManifestDigest(pkg.manifest)), [pluginManifestDigest(store.load(CONTENT_PLUGIN_ID).packaged.manifest)], "only the installed package remains");
   assert.equal(retained.length, 1);
+  assert.equal(store.record(CONTENT_PLUGIN_ID)?.package_digest, store.load(CONTENT_PLUGIN_ID).digest, "the installation record points to the current package digest");
+  assert.match(retained[0]?.agentBodies?.find(skill => skill.entry_id === MEETING_NOTES.id)?.body ?? "", /会议纪要 v2/u, "the replaced package is the one retained");
   assert.match(store.load(CONTENT_PLUGIN_ID).publishedAt, /^\d{4}-\d{2}-\d{2}T/u, "the installed bytes have a save time");
   assert.deepEqual(store.releasesOf("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
 });
@@ -141,7 +144,7 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const header = packOf(kit, SCHEDULE);
   assert.equal(header.name, named, "named as in the project, not by its UUID");
   // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
-  assert.equal(h.f.host.homePlugins?.surfacePlatform()?.runtime.get(header.source!.install_id).state, "installed", "reading the kit preserves the Home lifecycle");
+  assert.equal(readHomePluginInstallations(h.f.home, undefined, { installId: header.source!.install_id })[0]?.state, "installed", "reading the kit preserves the Home lifecycle");
   assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
   const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
   const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
@@ -348,4 +351,53 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
   assert.deepEqual(guardPack.roles.map(row => row.role), manyRoles.map(entry => `plugin.reporter/${entry.entry_id}`));
   assert.equal(guardPack.state.kind, "attention");
   assert.ok(guardPack.state.kind === "attention" && guardPack.state.items.some(item => item.entry === "plugin.reporter/role-64"));
+});
+
+test("B-12 gatherKit lists only the reporters, each read anew: a grant taken back or a plugin turned off shows on the very next gather", async () => {
+  const PLUGIN_ID = "6f0f3c55-1d8e-4b8a-9a43-0c3f1b1f6a21";
+  const SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Notes", version: "1.0.0", install_id: "i-notes", publisher_label: "Notes" } as const;
+  const WORDS = { "system:builtin": { name: "Molis Work 自带", description: "内置能力" }, "system:characters": { name: "你的角色", description: "角色" } } as const;
+  const reporterView = (provider_id: string, available: boolean, plugin?: boolean): ActionView => ({
+    capability_id: `${provider_id}.kit.report`, version: 1,
+    provider: plugin
+      ? { provider_id, title: provider_id, kind: "plugin", plugin_id: PLUGIN_ID, plugin_install_id: "i-notes" }
+      : { provider_id, title: provider_id, kind: "system" },
+    action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE },
+    availability: available ? { available: true } : { available: false, reason: "授权已收回" },
+  }) as never;
+  const prompt = {
+    kind: "prompt", entry_id: "brief", name: "brief", description: "", version: { label: "1" },
+    declares: { tools: [], permissions: [], connector_categories: [] }, scope: "project", where: [], availability: { available: true },
+    usage: { kind: "none" }, export: "none", ref: { owner_id: PLUGIN_ID, prompt_id: "brief" }, prompt: { use: "agent", edited: false, roles: [] },
+  } as unknown as KitReportedEntry;
+  // What the Host holds right now: whether the plugin's reporter is there (enabled) and may answer (granted).
+  const now = { enabled: true, granted: true };
+  const asked: string[] = [];
+  const client = {
+    discover: async () => assert.fail("the kit lists its reporters, not the whole directory"),
+    discoverMatching: (_context: ActionCallContext, select: (definition: never) => boolean) => [
+      reporterView("plugin-install", true),
+      ...now.enabled ? [reporterView("notes.reporter", now.granted, true)] : [],
+      { ...reporterView("notes.other", true), action: { input_type: "notes.query", output_type: "notes.answer" } } as ActionView,
+    ].filter(view => select({ action: view.action } as never)),
+    invoke: async (_context: ActionCallContext, ref: { provider_id?: string }) => {
+      asked.push(ref.provider_id!);
+      return ref.provider_id === "plugin-install" ? { entries: [], packs: [{ source: SOURCE, description: "", status: "enabled" }] } : { entries: [prompt] };
+    },
+  };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  const names = (catalog: KitCatalog) => catalog.entries.map(entry => entry.name);
+
+  assert.deepEqual(names(await gatherKit(caller, client as never, WORDS)), ["brief"]);
+  assert.deepEqual(asked.sort(), ["notes.reporter", "plugin-install"], "only the reporters are asked; another action is never listed or called");
+
+  now.granted = false; asked.length = 0;
+  const revoked = await gatherKit(caller, client as never, WORDS);
+  assert.deepEqual(names(revoked), [], "a grant taken back shows at the next gather");
+  assert.deepEqual(asked, ["plugin-install"], "the reporter whose grant was taken back is not called");
+  assert.deepEqual(revoked.issues.map(issue => [issue.provider_id, issue.message]), [["notes.reporter", "授权已收回"]]);
+
+  now.granted = true; now.enabled = false;
+  const disabled = await gatherKit(caller, client as never, WORDS);
+  assert.deepEqual([names(disabled), disabled.issues], [[], []], "a plugin turned off leaves nothing behind at the next gather");
 });

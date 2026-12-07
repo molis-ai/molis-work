@@ -10,11 +10,12 @@ import { after, before, test } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { createServer } from "node:http";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  pluginStudioAgentPort, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
+  handlePluginStudioSandboxPreviewHttp, pluginStudioAgentPort, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
 } from "@molis-ai/molis-work-app-local-host";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 
@@ -124,6 +125,92 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before,
       "no grant, consent, partition or library of the Home was written");
   } finally {
+    await closePluginStudioSandbox(home).catch(() => undefined);
+    await host.stop();
+  }
+});
+
+test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isolates srcdoc without allow-same-origin (C-10), routes invoke only to sandbox (C-11), and revokes immediately on reset (C-09)", async () => {
+  const home = realpathSync(mkdtempSync(join(scratch, "home-preview-"))), data = realpathSync(mkdtempSync(join(scratch, "data-preview-")));
+  mkdirSync(join(home, "plugin-packages"));
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const host = new ExtensionHost({ launch, silenceMs: 5_000 });
+  let server: ReturnType<typeof createServer> | undefined;
+  try {
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const drafts = new StudioDrafts(home, () => join(home, "personal-space"));
+    const draft = await drafts.create("Preview Probe");
+    const folders = drafts.folders(draft.build_uuid);
+    writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({
+      plugin_uuid: draft.plugin_uuid, name: "Preview Probe", kind: "app", publisher: { publisher_id: "studio" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      permissions: [{ permission: "ui:register", reason: "preview" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    }));
+    writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { kind: "app", views: [], actions: [
+      { capability_id: "probe.echo", version: 1, handle(_caller: any, input: any) { return { echoed: input.text ?? "ok" }; } },
+    ] }; } };\n`);
+    writeFileSync(join(folders.draft, "src/client.ts"), `export default function mount(host: any) { host.root.textContent = "sandbox-mounted"; }\n`);
+    const built = await drafts.build(draft.build_uuid);
+    assert.equal(built.ok, true, JSON.stringify(built.errors));
+
+    const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
+    const preview: StudioSandboxPreview = await sandbox.preview(where);
+    assert.equal(preview.ok, true, JSON.stringify(preview.problems));
+    assert.equal(preview.has_client, true);
+    assert.ok(preview.preview_url && preview.client_url && preview.instance_id);
+
+    server = createServer(async (req, res) => {
+      const address = server!.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      const origin = `http://127.0.0.1:${port}`;
+      const url = new URL(req.url ?? "/", origin);
+      if (await handlePluginStudioSandboxPreviewHttp(req, res, url, home, origin, "test-page-token")) return;
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`;
+
+    // C-01: client.mjs refuses missing headers, web origin, wrong sec-fetch-dest, and tampered HMAC/hash.
+    assert.equal((await fetch(origin + preview.client_url)).status, 404, "plain fetch without Origin:null + script is 404");
+    assert.equal((await fetch(origin + preview.client_url, { headers: { origin, "sec-fetch-dest": "script" } })).status, 404, "web origin is 404");
+    assert.equal((await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "empty" } })).status, 404, "non-script fetch is 404");
+    assert.equal((await fetch(origin + preview.client_url.replace(/k=[0-9a-f]+/, "k=" + "0".repeat(64)), { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "tampered HMAC is 404");
+    assert.equal((await fetch(origin + preview.client_url.replace(/v=[0-9a-f]+/, "v=" + "f".repeat(64)), { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "tampered version hash is 404");
+
+    // Valid opaque-origin script request receives client.mjs with ACAO: null.
+    const validClient = await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "script" } });
+    assert.equal(validClient.status, 200);
+    assert.equal(validClient.headers.get("access-control-allow-origin"), "null");
+    assert.match(await validClient.text(), /sandbox-mounted/);
+
+    // C-10: preview page refuses tampered HMAC and serves srcdoc iframe WITHOUT allow-same-origin and WITH connect-src 'none'.
+    assert.equal((await fetch(origin + preview.preview_url.replace(/k=[0-9a-f]+/, "k=" + "0".repeat(64)))).status, 404);
+    const pageRes = await fetch(origin + preview.preview_url);
+    assert.equal(pageRes.status, 200);
+    const html = await pageRes.text();
+    assert.match(html, /sandbox="allow-scripts allow-forms"/u);
+    assert.doesNotMatch(html, /allow-same-origin/u, "C-10: preview iframe must never grant allow-same-origin");
+    assert.match(html, /connect-src (?:&#0?39;|')none(?:&#0?39;|')/u, "C-10: preview srcdoc blocks direct fetch");
+
+    // C-11: invoke endpoint routes exclusively to sandbox instance.
+    const invokePath = `/api/plugin-studio/sandbox-preview/${draft.build_uuid}/invoke?i=${encodeURIComponent(preview.instance_id)}&k=${new URL(origin + preview.preview_url).searchParams.get("k")}`;
+    const invoked = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: { text: "hello-sandbox" } }) });
+    assert.equal(invoked.status, 200);
+    assert.deepEqual((await invoked.json() as StudioSandboxCall).output, { echoed: "hello-sandbox" });
+
+    // C-09: reset immediately revokes preview_url, client_url, and invoke (all 404).
+    await sandbox.reset(draft.build_uuid);
+    assert.equal((await fetch(origin + preview.preview_url)).status, 404, "C-09: preview page 404 immediately after reset");
+    assert.equal((await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client.mjs 404 immediately after reset");
+    assert.equal((await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) })).status, 404, "C-09: invoke 404 immediately after reset");
+  } finally {
+    server?.closeAllConnections();
+    if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
     await closePluginStudioSandbox(home).catch(() => undefined);
     await host.stop();
   }

@@ -1,49 +1,49 @@
-# 组装：把零件拼成一页
+# Composition: Assembling Parts Into a Calm Page
 
-单个控件都对，拼起来仍然吵——这是组装层的问题。规范在 [`DESIGN.md`「Composition」](../../DESIGN.md#composition)，标本在组件板「组装」章（`/__ui/catalog?chapter=composition`），可点的定样在 [`docs/design/composition-language/`](../../docs/design/composition-language/README.md)。用户 2026-12-04 定版：**简约现代**。
+Individual primitives can all be correct and still produce a noisy page — that is a composition problem. See [`DESIGN.md` "Composition"](../../DESIGN.md#composition), the component board chapter (`/__ui/catalog?chapter=composition`), and the interactive reference in [`docs/design/composition-language/`](../../docs/design/composition-language/README.md). Direction: **Modern Minimal**.
 
-## 质感：简约现代
+## Aesthetic: Modern Minimal
 
-靠大而准的字、宽留白、平的色块、单色加一处强调、对齐的线。**不用渐变、发光、彩色投影、拟物**。页面显得素，用字、留白和对齐去修，不加装饰。
+Rely on crisp scale contrast, generous whitespace, flat tonal planes, monochrome plus one deliberate accent, and aligned axes. **No gradients, glow effects, colored drop shadows, or skeuomorphism.** If a page feels plain, fix it with typography, spacing, and alignment — never added decoration.
 
-## 八条
+## Eight Composition Rules
 
-| 规则 | 做法 |
+| Rule | Practice |
 | --- | --- |
-| 一张纸 | 纸里不画框。分组靠留白和一行组名，同组的行靠一条从文字轴起笔的细线 |
-| 一个主角 | 一屏只有一个最大的字，至多一个实心按钮 |
-| 四条轨 | 行 = 状态 · 名字 · 事实 · 日期，一行不折。页名、组名、行名共用一条文字轴，行尾共用右轨 |
-| 少说话 | 默认值不写；状态用环和颜色，不写成文字胶囊；解释收起来；一件事只在一处说 |
-| 颜色有职责 | 墨色是内容，雾蓝是助理在做，琥珀是等你（一屏一处），绿只在刚办完的那一下 |
-| 动作适时出现 | 行上的动作指过去才出现；页面工具用图标键；实心按钮只给下一步 |
-| 一条线 | 点开不换页；办完的行自己走到新位置；底栏始终说着同一件事 |
-| 平 | 层次来自字、留白和色阶；只有临时浮起的东西有投影 |
+| One sheet | No boxes inside the paper sheet. Separate groups with whitespace and a single-line group heading; separate rows with a hairline starting on the text axis |
+| One hero | At most one largest heading and at most one solid primary button per screen |
+| Four rails | Row = `state · name · fact · date`, single line without wrapping. Page title, group headers, and row names share one left text axis; trailing metadata shares the right rail |
+| Speak less | Omit default values; express state via ring and color rather than wordy pills; keep explanations folded; say each fact in one place only |
+| Color has one job | Ink for content, misty-blue for assistant activity, amber for "your turn" (at most once per screen), green only for just-completed moments |
+| Timely actions | Row actions appear on hover/focus; page tools are icon buttons; solid primary button belongs solely to the next step |
+| One continuous line | Opening details does not jump pages; completed rows move smoothly to their new slot; the bottom bar speaks about one consistent subject |
+| Flat hierarchy | Depth comes from typography, space, and tonal planes; only temporary lifted layers cast shadows |
 
-## 四个高度
+## Four Elevations
 
-| 高度 | 用在 | 画法 |
+| Elevation | Used for | Treatment |
 | --- | --- | --- |
-| 井 | 次要的一组（设置分组、一组取值） | `.mw-well`：`--surface-soft`，无边无影 |
-| 纸 | 内容 | 直接在纸上，不另画框 |
-| 当前 | 选中的行、等你的那一件 | 一档底色：`--nav-active` / `--amber-soft`，不用投影和前导条 |
-| 浮层 | 菜单、气泡、弹窗、提示 | Lift 3 |
+| Well | Secondary groups (settings sections, key-value groups) | `.mw-well`: `--surface-soft`, no border, no shadow |
+| Paper | Main content | Directly on `--paper`, no extra wrapping card |
+| Active | Selected row or the single item waiting on you | Single tonal wash (`--nav-active` / `--amber-soft`), no shadow, no leading bar |
+| Popover | Menus, tooltips, dialogs, toasts | Lift 3 (`--lift-3`) |
 
-`mw-card` 只给嵌在别的内容里的「另一种东西」（对话里的文件、要你定的事、可查看的来源），不给本页自己的列表行。
+Reserve `mw-card` for "another kind of object embedded inside content" (a file inside chat, a decision card, an inspectable source) — never for the page's own list rows.
 
-## 用哪些零件
+## Composition Renderers
 
-- 页头：`renderPageHead({ title, count, actions })`——页名 30 / 600，件数 13，工具是图标键。
-- 行与分组：`renderRails({ label, groups })`；等你的那一行给 `lead: { note, action }`，画成主角（`.mw-lead-row`），实心按钮在它上面。
-- 助理在做：行上给 `agent: "working" | "holding"`，事实前出现雾蓝点（`renderAgentDot`）；进度用 `progress`，是一条 2px 的线，不另起一行。
-- 设置与取值：`renderWell({ label, rows: [{ name, value }] })`，一行一件，名字在左、现在的值在右，不在每行下面写解释。
-- 数据：先给一个大数字（`renderFigure`，56px，一屏一个），再配平的单色图（`renderColumnChart` / `renderTrendChart` / `renderShareBar` / `renderHeatGrid` / `renderSparkline`）。图没有框；今天或当前项是实心墨色；强调色只出现在指到的那一个上。
+- **Page header**: `renderPageHead({ title, count, actions })` — title `30px / 600`, count `13px`, tools as icon buttons.
+- **Rows & groups**: `renderRails({ label, groups })`; mark the single row awaiting human action with `lead: { note, action }` to render it as the hero (`.mw-lead-row`) carrying the solid primary button.
+- **Assistant activity**: Pass `agent: "working" | "holding"` on a row to render the misty-blue dot (`renderAgentDot`) ahead of the fact; progress is a `2px` hairline (`progress`), never a second row.
+- **Settings & values**: `renderWell({ label, rows: [{ name, value }] })` — one item per row, label on the left, current value on the right, without per-row paragraphs below.
+- **Data visuals**: Lead with one hero number (`renderFigure`, `56px`, at most one per screen) paired with flat monochrome charts (`renderColumnChart`, `renderTrendChart`, `renderShareBar`, `renderHeatGrid`, `renderSparkline`). No chart borders; today/current bar in solid ink; accent appears only on the hovered point.
 
-节奏：页名上方 48，组与组 36，组名 28，行高 44（井里 48），状态环挂在文字轴左侧 28。
+Vertical rhythm: `48px` above page title, `36px` between groups, `28px` group header, `44px` row height (`48px` inside wells), status ring `28px` left of the text axis.
 
-## 每屏预算（读数，不拦合并）
+## Screen Density Budget (Informational, Non-Blocking)
 
-一屏里：框 ≤ 4，阴影 ≤ 10，按钮 ≤ 12，字 ≤ 420，字色 ≤ 5，字号 ≤ 4（`COMPOSITION_BUDGET`）。组件板给标了 `data-budget-stage` 的舞台自己量并显示读数，超了变红。评审一屏「吵不吵」时先看这六个数。
+Target per screen: boxes ≤ 4, shadows ≤ 10, buttons ≤ 12, words ≤ 420, text colors ≤ 5, font sizes ≤ 4 (`COMPOSITION_BUDGET`). Stages tagged `data-budget-stage` on `/__ui/catalog` display live readings and flag overages in red to guide review.
 
-## 落地范围
+## Adoption Scope
 
-这一轮只写了规范和组件板，**没有改产品里的真页面**。某一页轮到它的批次再按本章重拼；在那之前，它与本章不同的地方（页名 24、设置行放在卡片里、行上的状态写成标签）仍按旧规则。四条阅读负担规则两边都守：按钮有边界、不同内容分得开、行不折行、嵌在别处的文件和记录放进容器。
+Pages migrate onto this composition language as their own batch comes due. Existing pages not yet migrated still observe the four reading-load invariants: buttons have clear edges, distinct content stays separated, list rows do not wrap unpredictably, and embedded files/records sit inside clear containers.

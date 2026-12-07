@@ -17,7 +17,6 @@ type Admission = "none" | "loaded-plugin" | "fixtures" | "given";
 const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
   "apps/local-host/src/plugin-development.ts": ["loaded-plugin"],
   "apps/local-host/src/project-plugins.ts": ["fixtures"],
-  "apps/local-host/src/home-plugins.ts": ["fixtures"],
   "apps/local-host/src/plugin-platform.ts": ["given"],
 };
 

@@ -29,8 +29,7 @@ import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceIn
 import { readBundledPackages } from './bundled-packages.js';
 import type { PackageControlOutcome } from './uninstall-retained.js';
 
-/** A preview waits this long for its confirmation, and at most this many wait at once. */
-const PREVIEW_TTL_MS = 15 * 60_000;
+/** At most this many unconfirmed previews wait in memory at once (FIFO eviction, no wall-clock TTL under Decision 70). */
 const MAX_PREVIEWS = 16;
 
 export type ProjectPackageControl = { plugin_id: string } & (
@@ -167,7 +166,6 @@ interface Held extends PreviewOwner {
   bundle: PluginPackageBundle;
   pkg: KeptPackage;
   view: PluginInstallPreviewResult;
-  expires: number;
 }
 
 /** What confirming answers: the installed plugin. */
@@ -189,7 +187,7 @@ export function assertInstallAuthority(caller?: InstallAuthority): void {
 }
 
 function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
-  if (!held || held.expires <= Date.now() || held.project_id !== who.project_id || held.actor_id !== who.actor_id) throw pluginErrors.preview_unknown('没有这次安装的预览，或它已过期；请重新预览');
+  if (!held || held.project_id !== who.project_id || held.actor_id !== who.actor_id) throw pluginErrors.preview_unknown('没有这次安装的预览，或它已用过；请重新预览');
   return held;
 }
 
@@ -325,14 +323,12 @@ export class PluginInstallService {
       publisher: { publisher_id: manifest.publisher.publisher_id },
       preview: { plugin_id: manifest.plugin_uuid,
         permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };
-    const now = Date.now();
-    for (const [id, entry] of this.held) if (entry.expires <= now) this.held.delete(id);
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
-    this.held.set(preview_id, { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id, expires: now + PREVIEW_TTL_MS });
+    this.held.set(preview_id, { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id });
     return structuredClone(view);
   }
 
-  /** Read what the person would have seen at preview, with the same owner and expiry checks as confirmation. */
+  /** Read what the person would have seen at preview, with the same owner checks as confirmation. */
   readPreview(previewId: string, who: PreviewOwner): PluginInstallPreviewResult {
     return structuredClone(requireHeldPreview(this.held.get(previewId), who).view);
   }

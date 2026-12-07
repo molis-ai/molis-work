@@ -10,6 +10,7 @@ import { capability, type PermissionCaller } from "@molis-ai/molis-work-contract
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { setClientSwitch } from "./fixtures/mcp-client-grants.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
@@ -65,7 +66,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2, batch 113 P3): the plugins here are enabled there and call from
   // there; the same plugin enabled at Home is served too, so its call from the Home shows the ruling's refusal.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never, beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+    shelf: () => ({ lifecycle: supervisor }), beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
@@ -152,7 +153,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   assert.deepEqual((await supervisor.start([{ definition: version("1.0.0", ["functions:manage"]) }])).running, [id]);
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+    shelf: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
@@ -332,8 +333,21 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
     for (const live of published) assert.deepEqual((await reopened.invoke(authoring.get, { id: live.id })).function, live);
     const library = createFunctionsService({ home, credential: () => null });
     try { assert.equal(library.listJudgments().filter(row => row.function_key.startsWith("auth_")).length, 3); } finally { library.close(); }
+    // S-08 (batch 113 P3a, user 12-06 「每个空间一个开关（推荐）」): an external MCP client only reaches actions in a space once its
+    // switch (`client:use`) is turned on there; granting the Home action leaves each project closed until its per-space switch is turned on.
     await second.grant("runtime:codex", null, [functionsActions.invoke]);
     for (const projectId of ["client-project-a", "client-project-b"]) {
+      const closedMcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", {
+        projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
+      }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);
+      try {
+        await assert.rejects(
+          closedMcp.callTool("molis_work_v1_action_functions.invoke__v1", { function_key: published[0]!.function_key, input: projectId }),
+          { code: "mcp.tool_unknown" },
+          `runtime:codex must not invoke functions.invoke in ${projectId} before its per-space switch is turned on`,
+        );
+      } finally { await closedMcp.close(); }
+      await setClientSwitch(host, "runtime:codex", projectId, true);
       const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", {
         projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
       }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);

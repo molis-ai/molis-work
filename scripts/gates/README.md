@@ -138,7 +138,10 @@ Archived specs (`specs/archive/<dir>/spec.md`) count as definitions only. Tests:
 
 `platformPluginNameProblems(snapshot, isSource)` counts, per platform source, the places that name a plugin (the ids come from
 the plugin directories and their Manifests' `plugin_uuid`, never written here; the two generated registries are not counted;
-`createElement("form")` names an HTML element, not the Form plugin) and compares each file with its line in
+per User 2026-12-06 approval #18, TS comments are stripped via the TS AST and generic HTML/VCS/PDF/UI/English bare words
+`form`/`git`/`diff`/`issues`/`pages`/`schedule`/`todo`/`inbox`/`risk`/`workflows`/`images`/`ppt` are not counted as bare strings,
+CSS/data selectors, or filenames, while plugin UUIDs, packages, `io.molis.work.*`, `<id>[.:_]<x>` compounds, legacy tokens, and
+distinct plugin names remain strictly blocked for all plugins) and compares each file with its line in
 `tooling/gates/platform-plugin-names.json`: an unlisted file or a higher count fails, and a line its file no longer matches must
 be lowered or deleted. Tests: `tests/health-gates-platform-plugin-names.test.ts`.
 

@@ -1,4 +1,4 @@
-import { ActionError, actionReachesAudience, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { assertCurrentAuthority, effectGuard, runningHandlerContext } from "./action-settlement.js";
@@ -94,7 +94,7 @@ export function callerSees(c: ActionCallContext): (descriptor: HostCapabilityDes
 }
 
 export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: ActionCallContext): boolean {
-  return (!c.query_only || (d.operation === "query" && d.action.execution?.cost !== "metered")) && !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id)
+  return (!c.query_only || (d.operation === "query" && d.action.effect === "read" && d.action.execution?.cost !== "metered")) && !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id)
     && actionReachesAudience(d.action, c.audience) && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
     && (!c.allowed_actions || allowedAction(c.allowed_actions, d, provider));
 }
@@ -140,9 +140,12 @@ function allowedAction(list: readonly ActionReference[], d: ActionDefinition, pr
   return !!entry && ((entry.any && system) || entry.providers.has(provider.provider_id));
 }
 
-/** Scene preparation can inspect an authorized judgment without acquiring permission to execute it. */
-export function assertReadOnlyEffects(caller: ActionCallContext, definition: HostCapabilityDescriptor): void {
-  if (caller.read_only_effects && (definition.operation !== "query" || definition.action?.execution?.cost === "metered")) {
+/** Scene preparation and read callbacks can inspect an authorized directory without acquiring permission to execute disallowed effects. */
+export function assertAllowedEffects(caller: ActionCallContext, definition: HostCapabilityDescriptor): void {
+  const allowed = caller.allowed_effects;
+  if (!allowed) return;
+  const effect = definition.action?.effect;
+  if (!effect || !allowed.includes(effect) || (isReadOnlyEffects(allowed) && definition.action?.execution?.cost === "metered")) {
     throw new ActionError("actions.forbidden", "只读回调不能执行写入或付费能力");
   }
 }

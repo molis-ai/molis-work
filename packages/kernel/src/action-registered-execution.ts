@@ -3,7 +3,7 @@ import { ActionError, requireSynchronous, type ActionCallContext, type ActionDef
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { CapabilityRegistry } from "./capability-registry.js";
-import { actionExecutionContext, assertReadOnlyEffects, prepareSubjectStateResult } from "./action-execution-context.js";
+import { actionExecutionContext, assertAllowedEffects, prepareSubjectStateResult } from "./action-execution-context.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { type ActionValidator, schemaMismatch, validateActionValue } from "./action-schema.js";
 import { assertCurrentAuthority, noteOutputMismatch, runActionHandler } from "./action-settlement.js";
@@ -36,7 +36,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
   const reference = { capability_id: definition.capability_id, version: definition.version, provider_id: provider.provider_id };
   const callWindows = new Map<string, number[]>();
   return (context: ActionCallContext, input: unknown) => {
-    assertReadOnlyEffects(context, definition);
+    assertAllowedEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
     validateActionValue(validateInput, input, "input");
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;

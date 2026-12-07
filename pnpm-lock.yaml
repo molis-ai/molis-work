@@ -172,15 +172,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:horizontal/blueprints
-      '@molis-ai/molis-work-service-connector-host':
-        specifier: workspace:*
-        version: link:horizontal/connector-host
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:horizontal/evaluation
-      '@molis-ai/molis-work-service-evidence':
-        specifier: workspace:*
-        version: link:horizontal/evidence
       '@molis-ai/molis-work-service-kit':
         specifier: workspace:*
         version: link:horizontal/kit
@@ -447,15 +441,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
-      '@molis-ai/molis-work-service-connector-host':
-        specifier: workspace:*
-        version: link:../../horizontal/connector-host
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:../../horizontal/evaluation
-      '@molis-ai/molis-work-service-evidence':
-        specifier: workspace:*
-        version: link:../../horizontal/evidence
       '@molis-ai/molis-work-service-kit':
         specifier: workspace:*
         version: link:../../horizontal/kit
@@ -702,15 +690,6 @@ importers:
         specifier: workspace:*
         version: link:../../packages/storage
 
-  horizontal/connector-host:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-
   horizontal/evaluation:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -719,15 +698,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-
-  horizontal/evidence:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage

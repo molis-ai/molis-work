@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activateConnectorConnection, connectorManagementActions, pluginImageNamespace, pluginInstallActions, pluginPagesFor, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";

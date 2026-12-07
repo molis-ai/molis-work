@@ -288,10 +288,10 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };
   const forbiddenCallers: Array<[string, ActionCallContext]> = [
-    ["agent", { ...basePerson, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...basePerson, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
+    ["agent", { ...basePerson, audience: "agent", principal: { kind: "assistant" } }],
+    ["plugin", { ...basePerson, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],
+    ["workflow", { ...basePerson, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" } }],
+    ["mcp", { ...basePerson, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-1" } }],
     ["delegated", { ...basePerson, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["host_plugin", {

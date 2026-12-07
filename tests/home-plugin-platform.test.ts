@@ -70,7 +70,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
   assert.deepEqual(await actions.invoke(identity, {}), { plugin_id: probe.id, install_id: install.install_id, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: one.project_id });
   const caller = captured; assert.ok(caller);
   const before = calls;
-  await assert.rejects(host.actionClient(two.reference).invoke({ actor_id: caller.actor_id, actor_kind: "user", project_id: two.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: caller.plugin_id }, permissions: [],
+  await assert.rejects(host.actionClient(two.reference).invoke({ actor_id: caller.actor_id, project_id: two.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: caller.plugin_id }, permissions: [],
     plugin_install_id: caller.install_id, host_plugin: caller }, identity, {}), { code: "host.plugin_caller_mismatch" });
   assert.equal(calls, before, "the other project's handler never ran");
 });

@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
   PluginArtifactClient, PluginArtifactWriter, PluginDatabase, PluginDatabaseTransaction, PluginInstanceRecord, PluginProjectRowTransaction,
@@ -141,7 +141,7 @@ export function withArtifactRootStore(database: PluginDatabase, artifacts: Plugi
         checkAfterWait();
         await authority.assertProject();
         checkAfterWait();
-        const caller = { ...scope.caller, read_only_effects: true as const, query_only: true as const,
+        const caller = { ...scope.caller, allowed_effects: narrowAllowedEffects(scope.caller.allowed_effects, READ_ONLY_EFFECTS), query_only: true as const,
           beforeEffect: async () => { throw forbidden(); }, retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined };
         let result!: T;
         runInPluginAction({ ...scope, caller }, () => {

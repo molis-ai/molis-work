@@ -77,13 +77,22 @@ const ref = (definition: ActionDefinition): ActionReference => ({ capability_id:
 async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("delegator")], grants: readonly string[] = GRANTED) {
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: probes.map(probe => probe.definition) } } });
   const project = await served.createProject("Delegation", []);
-  // The probes run in each partition, as members of its main-library group instance (batch 109-3): one platform for all of them.
-  const probe = probes[0]!, { platform } = await grantPartitionFixture(served.host, project, probe.id);
-  const installation = (target: Probe) => platform.runtime.get(platform.supervisor.state(target.id)!.install_id!);
+  // Each probe runs in its own (plugin, partition) instance (113-4 3e-2).
+  const platforms = new Map<string, Awaited<ReturnType<typeof grantPartitionFixture>>["platform"]>();
+  for (const each of probes) {
+    const { platform } = await grantPartitionFixture(served.host, project, each.id);
+    platforms.set(each.id, platform);
+  }
+  const probe = probes[0]!, platform = platforms.get(probe.id)!;
+  const installation = (target: Probe) => {
+    const own = platforms.get(target.id)!;
+    return own.runtime.get(own.supervisor.state(target.id)!.install_id!);
+  };
   /** A grant can only be what the Manifest declares, so a probe that does not declare `actions:delegate` is given the rest. */
   const regrant = async (target: Probe, permissions: readonly string[]) => {
+    const own = platforms.get(target.id)!;
     const install = installation(target), declared = target.definition.manifest.permissions.map(row => row.permission);
-    await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, permissions.filter(permission => declared.includes(permission))); await platform.supervisor.restart(target.id);
+    await own.runtime.stop(install.install_id); own.runtime.grant(install.install_id, permissions.filter(permission => declared.includes(permission))); await own.supervisor.restart(target.id);
   };
   for (const each of probes) await regrant(each, each === probe ? grants : GRANTED);
   const client = served.host.actionClient(project.reference), ran: string[] = [], targetsSeen: ActionExecutionContext[] = [], availabilitySeen: ActionCallContext[] = [];
@@ -170,7 +179,7 @@ const MCP_PROVIDERS = ["system.connectors#mcp:3b2f0c1e-6a0d-4c55-9a8e-2f1d7c9e4b
 
 test("W5-01-DELEGATE-02 S-43 a provider id the platform makes for an external MCP server (#mcp:) passes the reference check: check, invoke and a query delegation reach the target pinned to it", async t => {
   const command = target("delegate.mcp_tool", ["user", "workflow"], ["delegate:read"]), held = target("delegate.mcp_read", ["user", "workflow"], ["delegate:read"]);
-  const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query" } };
+  const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query", effect: "read" } };
   const probe = delegateProbe("mcpshaped", { permissions: ["delegate:read"] });
   const s = await setup(t, [probe], [...GRANTED, "delegate:read"]);
   // Only the provider's id is under test: each target is offered under one of the two shapes, by a provider of its own.
@@ -244,7 +253,7 @@ for (const audience of ["user", "agent", "mcp", "workflow"] as const) {
 test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflow audience with delegated_by, the same permissions and no plugin identity", async t => {
   const s = await setup(t); s.offer([OPEN]);
   const forged = { plugin_id: "1ff427d0-ad46-455a-ae13-b3b0f52fa611", install_id: "forged-install", actor_id: "runtime:shape", project_id: s.project.project_id, declaration: s.probe.definition, assertActive: () => undefined };
-  const original: ActionCallContext = { ...s.caller, actor_id: "runtime:shape", audience: "agent", actor_kind: "runtime", audit_actor_id: "runtime:shape:session", runtime_session_id: "session-1",
+  const original: ActionCallContext = { ...s.caller, actor_id: "runtime:shape", audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "runtime:shape:session", runtime_session_id: "session-1",
     plugin_install_id: "forged-install" };
   // A caller that names a plugin the Host never issued is refused at the gateway (S-15) before the plugin's action starts, so only the install id can ride along.
   const started = s.probe.seen.length, ranBefore = s.ran.length;
@@ -253,7 +262,7 @@ test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflo
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, original), "done");
   const nested = s.targetsSeen.at(-1)!;
   assert.equal(nested.audience, "workflow"); assert.equal(nested.delegated_by, s.probe.id);
-  assert.equal(nested.actor_id, "runtime:shape"); assert.equal(nested.actor_kind, "runtime"); assert.equal(nested.audit_actor_id, "runtime:shape:session");
+  assert.equal(nested.actor_id, "runtime:shape"); assert.deepEqual(nested.principal, { kind: "assistant" }); assert.equal(nested.audit_actor_id, "runtime:shape:session");
   assert.equal(nested.runtime_session_id, "session-1"); assert.equal(nested.project_id, s.project.project_id);
   assert.deepEqual(nested.permissions, original.permissions);
   assert.equal(Object.hasOwn(nested, "plugin_install_id"), false); assert.equal(Object.hasOwn(nested, "host_plugin"), false);
@@ -495,7 +504,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a project plugin's route reaches a t
 
 test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate still has its query delegation narrowed to its own grants: invokeQuery cannot reach a query needing a permission only the person holds, which the directory reaches", async t => {
   const held = target("delegate.person_query", ["user", "workflow"], [PERSON_HOLDS]);
-  const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query" } };
+  const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query", effect: "read" } };
   const probe = routeProbe("routedquery");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Route query delegation", []);
@@ -624,7 +633,7 @@ test("113 P3 C-08 C-11 S-15 S-43 a hand-on a plugin's own page sets off answers 
   assert.deepEqual(ran, [], "the target never ran"); assert.equal(probe.delivered(), null);
   // The person's own act, not a plugin page's: the same action of the plugin handing on the same call passes, the plugin asked only whether
   // the person turned the service off for it.
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user",
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: [...LOCAL_OWNER_PERMISSIONS, "storage:private"] };
   assert.equal(await s.host.actionClient(project.reference).invoke(person, ref(probe.action), { op: "invoke", reference: ref(uses) }), "done");
   assert.deepEqual(ran, [uses.capability_id]);

@@ -12,7 +12,7 @@ import test from "node:test";
 import { ConnectorConnectionStore, withConnectorConnections } from "../apps/local-host/dist/connector-connection-store.js";
 import { connectorProtocolSecrets } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-service-connector-host";
+import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-app-local-host";
 import { imageRuntimeFixture, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { realpath } from "node:fs/promises";
 import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";

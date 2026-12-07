@@ -78,7 +78,6 @@ const sheetClient = (
   page: ReturnType<typeof trustedPluginPage>["page"],
 ): Promise<BoundActionClient> =>
   pageOwnerClient(context, project, page, {
-    actor_kind: "user",
     user_action: {
       source: "web",
       conversation_ref: `web:${project.project_id}`,

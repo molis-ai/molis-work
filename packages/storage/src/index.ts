@@ -87,6 +87,7 @@ export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExisti
 export * from "./adapters/search-storage.js";
 
 export { createEvidenceContentStore, evidenceContentRef, type EvidenceContentKeyStatus, type EvidenceContentStore } from "./adapters/evidence-content.js";
+export { EVIDENCE_COLLECT_PERMISSION, EVIDENCE_HOME_TABLES, EvidenceLedger, openEvidenceLedger, type EvidenceHolder, type EvidenceHoldRecord } from "./adapters/evidence-ledger.js";
 export { createLocalPayloadProtection } from './adapters/local-payload-protection.js';
 export { replicaSerialization as createSyncBodySerialization } from './replica-serialization.js';
 export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-triggers.js';

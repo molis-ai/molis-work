@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { inDirectoryPass, resolutionError, resolveAction, type ActionResolution, type ActionResolutionSource, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
-import { ActionError, bindActionClient, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -34,7 +34,7 @@ export function localPersonCaller(reference: LocalHostProjectReference | undefin
   const locale = activeLocale();
   return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions, signal,
     ...(locale ? { locale } : {}), ...(originalFile ? { original_file: originalFile } : {}),
-    ...(inLanguagePreview() ? { read_only_effects: true } : {}) };
+    ...(inLanguagePreview() ? { allowed_effects: READ_ONLY_EFFECTS } : {}) };
 }
 
 /** A Runtime provider's authority always comes from its installation, never from the person's Host grants. */
@@ -292,7 +292,7 @@ export function bindLocalWebAction(host: MolisWorkLocalHost, reference: LocalHos
     // The caller's synchronous check (`assertAuthority` above, made for this same `stage_read`) opens with this owner's fence and
     // runs only Host reads after it, so the fence is not run a second time here: every nested read of the stage passes this check,
     // and each fence re-serializes the whole Manifest. The asynchronous check keeps its own fence after the await.
-    return { ...caller, read_only_effects: true,
+    return { ...caller, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
       validate_authority: async target => { await caller.validate_authority?.(target); owner.assertCurrent(); } };
   }, definition);
 }
@@ -351,7 +351,7 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
   // A grant revoked meanwhile is still refused, because every call re-reads its owner (validate_authority) and the dispatcher re-checks availability.
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
-  const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, actor_kind: "user", user_action: entry.user_action() } : caller;
+  const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
   const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, single)
     .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });

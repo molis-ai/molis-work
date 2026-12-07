@@ -1,6 +1,5 @@
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
 import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
-import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
@@ -13,7 +12,7 @@ import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
-import { HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
+import { EVIDENCE_HOME_TABLES, HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
   homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
@@ -47,7 +46,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
 export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
-  PLUGIN_STUDIO_HOME_TABLES, KNOWLEDGE_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
+  PLUGIN_STUDIO_HOME_TABLES, KNOWLEDGE_HOME_TABLES, EVIDENCE_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -76,7 +75,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
       ORIGINAL_FILES_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE, DIRECTORY_GRANTS_HOME_STORE),
     ...owned("modules/functions", FUNCTIONS_HOME_STORE),
     ...owned("horizontal/scheduler", DUE_REGISTRY_HOME_STORE),
-    ...owned("horizontal/evidence", EVIDENCE_HOME_STORE),
     ...owned("horizontal/person-settings", PERSON_SETTINGS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     ...owned("modules/characters", CHARACTERS_HOME_STORE),

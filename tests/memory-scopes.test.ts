@@ -132,7 +132,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const project = await f.project("Memory plugin actions"), host = f.host, reference = project.reference, client = host.actionClient(reference);
   const plugin: ActionCallContext = await projectPluginCaller(host, reference, tables, [...MEMORY_PERMISSIONS]);
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
-  const agent: ActionCallContext = { actor_id: "agent:coding-1", actor_kind: "runtime", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
+  const agent: ActionCallContext = { actor_id: "agent:coding-1", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
   const ofMemory = (views: readonly { provider: { provider_id: string }; capability_id: string }[]) => views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
 
   // The ordinary memory actions still have no plugin audience; the two C2 source-owner commands are separate.

@@ -28,7 +28,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     }
     return { available: true };
   } });
-  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", actor_kind: "user", project_id: project.project_id,
+  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", project_id: project.project_id,
     audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "projects:guidance-read", "projects:guidance"] }));
   // The Host's own web server: the access settings the grants go through, and the action service the MCP launcher reaches.
   const served = await serveTestHost(t, { home, host });
@@ -73,9 +73,16 @@ test("official MCP connection summaries obey live action grants, preserve bindin
       seen.clear();
     };
     await grant(projectGuidanceActions.read.capability_id, true);
+    // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch lets reads in that space pass on scope_default,
+    // and denying one action refuses only that action while keeping the rest of the space open.
     result = await resolve();
     assert.match(result.runtime_prompt_prefix, /Authorized project instruction/); assert.equal(result.project_guidance_error, undefined);
-    assert.deepEqual(result.resume, none, "Goals' directory alone does not answer for its resume summary");
+    assert.equal(goalsFocus(result), "CONTEXT-SECRET"); assert.equal(result.resume_error, undefined);
+    assert.ok(seen.has(caller.actor_id + ":" + goalsActions.resumeSummary.capability_id));
+    await grant(goalsActions.resumeSummary.capability_id, false);
+    result = await resolve();
+    assert.match(result.runtime_prompt_prefix, /Authorized project instruction/);
+    assert.deepEqual(result.resume, none, "denying Goals' resume summary refuses it without turning off the rest of the space");
     await grant(goalsActions.resumeSummary.capability_id, true);
     result = await resolve();
     assert.equal(goalsFocus(result), "CONTEXT-SECRET"); assert.equal(result.resume_error, undefined);

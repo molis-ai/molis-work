@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, type AgentActionReviewControl, type AgentDelegationActionChoice, type AgentDelegationGrantInput, type AgentDelegationProposal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { entryUserAction } from "../entry-user-action.js";
 import type { NativePluginJsonResult } from "../native-plugin-http.js";
 import type { AssistantHttpPorts } from "./assistant-http.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -36,7 +38,8 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
     control.assertCurrent(); original?.assertPending();
   };
   const project = ports.projectRef;
-  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
+  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
+    user_action: entryUserAction("web", project?.project_id ?? "home", { id: randomUUID() }),
     permissions: [], validate_authority: control.beforeEffect, assert_authority_current: assertCurrent };
   const client = bindActionClient(project ? ports.localHost.actionClient(project, false) : ports.localHost.homeActionClient(), () => request);
   const proposal = { work_id: work.work_id, lifetime } satisfies Omit<AgentDelegationProposal, "choices">;

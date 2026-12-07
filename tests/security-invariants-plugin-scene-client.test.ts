@@ -450,7 +450,7 @@ async function stageCaller(env: Env) {
     owner: { plugin_id: env.main.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "project" },
     scenes: [{ scene_id: env.main.scene.scene_id, version: 1 }],
     actions: catalog.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })) };
-  const context: ActionCallContext = { ...who.context, read_only_effects: true, allowed_actions: [reference], stage_scene_metadata: metadata };
+  const context: ActionCallContext = { ...who.context, allowed_effects: ["read"], allowed_actions: [reference], stage_scene_metadata: metadata };
   env.main.state.bindings.set("metadata-binding", { ...bindingOf(env.main.scene.scene_id, "metadata-binding"), revision: "original",
     function: { capability_id: judgment.capability_id, version: 1, provider_id: "system-judgments" } });
   return { ...who, context };
@@ -554,7 +554,7 @@ test("T405-FULL17-B/D metadata refs do not execute commands, metered or undeclar
   env.registry.registerProvider({ provider: { provider_id: "metadata-targets", kind: "system", title: "Metadata targets" }, definitions: [query, paid],
     handlers: [query, paid].map(definition => ({ ...definition, handle: (caller: ActionCallContext) => { seen.push(caller); return true; } })) });
   const refs = [query, paid].map(definition => ({ capability_id: definition.capability_id, version: 1, provider_id: "metadata-targets" }));
-  const context: ActionCallContext = { ...who.context, read_only_effects: undefined,
+  const context: ActionCallContext = { ...who.context, allowed_effects: undefined,
     stage_scene_metadata: { ...who.context.stage_scene_metadata!, actions: [...who.context.stage_scene_metadata!.actions, ...refs] } };
   for (const definition of [judgment, query, paid]) await assert.rejects(env.client.invoke(context, definition, definition === judgment ? { text: "hello" } : {}), { code: "actions.forbidden" });
   assert.deepEqual(seen, []); assert.deepEqual(env.evaluated, []);
@@ -580,4 +580,35 @@ test("T405-FULL17-B metadata dependencies use accepted refs while their callback
   const restricted = await inAction(env, env.main, { step: "usages" }, "look", { ...who, context: { ...who.context,
     stage_scene_metadata: { ...metadata, actions: metadata.actions.filter(ref => ref.capability_id !== dependency.capability_id) } } });
   assert.equal((restricted.value as ActionSceneUsage[])[0]!.availability.available, false, "a required action's declaration cannot grant its own metadata access");
+});
+
+test("113 4C-P allowed_effects enforces EffectClass directly without hiding directory metadata and never widens on narrowing", async t => {
+  const { narrowAllowedEffects, READ_ONLY_EFFECTS } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  assert.deepEqual(narrowAllowedEffects(undefined, READ_ONLY_EFFECTS), ["read"]);
+  assert.deepEqual(narrowAllowedEffects([], READ_ONLY_EFFECTS), [], "narrowing an empty allowlist never widens it (C-11)");
+  assert.deepEqual(narrowAllowedEffects(["read", "local_write"], READ_ONLY_EFFECTS), ["read"]);
+
+  const env = await platform(t), who = await stageCaller(env);
+  const effects = ["read", "local_write", "exec", "external_send", "destructive"] as const;
+  const defs: ActionDefinition[] = [
+    ...effects.map(effect => ({
+      capability_id: `effect.probe.${effect}`, version: 1, operation: effect === "read" ? "query" as const : "command" as const,
+      action: { title: `Probe ${effect}`, description: `Probe ${effect}`, kind: effect === "read" ? "query" as const : "operation" as const,
+        effect, scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" as const } },
+    })),
+    { capability_id: "effect.probe.metered", version: 1, operation: "query",
+      action: { title: "Metered read", description: "Metered read", kind: "query", effect: "read", execution: { cost: "metered" },
+        scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } },
+  ];
+  const ran: string[] = [];
+  env.registry.registerProvider({ provider: { provider_id: "effect-probes", title: "Effect probes", kind: "system", project_id: DEMO_PROJECT_ID },
+    definitions: defs, handlers: defs.map(definition => ({ ...definition, handle: () => { ran.push(definition.capability_id); return definition.capability_id; } })) });
+  const caller: ActionCallContext = { ...who.context, allowed_actions: undefined, stage_scene_metadata: undefined, allowed_effects: ["read"] };
+  const visible = (await env.client.discover(caller)).map(view => view.capability_id);
+  for (const def of defs) assert.ok(visible.includes(def.capability_id), `${def.capability_id}: allowed_effects keeps directory metadata visible`);
+  assert.equal(await env.client.invoke(caller, defs[0]!, {}), "effect.probe.read");
+  for (const refusedDef of defs.slice(1)) {
+    await assert.rejects(env.client.invoke(caller, refusedDef, {}), { code: "actions.forbidden" }, `${refusedDef.capability_id} must be refused under allowed_effects: ["read"]`);
+  }
+  assert.deepEqual(ran, ["effect.probe.read"]);
 });

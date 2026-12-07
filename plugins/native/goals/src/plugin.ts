@@ -213,7 +213,7 @@ export function createGoalsPlugin(): PluginDefinition {
     const byKey = new Map(running.map(binding => [`${binding.capability_id}@${binding.version}`, binding]));
     const demoSeedBinding = bindActionHandler(goalsDemoSeedAction, async (_input, caller) => {
       await ready;
-      const demoCaller: ActionExecutionContext = { ...caller, actor_id: DEMO_ACTOR, actor_kind: "user", audience: "user" };
+      const demoCaller: ActionExecutionContext = { ...caller, actor_id: DEMO_ACTOR, audience: "user", principal: { kind: "human", entry: "workbench" } };
       const act: GoalsDemoAct = async (capability, version, input) => {
         if (capability === acceptanceActions.deliver.capability_id && version === acceptanceActions.deliver.version) {
           return await directory.invoke(acceptanceActions.deliver, input, controlOf(caller)) as never;

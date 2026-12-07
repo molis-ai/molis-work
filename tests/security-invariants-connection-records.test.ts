@@ -12,7 +12,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ProjectDeletionService, connectorPluginSlotActions, createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";

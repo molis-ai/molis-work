@@ -36,7 +36,7 @@ test("ONB-21/SPC-02: review, repair, or skip one malformed suggestion while adop
   assert.ok(b.localHost);
   const who = await b.localHost.localPersonContext();
   const raw = b.localHost.homeActionClient();
-  const { draft } = await bindActionClient(raw, () => ({ ...who, actor_kind: "runtime", audience: "agent" })).invoke(actions.draftSave, {
+  const { draft } = await bindActionClient(raw, () => ({ ...who, audience: "agent", principal: { kind: "assistant" } })).invoke(actions.draftSave, {
     expected_revision: null, blueprint: blueprint("B38 mixed proposal", part("bad", "shelf.drop_wheel", "off"),
       part("good", "assistant.lookback", { count: 4, unit: "days" })),
   });
@@ -199,7 +199,7 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
 test("ONB-33: catalog availability agrees with owner-only Assistant and Shelf reads", async t => {
   const { host } = await openTestHome(t);
   const person = await host.localPersonContext();
-  const agent: ActionCallContext = { actor_id: person.actor_id, actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" },
+  const agent: ActionCallContext = { actor_id: person.actor_id, project_id: null, audience: "agent", principal: { kind: "assistant" },
     permissions: ["shelf:read", "memory:configure"] };
   const raw = host.homeActionClient();
   const views = await raw.discover(agent);

@@ -88,10 +88,10 @@ export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: re
  */
 export function projectRouteControl(control: Omit<PluginExecutionControl, "project_id">, projectId: string | null, client: ActionClient,
   current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: CommandPage): { control: PluginExecutionControl; end(): void } {
-  // The page's entry is the person (`actor_kind: "user"`, as the Host's own `/api` exits say) and the act it names is the one message
+  // The page's entry is the person (a human principal, as the Host's own `/api` exits sign it) and the act it names is the one message
   // this request carries: a retry with the same one-time key reports the same act, and only the whole-confirmation control flags the
   // whole being confirmed. Plugins' bodies, queries and own callers never decide this.
-  const state = { client: page ? pageCommandClient(client, page) : client, caller: caller && { ...caller, actor_kind: "user" as const, user_action: entryUserAction("web", projectId ?? "home", message) },
+  const state = { client: page ? pageCommandClient(client, page) : client, caller: caller && { ...caller, user_action: entryUserAction("web", projectId ?? "home", message) },
     ended: false };
   const asked = page && state.caller?.user_action?.message_ref;
   const unnote = asked ? notePageCommand(asked, page.plugin_id) : undefined;
@@ -185,7 +185,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     };
     return {
       actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
-      ...(outer ? { actor_kind: outer.caller.actor_kind, audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
+      ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
       // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
       // delegated or a scene call, never the person acting directly (`isDirectHuman`).
       ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
@@ -221,7 +221,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       assertCapturedPluginActionCurrent(outer, context);
     };
     return {
-      actor_id: options.actor_id, actor_kind: "user", project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants,
+      actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants,
       host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
       ...(pin ? { allowed_actions: [pin] } : {}),
       ...enclosing,

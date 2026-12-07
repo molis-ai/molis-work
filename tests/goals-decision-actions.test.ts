@@ -34,7 +34,7 @@ test("user decisions share the action path without granting user authority to mo
     runtimeContext: { runtime_id: "goal-decisions", stable_work_context_id: "goal-decisions", host_declares_stable: true } },
     host, served.origin, async () => undefined);
   const web = webGoalReviews(served.web, project.project_id), mcp = mcpGoalReviews(management, project.project_id, project.database_path);
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "goals:decide"] };
   const goal_id = "USER-DECISION";
   const payload = { goal_id, idempotency_key: "decision", conclusion: "允许发布当前结果", effects: [{ kind: "authorize_action" as const, action: "publish" }], scope: { action: "publish" } };
@@ -58,7 +58,7 @@ test("user decisions share the action path without granting user authority to mo
     }
     await assert.rejects(client.invoke({ ...trusted, permissions: ["goals:write"] }, goalsActions.decide, payload), { code: "actions.forbidden" });
     await assert.rejects(client.invoke(caller, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
-    await assert.rejects(client.invoke({ ...trusted, actor_kind: "runtime" }, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
+    await assert.rejects(client.invoke({ ...trusted, principal: { kind: "assistant" } }, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...provenance, source: "runtime_dialogue" } }, goalsActions.decide, payload), { code: "goals.event_decision.runtime_dialogue_not_user" });
     // W1-b: none of these is the caller's to give. Each is dropped before the handler, so a direct call is answered as the plain one (only
     // the protected entry decides), and a prepared request carries the plain payload for the person to approve.
@@ -363,7 +363,6 @@ test("F-goals-01 & Q-goals-01 (A3): concern resolve/overturn validates cited dec
   const web = webGoalReviews(served.web, project.project_id);
   const user: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user",
     project_id: project.project_id,
     audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "goals:decide"],

@@ -200,7 +200,6 @@ function makeStudioNotesManifest(pluginUuid: string) {
 function homePersonCaller(): ActionCallContext {
   return {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user",
     project_id: null,
     audience: "user",
     principal: simulatedPrincipal("user"),
@@ -212,7 +211,6 @@ function homePersonCaller(): ActionCallContext {
 function homeNonHumanCaller(audience: Exclude<ActionAudience, "user">): ActionCallContext {
   return {
     actor_id: `${audience}:probe`,
-    actor_kind: "runtime",
     project_id: null,
     audience,
     principal: simulatedPrincipal(audience, `${audience}:probe`),

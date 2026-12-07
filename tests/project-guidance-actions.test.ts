@@ -25,7 +25,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
     blocked && action.capability_id.startsWith("projects.guidance.")
       ? { available: false, code: "actions.plugin_disabled", reason: "说明已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["projects:guidance-read", "projects:guidance"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const input = { kind: "constraint" as const, content: "用户数据只保存在本机。", source_refs: ["project://requirements"], reason: "长期数据边界",
@@ -98,7 +98,7 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const permissions = ["projects:guidance-read", "projects:guidance"];
-  const person: ActionCallContext = { actor_id: "user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
+  const person: ActionCallContext = { actor_id: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const agent: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions };
   const workflow: ActionCallContext = { ...agent, actor_id: "workflow:guidance", audience: "workflow" };
   const mcp: ActionCallContext = { ...agent, actor_id: "mcp:client", audience: "mcp" };

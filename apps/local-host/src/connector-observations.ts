@@ -1,4 +1,4 @@
-import { ConnectorObservationStore, type ConnectorCheckObservation } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorObservationStore, type ConnectorCheckObservation } from "./connectors/index.js";
 import { withConnectorsStore } from "./connectors-store.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { afterPassedCheck } from "./connector-failure-runs.js";

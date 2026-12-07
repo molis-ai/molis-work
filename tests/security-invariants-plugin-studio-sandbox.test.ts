@@ -23,9 +23,9 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const files = (root: string): string[] => !existsSync(root) ? [] : readdirSync(root, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile() || entry.isSymbolicLink()).map(entry => relative(root, join(entry.parentPath, entry.name))).sort();
-const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
 const other = (audience: "agent" | "workflow" | "mcp"): ActionCallContext =>
-  ({ ...person, actor_id: "runtime:some-tool", actor_kind: "runtime", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") });
+  ({ ...person, actor_id: "runtime:some-tool", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") });
 
 let scratch: string;
 before(() => { scratch = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-security-"))); });

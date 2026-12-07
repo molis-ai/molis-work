@@ -176,7 +176,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   });
   assert.equal(reqSetRes.status, 200, `Platform acceptance requirements set: ${await reqSetRes.text()}`);
   const projectRef = { project_id: project.project_id, storage_key: project.database_path };
-  const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["acceptance:report", "acceptance:read", "goals:read"] };
+  const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["acceptance:report", "acceptance:read", "goals:read"] };
   await host.actionClient(projectRef).invoke(personCaller, acceptanceActions.deliver, { subject: acceptanceSubject, version: "v1", summary: "初次交付" });
   const decideRes = await fetch(`${prefix}/api/acceptance/decide`, {
     method: "POST",

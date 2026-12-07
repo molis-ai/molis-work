@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertReadOnlyEffects, callerSees, captureActionRegistration, pluginPrincipalCall, visibleAction } from "./action-execution-context.js";
+import { assertAllowedEffects, callerSees, captureActionRegistration, pluginPrincipalCall, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
 import { inDirectoryPass, inListingPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
@@ -312,7 +312,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id, callerSees(context)),
       { capability_id: offered.capability_id, version: offered.version, provider_id: offered.provider.provider_id }, context);
     if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
-    assertReadOnlyEffects(context, offered); assertCallerProvenance(offered.action, context);
+    assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
     validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
     return this.registrationReviewControl(context, saved);
   }

@@ -24,7 +24,7 @@ import { runningPartitionPlatformServices, withConnectorConnections } from '@mol
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_PLUGIN_ID } from '@molis-ai/molis-work-plugin-schedule';
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
-import { pluginBindingScope } from '@molis-ai/molis-work-service-connector-host';
+import { pluginBindingScope } from '@molis-ai/molis-work-app-local-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';

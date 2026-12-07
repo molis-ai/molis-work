@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginCallbackContext } from "./callback-context.js";
 
@@ -16,7 +16,7 @@ export function pluginReadOnlyCallback<T>(instance: PluginInstance, definition: 
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.(), "可用性读取授权检查必须同步完成");
   };
-  const context = { ...caller, query_only: true as const, read_only_effects: true as const,
+  const context = { ...caller, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
     retain_background_authority: undefined, assert_authority_current: check,
     beforeEffect: async () => { throw new ActionError("actions.forbidden", "可用性检查不能执行动作或写入"); } };
   try {

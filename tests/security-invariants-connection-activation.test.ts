@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { activateConnectorConnection, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { ConnectorProtocolStore } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorProtocolStore } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 type Completion = Parameters<typeof activateConnectorConnection>[1];

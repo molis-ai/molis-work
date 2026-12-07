@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import type { ConnectorBindingKey } from "@molis-ai/molis-work-service-connector-host";
+import type { ConnectorBindingKey } from "./connectors/index.js";
 
 /**
  * One name per Home, however it was spelled: a change noticed through `/var/...` must reach the work running under `/private/var/...`.

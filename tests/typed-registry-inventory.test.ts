@@ -50,7 +50,7 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
       assert.ok(definition.action, `${definition.capability_id} is declared as an action`);
       assert.ok(!host.status().capabilities.some(row => row.capability_id === definition.capability_id), `${definition.capability_id} is the Git plugin's, not the Host's`);
     }
-    const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
+    const user = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       // Git's reads run git on its vcs:run, so git.inspect names vcs:run and the person's call carries it as Git's enable gave it (#2627, 统筹 12-05).
       project_id: ref.project_id, permissions: ["goals:read", "goals:write", "projects:settings", "workspace:read", "vcs:run"] };
     const workspaceDirectory = await host.actionClient(ref).discover(user);
@@ -72,7 +72,7 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
     await host.actionClient(ref).invoke(user, projectDirectoryActions.setDefault, { workspace_path: folder, expected_revision: revision });
     const read = await host.actionClient(ref).invoke(user, projectDirectoryActions.get, {}) as ProjectDirectories;
     assert.equal(read.directories.find(row => row.default)?.canonical_path, await realpath(folder));
-    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
+    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       project_id: ref.project_id, permissions: ["goals:read", "goals:write"] };
     const directory = await host.actionClient(ref).discover(caller);
     for (const definition of Object.values(goalPluginActions)) {

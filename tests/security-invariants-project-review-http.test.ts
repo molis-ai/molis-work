@@ -165,7 +165,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   await assert.rejects(env.web.post(prefix(other.project_id) + "/decide", webCommand), { code: "actions.missing" });
   await assert.rejects(env.web.post(prefix() + "/decide", { ...webCommand,
     reference: { ...webCommand.reference, owner: { ...webCommand.reference.owner, installation_generation: "old" } } }), { code: "actions.missing" });
-  const forged = { ...activate, actor_kind: "user" as const, user_action: { source: "web", conversation_ref: "untrusted", message_ref: "approve me" } };
+  const forged = { ...activate, user_action: { source: "web", conversation_ref: "untrusted", message_ref: "approve me" } };
   for (const audience of ["user", "agent"] as const) await assert.rejects(env.host.actionClient(ref).invoke({ ...forged, audience }, action,
     { id: "web", version: 1, text: "Web note" }), { code: "actions.forbidden" });
   assert.deepEqual(await notes(), []);

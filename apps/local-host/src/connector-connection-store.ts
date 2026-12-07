@@ -3,11 +3,11 @@ import { existsSync } from "node:fs";
 import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./connectors-store.js";
 import { ConnectorProtocolStore, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-import { ConnectorConnectionStore, ConnectorObservationStore, forgetPluginBindings, hasPluginBindings, type ConnectorCheckObservation, type ConnectorConnectionSecrets } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorConnectionStore, ConnectorObservationStore, forgetPluginBindings, hasPluginBindings, type ConnectorCheckObservation, type ConnectorConnectionSecrets } from "./connectors/index.js";
 import { invalidateConnectorBindingRequests, invalidateConnectorRequests } from "./connector-lifecycle.js";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 
-export { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
+export { ConnectorConnectionStore } from "./connectors/index.js";
 
 type ReadProtocol = <T extends ConnectorProtocolConfiguration>(id: string) => T | null;
 

@@ -1,10 +1,9 @@
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 export { goalAction } from "./contract/goal-actions.js";
 
-/** Trusted transport identity; business inputs cannot replace it. An unknown kind stays unknown rather than inferred. */
+/** Trusted transport identity; business inputs cannot replace it. The event's kind is read off the Host-signed principal: the person, or not. */
 export function goalActor(caller: ActionCallContext) {
-  return { actor_id: caller.audit_actor_id ?? caller.actor_id,
-    actor_kind: caller.actor_kind === undefined ? (caller.audience === "user" ? "user" as const : "runtime" as const) : caller.actor_kind ?? undefined };
+  return { actor_id: caller.audit_actor_id ?? caller.actor_id, actor_kind: caller.principal.kind === "human" ? "user" as const : "runtime" as const };
 }
 
 /**

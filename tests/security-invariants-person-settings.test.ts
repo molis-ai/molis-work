@@ -28,31 +28,31 @@ async function withSettings(run: (settings: ReturnType<typeof openPersonSettings
   try { await run(settings, home); } finally { settings.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-const caller = (fields: Partial<ActionCallContext>) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, actor_kind: "user", permissions: [], project_id: null, ...fields }) as ActionCallContext;
+const caller = (fields: Partial<ActionCallContext>) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null, ...fields }) as ActionCallContext;
 const person = caller({});
 const forbidden = { code: "actions.forbidden" };
 
 test("UPP-15 S-person-settings-private only the person on this machine and the plugin's own background reach its person settings", async () => {
   const hostPlugin = { plugin_id: PLUGIN, install_id: INSTALL, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null };
   assert.doesNotThrow(() => assertPersonSettingsCaller(person, INSTALL), "the person on this machine");
-  assert.doesNotThrow(() => assertPersonSettingsCaller(caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL }), INSTALL), "its own background (runtime)");
+  assert.doesNotThrow(() => assertPersonSettingsCaller(caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL }), INSTALL), "its own background (plugin principal)");
   assert.doesNotThrow(() => assertPersonSettingsCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL, permissions: [], project_id: null } as ActionCallContext, INSTALL),
-    "its own activation job (no actor_kind, no host_plugin)");
+    "its own activation job (plugin principal, no host_plugin)");
   const denied: ReadonlyArray<readonly [string, Partial<ActionCallContext>]> = [
-    ["a project Agent", { actor_id: "agent:runtime-1", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", project_id: "project-a" }],
-    ["the personal assistant", { audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", audit_actor_id: "assistant:work-1" }],
-    ["an MCP client", { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" }, actor_kind: "runtime" }],
-    ["a workflow", { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" }, actor_kind: "runtime" }],
-    ["another plugin", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: "other-install" }],
+    ["a project Agent", { actor_id: "agent:runtime-1", audience: "agent", principal: { kind: "assistant" }, project_id: "project-a" }],
+    ["the personal assistant", { audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" }],
+    ["an MCP client", { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }],
+    ["a workflow", { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }],
+    ["another plugin", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "other-install" }],
     ["another member (non-local person)", { actor_id: "member:teammate-1" }],
-    ["another member's plugin background", { actor_id: "member:teammate-1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL }],
+    ["another member's plugin background", { actor_id: "member:teammate-1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL }],
     ["a person call carrying calling_plugin_uuid", { calling_plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }],
-    ["a plugin dependency action call (actor_kind user + host_plugin)", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: hostPlugin.plugin_id }, actor_kind: "user", host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
-    ["a plugin call carrying host_plugin", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: hostPlugin.plugin_id }, actor_kind: "runtime", host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
-    ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
+    ["a plugin dependency action call (host_plugin)", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: hostPlugin.plugin_id }, host_plugin: hostPlugin as never, plugin_install_id: INSTALL }],
+    ["a plugin call carrying human principal", { audience: "plugin", principal: { kind: "human", entry: "workbench" }, plugin_install_id: INSTALL }],
+    ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
     ["the person's call handed on by a plugin", { delegated_by: "other-install" }],
-    ["its own background handed another plugin's call", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL, delegated_by: "other-install" }],
-    ["a runtime under the person's name", { actor_kind: "runtime" }],
+    ["its own background handed another plugin's call", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL, delegated_by: "other-install" }],
+    ["a runtime under the person's name", { principal: { kind: "assistant" } }],
   ];
   for (const [label, fields] of denied) assert.throws(() => assertPersonSettingsCaller(caller(fields), INSTALL), forbidden, label);
   await withSettings(settings => {
@@ -64,7 +64,7 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
       assert.throws(() => settings.set(ctx, owner, declarations, "default_service", { provider: "x" }), forbidden, `set: ${label}`);
       assert.throws(() => settings.remove(ctx, INSTALL, declarations, "default_service"), forbidden, `remove: ${label}`);
     }
-    const ownBg = caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", plugin_install_id: INSTALL });
+    const ownBg = caller({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL });
     assert.deepEqual(settings.get(ownBg, INSTALL, declarations, "default_service")?.value, { provider: "fal" });
   });
 });

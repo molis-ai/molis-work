@@ -319,6 +319,10 @@ export const capability = {
   service: (permission: string) => `service:${permission}` as const,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
+  /** Master switch for whether the Assistant may use the side-panel browser (on by default; explicit deny turns it off). */
+  operateBrowser: "operate:browser",
+  /** Master switch for whether the Assistant may use desktop Computer Control (off by default; lasting allow turns it on). */
+  operateComputer: "operate:computer",
   sessionsRead: "sessions:read",
   localFiles: "local:files",
   localNetwork: "local:network",
@@ -331,6 +335,8 @@ export const capability = {
   clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
+  /** Lasting OS-picker consent for a plugin to read one local directory at its canonical path (`plugin:<uuid>` + scope + path; no install_id or inode). */
+  pluginDir: (root: string) => `plugin:dir:${root}` as const,
   /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;

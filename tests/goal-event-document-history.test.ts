@@ -5,7 +5,7 @@ import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
-import { materializeGoalEventHistory } from "./goal-event-history-fixture.js";
+import { materializeGoalEventHistory, populateGoalsPartitionFromDb } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 // The immutable v35 dump predates the current demo project ID and names the project it was made under.
@@ -42,6 +42,7 @@ test("public document timeline is bounded and keeps the journal", async t => {
   rmSync(`${project.database_path}-wal`, { force: true });
   rmSync(`${project.database_path}-shm`, { force: true });
   copyFileSync(fixture.path, project.database_path);
+  populateGoalsPartitionFromDb(served.home, DEMO_PROJECT_ID, project.database_path);
   rmSync(fixture.directory, { recursive: true, force: true });
   const databasePath = project.database_path;
   const store = new LocalProjectDatabase(databasePath);

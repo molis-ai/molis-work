@@ -296,7 +296,8 @@ test("project settings preserve edits on failed saves and retain guidance and ap
   assert.equal(await evaluate("document.querySelector('[name=content]').value"), "用户数据只保存在本机。");
   assert.equal((await readGuidance()).entries.length, 0);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await navigate(() => click('[data-guidance-form] button[type=submit]'));
+  await click('[data-guidance-form] button[type=submit]');
+  await waitFor("document.querySelector('[data-work-surface=project-settings] .guidance-entry')?.textContent.includes('用户数据只保存在本机。')", 15_000);
   const first = await readGuidance();
   assert.equal(first.entries[0].kind, "constraint");
   assert.equal(first.entries[0].content, "用户数据只保存在本机。");
@@ -304,7 +305,8 @@ test("project settings preserve edits on failed saves and retain guidance and ap
   await click("[data-guidance-edit]");
   await fill('[name=content]', "用户数据和备份只保存在本机。");
   await fill('[name=reason]', "将备份也纳入边界。");
-  await navigate(() => click('[data-guidance-form] button[type=submit]'));
+  await click('[data-guidance-form] button[type=submit]');
+  await waitFor("document.querySelector('[data-work-surface=project-settings] .guidance-entry')?.textContent.includes('用户数据和备份只保存在本机。')", 15_000);
   const edited = await readGuidance();
   assert.equal(edited.entries[0].revision, 2);
   assert.equal(edited.entries[0].content, "用户数据和备份只保存在本机。");

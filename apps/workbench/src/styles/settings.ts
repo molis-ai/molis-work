@@ -152,6 +152,7 @@ export const SETTINGS_STYLES = `
   :is(.settings-page, body.immersive-workbench) .project-delete-dialog.runtime-plan-dialog { width: min(560px, calc(100vw - 28px)); height: fit-content; max-height: calc(100dvh - 28px); margin: auto; border-radius: var(--radius-surface); }
   .project-delete-dialog .runtime-plan-shell { height: auto; max-height: calc(100dvh - 28px); }
   .project-delete-dialog .runtime-plan-body > p:first-child { margin: 0; }
+  .project-delete-dialog [data-project-delete-scope] { max-height: 9.5em; overflow-y: auto; overscroll-behavior: contain; }
   .project-delete-dialog .settings-form-error { margin-top: 12px; }
   .project-delete-dialog header p { overflow-wrap: anywhere; }
   /* The default location's question (A3): one column of the interaction option cards, then what both choices mean. */

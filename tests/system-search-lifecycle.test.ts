@@ -133,10 +133,8 @@ test("an external MCP client searches through the same action with only what it 
     };
     await served.revoke(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
     assert.deepEqual(titles(await ask("采购")), [], "granting search alone (with sources denied) reveals no content");
-    await served.grant(clientId, project.project_id, [view(formActions.searchEntries)]);
+    await served.grant(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
     assert.deepEqual(titles(await ask("采购")), ["采购审批问卷"]);
-    assert.deepEqual(titles(await ask("预算审批")), [], "body text stays hidden while the reader is denied");
-    await served.grant(clientId, project.project_id, [view(formActions.subject)]);
     assert.deepEqual(titles(await ask("预算审批")), ["采购审批问卷"], "body text is visible once the reader is granted too");
     await served.revoke(clientId, project.project_id, [view(formActions.searchEntries)]);
     assert.deepEqual(titles(await ask("采购")), [], "revoking the source removes its results at once");

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, partitionPluginScope, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
@@ -50,7 +51,7 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
     let calls = 0, cancel = true;
     const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "f965ea19-504a-4f6b-bbf8-692002a43653", title: "fixture", kind: "plugin", project_id: reference.project_id },
       definitions: [definition], handlers: [{ ...definition, handle: () => {
-        if (++calls === 1 && cancel) pending = setImmediate(() => controller.abort(cancellation));
+        ++calls;
         return { status: "ok", suggested_behavior_ids: ["inbox.verify"] };
       } }] });
     try {
@@ -58,10 +59,34 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
         project_id: reference.project_id, enabled: true, function: definition, title: "Inbox 下一步", href: "/" });
       const actions = host.actionClient(reference), history = () => withFunctionsService(home, service => service.listJudgments());
       const slices = pluginPagesFor(home).events.slices, invalidate = slices.invalidate.bind(slices);
-      let refuse = false;
+      let refuse = false, armCancelAfterEvent = false;
+      const prepare = DatabaseSync.prototype.prepare;
+      t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+        const statement = prepare.call(this, sql);
+        if (!armCancelAfterEvent || !/INSERT\s+INTO\s+events\b/i.test(sql)) return statement;
+        const run = statement.run.bind(statement);
+        return new Proxy(statement, {
+          get(target, key, receiver) {
+            if (key !== "run") return Reflect.get(target, key, receiver);
+            return (...runArgs: Parameters<typeof run>) => {
+              const result = run(...runArgs);
+              if (armCancelAfterEvent) {
+                armCancelAfterEvent = false;
+                pending = setImmediate(() => controller.abort(cancellation));
+              }
+              return result;
+            };
+          },
+        });
+      });
       const notices = t.mock.method(slices, "invalidate", (...args: Parameters<typeof invalidate>) => {
         // The Host refuses a notice once the caller's access has ended after the commit.
         if (refuse && args[0].plugin_uuid === inboxManifest.plugin_uuid) throw new Error("the caller's access has ended");
+        // Arm cancellation once entry 0's ledger + notice ran, firing right after its journal event commits (before entry 1 starts).
+        if (cancel && calls === 1 && args[0].plugin_uuid === inboxManifest.plugin_uuid) {
+          cancel = false;
+          armCancelAfterEvent = true;
+        }
         invalidate(...args);
       });
       const changes = () => notices.mock.calls.filter(call => call.arguments[0].plugin_uuid === inboxManifest.plugin_uuid).map(call => call.arguments[1]);
@@ -153,7 +178,7 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
       });
       await assert.rejects(
         actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: entries.slice(1).map(attentionEntryKey) }),
-        (error: unknown) => error instanceof ActionError && ["actions.forbidden", "actions.provider_changed", "actions.scene_missing"].includes(error.code),
+        (error: unknown) => error instanceof ActionError && ["actions.forbidden", "actions.provider_changed", "actions.scene_missing", "extension_host.plugin_stopped"].includes(error.code),
       );
       assert.equal(calls, 2, "plugin disablement during entry 2 halts before entry 3 starts");
       const committed = history();

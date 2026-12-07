@@ -75,8 +75,8 @@ export async function sendBarrier(browser: SendBrowser, patterns: Array<{ urlPat
   });
   await browser.command("Fetch.enable", { patterns }, browser.sessionId);
   return {
-    next: () => queue.length ? Promise.resolve(queue.shift()!) : new Promise<PausedSend>((resolve, reject) => {
-      const timer = setTimeout(() => { take = undefined; reject(new Error("Expected Assistant HTTP barrier was not reached")); }, 5_000);
+    next: (timeoutMs = 5_000) => queue.length ? Promise.resolve(queue.shift()!) : new Promise<PausedSend>((resolve, reject) => {
+      const timer = setTimeout(() => { take = undefined; reject(new Error("Expected Assistant HTTP barrier was not reached")); }, timeoutMs);
       take = event => { clearTimeout(timer); resolve(event); };
     }),
     release: (paused: PausedSend) => browser.command("Fetch.continueRequest", { requestId: paused.requestId }, browser.sessionId),

@@ -696,8 +696,9 @@ export class PartitionPluginHost {
           this.failures.delete(key);
           const startedPlatform = this.assembly.started(pluginId, partitionId)?.platform;
           const startedState = startedPlatform?.supervisor.state(pluginId);
-          // An uninstalled plugin is intentionally held back (`plugin.revoked`), not an incomplete start (`startPartitionPluginInstance`).
-          if (startedPlatform && startedState?.status === "failed" && startedState.code !== "plugin.revoked") {
+          // An uninstalled plugin (`plugin.revoked`) or a pre-existing crashed/quarantined install (`plugin.state_invalid`) is
+          // intentionally held back rather than an incomplete enable: recovery requires an explicit POST restart/release, never a GET refresh.
+          if (startedPlatform && startedState?.status === "failed" && startedState.code !== "plugin.revoked" && startedState.code !== "plugin.state_invalid") {
             const generation = startedState.install_id ? (() => { try { return startedPlatform.runtime.get(startedState.install_id).installation_generation; } catch { return null; } })() : null;
             this.incompleteStarts.set(key, generation);
             unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: startedState.message ?? uiText.text("workbench.project-plugin-stages.start-failed") });

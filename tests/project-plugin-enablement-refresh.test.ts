@@ -90,9 +90,9 @@ async function projectRefreshFixture(t: TestContext, title: string) {
   const catalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const membership = () => catalog.withCatalog({ homeDirectory: home }, value => value.projectPluginMembership(one.project_id));
   const setMember = async (plugin_id: string, enabled: boolean) => {
-    await catalog.withCatalog({ homeDirectory: home }, value => value.commit(() =>
+    const saved = await catalog.withCatalog({ homeDirectory: home }, value => value.commit(() =>
       value[enabled ? "addProjectPlugin" : "removeProjectPlugin"]({ project_id: one.project_id, plugin_id, actor_id: "test" })));
-    if (enabled) await recordShippedEnabledConsentAtHome(home, one.project_id, [plugin_id]);
+    if (enabled) await recordShippedEnabledConsentAtHome(home, one.project_id, saved);
   };
   const events = () => {
     const read = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });

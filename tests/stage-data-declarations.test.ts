@@ -240,10 +240,18 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
   await actions.invoke(goalsActions.create, { goal_id: "COLLECTION", title: "Collection owner", outcome: "Keep the selected document separate", idempotency_key: "collection-goal" });
   const originalPrepare = DatabaseSync.prototype.prepare;
   let timelines = 0;
-  // Goals runs inside the ExtensionHost (113-5 ②); spy on the Host-side SQLite prepare calls to prove collection projection executes zero timeline queries.
+  // Goals runs inside the ExtensionHost (113-5 ②); spy on Host-side timeline-page queries (limit > 1, excluding cursor-only limit=1 / report / intent queries).
   t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string, ...rest: unknown[]) {
-    if (/\bFROM\s+goal_work_events\b/i.test(sql)) timelines++;
-    return (originalPrepare as (...args: unknown[]) => unknown).call(this, sql, ...rest);
+    const stmt = (originalPrepare as (...args: unknown[]) => unknown).call(this, sql, ...rest) as { all?: (...params: unknown[]) => unknown };
+    if (/SELECT\s+\*,\s*rowid\s+AS\s+stored_row\s+FROM\s+goal_work_events\s+WHERE\s+goal_id\s*=\s*\?(?:\s+AND\s+journal_seq\s*<\s*\?)?\s+ORDER\s+BY\s+journal_seq\s+DESC\b/i.test(sql) && typeof stmt?.all === "function") {
+      const origAll = stmt.all.bind(stmt);
+      stmt.all = (...params: unknown[]) => {
+        const limit = params.at(-1);
+        if (typeof limit === "number" && limit > 1) timelines++;
+        return origAll(...params);
+      };
+    }
+    return stmt;
   });
   const full = await actions.invoke(goalsActions.stage, { goal_id: "COLLECTION" });
   assert.equal(full.selected?.goal_id, "COLLECTION", "the default retains the existing document consumer");

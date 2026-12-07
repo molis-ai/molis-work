@@ -5,13 +5,17 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 import { CODING_BOX, CODING_COMPOSER, CODING_TAKEN, codingAdd } from "./fixtures/coding-composer.js";
 
 // W5-02-REG-06: real generated-catalog startup, materials snapshots, Diff and Git readers, and Coding's files face (WMD-05: a file
 // opened there shows in the side panel's reader, whose 固定快照 menu hands Diff its versions before and after). WMD-01: with Files
 // retired, Coding's own face and the side-panel materials reader still browse, preview and reference the same project folder.
 test("QEA-186: Coding tools open real stages, preserve session tabs and read fixed workspace content", { timeout: 90000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded"); if (!b) return;
+  const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { command, sessionId } = b;
   const views = Object.fromEntries(await Promise.all(["git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, b, id)])));
   let active: Pick<typeof b, "evaluate" | "waitFor" | "click"> = b;
@@ -37,6 +41,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   };
   const coding = '[data-coding-workbench]';
   const capture = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
     const directory = join(process.cwd(), ".tmp/coding-component-board-v2"); await mkdir(directory, { recursive: true });
     const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(join(directory, `${name}.png`), Buffer.from(shot.data, "base64"));
@@ -291,7 +296,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
 
 // PCSYNC-22/23: browser display evidence only; canonical SDK/digest/SQL behavior is exercised in coding-sync safety tests.
 test('received saved history is readable on a narrow new-device page without reviving old approvals',{timeout:60000},async t=>{
- const b=await openGoalBrowser(t,'seeded');if(!b)return;
+ const b=await openGoalBrowser(t,'seeded',undefined,undefined,undefined,undefined,{chrome});if(!b)return;
  const frame=await pluginFrameBrowser(t,b,'coding');
  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch.bind(window);window.historyCalls=[];window.fetch=async(url,init)=>{const response=await original(url,init),path=new URL(String(url),location.href).pathname;
  if((init?.method||'GET')==='GET'&&/\\/api\\/plugins\\/4195638c-0ef3-4d89-9f95-e97baad5e8c8\\/sessions\\/[^/]+(?:\\/runs)?$/.test(path)&&(response.ok||path.endsWith('/runs'))){const value=await response.json();window.historyCalls.push(path);value.runs=[];value.saved_history={total:25,offset:path.endsWith('/runs')?0:5,runs:[{run_id:path.endsWith('/runs')?'earlier-source-run':'saved-source-run',outcome:'completed',messages:[{role:'user',text:'原设备的完整请求 <script>window.historyXss=true</script>'},{role:'assistant',text:'已保存的完整答复 — 尾部标记'},{role:'tool',text:'原执行回执只供阅读'}]}]};return Response.json(value);}return response;};})();`},b.sessionId);
@@ -299,6 +304,6 @@ test('received saved history is readable on a narrow new-device page without rev
  await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('尾部标记')");assert.equal(await frame.evaluate('Boolean(window.historyXss)'),false);assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-coding-turns] [data-coding-welcome]'))"),false,'saved history is not an empty new conversation');
  assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question], [data-coding-nudge]').length"),0);
  await b.command('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);assert.equal(await frame.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
- const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await mkdir('.impeccable/qa/review',{recursive:true});await writeFile('.impeccable/qa/review/coding-saved-history-390.png',Buffer.from(shot.data,'base64'));
+ if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await mkdir('.impeccable/qa/review',{recursive:true});await writeFile('.impeccable/qa/review/coding-saved-history-390.png',Buffer.from(shot.data,'base64'));}
  await frame.evaluate("document.querySelector('[data-coding-saved-history] button').scrollIntoView({block:'center'})");await frame.click('[data-coding-saved-history] button');await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('earlier-source-run')");
 });

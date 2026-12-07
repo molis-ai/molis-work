@@ -13,7 +13,10 @@ import { molisWorkHostProjectReference, onboardingTakers, type MolisWorkLocalHos
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { withContextJourneys, type ContextJourney, type ContextReference } from "../apps/local-host/dist/context-onboarding-store.js";
 import { startContextJourney, waitContextJourney } from "@molis-ai/molis-work-app-local-host";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
@@ -55,7 +58,7 @@ const fileMeta = (count: number) => Array.from({ length: count }, (_, index) => 
 
 /** An isolated Home with a stub model: a Todo batch can be organized, so a journey can already be reviewing drafts. */
 async function openJourneyBrowser(t: TestContext, mode: true | "empty") {
-  const browser = await openGoalBrowser(t, mode, undefined, async () => TODOS);
+  const browser = await openGoalBrowser(t, mode, undefined, async () => TODOS, undefined, undefined, { chrome });
   if (!browser) return null;
   const { command, sessionId, evaluate, waitFor, navigate, origin, homeDirectory, localHost } = browser;
   const view = (width: number, height = 900, scheme: "light" | "dark" = "light") => Promise.all([
@@ -110,6 +113,7 @@ const resetIntro = "try { sessionStorage.clear(); localStorage.removeItem('molis
 
 /** Ignored review evidence from the actual page; no tracked screenshot group is added. */
 async function reviewShot(journey: NonNullable<Awaited<ReturnType<typeof openJourneyBrowser>>>, name: string) {
+  if (!shouldSaveReviewScreenshots()) return;
   const directory = join(process.cwd(), ".impeccable", "qa", "review", "onboarding-review-fixes");
   await mkdir(directory, { recursive: true });
   const { data } = await journey.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, journey.sessionId);
@@ -758,7 +762,7 @@ test("the update page says what is new, offers one way on, and goes on to the ch
 const wide = "🟢".repeat(120);
 
 test("RAC-2251 the onboarding's two project-name fields take 120 two-unit characters and cap the 121st", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, homeDirectory } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);

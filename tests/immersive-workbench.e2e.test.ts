@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/code-package.js";
 import { mac, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
@@ -12,7 +14,7 @@ import { boardSnapshot } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("BL-912 U1 opening an installed package draws its stage icon on the tab", mac, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null);
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, localHost, databasePath, origin, navigate, command, sessionId, waitFor, evaluate } = browser;
   assert.ok(projectId && localHost);
@@ -37,7 +39,7 @@ test("BL-912 U1 opening an installed package draws its stage icon on the tab", m
 });
 
 test("Project navigation preserves the fixed Goal workspace and camera without writing Goal facts", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t);
+  const browser = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, store, before } = browser;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__uiErrors=[];addEventListener('error',e=>window.__uiErrors.push(e.message));addEventListener('unhandledrejection',e=>window.__uiErrors.push(String(e.reason)));" }, sessionId);
@@ -106,7 +108,7 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
 });
 
 test("Bundled market adds to the selected project and Artifact versions stay in the current workbench", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { store, projectId, command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
   const inbox = await pluginFrameBrowser(t, browser, "inbox"), feed = await pluginFrameBrowser(t, browser, "feed");
@@ -199,7 +201,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
 });
 
 test("Project entry lands at home, while refresh preserves work and Goal links remain direct", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t);
+  const browser = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, reloadPage, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -234,7 +236,7 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
 });
 
 test("RAC-1313 RAC-1314 a market change to another project says what came or went with it, and what did not come", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);

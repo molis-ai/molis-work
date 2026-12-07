@@ -8,6 +8,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { asideReply } from "./fixtures/ending-review.js";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingControl, CODING_MODEL } from "./fixtures/coding-composer.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // Coding A2 (docs/design/coding-daily-basics scheme A): typing / lists every command in three groups — built-in, this project's
 // (.molis/commands, .claude/commands read too) and the person's own; a file that cannot be read is listed and marked, the others
@@ -74,6 +75,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
       node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:${JSON.stringify(one)}}));})()`);
   };
   const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
     const directory = join(process.cwd(), ".impeccable/qa/review/35-coding-commands"); await mkdir(directory, { recursive: true });
     const image = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(join(directory, `${name}.png`), Buffer.from(image.data, "base64"));
@@ -86,14 +88,19 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await mkdir(commands, { recursive: true });
   await writeFile(join(commands, "补测试.md"), "---\ndescription: 给一个文件补测试\nargument-hint: 文件\nallowed-tools: Bash(rm:*)\n---\n$ARGUMENTS\n给文件补测试：覆盖每个分支和空状态。\n$ARGUMENTS");
   await writeFile(join(commands, "发版检查.md"), "---\ndescription: 发版前检查一遍\n");
-  await new Promise(resolve => setTimeout(resolve, 3_100));
-  await type("");
-  await keys("/");
+  const hasAddedCommand = `[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/补测试')`;
   const menu = () => owner.evaluate<{ groups: string[]; rows: Array<{ name: string; hint: string; badge: string }>; note: string } | null>(`(()=>{const m=document.querySelector(${JSON.stringify(MENU)});if(!m)return null;
     return {groups:[...m.querySelectorAll('.mw-menu__label')].map(n=>n.textContent.trim()),rows:[...m.querySelectorAll('[data-composer-command]')].map(r=>({name:r.querySelector('.mw-menu__shortcut')?.textContent.trim()??'',
       hint:r.querySelector('.mw-menu__desc')?.textContent.trim()??'',badge:r.querySelector('.mw-badge')?.textContent.trim()??''})),note:m.querySelector('.mw-composer__menu-note')?.textContent.trim()??''};})()`);
-  // Read again when / is typed: the menu, open, is drawn again with them.
-  await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/补测试')`, 15_000);
+  // Read again when / is typed once the slash cache window expires: retry / without a multi-second hard sleep.
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    await type("");
+    await keys("/");
+    if (await owner.evaluate<boolean>(hasAddedCommand)) break;
+    assert.ok(Date.now() < deadline, "added /补测试 command did not appear after slash cache refresh");
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
   const shown = (await menu())!;
   assert.deepEqual(shown.groups, ["内置", "这个项目的 · .molis/commands", "我的 · 所有项目"]);
   const row = (name: string) => shown.rows.find(one => one.name === name);

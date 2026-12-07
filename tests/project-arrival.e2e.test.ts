@@ -7,7 +7,9 @@ import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
 import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
 
@@ -30,7 +32,7 @@ const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toI
 
 /** The seeded project (with goals), three empty ones, and the chooser's own memory of when each was opened. */
 async function openChooser(t: TestContext) {
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
   const { homeDirectory, projectId } = browser;
   const others: string[] = [];
@@ -110,7 +112,7 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
 });
 
 test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be retried", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, setViewport, origin, projectId } = browser;
   const read = MolisWorkProjectCatalog.prototype.getProject;
@@ -162,7 +164,7 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
 });
 
 test("FSS-36 the project chooser opens sign-in methods in its own language", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   // This checks translated controls; the account integration suite exercises the real Auth capability endpoint.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const real = window.fetch.bind(window);
@@ -563,7 +565,7 @@ test("UIC-14: the Assistant in the bar speaks for the project in view, and keeps
 });
 
 test("sixty projects scroll inside the directory, the keys keep the selection in view, and the frame never moves", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { homeDirectory, command, sessionId, evaluate, waitFor, navigate, origin, click } = browser;
   for (let index = 1; index <= 60; index++) await createProject(browser.web, `项目 ${String(index).padStart(2, "0")}`);
@@ -622,7 +624,7 @@ test("a project list that could not be read still opens on the personal space, w
 });
 
 test("a Home with no project opens on the personal space and offers to begin the first one", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "empty");
+  const browser = await openGoalBrowser(t, "empty", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { origin, sessionId, command, evaluate, waitFor, click, navigate } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);

@@ -608,7 +608,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       return true;
     }
     const recent = works.filter((work) => !work.reply_target).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
-    const assistant = (id) => () => { leaveDiscussion(); declined = page; void switchTo(id); syncComposer(); };
+    const assistant = (id) => () => { leaveDiscussion(); declined = page; if (id && id === curId) openConversation(); else { void switchTo(id); if (id) setPanel(true); } syncComposer(); };
     sendTo.replaceChildren(
       ...(named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { leaveDiscussion(); declined = null; syncComposer(); })])] : []),
       sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !discussionMode && !curId, assistant(null)),

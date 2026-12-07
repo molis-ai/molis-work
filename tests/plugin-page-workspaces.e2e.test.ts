@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { CODING_TAKEN, codingAdd } from "./fixtures/coding-composer.js";
 import { addProjectFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
@@ -10,7 +12,7 @@ import { addProjectFolder, setProjectFolderAccess } from "./fixtures/project-dir
 type Folders = { directories: Array<{ workspace_id: string; canonical_path: string; display_name: string; access: "read" | "read_write"; default: boolean }>; revision: string };
 
 test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write only through the trusted workspace service", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "coding");
   const prefix = `/projects/${browser.projectId}`;
   const first = join(browser.homeDirectory, "first-workspace"), second = join(browser.homeDirectory, "cancelled-workspace");
@@ -91,7 +93,7 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
 });
 
 test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one window after another window changed the folders is refused as stale", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "coding");
   const prefix = `/projects/${browser.projectId}`;
   const asked = join(browser.homeDirectory, "asked-folder"), elsewhere = join(browser.homeDirectory, "elsewhere-folder");

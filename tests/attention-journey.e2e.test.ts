@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 test("Kanban routes wheel by pointer and axis without switching axes at column boundaries", { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t); if (!b) return;
+  const b = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { command, sessionId, navigate, origin, click, evaluate, waitFor } = b;
   const app = new GoalProjectApplication(b.store);
   for (let i = 0; i < 16; i++) app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: `待处理工作 ${i + 1}`, outcome: "验证列内滚动仍可阅读完整任务", actor_id: "scroll-test", actor_kind: "user", idempotency_key: `scroll-${i}` });
@@ -49,7 +51,7 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
 });
 
 test("Frame picker adds a persistent reference in place; current tab, directory and form focus agree", { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { command, sessionId, navigate, origin, click, evaluate, waitFor, projectId, reloadPage } = b;
   await addProjectPlugin(b.web, projectId!, "feed");
   const app = new GoalProjectApplication(b.store);

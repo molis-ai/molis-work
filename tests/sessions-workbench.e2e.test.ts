@@ -3,13 +3,28 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { sessionSourceFailure } from "@molis-ai/molis-work-service-sessions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
+
+let sharedSessionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getSessionsChrome(executable: string): Promise<ChromeHarness> {
+  sharedSessionsChrome ??= (async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "molis-sessions-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable, commandTimeoutMs: 30_000 });
+    return { dir, harness };
+  })();
+  return (await sharedSessionsChrome).harness;
+}
+after(async () => {
+  const launched = await sharedSessionsChrome?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
+});
 
 // SRB-01..SRB-16: Real Chrome E2E verification of the Workbench Sessions surface, Read Scope Sheet (both tabs + overlay),
 // Unfiled view, Droid search bar, Project Settings tool-brought folder confirmation, and Assistant untrusted context strip.
@@ -46,9 +61,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     ].join("\n") + "\n");
   }
 
-  // `node:test` executes `t.after` callbacks in registration (FIFO) order: close Chrome first, then Host/HTTP, then remove temp dir.
-  let harness: ChromeHarness | undefined;
-  t.after(async () => { await harness?.close(); });
+  // `node:test` executes `t.after` callbacks in registration (FIFO) order: close browser context first, then Host/HTTP, then remove temp dir.
+  let context: ChromeContext | undefined;
+  t.after(async () => { await context?.close(); });
   const home = await serveHomeRuntime(t, { sessions: { homeRoot: userHome, env: {}, ports: options.ports } });
   t.after(() => rm(rawRoot, { recursive: true, force: true }));
 
@@ -70,8 +85,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     ),
   );
 
-  harness = await ChromeHarness.start(chromeDir, { executable: chrome, commandTimeoutMs: 30_000 });
-  const { targetId } = await harness.command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+  const harness = await getSessionsChrome(chrome);
+  context = await harness.context();
+  const targetId = await context.createTarget("about:blank");
   const { sessionId } = await harness.command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   await harness.command("Page.enable", {}, sessionId);
   await harness.command("Network.enable", {}, sessionId);

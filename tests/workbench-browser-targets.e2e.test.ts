@@ -5,6 +5,9 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { armResponse, clickBrowserPoint, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 
 // The step's card is said urgently; a refusal is said urgently in its place, as some other line.
 const ALERT = "(document.querySelector('[data-mw-announce=assertive]')?.textContent || '')";
@@ -79,7 +82,7 @@ function queueOf(browser: AuditBrowser) {
 }
 
 test("W2-18-BROWSER-UPLOAD-01 / W2-18-BROWSER-UPLOAD-02: a delayed FileReader for A cannot give its bytes to B's real file input; multiple files, cancel and reselect work", { timeout: 120_000 }, async t => {
-  const browser = await openAuditBrowser(t); if (!browser) return;
+  const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   const a = await site(t, "File site A"), b = await site(t, "File site B");
   const files = ["A.txt", "B1.txt", "B2.txt"].map(name => join(browser.homeDirectory, name));
   await Promise.all(files.map((path, index) => writeFile(path, ["A private fixture bytes", "B first fixture bytes", "B second fixture bytes"][index])));
@@ -115,7 +118,7 @@ test("W2-18-BROWSER-UPLOAD-01 / W2-18-BROWSER-UPLOAD-02: a delayed FileReader fo
 });
 
 test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant decides only A; B stays pending with no page effect, and a displayed site's button retains its origin", { timeout: 120_000 }, async t => {
-  const browser = await openAuditBrowser(t); if (!browser) return;
+  const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   const a = await site(t, "Review A"), b = await site(t, "Review B"), queue = queueOf(browser);
   queue.request(review(browser, "review-A", a.origin));
   queue.registerDecisionHandler("review-A", async (_input, commit) => await commit());
@@ -164,7 +167,7 @@ test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant de
 });
 
 test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not approve the operation", { timeout: 90_000 }, async t => {
-  const browser = await openAuditBrowser(t); if (!browser) return;
+  const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   const a = await site(t, "Denied grant"), queue = queueOf(browser);
   queue.request(review(browser, "save-rejected", a.origin));
   queue.registerDecisionHandler("save-rejected", async (_input, commit) => await commit());
@@ -200,7 +203,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
 });
 
 test("BL-360: the same browser review drops decisions when its original waiter becomes unavailable", { timeout: 90_000 }, async t => {
-  const browser = await openAuditBrowser(t); if (!browser) return;
+  const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   const a = await site(t, "Original wait"), queue = queueOf(browser);
   let live = true, effects = 0;
   const id = "owner-became-unavailable";
@@ -221,7 +224,7 @@ test("BL-360: the same browser review drops decisions when its original waiter b
 });
 
 test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices reachable and a rejection returns focus", { timeout: 90_000 }, async t => {
-  const browser = await openAuditBrowser(t); if (!browser) return;
+  const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   const a = await site(t, "Narrow review"), queue = queueOf(browser);
   const id = "narrow-review";
   queue.request(review(browser, id, a.origin));
@@ -258,7 +261,7 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
 });
 
 test("BL-side-browser-alert-overwritten: a refused site save stays announced as an alert when the page finishes loading after it, until the person acts", { timeout: 90_000 }, async t => {
-  const browser = await openAuditBrowser(t); if (!browser) return;
+  const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   // A site whose /slow page is answered only when the test says so: the page is still loading when the refusal is said.
   const slow: { answer?: () => void } = {};
   const server = createServer((request, response) => {

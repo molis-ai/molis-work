@@ -19,7 +19,7 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["settings-web-service", "scripts/settings-web-service.ts"],
   ["settings (the Runtime plan and the project guidance)", "scripts/settings.ts"],
   ["project-settings", "scripts/project-settings.ts"],
-  ["side-panel", "side-panel.ts"],
+  ["discussion-unified", "discussion-unified.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.
   ["side-panel-browser", "side-panel-browser.ts"],
@@ -43,13 +43,20 @@ for (const [name, file] of PROGRAMS) {
   });
 }
 
-// W4-10: the plugin notification count comes with the page's one attention read (the Assistant's bell counts it);
-// what is left here only opens the market, and sends no request at all.
-test("plugin-notifications sends no request of its own: the count comes with the page's attention read", () => {
-  const source = read("scripts/client/plugin-notifications.ts");
-  assert.equal(source.includes("molisWorkRequest"), false, "no request through the helper either");
-  assert.equal(ownRequest(source), false, "no fetch( of its own");
-});
+// W4-10 / BLIND-25: plugin-notifications only opens the market, and side-panel delegates discussion requests to discussion-unified.ts;
+// neither sends any HTTP request of its own.
+for (const [name, file] of [
+  ["plugin-notifications", "scripts/client/plugin-notifications.ts"],
+  ["side-panel", "side-panel.ts"],
+] as const) {
+  test(`${name} sends no request of its own`, () => {
+    const source = read(file);
+    assert.equal(source.includes("molisWorkRequest"), false, "no request through the helper either");
+    assert.equal(ownRequest(source), false, "no fetch( of its own");
+    assert.equal(ownHeaders(source), false, "no control headers by hand");
+    assert.equal(ownCaching(source), false, 'no cache: "no-store"');
+  });
+}
 
 test("the check sees a request of a program's own, however it is spelled", () => {
   assert.equal(ownRequest('const r = await fetch("/api/x")'), true);

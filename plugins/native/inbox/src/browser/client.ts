@@ -145,6 +145,7 @@ export function inboxClient(host: InboxHost): void {
       const list = q("[data-inbox-list]"), scroll = list?.scrollTop ?? 0;
       const detailSelector = '[data-inbox-detail="' + CSS.escape(selected) + '"]';
       const history = q(detailSelector + " [data-inbox-entry-results]");
+      const mountedOrigin = origin?.element;
       const detailScroll = q(detailSelector)?.scrollTop ?? 0, bodyScroll = q(detailSelector + " .mw-reference-body")?.scrollTop ?? 0;
       const groupOfSelection = () => selected && q('[data-inbox-row][data-inbox-entry-key="' + CSS.escape(selected) + '"]')?.closest<HTMLElement>("[data-inbox-stage-group]")?.dataset.inboxStageGroup;
       const group = groupOfSelection();
@@ -152,6 +153,10 @@ export function inboxClient(host: InboxHost): void {
       if (selected && (!keys || keys.includes(selected))) {
         if (group && groupOfSelection() === group) {
           if (history) q(detailSelector + " [data-inbox-entry-results]")?.replaceWith(history);
+          const nextOrigin = q(detailSelector + " [data-inbox-origin-slot]");
+          if (mountedOrigin && nextOrigin && mountedOrigin.dataset.originKind === nextOrigin.dataset.originKind && mountedOrigin.dataset.originId === nextOrigin.dataset.originId) {
+            nextOrigin.replaceWith(mountedOrigin);
+          }
           showSelection(selected);
           const detail = q(detailSelector), body = q(detailSelector + " .mw-reference-body");
           if (detail) detail.scrollTop = detailScroll;

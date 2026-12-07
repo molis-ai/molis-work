@@ -525,6 +525,7 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
       if (receipt && saved?.text) {
         receipt.querySelector("[data-guidance-receipt-text]").textContent = saved.text;
         receipt.hidden = false;
+        queueMicrotask(() => { if (receipt.isConnected && !receipt.hidden) receipt.scrollIntoView({ block: "nearest", behavior: "instant" }); });
         if (undoButton && saved.undo) {
           undoButton.hidden = false;
           undoButton.addEventListener("click", () => act(undoButton, saved.undo.path, saved.undo.body,

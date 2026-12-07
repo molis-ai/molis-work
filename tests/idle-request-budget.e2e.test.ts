@@ -18,10 +18,9 @@ test("W4-10-02 WLN-27 an idle home tab stays within its request budget: what wai
     window.fetch = (input, init) => { window.__requests.push({ at: performance.now(), url: new URL(typeof input === 'string' ? input : input.url, location.href).pathname }); return send(input, init); }; })();` }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home' && Boolean(document.querySelector('.workbench-bar'))", 30_000);
-  // This seeded home also mounts the Goals collection, which reads again only on a change notice: it registers once to hear them.
-  // Measure a full idle minute after that bootstrap, including all subsequent requests from the same paths.
+  // Wait for the initial home bootstrap attention reads to settle before measuring a full idle minute.
+  // (Since SLIM-06 6B, Goals is a deferred srcdoc frame and is not mounted on the idle home page.)
   await waitFor("window.__requests.some(request => request.url.endsWith('/api/attention'))", 15_000);
-  await waitFor("window.__requests.some(request => request.url.endsWith('/api/host/plugin-pages'))", 15_000);
   await waitFor("window.__requests.filter(request => request.url.endsWith('/api/attention')).length >= 2", 15_000);
   const start = await evaluate<number>("performance.now()");
   await new Promise(resolve => setTimeout(resolve, 60_000));

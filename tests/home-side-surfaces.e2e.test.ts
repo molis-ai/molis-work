@@ -118,22 +118,18 @@ test("VUX-16 (fallback): the discussion side panel's IM composer is the same fie
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]')", 20_000);
-  // Scheme C: the side opens from its switch and picks a view from the side-ear list (handled by click()).
+  // BLIND-25: project discussion docks natively inside the right rail and uses the workbench's shared data-fit field.
   await click("[data-side-tab=\"discussion\"]");
-  const im = "document.querySelector('[data-side-body=\"discussion\"] iframe')?.contentDocument";
-  await waitFor(`${im}?.querySelector('[data-name-form] input')`, 30_000);
-  await evaluate(`(() => { const form = ${im}.querySelector('[data-name-form]'); form.querySelector('input').value = '浏览器用例'; form.requestSubmit(); })()`);
-  await waitFor(`${im}?.querySelector('[data-conversations]')?.hidden === false`, 30_000);
-  const composer = `${im}.querySelector('#im-group-input')`;
-  await waitFor(`${composer} && !${composer}.disabled`, 20_000);
+  const composer = "document.querySelector('[data-side-body=\"discussion\"] [data-discussion-dock-input]')";
+  await waitFor(`${composer}?.checkVisibility() && !${composer}.disabled`, 30_000);
   assert.equal(await evaluate(`${composer}.hasAttribute('data-fit')`), true, "the composer is the shared field");
-  assert.equal(await evaluate(`typeof ${im}.defaultView.molisFit === 'function'`), true, "the IM page carries the field-fit program");
+  assert.equal(await evaluate("typeof window.molisFit === 'function'"), true, "the workbench carries the field-fit program");
   const height = () => evaluate<number>(`${composer}.getBoundingClientRect().height`);
   await evaluate(`(() => { const field = ${composer}; field.focus(); })()`);
   const empty = await height();
   for (let line = 1; line <= 6; line++) await command("Input.insertText", { text: (line === 1 ? "" : "\n") + "第 " + line + " 行：讨论里要说清楚的事" }, sessionId);
   const grown = await height();
-  assert.ok(grown > empty + 8, `the IM composer grows with what is written (${empty} → ${grown})`);
+  assert.ok(grown > empty + 8, `the discussion composer grows with what is written (${empty} → ${grown})`);
   await evaluate(`${composer}.select()`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, sessionId);

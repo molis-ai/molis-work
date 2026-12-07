@@ -129,11 +129,23 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
         <span class="mw-disc-quote-copy" data-discussion-dock-quote-copy></span>
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-quote-clear aria-label="${uiText("common.control.close")}">${glyph("x")}</button>
       </div>
+      <div class="mw-disc-subjects-bar" data-im-draft-objects hidden></div>
       <div class="mw-disc-dock-input-row">
-        <textarea class="mw-textarea mw-disc-dock-input" rows="2" data-discussion-dock-input placeholder="${uiText("workbench.discussion.write-placeholder")}" aria-label="${uiText("workbench.discussion.write-placeholder")}"></textarea>
+        <textarea class="mw-textarea mw-disc-dock-input" rows="1" data-fit data-discussion-dock-input placeholder="${uiText("workbench.discussion.write-placeholder")}" aria-label="${uiText("workbench.discussion.write-placeholder")}"></textarea>
+      </div>
+      <div class="mw-disc-dock-foot">
+        <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-im-add-object>${glyph("plus")}${uiText("workbench.discussion.add-object")}</button>
+        <span class="mw-disc-dock-status" data-discussion-dock-status role="status" aria-live="polite"></span>
         <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-discussion-dock-send>${uiText("workbench.discussion.send")}</button>
       </div>
     </form>
+    <dialog class="mw-dialog mw-disc-object-dialog" data-discussion-object-dialog data-dialog>
+      <form method="dialog" class="mw-disc-object-dialog-head">
+        <input class="mw-input" type="search" data-discussion-object-query placeholder="${uiText("workbench.discussion.object-search-placeholder")}" aria-label="${uiText("workbench.discussion.object-search-placeholder")}">
+        <button type="submit" class="mw-btn mw-btn--ghost mw-btn--sm" aria-label="${uiText("common.control.close")}">${glyph("x")}</button>
+      </form>
+      <div class="mw-disc-object-choices" data-im-object-choices></div>
+    </dialog>
   </div>`;
 }
 
@@ -162,17 +174,18 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
-.mw-disc-msg{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--motion-fast) var(--ease-out),border-color var(--motion-fast) var(--ease-out)}
+.mw-disc-msg{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover{background:var(--surface);border-color:var(--line)}
 .mw-disc-msg[data-highlight="true"]{background:var(--accent-soft);border-color:var(--accent)}
 .mw-disc-msg-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .mw-disc-msg-author{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}
 .mw-disc-msg-time{font-size:var(--type-note-size,12px);color:var(--muted)}
-.mw-disc-msg-acts{margin-left:auto;display:inline-flex;gap:4px;opacity:0;transition:opacity var(--motion-fast) var(--ease-out)}
-.mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1}
-@media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1}}
+.mw-disc-msg-acts{margin-left:auto;display:inline-flex;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
+.mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1;pointer-events:auto}
+@media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1;pointer-events:auto}}
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
 .mw-disc-msg-body{margin:0;font-size:var(--type-body-size,14px);line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.mw-disc-msg-body--empty{display:none}
 .mw-disc-msg-share{font-size:var(--type-note-size,12px);color:var(--ink-soft);padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--surface)}
 .mw-disc-latest{position:sticky;bottom:8px;align-self:center;z-index:2}
 .mw-disc-latest[hidden]{display:none}
@@ -182,9 +195,12 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px}
 .mw-disc-subjects-bar[hidden]{display:none}
 .mw-disc-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface);border:1px solid var(--line);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
-.mw-disc-dock-composer{display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--paper);flex:none}
-.mw-disc-dock-input-row{display:flex;align-items:flex-end;gap:8px;padding:8px 10px}
-.mw-disc-dock-input{flex:1 1 auto;min-width:0;min-height:38px;max-height:120px;resize:none;font-size:var(--type-control-size,13px)}
+.mw-disc-dock-composer{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--line);background:var(--paper);flex:none}
+.mw-disc-dock-input-row{display:flex}
+.mw-disc-dock-input{flex:1 1 auto;min-width:0;min-height:36px;max-height:120px;resize:none;font-size:var(--type-control-size,13px)}
+.mw-disc-dock-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
+.mw-disc-dock-status{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-note-size,12px);color:var(--muted)}
+.mw-disc-dock-status.is-error{color:var(--danger)}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}
 .mw-disc-side[hidden]{display:none}
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
@@ -194,7 +210,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-disc-side-head>strong{font-size:var(--type-note-size,12px);font-weight:600;color:var(--muted)}
 .mw-disc-topic-list{display:flex;flex-direction:column;gap:4px}
-.mw-disc-topic-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:1px solid transparent;border-radius:var(--r-row,8px);background:none;color:var(--ink);font:inherit;font-size:var(--type-control-size,13px);text-align:left;cursor:pointer;transition:background-color var(--motion-fast) var(--ease-out),border-color var(--motion-fast) var(--ease-out)}
+.mw-disc-topic-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:1px solid transparent;border-radius:var(--r-row,8px);background:none;color:var(--ink);font:inherit;font-size:var(--type-control-size,13px);text-align:left;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .mw-disc-topic-item:hover{background:var(--surface)}
 .mw-disc-topic-item[aria-current="true"]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent);font-weight:500}
 .mw-disc-topic-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -207,6 +223,10 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 .mw-disc-invite-note{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
 .mw-disc-invite-note[hidden]{display:none}
+.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink)}
+.mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
+.mw-disc-object-choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}
 `;
 
 /**
@@ -264,17 +284,11 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     } catch { /* storage unavailable */ }
   };
 
-  const imApi = async (path, body) => {
-    const res = await fetch("/im/api" + path, {
-      credentials: "same-origin",
-      method: body === undefined ? "GET" : "POST",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+  const imApi = (path, body) =>
+    molisWorkRequest("/im/api" + path, {
+      ...(body === undefined ? {} : { body }),
+      fallback: say("request-failed"),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data?.error || say("request-failed")), { code: data?.code, status: res.status });
-    return data;
-  };
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");
@@ -325,6 +339,18 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     catch { return String(iso).slice(11, 16); }
   };
 
+  const bridges = new Map();
+  const bridgeFor = (container) => {
+    if (!container || !globalThis.molisWorkDiscussionObjects) return null;
+    let bridge = bridges.get(container);
+    if (!bridge) {
+      bridge = globalThis.molisWorkDiscussionObjects(container);
+      if (bridge) bridges.set(container, bridge);
+    }
+    return bridge;
+  };
+  const anyBridge = () => bridgeFor(document.querySelector("[data-discussion-dock]")) || bridgeFor(document.querySelector("[data-discussion-bottom]"));
+
   const renderMessageRow = (msg, onQuote, onTopic, onShare) => {
     const row = el("article", "mw-disc-msg");
     row.dataset.message = msg.id;
@@ -332,7 +358,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     head.append(el("span", "mw-disc-msg-author", msg.author?.display_name || ""), el("span", "mw-disc-msg-time", formatTime(msg.created_at)));
     const acts = el("span", "mw-disc-msg-acts");
     const quoteBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("reply-quote"));
-    quoteBtn.type = "button"; quoteBtn.dataset.discussionAct = "quote";
+    quoteBtn.type = "button"; quoteBtn.dataset.discussionAct = "quote"; quoteBtn.dataset.action = "quote";
     quoteBtn.addEventListener("click", () => onQuote(msg));
     acts.append(quoteBtn);
     if (!msg.thread_id) {
@@ -349,9 +375,11 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     head.append(acts);
     row.append(head);
     if (msg.quoted_message) {
-      row.append(el("div", "mw-disc-msg-quote", (msg.quoted_message.author?.display_name || "") + ": " + (msg.quoted_message.body || "")));
+      row.append(el("div", "mw-disc-msg-quote", (msg.quoted_message.author?.display_name || "") + (msg.quoted_message.body ? ": " + msg.quoted_message.body : "")));
     }
-    if (msg.body) row.append(el("p", "mw-disc-msg-body", msg.body));
+    const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
+    if (!msg.body) bodyEl.classList.add("mw-disc-msg-body--empty");
+    row.append(bodyEl);
     if (msg.shared_reply) {
       row.append(el("div", "mw-disc-msg-share", (msg.shared_reply.thread_title || "") + " · " + (msg.shared_reply.author?.display_name || "") + ": " + (msg.shared_reply.body || "")));
     }
@@ -367,6 +395,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const onQuote = (msg) => {
       state.quote = { id: msg.id, author: msg.author?.display_name || "", body: msg.body || "" };
       paintAll();
+      const input = scrollEl.closest("[data-discussion-dock]")?.querySelector("[data-discussion-dock-input]")
+        || document.querySelector("[data-assistant-composer] .mw-composer__input");
+      if (input && input.checkVisibility?.()) input.focus();
     };
     const onTopic = async (msg) => {
       if (!state.room) return;
@@ -385,11 +416,17 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       } catch { /* ignore */ }
     };
     const keep = new Set();
+    let prev = null;
     for (const msg of state.messages) {
       keep.add(msg.id);
       const old = existing.get(msg.id);
-      if (old) scrollEl.append(old);
-      else scrollEl.append(renderMessageRow(msg, onQuote, onTopic, onShare));
+      const node = old || renderMessageRow(msg, onQuote, onTopic, onShare);
+      if (!old) scrollEl.append(node);
+      else if (node.previousElementSibling !== prev) {
+        if (prev) prev.after(node);
+        else scrollEl.prepend(node);
+      }
+      prev = node;
     }
     for (const [id, node] of existing) if (!keep.has(id)) node.remove();
     if (wasFollowing) {
@@ -475,6 +512,25 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     if (dockInput && document.activeElement !== dockInput && dockInput.dataset.draftFor !== draftKey()) {
       dockInput.value = readDraft();
       dockInput.dataset.draftFor = draftKey();
+    }
+    for (const bar of document.querySelectorAll("[data-discussion-subjects], [data-im-draft-objects]")) {
+      bar.replaceChildren(...state.subjects.map((subject, index) => {
+        const chip = el("span", "mw-disc-chip", subject.label || subject.id);
+        const remove = el("button", "mw-btn mw-btn--ghost mw-btn--sm", "×");
+        remove.type = "button";
+        remove.addEventListener("click", () => { state.subjects.splice(index, 1); paintAll(); });
+        chip.append(remove);
+        return chip;
+      }));
+      bar.hidden = state.subjects.length === 0;
+    }
+    const bottomContainer = document.querySelector("[data-discussion-bottom]"), bottomScroll = document.querySelector("[data-discussion-messages]");
+    if (bottomContainer && bottomScroll) {
+      bridgeFor(bottomContainer)?.update(state.room?.id || "", bottomScroll, Boolean(state.room && !bottomContainer.closest("[hidden]")));
+    }
+    const dockContainer = document.querySelector("[data-discussion-dock]"), dockScroll = document.querySelector("[data-discussion-dock-messages]");
+    if (dockContainer && dockScroll) {
+      bridgeFor(dockContainer)?.update(state.room?.id || "", dockScroll, Boolean(state.room && !dockContainer.closest("[hidden]") && document.body?.dataset.sideOpen === "true"));
     }
     syncPrimaryYield();
     emitState();
@@ -572,7 +628,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       client_id: crypto.randomUUID(),
       body,
       ...(state.quote ? { quote_id: state.quote.id } : {}),
-      ...(state.subjects.length ? { subjects: state.subjects } : {}),
+      ...(state.subjects.length ? { subjects: state.subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
     };
     await imApi(roomPath() + "/messages", payload);
     state.quote = null;
@@ -727,12 +783,59 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       dockForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const text = dockInput.value;
-        if (!text.trim()) return;
+        if (!text.trim() && !state.subjects.length) return;
         try {
           const out = await sendMessage(text);
           if (out.state === "sent") { dockInput.value = ""; }
         } catch { /* keep draft */ }
       });
+    }
+    const objectDialog = document.querySelector("[data-discussion-object-dialog]");
+    const objectQuery = document.querySelector("[data-discussion-object-query]");
+    const objectChoices = document.querySelector("[data-im-object-choices]");
+    if (objectDialog && objectQuery && objectChoices && !objectDialog.dataset.bound) {
+      objectDialog.dataset.bound = "1";
+      let searchAbort = null, searchTimer = 0;
+      const runObjectSearch = async () => {
+        const q = objectQuery.value.trim();
+        searchAbort?.abort();
+        if (!q || !state.room) { objectChoices.replaceChildren(); return; }
+        const bridge = anyBridge();
+        if (!bridge) return;
+        const controller = searchAbort = new AbortController();
+        try {
+          const res = await bridge.search(state.room.id, q, controller.signal);
+          if (controller.signal.aborted) return;
+          const items = res?.items || [];
+          objectChoices.replaceChildren(...(items.length ? items.map((item) => {
+            const btn = el("button", "mw-disc-topic-item", item.label || item.id);
+            btn.type = "button";
+            btn.addEventListener("click", () => {
+              if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
+                state.subjects.push({ kind: item.kind, id: item.id, label: item.label || item.id });
+              }
+              if (objectDialog.open) objectDialog.close();
+              paintAll();
+            });
+            return btn;
+          }) : [el("p", "mw-disc-empty", say("object-search-empty"))]));
+        } catch { /* aborted or failed */ }
+      };
+      objectQuery.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => { void runObjectSearch(); }, 80);
+      });
+      for (const addBtn of document.querySelectorAll("[data-im-add-object]")) {
+        if (addBtn.dataset.bound) continue;
+        addBtn.dataset.bound = "1";
+        addBtn.addEventListener("click", async () => {
+          if (!await ensureReady() || !state.room) return;
+          objectQuery.value = "";
+          objectChoices.replaceChildren();
+          if (!objectDialog.open) objectDialog.showModal();
+          objectQuery.focus();
+        });
+      }
     }
   };
 

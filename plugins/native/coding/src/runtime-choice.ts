@@ -22,8 +22,11 @@ export const supports = (runtime: AgentRuntimeDescriptor, capability: AgentRunti
 export interface RuntimeDirectory { readonly runtimes: readonly AgentRuntimeDescriptor[]; readonly picked: string | null }
 
 export async function runtimeDirectory(actions: Pick<PluginActionClient, "invoke">, api: Capabilities): Promise<RuntimeDirectory> {
-  const runtimes = await actions.invoke(agent.listRuntimes, []);
-  return { runtimes, picked: await unlessMissing(api.invoke(projectSettingsCapabilities.runtime, []), null) };
+  const [runtimes, picked] = await Promise.all([
+    actions.invoke(agent.listRuntimes, []),
+    unlessMissing(api.invoke(projectSettingsCapabilities.runtime, []), null),
+  ]);
+  return { runtimes, picked };
 }
 
 /** The Runtime for this project: the picked one, or the Home default, or why there is none. */

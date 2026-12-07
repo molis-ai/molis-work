@@ -109,6 +109,8 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     if (state.selected) {
       context.object = { kind: "todo_item", id: state.selected.id, version: state.selected.revision, title: page.field("title").value || state.selected.title };
       if (state.dirtyKeys.size || state.saveTimer) context.unsaved = true;
+    } else if (state.view === "review" && state.focusBatch) {
+      context.object = { kind: "todo_batch", id: `batch:${state.focusBatch}` };
     }
     bench.setAttribute("data-assistant-context", JSON.stringify(context));
   };

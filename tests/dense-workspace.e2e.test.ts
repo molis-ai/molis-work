@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
 import { createLocalFeedApplication, createLocalFeedSourceService } from './fixtures/feed-library.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
-import { GoalProjectApplication } from './fixtures/goal-application.js';
+import { GoalProjectApplication, seedBoard } from './fixtures/goal-application.js';
 import { pluginFrameBrowser } from './fixtures/plugin-frame-browser.js';
 
 test('Dense workspace keeps many long tabs, nested panes and long Feed content inside the viewport',{timeout:90000},async t=>{
-  const b=await openGoalBrowser(t,true);if(!b)return;
-  const {command,sessionId,evaluate,click,openGoalFrame,waitFor,navigate,origin,projectId}=b;
+  const b=await openGoalBrowser(t,'user',seedBoard,undefined,undefined,undefined,{projectPlugins:['goals','feed']});if(!b)return;
+  const {command,sessionId,evaluate,click,openGoalFrame,waitFor,navigate,origin,projectId:maybeProjectId}=b;
+  const projectId=maybeProjectId!;
   const owners=await Promise.all([0,1,2].map(index=>pluginFrameBrowser(t,b,'feed',undefined,`[data-tab-pane][data-dense-owner="${index}"] iframe[data-plugin-frame="feed"]`)));
-  await addProjectPlugin(b.web, projectId!, "feed");
   const app=new GoalProjectApplication(b.store),ids:string[]=[];
-  for(let i=0;i<12;i++)ids.push(app.goalEvents.createIntent({project_id:DEMO_PROJECT_ID,title:`工作区验收 ${i}：跨团队长期目标，保留清晰的信息层级和用户注意力`,outcome:'切换与分屏可连续使用',actor_id:'web-user',actor_kind:'user',idempotency_key:'dense-'+i}).goal.goal_id);
-  const feed=createLocalFeedApplication(b.store.db),source=createLocalFeedSourceService(b.store.db,DEMO_PROJECT_ID).register({kind:'custom_rss',name:'长期观察来源：设计、工程与产品的连续记录',feed_url:'https://example.com/density.xml'}).source;
+  for(let i=0;i<12;i++)ids.push(app.goalEvents.createIntent({project_id:projectId,title:`工作区验收 ${i}：跨团队长期目标，保留清晰的信息层级和用户注意力`,outcome:'切换与分屏可连续使用',actor_id:'web-user',actor_kind:'user',idempotency_key:'dense-'+i}).goal.goal_id);
+  const feed=createLocalFeedApplication(b.store.db),source=createLocalFeedSourceService(b.store.db,projectId).register({kind:'custom_rss',name:'长期观察来源：设计、工程与产品的连续记录',feed_url:'https://example.com/density.xml'}).source;
   for(let i=0;i<80;i++)feed.ingestItem({source,externalId:'dense-'+i,title:`验收条目 ${i}：长标题在紧凑布局中仍然可以辨识，阅读时保留完整内容`,summary:'信息应留在自己的列表与阅读区。',body:Array.from({length:40},(_,n)=>`记录 ${n}：主操作和内容阅读都应当在当前分屏内完成。`).join('\n'),occurredAt:new Date(Date.now()-i*60000).toISOString(),attention:false});
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/`},sessionId));

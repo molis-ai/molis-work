@@ -148,6 +148,21 @@ const NEW_TITLE = `'${NEW}'`;
 /** 在办, the one way in to the tasks (POLISH-69): its tab in the information column. */
 const INPUT = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
 const type = (words: string) => `(() => { const input = ${INPUT}; input.focus(); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+async function waitForWorks<T extends { work_id: string; serves?: Array<{ id: string }> }>(
+  evaluate: <V>(expression: string) => Promise<V>,
+  worksExpr: string,
+  predicate: (list: T[]) => boolean,
+  timeoutMs = 15_000,
+): Promise<T[]> {
+  const deadline = Date.now() + timeoutMs;
+  let list: T[] = [];
+  while (Date.now() < deadline) {
+    list = await evaluate<T[]>(worksExpr);
+    if (predicate(list)) return list;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  throw new Error(`waitForWorks timed out after ${timeoutMs}ms: ${JSON.stringify(list)}`);
+}
 
 test("MLN-06 WLN-20: returning to an item's event restores its conversation, draft and selection", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
@@ -272,8 +287,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   const [sent] = await evaluate<Array<{ text: string; for_event?: unknown; scope?: unknown; work_id?: string }>>("window.__sent");
   assert.deepEqual([sent!.text, sent!.for_event, sent!.work_id, sent!.scope], ["先问预算", subject, undefined, { kind: "project", project_id: projectId }]);
   const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.works)`;
-  await waitFor(`${works}.then(list => list.some(work => (work.serves || []).some(one => one.id === ${JSON.stringify(item.id)})))`, 15_000);
-  const made = await evaluate<Array<{ work_id: string; serves?: unknown }>>(works);
+  const made = await waitForWorks(evaluate, works, list => list.some(work => (work.serves || []).some(one => one.id === item.id)), 15_000);
   assert.deepEqual(made.map(work => work.serves), [[subject]], "one work, done for the event");
   await waitFor(`${ABOUT} === '给王总回电话'`);
   // The line now shows the event with a task behind it (the work serves it), and it is still the focused one.
@@ -309,11 +323,11 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor("document.querySelector('[data-place-menu]')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(item => item.textContent.trim())"), ["给王总回电话"], "the menu ticks where it is now");
   await click('[data-place-menu] [data-place-to="new_event"]');
-  await waitFor(`${works}.then(list => list.some(work => work.work_id === ${JSON.stringify(made[0]!.work_id)} && !(work.serves || []).length))`, 15_000);
+  await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && !(work.serves || []).length), 15_000);
   await waitFor(`/为哪个事件先问预算/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '') && [...document.querySelectorAll('[data-work-line] [data-work-event]')].some(node => node.textContent.includes('先问预算'))`, 20_000);
   await click("[data-work-task-float] [data-place-change]");
   await click(`[data-place-menu] [data-place-event*="todo-planned:${item.id}"]`);
-  await waitFor(`${works}.then(list => list.some(work => work.work_id === ${JSON.stringify(made[0]!.work_id)} && (work.serves || []).some(one => one.id === ${JSON.stringify(item.id)})))`, 15_000);
+  await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && (work.serves || []).some(one => one.id === item.id)), 15_000);
   await waitFor(`/为哪个事件给王总回电话/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '')`, 20_000);
   // One step from the card to the event; the card's back key is one press back to the list.
   await toAssistant(evaluate, waitFor);
@@ -480,15 +494,15 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await evaluate(type("先问预算")); await evaluate(send);
-  await waitFor(`${works}.then(list => list.some(work => (work.serves || []).some(one => one.id === ${JSON.stringify(item.id)})))`, 15_000);
-  const task = (await evaluate<Array<{ work_id: string }>>(works))[0]!.work_id;
+  const firstWorks = await waitForWorks(evaluate, works, list => list.some(work => (work.serves || []).some(one => one.id === item.id)), 15_000);
+  const task = firstWorks.find(work => (work.serves || []).some(one => one.id === item.id))!.work_id;
   await toAssistant(evaluate, waitFor);
   await waitFor(`${INPUT}.value === ''`);
   await evaluate(`window.__handed = ${JSON.stringify(task)}`);
   await evaluate(type("顺便订会议室")); await evaluate(send);
   // The answer to the Send is not a read of the work; coming back to the conversation (from the list of works) is.
-  await waitFor(`${works}.then(list => list.some(work => work.work_id !== ${JSON.stringify(task)}))`, 15_000);
-  const talk = (await evaluate<Array<{ work_id: string }>>(works)).find(work => work.work_id !== task)!.work_id;
+  const nextWorks = await waitForWorks(evaluate, works, list => list.some(work => work.work_id !== task), 15_000);
+  const talk = nextWorks.find(work => work.work_id !== task)!.work_id;
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await evaluate("document.querySelector('[data-assistant-works-toggle]').click()");

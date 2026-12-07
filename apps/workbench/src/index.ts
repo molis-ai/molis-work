@@ -3,7 +3,6 @@ export type { WorkbenchAppearancePorts } from "./appearance-document.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { defaultPagePlugins } from "./page-plugin-visibility.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";
-export { homeToolKeysScript } from "./home-plugin-navigation.js";
 export { CLIENT_SCRIPT, STYLES } from "./browser-assets.js";
 export { ASSISTANT_RECEIPTS_FACTORY_SCRIPT } from "./scripts/client/assistant-send.js";
 export { PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "./scripts/client/pane-messages.js";

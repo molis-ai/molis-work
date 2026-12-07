@@ -195,11 +195,12 @@ async function saveWorkspace(page: Page, form: HTMLFormElement) {
     rememberConfiguration(page);
     mutated = true;
     await refs.draft.flush();
-    await refreshState(page);
     q("[data-coding-workspace-error]").textContent = "";
     q<HTMLInputElement>("[data-coding-workspace-path]").value = "";
     q<HTMLInputElement>("[data-coding-workspace-confirm]").checked = false;
     q<HTMLDialogElement>("[data-coding-workspace-dialog]").close();
+    controls(page);
+    void refreshState(page).catch(() => undefined);
   } catch (error) {
     if (!lifetime.alive) return;
     if (mutated) {

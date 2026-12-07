@@ -34,7 +34,7 @@ const figure = (caption: string, body: string) => `<figure class="mw-catalog__sp
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
-  const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
+  const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", jobs: [], permissions: [row("storage:private", ""), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
@@ -42,7 +42,7 @@ export function renderPackageInstallSection(readText: Say): string {
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
   // An upgrade that reaches thirteen sites, folded on the tile's last line and opened whole from it, and one service with the person's
   // account, one address of it new.
-  const sites = sample({ replacing: true, jobs: [], permissions: [row("storage:private", ""),
+  const sites = sample({ replacing: true, jobs: [], permissions: [
     ...["calendar.example.com", "api.calendar.example.com", "uploads.calendar.example.com", "status.calendar.example.com", "example-cdn.net",
       "auth.calendar.example.com", "rooms.calendar.example.com", "people.example.com", "files.example.com", "maps.example.com",
       "translate.example.com", "events.example.org", "hooks.example.org"]

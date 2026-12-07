@@ -198,7 +198,7 @@ export function feedClient(host: FeedHost): void {
     if (changed) { page.change(); stage.resetPage(); stage.clearFocus(); }
     page.selection = id; if (panel) page.panel = panel; else if (intent !== "restore") page.panel = "messages";
     sources.select(id, intent); stage.filter();
-    if (changed) void page.refresh().catch(page.error);
+    if (changed && host.mount?.surface !== "source-directory") void page.refresh().catch(page.error);
     // Opening a view without naming a panel shows its messages, also when it was already selected with a panel open.
     if (panel || intent !== "restore" || page.panel !== "messages") sources.show(page.panel); rules.hydrate();
   };

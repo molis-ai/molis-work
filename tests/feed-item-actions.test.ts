@@ -14,6 +14,7 @@ import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-conte
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-offer-actions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 const PROJECT = "project-feed-items";
 
@@ -46,12 +47,15 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
     const declared = (await client.discover(caller)).find(view => view.capability_id === feedItemActions.promote.capability_id)!;
     assert.deepEqual(declared.action.permissions.filter(permission => !withoutLedger.permissions.includes(permission)), ["context-ledger:write"]);
     assert.equal((await client.discover(withoutLedger)).find(view => view.capability_id === feedItemActions.promote.capability_id), undefined);
-    const promotionState = () => host.withProject(reference, runtime => ({
-      goals: runtime.store.db.prepare("SELECT count(*) AS n FROM goals").get(),
-      events: runtime.store.db.prepare("SELECT count(*) AS n FROM events WHERE object_type LIKE '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:%'").get(),
-      receipts: runtime.store.db.prepare("SELECT count(*) AS n FROM idempotency_records WHERE operation LIKE '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:%'").get(),
-      item: createLocalFeedApplication(runtime.store.db).getFeedItem(PROJECT, third.item_id),
-    }));
+    const promotionState = () => host.withProject(reference, runtime => {
+      const goalsDb = goalApplicationOf(runtime).goalsStore.db;
+      return {
+        goals: goalsDb.prepare("SELECT count(*) AS n FROM goals").get(),
+        events: goalsDb.prepare("SELECT count(*) AS n FROM events WHERE object_type LIKE '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:%'").get(),
+        receipts: goalsDb.prepare("SELECT count(*) AS n FROM idempotency_records WHERE operation LIKE '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:%'").get(),
+        item: createLocalFeedApplication(runtime.store.db).getFeedItem(PROJECT, third.item_id),
+      };
+    });
     const beforeRefusal = await promotionState();
     await assert.rejects(client.invoke(withoutLedger, feedItemActions.promote, { item_id: third.item_id }), { code: "actions.forbidden" });
     assert.deepEqual(await promotionState(), beforeRefusal);

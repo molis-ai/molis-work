@@ -6,7 +6,7 @@ import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { fromProjectConnection, listListenerRuns } from "@molis-ai/molis-work-plugin-feed/store";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
@@ -62,7 +62,7 @@ test("B27-FF01 B27-FF02 Feed tells a refused, malformed, and interrupted pull ap
   const feed = createLocalFeedApplication(store.db);
   const snapshot = () => feed.snapshot(projectId);
   // Read this source's persisted runs to check its connector receipts as well as the directory summaries.
-  const pullHistory = () => listListenerRuns(fromProjectConnection(store.db), projectId).filter(run => run.source_id === id)
+  const pullHistory = () => listListenerRuns(fromProjectConnection(feedDatabaseOf(store.db, projectId)), projectId).filter(run => run.source_id === id)
     .map(run => ({ ...run, receipt: run.connector_receipt }));
   const pulls: Array<{ status: number; etag: string | null }> = [];
   let foreignRequests = 0;
@@ -86,7 +86,7 @@ test("B27-FF01 B27-FF02 Feed tells a refused, malformed, and interrupted pull ap
   const child = await openFeed(t, b);
   await child.click("[data-feed-rail-toggle]");
   await child.click(`[data-feed-source-rail] [data-feed-task="${id}"]`);
-  await child.waitFor(`document.querySelector("[data-feed-workbench]").dataset.selectedSource === ${JSON.stringify(id)}`);
+  await child.waitFor(`document.querySelector("[data-feed-workbench]").dataset.selectedSource === ${JSON.stringify(id)} && feedback.pending === 0 && document.querySelector("[data-feed-current-sync]")?.checkVisibility()`);
   const sync = "[data-feed-current-sync]";
   await child.click(sync);
   await child.waitFor("feedback.toasts.length === 1 && feedback.pending === 0");
@@ -303,10 +303,13 @@ test("B27-FF04 Feed preserves a filter, source selection, and source draft after
   const child = await openFeed(t, b);
   await child.click("[data-feed-rail-toggle]");
   await child.click(`[data-feed-source-rail] [data-feed-task="${source.source_id}"]`);
+  await child.waitFor(`document.querySelector("[data-feed-workbench]").dataset.selectedSource === ${JSON.stringify(source.source_id)} && feedback.pending === 0`);
+  const readsBeforeSearch = await child.evaluate<number>("feedback.reads");
   await child.evaluate(`(() => {
     const search = document.querySelector("[data-feed-search]");
     search.value = "保留筛选"; search.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  await child.waitFor(`feedback.reads > ${readsBeforeSearch} && feedback.pending === 0`);
   await child.click(ADD);
   await child.click('[data-feed-choose-kind="custom_rss"]');
   await child.click("[data-feed-add-name]");

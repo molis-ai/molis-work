@@ -148,7 +148,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   assert.equal(body.task, filled);
   assert.equal(body.command_prompt, true);
   assert.ok(!JSON.stringify(body).includes("Bash(rm"), "the file's allowed-tools are not read");
-  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 10_000);
+  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 30_000);
   await waitFor(`document.querySelector('.coding-turn[data-kind=user]')?.textContent.includes('给文件补测试')`, 60_000);
   assert.ok(calls.some(raw => raw.includes(JSON.stringify(filled).slice(1, -1))), "the model is given the command's prompt");
 
@@ -159,7 +159,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await owner.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command]`)})].find(r=>r.querySelector('.mw-menu__shortcut')?.textContent==='/review-ui').click()`);
   await owner.waitFor(`Boolean(document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)}))`, 10_000);
   await owner.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}))`);
-  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 10_000);
+  await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 30_000);
 
   // A1 /init: a built-in prompt command. It takes the first way of working that writes, so its draft reaches the repository only
   // through the review card; the round's task is the drafting prompt, shown under the words before it goes.

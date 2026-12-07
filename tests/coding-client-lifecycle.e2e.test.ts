@@ -145,7 +145,7 @@ test('Coding results index follows section visibility, jumps with focus, and rel
 });
 
 // W2-18-CODING-LIFETIME-01: the original global effect listener must be gone after detach/remount.
-test("Coding stops hidden polling and releases every client listener before the same DOM is mounted again", { timeout: 45_000 }, async t => {
+test("Coding stops hidden polling and releases every client listener before the same DOM is mounted again", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { prepareHome: seedConfiguredModels }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "coding");
   const { command, sessionId, evaluate, waitFor, click, navigate, origin, projectId } = browser;

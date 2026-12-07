@@ -219,9 +219,21 @@ export function feedSources(page: FeedPage) {
     if (next instanceof HTMLElement && next.dataset.feedRunPage) button.dataset.feedRunPage = next.dataset.feedRunPage;
     else button.remove();
   };
+  let activeSourceRow: HTMLElement | null = null;
+  const restoreDirectoryFocus = () => {
+    if (host.mount?.surface === "source-directory" && document.hasFocus() && document.activeElement === document.body && activeSourceRow?.isConnected) {
+      activeSourceRow.focus({ preventScroll: true });
+    }
+  };
+  if (host.mount?.surface === "source-directory") {
+    window.addEventListener("focus", restoreDirectoryFocus);
+    host.scope.own(() => window.removeEventListener("focus", restoreDirectoryFocus));
+  }
   const openSource = (source: HTMLElement) => {
     const id = source.dataset.sourceEntryId!;
+    activeSourceRow = source;
     page.select(id, "open"); host.openView({ surface: "source-workbench", id, intent: "select" });
+    if (host.mount?.surface === "source-directory") host.scope.frame(restoreDirectoryFocus);
   };
   page.listen("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

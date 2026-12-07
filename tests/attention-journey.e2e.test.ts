@@ -1,4 +1,3 @@
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
@@ -6,7 +5,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
-import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 
 test("Kanban routes wheel by pointer and axis without switching axes at column boundaries", { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
@@ -55,15 +54,15 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
 });
 
 test("Frame picker adds a persistent reference in place; current tab, directory and form focus agree", { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
-  const { command, sessionId, navigate, origin, click, evaluate, waitFor, projectId, reloadPage, goals } = b;
-  await addProjectPlugin(b.web, projectId!, "feed");
+  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "feed"] }); if (!b) return;
+  const { command, sessionId, navigate, origin, click, evaluate, waitFor, projectId: maybeProjectId, reloadPage, goals } = b;
+  const projectId = maybeProjectId!;
   const app = new GoalProjectApplication(b.store);
-  const goal = app.goalEvents.createIntent({project_id:DEMO_PROJECT_ID,title:"整理设计反馈",outcome:"明确下一轮体验改动",actor_id:"attention-test",actor_kind:"user",idempotency_key:"attention-intent"}).goal;
-  const source = createLocalFeedSourceService(b.store.db, DEMO_PROJECT_ID).register({kind:"web_query",query:"设计反馈"}).source;
+  const goal = app.goalEvents.createIntent({project_id:projectId,title:"整理设计反馈",outcome:"明确下一轮体验改动",actor_id:"attention-test",actor_kind:"user",idempotency_key:"attention-intent"}).goal;
+  const source = createLocalFeedSourceService(b.store.db, projectId).register({kind:"web_query",query:"设计反馈"}).source;
   const feed = createLocalFeedApplication(b.store.db);
   const item = feed.ingestItem({source,externalId:"attention-reference",title:"核对键盘焦点",summary:"需要保留当前输入位置",body:"需要保留当前输入位置",occurredAt:new Date().toISOString(),attention:false}).item;
-  const before = boardSnapshot(b.store, DEMO_PROJECT_ID);
+  const before = boardSnapshot(b.store, projectId);
   await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command("Page.navigate",{url:`${origin}/projects/${projectId}/`},sessionId));
   await click('[data-plugin-id="goals"]');
@@ -126,6 +125,6 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   await goals.evaluate(`document.querySelector('[data-momentum-node][data-goal-id="${goal.goal_id}"] [data-graph-frame]').click()`);
   await goals.waitFor("!document.querySelector('[data-goal-frame-surface]').hidden");
   assert.equal(await goals.evaluate("document.querySelector('[data-frame-goal-title]').textContent"),"整理设计反馈", "explicit Frame entry overrides the saved work view");
-  assert.deepEqual(boardSnapshot(b.store, DEMO_PROJECT_ID).goals,before.goals);
-  assert.deepEqual(boardSnapshot(b.store, DEMO_PROJECT_ID).runs,before.runs);
+  assert.deepEqual(boardSnapshot(b.store, projectId).goals,before.goals);
+  assert.deepEqual(boardSnapshot(b.store, projectId).runs,before.runs);
 });

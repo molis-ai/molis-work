@@ -22,7 +22,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
-import { escapeHtml, pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, pluginTextOwner, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
@@ -410,14 +410,18 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       { routePrefix: frameRoutePrefix, static: staticFrame },
     );
     const disabledCard = disabledInProject && contextProject
-      ? `<section class="mw-settings-section" data-settings-plugin-disabled data-plugin-id="${escapeHtml(pluginKey)}" data-project-id="${escapeHtml(contextProject.project_id)}" data-expected-revision="${escapeHtml(membership.revision ?? "")}">
-        <div class="mw-settings-section__rows">
-          <div class="mw-settings-section__block">
+      ? renderSettingsSection({
+          attrs: {
+            "data-settings-plugin-disabled": true,
+            "data-plugin-id": pluginKey,
+            "data-project-id": contextProject.project_id,
+            "data-expected-revision": membership.revision ?? "",
+          },
+          body: `<div class="mw-settings-section__block">
             <p class="mw-settings-section__note" role="status" data-settings-plugin-enable-status>${escapeHtml(readText("workbench.settings.plugin-not-enabled", { name: pluginSettings.label }))}</p>
             <button type="button" class="mw-btn mw-btn--secondary" data-settings-plugin-enable>${escapeHtml(readText("workbench.settings.plugin-enable", { name: pluginSettings.label }))}</button>
-          </div>
-        </div>
-      </section>`
+          </div>`,
+        })
       : "";
     plugin_settings_html = framed + disabledCard;
     sectionId = pluginSettings.section_id;

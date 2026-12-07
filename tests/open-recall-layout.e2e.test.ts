@@ -204,7 +204,7 @@ test("PFG-22 PFG-25 a tab moves to the right side and back, by counted requests;
   await waitFor("document.querySelector('[data-tab-menu-action=to-side]')?.checkVisibility()");
   await click("[data-tab-menu-action=to-side]");
   await waitFor(`!document.querySelector('${GOALS_TAB}') && document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-tabs] [data-side-tab="${MOVED}"][aria-selected=true]')`, 15_000);
-  await waitFor(`document.querySelector('[data-side-body="${MOVED}"] iframe')?.contentDocument?.readyState === 'complete'`, 20_000);
+  await waitFor(`(() => { const f = document.querySelector('[data-side-body="${MOVED}"] iframe'); return f?.contentDocument?.readyState === 'complete' && f.contentWindow?.location?.href !== 'about:blank' && f.contentWindow?.location?.search?.includes('workbenchPane=side'); })()`, 20_000);
   await evaluate(`document.querySelector('[data-side-body="${MOVED}"] iframe').contentWindow.__kept = true`);
   const moved = mark();
   const documents = moved.filter(entry => entry.type === "Document");

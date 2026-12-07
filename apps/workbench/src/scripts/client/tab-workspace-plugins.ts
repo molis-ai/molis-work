@@ -337,6 +337,16 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (embedded && navigate) { notifyParent("workbench-pane-open", { plugin, view: selection.id, panel: selection.panel, surface: selection.surface, viewIntent: selection.intent || "open" }); return true; }
     // A selection already in this owner's page keeps its actual pane, even if focus moved meanwhile.
     if (navigate) { state.focusedPaneId = pane.id; ops.openPlugin(state, plugin); }
+    // When a directory surface previews into the main pane (intent === "select"), hiding the base iframe while it still
+    // holds host activeElement blurs the whole page and drops keyboard focus inside the directory frame. Hand host focus
+    // to the originating directory iframe first so hiding the base frame never blurs the active directory control.
+    if (selection.intent === "select") {
+      const originFrame = origin.querySelector(':scope > iframe[data-plugin-frame]');
+      const active = document.activeElement;
+      if (originFrame && active && active !== originFrame && !origin.contains(active) && active.closest('[data-tab-pane]')) {
+        originFrame.focus({ preventScroll: true });
+      }
+    }
     const result = selectPluginView(pane, plugin, selection);
     if (result && embedded) notifyParent("workbench-pane-view", { view: selection.id });
     return result;

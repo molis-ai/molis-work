@@ -335,10 +335,9 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   await waitFor(twoPanes, 25_000);
   await pane.waitFor("document.documentElement?.lang.startsWith('ja') && document.querySelector('[data-issue-composer] [name=description]')?.value === '分屏里的草稿'", 25_000);
 
-  // Discussion and Shelf, opened after the reload, are drawn in Japanese.
+  // Discussion (BLIND-25 native docked pane, no legacy iframe) and Shelf, opened after the reload, are drawn in Japanese.
   await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' }, cancelable: true }))");
-  const im = "document.querySelector('[data-side-body=\"discussion\"] iframe')?.contentDocument";
-  await waitFor(`${im}?.readyState === 'complete' && Boolean(${im}.documentElement?.lang.startsWith('ja'))`, 25_000);
+  await waitFor("document.querySelector('[data-side-body=\"discussion\"] [data-discussion-dock]')?.checkVisibility() && !document.querySelector('[data-side-body=\"discussion\"] iframe') && document.documentElement?.lang.startsWith('ja')", 25_000);
   await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'plugin', view: 'shelf/side' }, cancelable: true }))");
   await waitFor(`document.querySelector('[data-side-body="plugin:shelf/side"] iframe') && !document.querySelector('[data-side-body="plugin:shelf/side"] [data-ui-client-state=failed]')`, 25_000);
   await shelf.waitFor("document.documentElement?.lang.startsWith('ja') && document.readyState === 'complete'", 25_000);
@@ -475,21 +474,18 @@ test("FSS-35 typed text in a signed-out side view, in the side page or in its pl
   [true, false, "登录前没保存的字", true], "cancelled, the side page is unlocked with its notice hidden and keeps its text");
 });
 
-test("FSS-35 a standalone discussion window stays put for its own language, asks once before reloading over typed text, and declining keeps the text", { timeout: 120_000 }, async t => {
+test("FSS-35 the unified discussion dock stays put for its own language, asks once before reloading over typed text, and declining keeps the text", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   assert.ok(b.projectId);
   const { command, sessionId, origin, waitFor, evaluate } = b;
   await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/`) }, sessionId));
-  await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-side-tabs]') && document.readyState === 'complete'", 25_000);
-  await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' }, cancelable: true }))");
-  await waitFor("document.querySelector('[data-side-body=\"discussion\"] iframe')?.src", 25_000);
-  const im = await evaluate<string>("document.querySelector('[data-side-body=\"discussion\"] iframe').src");
-  // The discussion page opened on its own is a window of its own: it follows a language chosen elsewhere by itself.
-  await b.navigate(() => command("Page.navigate", { url: im }, sessionId));
-  await waitFor("window.parent === window && document.documentElement?.lang === 'zh-CN' && document.readyState === 'complete' && document.body.childElementCount > 0", 25_000);
+  await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-discussion-dock-input]') && document.readyState === 'complete'", 25_000);
+  await b.click('[data-side-tab="discussion"]');
+  await waitFor("document.querySelector('[data-discussion-dock-input]')?.checkVisibility()", 15_000);
   await evaluate(`(() => {
-    window.beforeLanguageSwitch = true; window.asked = []; window.confirm = message => { asked.push(message); return false; };
-    // Another window's notice, and a probe after it: one sender's messages arrive in order, so once the probe is here the notice was handled.
+    window.beforeLanguageSwitch = true; window.asked = [];
+    window.pageConfirmAnswer = title => { asked.push(title); return false; };
+    ${pageConfirmAnswerer}
     window.languageNotice = new BroadcastChannel('molis-work-ui-language'); window.probes = 0;
     const heard = new BroadcastChannel('molis-work-ui-language'); heard.onmessage = event => { if (event.data?.probe) probes++; };
   })()`);
@@ -497,12 +493,13 @@ test("FSS-35 a standalone discussion window stays put for its own language, asks
   await waitFor("probes === 1");
   assert.deepEqual(await evaluate("[window.beforeLanguageSwitch, asked.length, document.documentElement.lang]"), [true, 0, "zh-CN"], "its own language changes nothing");
   await evaluate(`(() => {
-    const draft = window.languageDraft = document.createElement('textarea'); document.body.append(draft);
+    const draft = window.languageDraft = document.querySelector('[data-discussion-dock-input]');
     draft.value = '讨论窗口里没保存的字'; draft.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await evaluate("molisWorkRequest('/api/ui/locale', { control: true, body: { preference: 'en' } })");
   await evaluate("languageNotice.postMessage({ tag: 'en' }); languageNotice.postMessage({ probe: 1 })");
-  await waitFor("probes === 2 && asked.length === 1");
+  await waitFor(`probes === 2 && asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`);
   assert.deepEqual(await evaluate("[asked, window.beforeLanguageSwitch, document.documentElement.lang, languageDraft.value, languageDraft.isConnected]"),
-    [["语言已在别的窗口切换。这里有还没保存的输入，重新加载页面后可能会丢失。现在重新加载吗？"], true, "zh-CN", "讨论窗口里没保存的字", true],
+    [["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？"], true, "zh-CN", "讨论窗口里没保存的字", true],
     "another language asks once; declined, the window stays with the text as typed");
 });

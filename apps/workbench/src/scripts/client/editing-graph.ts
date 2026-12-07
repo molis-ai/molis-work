@@ -124,7 +124,11 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) => globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
         }),
-        discussionObjects: frame => projectPositions?.discussion(frame, (path, body, signal) => molisWorkRequest(path, { body, signal })),
+        discussionObjects: (() => {
+          const make = container => projectPositions?.discussion(container, (path, body, signal) => molisWorkRequest(path, { body, signal }));
+          globalThis.molisWorkDiscussionObjects = make;
+          return make;
+        })(),
         showToast, paneMessages, route,
         translate: readText,
         getSurface: () => activeDesktopSurface,

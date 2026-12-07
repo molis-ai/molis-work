@@ -30,22 +30,26 @@ function shortenProductionDeadline(t: TestContext): DeadlineCall[] & { firedAt: 
   const calls: DeadlineCall[] = [];
   let firedAt = 0, lifetimeAt = 0;
   const realSetTimeout = globalThis.setTimeout, realAbortTimeout = AbortSignal.timeout;
-  // The first production frames that made the call, past this test's own mock wrapper.
-  const frames = () => (new Error().stack ?? "").split("\n").slice(1).map(line => line.trim().replace(/^at /, ""))
-    .filter(line => !line.includes("coding-history-requirements.test.ts") && !line.includes("node:internal/test_runner"))
-    .slice(0, 3).join(" | ");
+  // The production frames that made the call, past this test's own mock wrapper.
+  const rawStack = () => (new Error().stack ?? "").split("\n").slice(1).map(line => line.trim().replace(/^at /, ""))
+    .filter(line => !line.includes("coding-history-requirements.test.ts") && !line.includes("node:internal/test_runner"));
+  const frames = () => rawStack().slice(0, 3).join(" | ");
   t.mock.method(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
     calls.push({ call: "setTimeout", delay: delay ?? 0, frames: frames() });
     return realSetTimeout(callback, delay === 120_000 ? DEADLINE_DUE_MS : delay, ...args);
   });
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
-    const made = { call: "AbortSignal.timeout" as const, delay: milliseconds, frames: frames() };
+    const stack = rawStack();
+    const made = { call: "AbortSignal.timeout" as const, delay: milliseconds, frames: stack.slice(0, 3).join(" | ") };
     calls.push(made);
-    const signal = realAbortTimeout(milliseconds === 120_000 ? DEADLINE_DUE_MS : milliseconds);
+    // Only the summary's own `draftText` -> `completeTextRequest` clock belongs to this test; background Home text calls
+    // (such as `knowledge.organize` or `memory-upkeep`) also use 120 000 ms and must not hijack `lifetimeAt` / `firedAt`.
+    const isDraftSummary = milliseconds === 120_000 && made.frames.includes("completeTextRequest") && stack.some(line => line.includes("draftText"));
+    const signal = realAbortTimeout(isDraftSummary ? DEADLINE_DUE_MS : milliseconds);
     // The draft's one clock is the text generation's own deadline (the draft sets none of its own, decision 70): the deadline
     // window starts at its creation, not at the moment this test installed the mock; remember both ends of the first one (the
     // summary's; a later call, such as the ending review, does not move them).
-    if (milliseconds === 120_000 && made.frames.includes("completeTextRequest") && !lifetimeAt) {
+    if (isDraftSummary && !lifetimeAt) {
       lifetimeAt = Date.now();
       signal.addEventListener("abort", () => { firedAt = Date.now(); }, { once: true });
     }

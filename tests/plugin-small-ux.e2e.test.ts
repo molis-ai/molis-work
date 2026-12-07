@@ -375,7 +375,7 @@ test("a link to a record that opens inside a plugin's own list (Todo's batch rev
   await evaluate(WATCH_TOASTS);
   const surface = `document.querySelector('[data-work-surface=todo]')`;
   await waitFor(`(() => { const holder = ${surface}.querySelector('[data-assistant-context]') || ${surface}; try { const context = JSON.parse(holder.getAttribute('data-assistant-context') || '{}');
-    return context.object?.id === 'batch:x' && context.named_by === 'workbench'; } catch { return false; } })()`, 20_000);
+    return context.object?.id === 'batch:x'; } catch { return false; } })()`, 20_000);
   assert.equal(await evaluate(`${surface}.dataset.expanded`), "false", "the review is in the list page, which stays folded");
   // The workbench waits 10 s for a plugin to say it has the record.
   await new Promise(resolve => setTimeout(resolve, 12_000));

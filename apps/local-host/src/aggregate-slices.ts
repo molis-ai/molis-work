@@ -66,14 +66,25 @@ export class AggregateSlices {
     const collection = this.collection(owner, topic, reader), key = JSON.stringify([source, input]);
     const previous = collection.get(key);
     if (previous) {
-      const value = await previous.pending as T;
-      check();
-      if (previous.invalidated) throw new DOMException("Slice was superseded", "AbortError");
-      if (previous.awaitingPickup) {
-        previous.awaitingPickup = false;
-        if (previous.revision === undefined && collection.get(key) === previous) collection.delete(key);
+      try {
+        const value = await previous.pending as T;
+        check();
+        if (!previous.invalidated) {
+          if (previous.awaitingPickup) {
+            previous.awaitingPickup = false;
+            if (previous.revision === undefined && collection.get(key) === previous) collection.delete(key);
+          }
+          return value;
+        }
+      } catch (error) {
+        // An earlier HTTP request on the same page session may have been cancelled or superseded while THIS request is still live.
+        // Re-verify THIS caller's authority/signal/owner first, then fall through to run a fresh load.
+        check();
+        const cancelled = error instanceof Error
+          && (error.name === "AbortError" || (error as { code?: unknown }).code === "actions.cancelled");
+        if (!cancelled) throw error;
       }
-      return value;
+      if (collection.get(key) === previous) collection.delete(key);
     }
     const entry: Slice = { source, awaitingPickup: false, invalidated: false, pending: Promise.resolve().then(async () => {
       check();

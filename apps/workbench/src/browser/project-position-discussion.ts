@@ -12,7 +12,7 @@ export interface DiscussionObjectBridge {
 }
 
 /** Translate visible, actual message parts into bounded reads; the shared view owns rendering and navigation. */
-export function mountDiscussionObjects(frame: HTMLIFrameElement,
+export function mountDiscussionObjects(container: HTMLElement,
   api: <Result>(path: string, body: unknown, signal?: AbortSignal) => Promise<Result>, mount: PositionMount,
   visible: (root: HTMLElement) => boolean,
 ) {
@@ -21,6 +21,7 @@ export function mountDiscussionObjects(frame: HTMLIFrameElement,
   let room = "", stream: HTMLElement | null = null, frameId = 0, task: AbortController | undefined;
   type Defaults = { root: HTMLElement; view: PositionView; source?: { id: string; part: Part } };
   let defaults: Defaults | undefined;
+  const docOf = () => container instanceof HTMLIFrameElement ? container.contentDocument : container.ownerDocument;
   const path = (id: string) => "/im/api/rooms/" + encodeURIComponent(id) + "/surfaces";
   // Rows scrolled into view read their objects then, not at the discussion's next render.
   let scroller: HTMLElement | null = null;
@@ -38,7 +39,7 @@ export function mountDiscussionObjects(frame: HTMLIFrameElement,
     return box.bottom > bounds.top && box.top < bounds.bottom && box.width > 0;
   };
   const refresh = () => {
-    if (!stream?.isConnected || frame.contentDocument !== stream.ownerDocument || frame.closest("[hidden]")) { clear(); return; }
+    if (!stream?.isConnected || docOf() !== stream.ownerDocument || container.closest("[hidden]")) { clear(); return; }
     const rows = [...stream.querySelectorAll<HTMLElement>("[data-message]")];
     for (const [row, parts] of entries) if (!rows.includes(row)) {
       for (const entry of parts) entry.view.destroy();
@@ -49,11 +50,15 @@ export function mountDiscussionObjects(frame: HTMLIFrameElement,
       if (!inViewport(row)) continue;
       let parts = entries.get(row);
       if (!parts) {
-        const id = row.dataset.message!, copy = row.querySelector(".im-message-copy");
-        if (!copy) continue;
+        const id = row.dataset.message!, copy = row.querySelector(".im-message-copy") ?? row;
+        if (!id) continue;
         parts = [];
-        for (const [part, where] of [["message", ".im-message-body"], ["quote", ".im-quoted-message"], ["share", ".im-shared-reply"]] as const) {
-          const anchor = copy.querySelector(where);
+        for (const [part, selectors] of [
+          ["message", [".mw-disc-msg-body", ".im-message-body"]],
+          ["quote", [".mw-disc-msg-quote", ".im-quoted-message"]],
+          ["share", [".mw-disc-msg-share", ".im-shared-reply"]],
+        ] as const) {
+          const anchor = selectors.map(sel => copy.querySelector(sel)).find(Boolean);
           if (!anchor) continue;
           const root = row.ownerDocument.createElement("div"); root.dataset.imObjectPart = part; anchor.after(root);
           const at = room;
@@ -92,7 +97,7 @@ export function mountDiscussionObjects(frame: HTMLIFrameElement,
             defaults.source = original;
             defaults.view.paint(data, 0);
           }
-          const viewport = stream?.closest<HTMLElement>("[data-scroll]");
+          const viewport = stream?.closest<HTMLElement>("[data-scroll]") ?? stream;
           const focusedRow = viewport?.ownerDocument.activeElement?.closest<HTMLElement>("[data-message]");
           const anchor = focusedRow && inViewport(focusedRow) ? focusedRow : null;
           const anchorTop = anchor?.getBoundingClientRect().top;
@@ -112,19 +117,19 @@ export function mountDiscussionObjects(frame: HTMLIFrameElement,
       }
     })();
   };
-  frame.contentWindow?.addEventListener("pagehide", clear, { once: true });
+  if (container instanceof HTMLIFrameElement) container.contentWindow?.addEventListener("pagehide", clear, { once: true });
   const bridge: DiscussionObjectBridge = {
     send(path, body) {
-      if (!/^\/rooms\/[A-Za-z0-9_-]+\/(?:messages|threads(?:\/[A-Za-z0-9_-]+\/messages)?)$/u.test(path) || frame.closest("[hidden]"))
+      if (!/^\/rooms\/[A-Za-z0-9_-]+\/(?:messages|threads(?:\/[A-Za-z0-9_-]+\/messages)?)$/u.test(path) || container.closest("[hidden]"))
         return Promise.reject(new Error(uiText.text("workbench.position.send-in-discussion")));
       return api("/im/api" + path, body);
     },
     search(room, query, signal) { return api(path(room), { query }, signal); },
     update(id, node, shown) {
-      if (!shown || frame.contentDocument !== node.ownerDocument) { clear(); return; }
+      if (!shown || docOf() !== node.ownerDocument) { clear(); return; }
       if (room !== id || stream !== node) {
         clear(); room = id; stream = node;
-        scroller = node.closest<HTMLElement>("[data-scroll]"); scroller?.addEventListener("scroll", schedule, { passive: true });
+        scroller = node.closest<HTMLElement>("[data-scroll]") ?? node; scroller.addEventListener("scroll", schedule, { passive: true });
       }
       schedule();
     },

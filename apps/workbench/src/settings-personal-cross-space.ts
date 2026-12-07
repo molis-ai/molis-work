@@ -62,7 +62,7 @@ export function renderPersonalCrossSpaceSection(): string {
 
 export const PERSONAL_CROSS_SPACE_STYLES = `
 .up-cross-space{margin-top:20px}
-.up-ways{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-control);background:var(--surface-soft);transition:opacity var(--motion-fast) var(--ease-out)}
+.up-ways{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-control);background:var(--surface-soft);transition:opacity var(--dur-hover) var(--ease-out)}
 .up-ways[data-off]{opacity:.55}
 .up-way{display:flex;align-items:flex-start;gap:10px;min-width:0}
 .up-way-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface);border:1px solid var(--line);color:var(--ink)}
@@ -76,7 +76,7 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 .up-list-head .mw-input{flex:1 1 180px;min-width:0}
 .up-count{margin-inline-start:auto;font-size:var(--type-note-size,12px);color:var(--muted);font-variant-numeric:tabular-nums}
 .up-pick-list{display:grid;gap:6px;margin-bottom:10px}
-.up-pick{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--paper);cursor:pointer;min-width:0;transition:opacity var(--motion-fast) var(--ease-out),border-color var(--motion-fast) var(--ease-out)}
+.up-pick{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--paper);cursor:pointer;min-width:0;transition:opacity var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .up-pick[data-off]{opacity:.55;cursor:default}
 .up-pick-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
 .up-pick-copy{flex:1 1 0;min-width:0}

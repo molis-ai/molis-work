@@ -384,11 +384,19 @@ export function mountHome(host: HomeHost) {
       const value = active.dataset[name];
       return value === undefined ? [] : [`[data-${name.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())}="${CSS.escape(value)}"]`];
     })[0];
+    const prevOverrides = JSON.stringify(rowOverridesOf(display.layout?.layout ?? null));
     try {
       const state = await host.read<HomeLayoutState>("", { layout: change }, request.signal);
       if (request.signal.aborted || !display) return;
       display = { ...display, layout: state };
-      paint(display); primary.apply(); corrections.afterPaint();
+      const nextOverrides = JSON.stringify(rowOverridesOf(state.layout));
+      if (prevOverrides !== nextOverrides) {
+        // Row overrides (e.g. row ↔ card form or hiding) change which fields and actions the server composes.
+        await sync();
+        if (request.signal.aborted || !display) return;
+      } else {
+        paint(display); primary.apply(); corrections.afterPaint();
+      }
       status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "saved" : change.change === "reset" ? "reset-done" : "undone")) + "</p>"
         + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "redo" : "undo")) : "");
       const target = focus ?? keep;

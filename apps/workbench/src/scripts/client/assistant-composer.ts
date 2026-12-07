@@ -134,7 +134,6 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     ...(project && document.documentElement.dataset.knowledgePicker === "1" ? [{ slash: readText("workbench.settings-agent-diagnostics.materials"), icon: "paperclip", label: readText("workbench.assistant-composer.choose-project-knowledge"), hint: readText("workbench.assistant-composer.several-once-their-text-goes-assistant"),
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),
   ];
-  let discussionMode = false, discussionThreadId = "";
   function enterDiscussion(threadId = "") {
     const page = globalThis.molisBarReceivers?.front() || null;
     if (page) declined = page;

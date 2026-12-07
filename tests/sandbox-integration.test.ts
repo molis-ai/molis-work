@@ -53,3 +53,26 @@ test("RAC-899: shipped and installed integrations both declare origins in their 
   const badManifest = manifest({ connection_services: [service("example-feed", { origins: ["http://api.example-feed.com"] })] });
   await assert.rejects(registry.enable({ ...plugin, manifest: badManifest }), refusedWith(/origins|来源/u));
 });
+
+test("C-04: tenant.gateway.path refuses query, fragment, traversal, double slashes, trailing slash, and whitespace/control characters", () => {
+  const withGateway = (path: string) => manifest({
+    connection_services: [service("example-feed", {
+      tenant: { domain: "atlassian.net", site_keys: ["site_url"], gateway: { origin: "https://api.atlassian.com", path } },
+    })],
+  });
+  for (const bad of [
+    "/ex/{service}/{cloud_id}?x=1",
+    "/ex/{service}/{cloud_id}#frag",
+    "/ex/../{service}/{cloud_id}",
+    "/ex/./{service}/{cloud_id}",
+    "//ex/{service}/{cloud_id}",
+    "/ex/{service}/{cloud_id}/",
+    "/ex/{service}/{cloud_id} ",
+    "/ex/{service}\n/{cloud_id}",
+    "/ex\\{service}/{cloud_id}",
+    "/ex/{service}/{other}/{cloud_id}",
+  ]) {
+    assert.throws(() => parsePluginManifest(withGateway(bad)), refusedWith(/tenant\.gateway\.path/u), bad);
+  }
+  assert.doesNotThrow(() => parsePluginManifest(withGateway("/ex/{service}/{cloud_id}")));
+});

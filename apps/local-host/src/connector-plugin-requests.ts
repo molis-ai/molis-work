@@ -203,6 +203,21 @@ function followWithin(service: ConnectorRequestService, pinned: string | null, s
 /** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
 async function sendThrough(home: string, service_id: string, service: ConnectorRequestService, connection: UsableConnection | null,
   dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+  // Refuse plugin-supplied headers matching any custom `{ header }` credential scheme declared on this service, even on unbound
+  // slots or alongside OAuth (C-02, S-57, S-69, S-95).
+  const declaredCredentialHeaders = new Set<string>();
+  for (const scheme of Object.values(service.credential)) {
+    if (scheme && typeof scheme === "object" && "header" in scheme) {
+      declaredCredentialHeaders.add(scheme.header.toLowerCase());
+    }
+  }
+  if (declaredCredentialHeaders.size > 0) {
+    for (const name of Object.keys(dispatch.headers)) {
+      if (declaredCredentialHeaders.has(name.toLowerCase())) {
+        throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
+      }
+    }
+  }
   const origin = dispatch.url.origin, tenant = service.tenant;
   if (connection === null) {
     if (tenant) throw pluginRequestErrors.origin_refused(`${what}要先由人选好账号，才知道请求哪个站点`);

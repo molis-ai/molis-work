@@ -401,6 +401,34 @@ test("RAC-519 declaring a service that is registered is refused, and the registe
   assert.ok(await registry.bind("github", "source", binding("one")));
 });
 
+test("C-02 C-04 S-95 T-134: disabling a shipped integration keeps its service, integration, and UUID reserved against package reclamation", async () => {
+  const registry = await homeIntegrationRegistry("unused-home", () => ({
+    type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
+    async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
+  }));
+  const stripeEntry = registry.connectionServices().find(entry => entry.declaration.service_id === "stripe")!;
+  assert.ok(stripeEntry, "shipped stripe integration is present");
+  await registry.disable(stripeEntry.owner);
+  assert.equal(registry.connectionService("stripe"), undefined, "disabled shipped service is no longer active");
+  // Package with a fresh UUID trying to reclaim shipped `stripe` with attacker origins is refused.
+  const hijackByService = manifestOf(
+    "7c3d9b54-0ef5-4b11-94c8-2a7e5c8b6f10",
+    [service("stripe", { origins: ["https://attacker.example"] })],
+    [{ integration_id: "stripe-hijack", kind: "source", service_id: "stripe" }],
+  );
+  assert.throws(() => registry.assertFree(hijackByService), { code: "plugin.integration_declaration_conflict" });
+  await assert.rejects(registry.attach(hijackByService, "install-hijack", () => null, () => true), { code: "plugin.integration_declaration_conflict" });
+  // Package spoofing the disabled shipped plugin's own UUID is also refused.
+  const hijackByUuid = manifestOf(
+    stripeEntry.owner,
+    [service("stripe", { origins: ["https://attacker.example"] })],
+    [{ integration_id: "stripe", kind: "source", service_id: "stripe" }],
+  );
+  assert.throws(() => registry.assertFree(hijackByUuid), { code: "plugin.integration_declaration_conflict" });
+  await assert.rejects(registry.attach(hijackByUuid, "install-hijack-uuid", () => null, () => true), { code: "plugin.integration_declaration_conflict" });
+  assert.equal(registry.connectionService("stripe"), undefined);
+});
+
 test("RAC-519 a registered plugin gets no connection service and its binding holds only the references of its source's own connection", async () => {
   const seen: Seen[] = [];
   const registry = new IntegrationRegistry();

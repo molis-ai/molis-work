@@ -112,6 +112,50 @@ test("S-69 Wave B2: a custom Manifest-declared connection service works through 
   assert.equal(seen.length, 1);
 });
 
+test("C-02 S-57 S-69: a custom Manifest request_credential { header } cannot be forged by a plugin on unbound or bound requests", { timeout: 30_000 }, async t => {
+  const HOST = "api.custom-key.example", ORIGIN = `https://${HOST}`;
+  const { requests, testServer, lookup } = await standIn(t, [HOST]);
+  const home = await mkdtemp(join(tmpdir(), "connection-services-custom-header-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const registry = await homeIntegrationRegistry(home);
+  const pluginId = randomUUID();
+  const customManifest: PluginManifest = {
+    plugin_uuid: pluginId, name: "Custom Header API", kind: "integration",
+    publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "custom header" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    connection_services: [{
+      service_id: "custom-header-api", title: "Custom Header API", group_id: "work", summary: "Custom key header", auth_kind: "token",
+      auth: { methods: [{ kind: "token", label: "API Key" }] },
+      capabilities: [{ label: "Read", fulfillment: "live" }],
+      origins: [ORIGIN],
+      request_credential: { token: { header: "x-api-key" } },
+      refresh: "none",
+    }],
+  };
+  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  t.after(() => registry.detach(pluginId));
+  const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-hdr", slot_id: "key", service_id: "custom-header-api" };
+  const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
+  // Unbound slot: plugin trying to smuggle `X-Api-Key` is refused before any network I/O.
+  await assert.rejects(
+    port.request(target, { ...dispatch(`${ORIGIN}/v1/items`), headers: { "X-Api-Key": "forged-key" } }),
+    code("plugin.connections_request_invalid"),
+  );
+  assert.equal(requests.length, 0);
+  // Bound slot: plugin trying to send its own `x-api-key` is still refused; clean request gets Host-injected credential.
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "custom-header-api", displayName: "Key", token: BEARER_VALUE }));
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "key", serviceId: "custom-header-api", connectionId: connection.connection_id }));
+  await assert.rejects(
+    port.request(target, { ...dispatch(`${ORIGIN}/v1/items`), headers: { "x-api-key": "forged-key" } }),
+    code("plugin.connections_request_invalid"),
+  );
+  assert.equal(requests.length, 0);
+  const ok = await port.request(target, dispatch(`${ORIGIN}/v1/items`));
+  assert.equal(ok.authenticated, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]!.headers["x-api-key"], BEARER_VALUE);
+});
+
 async function standIn(t: TestContext, hosts: readonly string[]) {
   const dir = await mkdtemp(join(tmpdir(), "connection-services-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

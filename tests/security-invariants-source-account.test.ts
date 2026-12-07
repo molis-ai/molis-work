@@ -452,6 +452,31 @@ test("S-95 C7: the install preview lists the exact origins of each service the p
   assert.deepEqual(own.origins, [{ service_id: "example-feed", title: "Example feed", origins: ["https://api.example-feed.com", "https://files.example-feed.com:8443"] }]);
   const table = await install.preview({ bundle: integrationPackage(publisher, { pluginId: "2b8c1f5e-9a7d-4c3b-8e6f-1d2a3b4c5d6e", serviceId: "github" }) }, caller);
   assert.equal("origins" in table, false, "a service the table has is sent only by the table's definition, so the preview names no origins for it");
+  // C-04 / S-95: tenant services also disclose their outbound domain & gateway origin in install & upgrade previews.
+  const tenantPluginId = "6f84c2b0-9c44-4a91-8b42-9c2f10a3b4e1";
+  const tenantV1 = integrationPackage(publisher, { pluginId: tenantPluginId, serviceId: "tenant-crm", tenant: { domain: "tenant-crm.example", site_keys: ["site_url"] } });
+  const tenantPreview = await install.preview({ bundle: tenantV1 }, caller);
+  assert.deepEqual(tenantPreview.origins, [{ service_id: "tenant-crm", title: "Example feed", origins: ["https://*.tenant-crm.example"] }]);
+  // Upgrade adding a gateway origin marks the new gateway origin in `added`.
+  const installedRows: Array<{ record: PluginInstanceRecord; manifest: PluginManifest }> = [
+    { record: { plugin_id: tenantPluginId, state: "running" } as PluginInstanceRecord, manifest: tenantV1.payload.manifest },
+  ];
+  const upgradeInstall = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
+    assertIntegrationsFree: async value => registry.assertFree(value), installed: async () => installedRows, control: async () => ({ state: "disabled" }),
+    installInProject: async () => undefined });
+  const tenantV2 = integrationPackage(publisher, {
+    pluginId: tenantPluginId,
+    serviceId: "tenant-crm",
+    version: "1.1.0",
+    tenant: { domain: "tenant-crm.example", site_keys: ["site_url"], gateway: { origin: "https://gateway.tenant-crm.example", path: "/ex/{service}/{cloud_id}" } },
+  });
+  const tenantUpgradePreview = await upgradeInstall.preview({ bundle: tenantV2 }, caller);
+  assert.deepEqual(tenantUpgradePreview.origins, [{
+    service_id: "tenant-crm",
+    title: "Example feed",
+    origins: ["https://*.tenant-crm.example", "https://gateway.tenant-crm.example"],
+    added: ["https://gateway.tenant-crm.example"],
+  }]);
 });
 
 test("S-95 C7: an upgrade's preview marks the origins the installed version lacks, and until the person confirms it they receive nothing while the installed origins keep working", { timeout: 60_000 }, async t => {

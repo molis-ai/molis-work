@@ -186,6 +186,21 @@ function originProblems(id: string, value: unknown, field = "origins"): string[]
   return problems;
 }
 
+const GATEWAY_PATH_SEGMENT = /^(?:\{service\}|\{cloud_id\}|[A-Za-z0-9._-]+)$/u;
+function isValidGatewayPath(value: unknown): value is string {
+  if (typeof value !== "string" || !value.startsWith("/") || value.length > 256) return false;
+  const segments = value.slice(1).split("/");
+  if (segments.length === 0) return false;
+  let hasService = false;
+  let hasCloudId = false;
+  for (const segment of segments) {
+    if (!segment || segment === "." || segment === ".." || !GATEWAY_PATH_SEGMENT.test(segment)) return false;
+    if (segment === "{service}") hasService = true;
+    if (segment === "{cloud_id}") hasCloudId = true;
+  }
+  return hasService && hasCloudId;
+}
+
 function tenantProblems(id: string, value: unknown, origins: unknown): string[] {
   if (!isRecord(value)) return [`连接服务 ${id} 的 tenant 必须是对象`];
   const problems: string[] = [];
@@ -207,8 +222,8 @@ function tenantProblems(id: string, value: unknown, origins: unknown): string[] 
       problems.push(`连接服务 ${id} 的 tenant.gateway 只能包含 origin 和 path`);
     } else {
       problems.push(...originProblems(id, [gateway.origin], "tenant.gateway.origin"));
-      if (typeof gateway.path !== "string" || !gateway.path.startsWith("/") || !gateway.path.includes("{service}") || !gateway.path.includes("{cloud_id}")) {
-        problems.push(`连接服务 ${id} 的 tenant.gateway.path 必须以 / 开头并包含 {service} 与 {cloud_id}`);
+      if (!isValidGatewayPath(gateway.path)) {
+        problems.push(`连接服务 ${id} 的 tenant.gateway.path 必须是干净的 / 路径模板并包含 {service} 与 {cloud_id}`);
       }
     }
   }

@@ -130,13 +130,17 @@ interface IntegrationDriver {
  * tables and zero host-only driver restrictions: official, Studio, and installed integrations all run in ExtensionHost and reach
  * user accounts strictly through `control.account` (C-02, C-04, C-10).
  */
+export type ReservedIntegrationDeclarations = Pick<IntegrationDeclarations, "has" | "assertFree">;
+
 export class IntegrationRegistry {
   private readonly declarations: IntegrationDeclarations;
+  private readonly reserved?: ReservedIntegrationDeclarations;
   private readonly drivers = new Map<string, IntegrationDriver>();
   private tail: Promise<unknown> = Promise.resolve();
 
-  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}) {
+  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[]; reserved?: ReservedIntegrationDeclarations } = {}) {
     this.declarations = new IntegrationDeclarations(options.platform);
+    this.reserved = options.reserved;
   }
 
   /** Enable one integration driver (confined ExtensionHost or test fixture). Serialized so two cannot both claim the same id. */
@@ -232,9 +236,14 @@ export class IntegrationRegistry {
    */
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
-    if (this.drivers.get(parsed.plugin_uuid)?.enabled) throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
+    if (this.drivers.get(parsed.plugin_uuid)?.enabled || this.reserved?.has(parsed.plugin_uuid)) {
+      throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
+    }
     const carried = parsed.connection_services?.find(service => service.auth.methods.some(method => (method.kind === "oauth" || method.kind === "mcp") && Object.keys(method).length > 1));
     if (carried) throw pluginErrors.declaration_invalid(`插件安装包不能写带数据的 OAuth 或 MCP 方法：${carried.service_id} 的授权流程只由宿主构建的插件声明`);
+    // Shipped service/integration ids stay reserved even if a shipped integration is disabled or failed to start, preventing an
+    // attached package from hijacking unpinned shipped-service credentials (C-02, C-04, S-69, S-95, T-134).
+    this.reserved?.assertFree(parsed);
     this.declarations.assertFree(parsed);
   }
 
@@ -533,8 +542,7 @@ function shippedIntegrationDefinitions(home: string, override?: IntegrationProvi
 
 let builtinDeclarations: IntegrationDeclarations | undefined;
 
-/** The declarations of the shipped integrations and the platform's core services, read from Manifests only: zero workers started. */
-export function builtinIntegrationDeclarations(): IntegrationDeclarationsView {
+function builtinIntegrationDeclarationsStore(): IntegrationDeclarations {
   if (!builtinDeclarations) {
     const declarations = new IntegrationDeclarations(HOST_CORE_CONNECTION_SERVICES);
     for (const entry of readShippedIntegrations()) {
@@ -547,9 +555,17 @@ export function builtinIntegrationDeclarations(): IntegrationDeclarationsView {
   return builtinDeclarations;
 }
 
+/** The declarations of the shipped integrations and the platform's core services, read from Manifests only: zero workers started. */
+export function builtinIntegrationDeclarations(): IntegrationDeclarationsView {
+  return builtinIntegrationDeclarationsStore();
+}
+
 /** Keep successful enables in their original registry. Concurrent callers join one pass over the remaining drivers. */
 function homeRegistry(definitions: IntegrationDriverDefinition[]) {
-  const registry = new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES });
+  const registry = new IntegrationRegistry({
+    platform: HOST_CORE_CONNECTION_SERVICES,
+    reserved: builtinIntegrationDeclarationsStore(),
+  });
   let pending = definitions;
   let reading: Promise<IntegrationRegistry> | undefined;
   const load = () => {

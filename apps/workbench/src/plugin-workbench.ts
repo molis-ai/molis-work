@@ -208,17 +208,6 @@ export function pluginRecordRows(packs: readonly BuiltinPluginWorkbenchPack[] = 
     : []);
 }
 
-export function pluginWorkbenchClientBootstrap(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, deferClients = false): string {
-  return packs.flatMap((pack) => {
-    const lines: string[] = [];
-    if (pack.clientFactory && !deferClients) {
-      // The page translates what the client draws with the words of the plugin it belongs to, never with another's.
-      lines.push(`(${pack.clientFactory})({ mountPluginClient, projectId: () => state.project?.project_id || document.body.dataset.projectId || "", projectTitle: () => state.project?.display_name || "", api, route });`);
-    }
-    return lines;
-  }).join("\n    ");
-}
-
 /** A surface's client: the bundle that carries its factory and what it prepares first (the bundles of the clients it uses among them). */
 export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory: string; readonly searchRow?: PluginWorkbenchRegistration["searchRow"]; readonly recordRow?: PluginWorkbenchRegistration["recordRow"]; readonly pageRoutes?: readonly string[]; readonly fragmentRoutes?: readonly string[] }
 

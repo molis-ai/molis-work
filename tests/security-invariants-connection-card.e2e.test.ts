@@ -411,7 +411,7 @@ test("only visible framed areas mount, and scrolling back remounts the first are
 const IMAGES_SERVICES = ".plugin-stage-detail-bar [data-images-connections]";
 
 function imageAccount(homeDirectory: string): string {
-  return withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
+  return withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
 }
 
 async function smallestWindowCard(t: TestContext, forge = false) {

@@ -1,39 +1,62 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 /**
- * One synchronous directory: every action's availability is asked within it, so what those checks read (a provider's own state,
+ * One directory pass: every action's availability is asked within it, so what those checks read (a provider's own state,
  * the configured model) is read once and shared. Nothing is kept outside a pass, so a call, or the next directory, reads afresh.
  *
- * Only a listing (`inListingPass`: the action directory a person or an Agent is shown) may reuse an answer an earlier listing kept
- * (`rememberAcrossDirectoryPasses`), and only for a fact whose writers all move a stamp. Any other pass, the gate of a call
- * (`requireCapability`), one check of one action, a caller's authority built for a page, a scene's own reads, reads it afresh, even when
- * the stamp has not moved: whether a call goes through never rests on every writer having moved it.
+ * Only a listing (`inListingPass` / `inListingPassAsync`: the action directory a person or an Agent is shown) may reuse an answer
+ * an earlier listing kept (`rememberAcrossDirectoryPasses`), and only for a fact whose writers all move a stamp. Any other pass,
+ * the gate of a call (`requireCapability`), one check of one action, a caller's authority built for a page, a scene's own reads,
+ * reads it afresh, even when the stamp has not moved: whether a call goes through never rests on every writer having moved it.
+ *
+ * Backed by `AsyncLocalStorage` so concurrent async discovery passes stay isolated from one another and `ExtensionHost` worker
+ * callbacks (`HostCall` snapshot) inherit the exact pass that dispatched them.
  */
 type Sync<T> = () => T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
 interface Pass { readonly answers: WeakMap<object, Map<unknown, unknown>>; readonly listing: boolean }
-let current: Pass | undefined;
-/** Passes an `outsideDirectoryPass` set aside; they resume when it returns, so a write inside it must reach them too. */
-const suspended: Pass[] = [];
+
+const passStorage = new AsyncLocalStorage<Pass | undefined>();
+/** Every live pass (including outer passes temporarily suspended by `outsideDirectoryPass` or `inCheckPass`) so writes reach all of them. */
+const activePasses = new Set<Pass>();
 
 function runPass<T>(listing: boolean, run: Sync<T>): T {
-  if (current) return run();
-  current = { answers: new WeakMap(), listing };
-  try { return run(); } finally { current = undefined; }
+  if (passStorage.getStore()) return run();
+  const pass: Pass = { answers: new WeakMap(), listing };
+  activePasses.add(pass);
+  try { return passStorage.run(pass, run); } finally { activePasses.delete(pass); }
+}
+
+async function runPassAsync<T>(listing: boolean, run: () => Promise<T>): Promise<T> {
+  if (passStorage.getStore()) return await run();
+  const pass: Pass = { answers: new WeakMap(), listing };
+  activePasses.add(pass);
+  try { return await passStorage.run(pass, run); } finally { activePasses.delete(pass); }
 }
 
 /** Runs `run` as one pass; a nested directory joins the pass it is in, a listing too. */
 export function inDirectoryPass<T>(run: Sync<T>): T { return runPass(false, run); }
 
+/** Async counterpart to `inDirectoryPass`: shares reads across awaited work within this pass, isolated from other concurrent passes. */
+export function inDirectoryPassAsync<T>(run: () => Promise<T>): Promise<T> { return runPassAsync(false, run); }
+
 /** Runs `run` as one listing pass, the only kind that may reuse what an earlier listing kept; nested, it joins the pass it is in. */
 export function inListingPass<T>(run: Sync<T>): T { return runPass(true, run); }
 
+/** Async counterpart to `inListingPass`: used by non-blocking `discoverAsync` so concurrent worker callbacks share one listing pass. */
+export function inListingPassAsync<T>(run: () => Promise<T>): Promise<T> { return runPassAsync(true, run); }
+
 /** A pass of its own, whatever pass it is called in: a gate's reads are never another pass's answers, a listing's least of all. */
 export function inCheckPass<T>(run: Sync<T>): T {
-  const outer = current;
-  if (outer) suspended.push(outer);
-  current = { answers: new WeakMap(), listing: false };
-  try { return run(); } finally {
-    if (outer) suspended.pop();
-    current = outer;
-  }
+  const pass: Pass = { answers: new WeakMap(), listing: false };
+  activePasses.add(pass);
+  try { return passStorage.run(pass, run); } finally { activePasses.delete(pass); }
+}
+
+/** Async counterpart to `inCheckPass`: an isolated non-listing pass for async invocation gates (`requireCapabilityAsync`). */
+export async function inCheckPassAsync<T>(run: () => Promise<T>): Promise<T> {
+  const pass: Pass = { answers: new WeakMap(), listing: false };
+  activePasses.add(pass);
+  try { return await passStorage.run(pass, run); } finally { activePasses.delete(pass); }
 }
 
 /**
@@ -42,17 +65,12 @@ export function inCheckPass<T>(run: Sync<T>): T {
  * directory pass only saves reads while listing.
  */
 export function outsideDirectoryPass<T>(run: Sync<T>): T {
-  const outer = current;
-  if (outer) suspended.push(outer);
-  current = undefined;
-  try { return run(); } finally {
-    if (outer) suspended.pop();
-    current = outer;
-  }
+  return passStorage.run(undefined, run);
 }
 
 /** `read()` once per pass for `scope` and `key`; outside a pass, every time. A read that throws is not kept. */
 export function rememberInDirectoryPass<T>(scope: object, key: unknown, read: () => T): T {
+  const current = passStorage.getStore();
   if (!current) return read();
   const answers = current.answers.get(scope) ?? current.answers.set(scope, new Map()).get(scope)!;
   if (answers.has(key)) return answers.get(key) as T;
@@ -71,6 +89,7 @@ const kept = new WeakMap<object, { readonly stamp: unknown; readonly answers: Ma
  * later listing of `scope`, so the caller hands out what nobody can change (frozen, or copied on the way out).
  */
 export function rememberAcrossDirectoryPasses<T>(scope: object, key: unknown, stamp: unknown, read: () => T): T {
+  const current = passStorage.getStore();
   if (!current?.listing) return rememberInDirectoryPass(scope, key, read);
   let entry = kept.get(scope);
   if (!entry || entry.stamp !== stamp) kept.set(scope, entry = { stamp, answers: new Map() });
@@ -83,8 +102,7 @@ export function rememberAcrossDirectoryPasses<T>(scope: object, key: unknown, st
 /** A write within a pass: the next read of `scope` and `key` in it reads afresh, in a pass set aside by `outsideDirectoryPass` too. */
 export function forgetInDirectoryPass(scope: object, key: unknown): void {
   kept.get(scope)?.answers.delete(key);
-  current?.answers.get(scope)?.delete(key);
-  for (const pass of suspended) pass.answers.get(scope)?.delete(key);
+  for (const pass of activePasses) pass.answers.get(scope)?.delete(key);
 }
 
 /** `scope` is gone (its connection closed): no later listing gets what was kept for it. */

@@ -45,13 +45,13 @@ export type HostCapabilityHandler<Runtime, Input, Output> = (runtime: Runtime, i
 /** What one discovery reads once and shares across its actions' dependency checks. */
 type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version"> & { readonly provider_id?: string };
 export interface DiscoveryPass {
-  actions(): (reference: ActionReference) => ActionView | undefined;
+  actions(): (reference: ActionReference) => ActionView | undefined | Promise<ActionView | undefined>;
   /** The visible rows whose input and output types some role names, in directory order. */
-  withRoles(roles: readonly NonNullable<ActionView["action"]["required_roles"]>[number][]): readonly ActionView[];
+  withRoles(roles: readonly NonNullable<ActionView["action"]["required_roles"]>[number][]): readonly ActionView[] | Promise<readonly ActionView[]>;
   /** The one scene a reference means, or none; a reference several providers answer throws `actions.provider_ambiguous`. */
-  scene(reference: SceneReference): ActionSceneView | undefined;
+  scene(reference: SceneReference): ActionSceneView | undefined | Promise<ActionSceneView | undefined>;
   bindings(reference: SceneReference): Promise<readonly ActionSceneUsage[]>;
-  choices(): readonly SubjectOfferChoiceView[];
+  choices(): readonly SubjectOfferChoiceView[] | Promise<readonly SubjectOfferChoiceView[]>;
 }
 export type ActionAvailabilityPolicy = ActionAvailabilityCheck & {
   /** One directory read may share a snapshot; invocation and effect checks always use the live function. */

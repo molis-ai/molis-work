@@ -1,4 +1,4 @@
-import { ActionError, actionReachesAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { callerSees } from "./action-execution-context.js";
@@ -65,6 +65,36 @@ export function discoveredActionViews(registry: CapabilityRegistry<ActionCallCon
   });
 }
 
+/** Non-blocking counterpart to `discoveredActionViews`: binds tokens upfront, then evaluates plugin availability stubs concurrently without `Atomics.wait`. */
+export async function discoveredActionViewsAsync(
+  registry: CapabilityRegistry<ActionCallContext>,
+  caller: ActionCallContext,
+  metadata: readonly RegisteredActionMetadata[],
+  observe?: ObserveActionRegistration,
+): Promise<ActionView[]> {
+  const tokens = observe && metadata.map(row => registry.registrationToken({ ...row, action_provider: row.provider }));
+  const pending = metadata.map((row, index) => {
+    const ref = { ...row, action_provider: row.provider };
+    const availability = registry.availabilityAsync(caller, ref);
+    const finalize = (state: ActionAvailability): ActionView => {
+      const view = { ...row, availability: state };
+      if (observe) {
+        const token = tokens?.[index];
+        observe(view, () => {
+          if (!token || registry.registrationToken(ref) !== token) {
+            throw new ActionError("actions.provider_changed", "原目录的能力已停用或重新加载");
+          }
+        });
+      }
+      return view;
+    };
+    return typeof (availability as PromiseLike<ActionAvailability>).then === "function"
+      ? (availability as Promise<ActionAvailability>).then(finalize)
+      : finalize(availability as ActionAvailability);
+  });
+  return Promise.all(pending);
+}
+
 /** The directory producer invokes the observer synchronously as it constructs its original rows. */
 export function sampleRetainedActionDirectory(discover: (observe: ObserveActionRegistration) => ActionView[],
   retain: NonNullable<ActionExecutionContext["retainAuthority"]>): RetainedActionDirectory {
@@ -87,6 +117,45 @@ export function sampleRetainedActionDirectory(discover: (observe: ObserveActionR
   const assertCurrent = (checks: Iterable<Check>) => {
     for (const check of checks) check.assertAuthority();
     // Availability and authority callbacks can replace a row already checked above.
+    for (const check of checks) check.assertRegistration();
+  };
+  const select = (selected: readonly ActionView[]) => selected.map(view => {
+    const guard = guards.get(view);
+    if (!guard) throw new ActionError("actions.forbidden", "只能保留本次目录可用的能力");
+    return guard;
+  });
+  const assertActive = () => assertCurrent(active);
+  return { views, retain: selected => {
+    for (const check of select(selected)) active.add(check);
+    return assertActive;
+  }, pin: selected => {
+    const checks = select(selected);
+    return () => assertCurrent(checks);
+  } };
+}
+
+/** Non-blocking counterpart to `sampleRetainedActionDirectory` for async discovery passes. */
+export async function sampleRetainedActionDirectoryAsync(
+  discover: (observe: ObserveActionRegistration) => Promise<ActionView[]>,
+  retain: NonNullable<ActionExecutionContext["retainAuthority"]>,
+): Promise<RetainedActionDirectory> {
+  type Check = { assertAuthority(): void; assertRegistration(): void };
+  const guards = new Map<ActionView, Check>();
+  const active = new Set<Check>();
+  const views = await discover((view, assertRegistration) => {
+    if (!view.availability.available) return;
+    const exact = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    try {
+      assertRegistration();
+      const authority = retain([exact]);
+      assertRegistration();
+      guards.set(view, { assertAuthority: authority.assertCurrent, assertRegistration });
+    } catch (error) {
+      guards.set(view, { assertAuthority: () => { throw error; }, assertRegistration });
+    }
+  });
+  const assertCurrent = (checks: Iterable<Check>) => {
+    for (const check of checks) check.assertAuthority();
     for (const check of checks) check.assertRegistration();
   };
   const select = (selected: readonly ActionView[]) => selected.map(view => {

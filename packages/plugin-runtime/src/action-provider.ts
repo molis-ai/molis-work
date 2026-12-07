@@ -1,6 +1,7 @@
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginActionAvailability, pluginReadOnlyCallback } from "./action-availability.js";
+import { pluginActionAvailability, pluginActionAvailabilityAsync, pluginReadOnlyCallback } from "./action-availability.js";
 import { currentPluginInvocation, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
 import { pluginRefusalDoor } from "./plugin-refusal-door.js";
@@ -29,12 +30,21 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
   const refusals = pluginRefusalDoor(words.prefix, instance);
-  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) =>
-    (context: ActionCallContext): ActionAvailability => {
+  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) => {
+    const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
       catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
       return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
     };
+    if (!own || !hasNonBlockingCall(own)) return sync;
+    return attachNonBlockingCall(sync, async ([context], options) => {
+      try { for (const permission of permissions) state.checkGrant(permission); }
+      catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      const stripped = withoutIssuedIdentity(context);
+      const pending = tryNonBlockingCall(own, [stripped], options);
+      return refusals.availability(pending ? await pending : own(stripped));
+    });
+  };
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
@@ -60,10 +70,17 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked, context.signal) } : {}),
           }));
-          return h.handle(view, input);
+          return h.execution === "sync"
+            ? h.handle(view, input)
+            : (tryNonBlockingCall(h.handle, [view, input]) ?? h.handle(view, input));
         };
         return refusals.guard(() => runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: called, signal: context.signal, checked, begun, ...(source ? { source } : {}) }, run));
-      }, availability: grantAvailability(definition.action.permissions, h.availability ? caller => pluginActionAvailability(instance, definition, caller, h.availability!) : undefined) };
+      }, availability: grantAvailability(definition.action.permissions, h.availability ? (() => {
+        const own = (caller: ActionCallContext) => pluginActionAvailability(instance, definition, caller, h.availability!);
+        return hasNonBlockingCall(h.availability)
+          ? attachNonBlockingCall(own, ([caller]) => pluginActionAvailabilityAsync(instance, definition, caller, h.availability!))
+          : own;
+      })() : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;

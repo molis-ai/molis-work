@@ -755,3 +755,44 @@ test("SEC: callable function properties (such as RetainedActionAuthority.assertC
   assert.deepEqual(out, { asyncResult: "validated", syncResult: "current", echoed: ["validated", "current"], hasProto: false });
   assert.throws(() => heldAfter?.assertCurrent?.(), { code: "extension_host.call_refused" });
 });
+
+test("nonBlockingStub invokes synchronous worker functions without blocking Host, preserves ALS, rejects thenables when requireSynchronous, and enforces silence bound", async () => {
+  const { nonBlockingStub } = await import("../apps/local-host/dist/extension-host/peer.js");
+  const { Mailslot } = await import("../apps/local-host/dist/extension-host/mailslot.js");
+  const scope = new AsyncLocalStorage<string>();
+  const { definition } = await load(`export default {
+    syncRead(read) { return "seen:" + read(); },
+    returnsPromise() { return Promise.resolve("async-sneak"); },
+    spinSync() { for (;;) {} },
+  };`);
+  const callSyncRead = nonBlockingStub(definition.syncRead);
+  const callReturnsPromise = nonBlockingStub(definition.returnsPromise);
+  const callSpinSync = nonBlockingStub(definition.spinSync);
+  assert.ok(callSyncRead && callReturnsPromise && callSpinSync);
+
+  let hostMailslotWaits = 0;
+  const origTake = Mailslot.prototype.take;
+  Mailslot.prototype.take = function(...args) { hostMailslotWaits++; return origTake.apply(this, args); };
+  try {
+    const seen = await scope.run("als-pass-1", () => callSyncRead([() => scope.getStore()], { requireSynchronous: true }));
+    assert.equal(seen, "seen:als-pass-1");
+    assert.equal(hostMailslotWaits, 0, "non-blocking stub must not call Mailslot.take on Host main thread");
+
+    await assert.rejects(
+      () => callReturnsPromise([], { requireSynchronous: true }),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.async_required",
+    );
+    assert.equal(hostMailslotWaits, 0);
+
+    // Silence bound still ends a spinning worker even when called non-blockingly with requireSynchronous.
+    const started = Date.now();
+    await assert.rejects(
+      () => callSpinSync([], { requireSynchronous: true }),
+      (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering",
+    );
+    assert.ok(Date.now() - started < 4_500, "spinning sync worker stopped by silence timer");
+    assert.equal(hostMailslotWaits, 0);
+  } finally {
+    Mailslot.prototype.take = origTake;
+  }
+});

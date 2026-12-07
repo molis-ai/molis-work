@@ -21,7 +21,9 @@ import {
 } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { buildEventContract } from '@molis-ai/molis-work-plugin-runtime';
+import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
+import { nonBlockingStub } from './extension-host/peer.js';
 import { BUILTIN_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
@@ -127,11 +129,19 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   function routed(instance: Instance, value: unknown, path: Path, seen: WeakMap<object, unknown>): unknown {
     if (typeof value === 'function') {
       const generation = instance.generation;
-      return (...args: unknown[]) => {
+      const invoke = (...args: unknown[]) => {
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         if (live(instance)) return (instance.generation === generation ? value as (...a: unknown[]) => unknown : current(instance, path))(...args);
         return restarted(instance).then(() => current(instance, path)(...args));
       };
+      return attachNonBlockingCall(invoke, async (args, options) => {
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        if (!live(instance)) await restarted(instance);
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        const target = instance.generation === generation ? value as (...a: unknown[]) => unknown : current(instance, path);
+        const call = nonBlockingStub(target);
+        return call ? await call(args, options) : await target(...args);
+      });
     }
     if (!value || typeof value !== 'object' || (!Array.isArray(value) && !isPlain(value))) return value;
     if (seen.has(value)) return seen.get(value);

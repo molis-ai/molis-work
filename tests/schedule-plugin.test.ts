@@ -202,7 +202,6 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
       listTasks: () => [],
       pageTasks: () => [],
       getTask: () => null,
-      recoverReminder: unused,
       createTask: unused,
       updateTask: unused,
       deleteTask: unused,
@@ -237,7 +236,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
     repeat: "daily", run_at: null, subject: null,
     notify_important: true, enabled: false, unread: false, job_id: null, last_run_at: null, last_error: null,
     created_at: "2026-09-29T00:00:00.000Z", updated_at: "2026-09-29T00:00:00.000Z", turns: [], clock_label: "09:00", next_due_at: null };
-  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused, recoverReminder: unused,
+  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused,
     createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);
@@ -306,17 +305,17 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
 test("PWA-148 the reminders query returns this project's reminders only, never another plugin's scheduled operation or its input", async () => {
   const job = (job_id: string, extra: Record<string, unknown> = {}) => ({ job_id, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", capability_id: "todo.reminders.wake",
     object_ref: `secret-ref-${job_id}`, title: `title-${job_id}`, next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, created_at: "c", updated_at: "u", ...extra });
-  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", needs_confirmation: false, skipped: false,
-    installation: { installation_id: "inst-secret", generation: "g", title: "待办", version: "1", publisher: "p" } };
+  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", skipped: false,
+    installation: { installation_id: "inst-secret", title: "待办", publisher: "p" } };
   const unused = () => { throw new Error("unused"); };
   const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [], pageTasks: () => [],
-    listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused, recoverReminder: unused,
+    listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused,
     getTask: unused, createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused };
   const handler = createScheduleActionHandlers("p1", ports).find(item => item.capability_id === scheduleActions.reminders.capability_id)!;
   const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
   const output = await call("p1");
   assert.deepEqual(output, { reminders: [{ job_id: "j-reminder", text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办",
-    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false, skipped: false }], next_cursor: null });
+    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, skipped: false }], next_cursor: null });
   for (const leak of ["operation-input-secret", "secret-ref", "inst-secret", "j-wakeup", "todo.reminders.wake"]) assert.ok(!JSON.stringify(output).includes(leak), `${leak} stays out`);
   await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
 });

@@ -300,13 +300,13 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   }));
   assert.equal(await count(schedule), beforeFail, "a failed ordinary command publishes no refresh");
 
-  await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').showModal()");
+  await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').showModal()");
   const beforeDialog = await count(schedule);
   await rename(beta, "Beta while dialog open");
-  await within((async () => { while (await count(schedule) <= beforeDialog) await new Promise(resolve => setTimeout(resolve, 40)); })(), "invalidation did not publish while recoveryDialog was open");
+  await within((async () => { while (await count(schedule) <= beforeDialog) await new Promise(resolve => setTimeout(resolve, 40)); })(), "invalidation did not publish while operationDialog was open");
   await new Promise(resolve => setTimeout(resolve, 400));
-  assert.equal(await child.evaluate<string>(`document.querySelector('${row(beta.task_id)} strong').textContent`), "Beta v2", "open recoveryDialog blocks silent refresh");
-  await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').close()");
+  assert.equal(await child.evaluate<string>(`document.querySelector('${row(beta.task_id)} strong').textContent`), "Beta v2", "open operationDialog blocks silent refresh");
+  await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').close()");
   await child.waitFor(titled(beta.task_id, "Beta while dialog open"), 10_000);
 
   // Observe the actual stream handshake and document reads when reopening unchanged server-rendered content.

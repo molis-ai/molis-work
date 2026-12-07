@@ -21,6 +21,10 @@
     "./surface": {
       "types": "./dist/surface/index.d.ts",
       "import": "./dist/surface/index.js"
+    },
+    "./board-specimens": {
+      "types": "./dist/surface/board-specimens.d.ts",
+      "import": "./dist/surface/board-specimens.js"
     }
   },
   "files": [

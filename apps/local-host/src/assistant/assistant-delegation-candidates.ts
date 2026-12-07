@@ -5,7 +5,6 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { type ManifestTextResolver, providerTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { actionDigest } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners } from "./assistant-action-delegation.js";
@@ -152,7 +151,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     }
     const provider = owners.installation(view.provider);
     if (!provider) return { unavailable: unavailable("无法确认原能力提供方的安装") };
-    const identity = { action: actionReference(view), declaration_digest: actionDigest(view), provider_installation_generation: provider.generation };
+    const identity = { action: actionReference(view) };
     const assertPolicy = store.policies.hold(work.actor_id, actionKey(identity.action), true);
     const registered = () => {
       const latest = host.inspectActionMetadata(base, work.project_ref).find(row => actionKey(actionReference(row)) === actionKey(identity.action));

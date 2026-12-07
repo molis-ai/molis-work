@@ -7,7 +7,7 @@ import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/p
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { heldPermissions } from "./plugin-callers.js";
@@ -139,6 +139,7 @@ export interface HostPermissions {
 }
 
 const activeHomePermissions = new Map<string, LocalPermissionService>();
+const standaloneHomePermissions = new Map<string, { readonly service: LocalPermissionService; readonly invalidate: () => void }>();
 
 function homeKey(home: string): string {
   const resolved = resolve(home);
@@ -149,6 +150,36 @@ function homeKey(home: string): string {
 /** The active `UnifiedPermissionService` registered for `home` by its running Host, if any. */
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(homeKey(home));
+}
+
+/** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
+export function hasHomePermissionStore(home: string): boolean {
+  const key = homeKey(home);
+  return activeHomePermissions.has(key) || existsSync(homeSqlitePath(key, "home"));
+}
+
+/**
+ * Resolves the Home's `LocalPermissionService` (`permission_grants` in `home.db`): uses the running Host's active service when
+ * present, otherwise a shared per-Home standalone service backed by the same `home.db` table (invalidated on Home release/Host bind).
+ */
+export function homePermissionServiceFor(home: string): LocalPermissionService {
+  const key = homeKey(home);
+  const live = activeHomePermissions.get(key);
+  if (live) return live;
+  const cached = standaloneHomePermissions.get(key);
+  if (cached) return cached.service;
+  registerHomeTables(PERMISSIONS_HOME_TABLES);
+  let markStale: (() => void) | undefined;
+  const service = createPermissionService({
+    database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
+    host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false },
+    invalidations: (stale: () => void) => {
+      markStale = stale;
+      return onHeldHomeSqliteReleased(covers => { if (covers(key)) stale(); });
+    },
+  });
+  standaloneHomePermissions.set(key, { service, invalidate: () => markStale?.() });
+  return service;
 }
 
 /**
@@ -183,9 +214,15 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
   const registered = Boolean(home && options?.register !== false);
   const key = home ? homeKey(home) : undefined;
-  if (registered && key) activeHomePermissions.set(key, service);
+  if (registered && key) {
+    activeHomePermissions.set(key, service);
+    standaloneHomePermissions.get(key)?.invalidate();
+  }
   const close = () => {
-    if (registered && key && activeHomePermissions.get(key) === service) activeHomePermissions.delete(key);
+    if (registered && key && activeHomePermissions.get(key) === service) {
+      activeHomePermissions.delete(key);
+      standaloneHomePermissions.get(key)?.invalidate();
+    }
     storedAllows.close();
     unbindDirectories();
     stopAborts();

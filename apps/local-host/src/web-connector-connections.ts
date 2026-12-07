@@ -97,9 +97,9 @@ export async function handleConnectorConnectionsHttp(
       try {
         setup?.assertCurrent();
         const result = setup ? setup.submit(completion) : { connection: activateConnectorConnection(homeDirectory, completion) };
-        const saved = "connection" in result && result.connection ? result.connection.connection_id : undefined;
-        const verification = saved ? passedCheck(homeDirectory, saved, checked) : undefined;
-        sendJson(response, "status" in result && result.status === "pending" ? 202 : 201, { ...result, ...(verification ? { verification } : {}) });
+        const saved = result.connection.connection_id;
+        const verification = passedCheck(homeDirectory, saved, checked);
+        sendJson(response, 201, { ...result, ...(verification ? { verification } : {}) });
       } catch (error) { setup?.fail(); throw error; }
       return true;
     }
@@ -122,8 +122,8 @@ export async function handleConnectorConnectionsHttp(
       if (setup && completion) {
         try {
           const result = setup.submit(completion);
-          const verification = result.status === "connected" ? passedCheck(homeDirectory, item[1]!, checked) : undefined;
-          sendJson(response, result.status === "pending" ? 202 : 200, { ...result, ...(verification ? { verification } : {}) }); return true;
+          const verification = passedCheck(homeDirectory, item[1]!, checked);
+          sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) }); return true;
         } catch (error) { setup.fail(); throw error; }
       }
       const connection = completion ? activateConnectorConnection(homeDirectory, completion) : withConnectorConnections(homeDirectory, (store) => {

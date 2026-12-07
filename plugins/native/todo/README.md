@@ -4,7 +4,7 @@
 
 包名：`@molis-ai/molis-work-plugin-todo`。需求见 [specs/archive/todo-plugin/spec.md](../../../specs/archive/todo-plugin/spec.md)，实现与进度见 [implementation.md](../../../specs/archive/todo-plugin/implementation.md)。
 
-所有动作由插件的 `actions.ts` 声明，`scope: "project"`。Todo 和别的项目插件一样按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `TODO_DATABASE`）：个人空间与每个项目各有一个实例、各读写自己的库，看不到别的分区的待办；个人空间里要用 Todo，就像项目里一样把它加进来（空白开始只有声明了 `default_enabled` 的插件）。一件待办在分区之间移动或复制经平台的放置服务（`todo.placement.export`／`put`／`remove`，移动保留 id、日期与历史，指向留在原处的待办的关联留下）；整理批次（`todo_batch`）同样可以带走，上手时在个人空间起草的批次在新项目建好后由平台移过去再采用。HTTP 是 Manifest 声明的路由（`/projects/<分区>/api/plugins/<plugin_uuid>/…`，每条经 `bindPluginActionRoute` 转成一个动作），只转参数：身份由 Host 绑定，分区只来自页面路径，请求体里没有放在哪里的字段。
+所有动作由插件的 `actions.ts` 声明，`scope: "project"`。Todo 和别的项目插件一样按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `TODO_DATABASE`）：个人空间与每个项目各有一个实例、各读写自己的库，看不到别的分区的待办；个人空间里要用 Todo，就像项目里一样把它加进来（空白开始只启用项目模块新项目预设里的插件）。一件待办在分区之间移动或复制经平台的放置服务（`todo.placement.export`／`put`／`remove`，移动保留 id、日期与历史，指向留在原处的待办的关联留下）；整理批次（`todo_batch`）同样可以带走，上手时在个人空间起草的批次在新项目建好后由平台移过去再采用。HTTP 是 Manifest 声明的路由（`/projects/<分区>/api/plugins/<plugin_uuid>/…`，每条经 `bindPluginActionRoute` 转成一个动作），只转参数：身份由 Host 绑定，分区只来自页面路径，请求体里没有放在哪里的字段。
 
 Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/overview.ts`，与待办同一个事务；做完、取消、归档或删除时移除对应行）。行上的提醒时间是还没点「知道了」的 `remind_at`：平台据此登记到期，到点只唤醒这个分区的 Todo（`onDue` → `todoDue`），提醒仍然是那件待办、时间也没变时才交给助理去说。
 

@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [cogniaUiContribution],
     stylesheet: COGNIA_STYLES,
     clientFactory: COGNIA_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-cognia-id]", idDataset: "cogniaId" },
   },
 };

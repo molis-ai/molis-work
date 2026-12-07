@@ -1,7 +1,21 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginBoardSpecimen, PluginBoardSpecimenPorts } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { ShelfItemGroup, ShelfItemKind, ShelfItemRecord } from "../contract.js";
 import { renderRow, stageFold } from "./ui.js";
+
+export interface ShelfBoardSpecimen {
+  readonly id: string;
+  readonly title: string;
+  readonly place: "column" | "page";
+  readonly html: string;
+}
+
+export interface ShelfBoardSpecimenPorts {
+  escape(value: unknown): string;
+  text(value: string, values?: Record<string, string | number>): string;
+  icon(name: string): string;
+  formatDate(value: string): string;
+  readonly sample: "zh" | "en" | "mixed";
+}
 
 /**
  * Shelf's media rows on the component board (specs/visual-ui-experience VUX-39): a picture, a long-named picture, a recording
@@ -18,7 +32,7 @@ const ROWS: ReadonlyArray<readonly [id: string, kind: ShelfItemKind, mime: strin
 ];
 const WORDS = { zh: 0, en: 1, mixed: 2 } as const;
 
-export function shelfBoardSpecimens(p: PluginBoardSpecimenPorts): readonly PluginBoardSpecimen[] {
+export function shelfBoardSpecimens(p: ShelfBoardSpecimenPorts): readonly ShelfBoardSpecimen[] {
   const item = ([item_id, kind, mime, group, name, failed]: (typeof ROWS)[number]): ShelfItemRecord => ({
     item_id, kind, mime, group, name: name[WORDS[p.sample]], relative_path: failed ? "" : "board/" + item_id, size_bytes: 2_400_000, origin_hash: "", hidden: false,
     created_at: "2026-10-23T09:40:00.000Z", source_item_id: null, source_item_ids: [], job_id: null, preview_text: null, status: failed ? "failed" : "done", failure_reason: failed ? "board" : null, children: [],

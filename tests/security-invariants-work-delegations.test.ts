@@ -16,7 +16,7 @@ const ongoing: AgentDelegationSubject = { kind: "ongoing", actor_id: subject.act
 const control = { beforeEffect: () => {}, assertCurrent: () => {} };
 const owner: AgentDelegationTargetOwner = { provider_id: "documents", installation_generation: "documents-1", kind: "document" };
 const folderOwner: AgentDelegationTargetOwner = { ...owner, kind: "folder" };
-const scope: AgentActionDelegationScope = { kind: "action-objects", action: { capability_id: "notes.update", version: 1, provider_id: "notes" }, declaration_digest: "original-contract", provider_installation_generation: "notes-1", operations: [
+const scope: AgentActionDelegationScope = { kind: "action-objects", action: { capability_id: "notes.update", version: 1, provider_id: "notes" }, operations: [
   { key: "move", targets: { document: { owner, ids: ["a"] }, folder: { owner: folderOwner, ids: ["f1"] } } },
   { key: "move", targets: { document: { owner, ids: ["b"] }, folder: { owner: folderOwner, ids: ["f2"] } } },
 ] };
@@ -49,9 +49,7 @@ test("APR-07/08: complete target rows match without combining separate object/fo
   assert.equal(actionDelegationMatches(scope, call), true);
   assert.equal(actionDelegationMatches(scope, { ...call, operations: [{ key: "move", targets: { document: "a", folder: "f2" } }] }), false);
   assert.equal(actionDelegationMatches(scope, { ...call, operations: [...call.operations, { key: "delete", targets: { document: "a" } }] }), false);
-  // Decision 70 / P3b: grants survive reinstall/generation & declaration digest changes; only real action/provider/owner identity gates match.
-  assert.equal(actionDelegationMatches(scope, { ...call, provider_installation_generation: "notes-2" }), true);
-  assert.equal(actionDelegationMatches(scope, { ...call, declaration_digest: "changed-contract" }), true);
+  // Decision 70 / P3b: grants survive reinstall/generation changes; only real action/provider/owner identity gates match.
   assert.equal(actionDelegationMatches(scope, { ...call, target_owners: { document: { ...owner, installation_generation: "replacement" }, folder: folderOwner } }), true);
   assert.equal(actionDelegationMatches(scope, { ...call, action: { ...call.action, provider_id: "other" } }), false);
   assert.equal(actionDelegationMatches(scope, { ...call, target_owners: { document: { ...owner, provider_id: "other-owner" }, folder: folderOwner } }), false);

@@ -542,6 +542,9 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:../../modules/artifacts
+      '@molis-ai/molis-work-module-projects':
+        specifier: workspace:*
+        version: link:../../modules/projects
       '@molis-ai/molis-work-module-shelf':
         specifier: workspace:*
         version: link:../../modules/shelf
@@ -1360,6 +1363,15 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@molis-ai/molis-work-module-shelf':
+        specifier: workspace:*
+        version: link:../../modules/shelf
+      '@molis-ai/molis-work-plugin-coding':
+        specifier: workspace:*
+        version: link:../../plugins/native/coding
+      '@molis-ai/molis-work-plugin-diff':
+        specifier: workspace:*
+        version: link:../../plugins/native/diff
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk

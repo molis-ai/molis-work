@@ -11,10 +11,6 @@ import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 export async function submitLocalMcpSetup(home: string, id: string, environment: Record<string, string> | undefined,
   remember: ConnectorMcpDirectory["remember"], control: { signal?: AbortSignal; beforeEffect(): void | Promise<void> }) {
   const request = connectorAuthorizationStatus(home, id), setup = request?.setup, plan = setup?.local_setup;
-  if (environment === undefined && plan && request?.commit_held && ["prepared", "pending"].includes(request.status)) return {
-    status: "pending" as const, authorization_id: id, awaiting_intent: true, intent_revision: request.intent_revision,
-    reason: "接入因新要求暂缓；请结合最新要求，使用“按最新要求保留或取消接入”确认意图，再继续。",
-  };
   if (!setup || !plan || request?.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("本地接入请求已开始或结束，请查看当前状态");
   if (environment === undefined && plan.environment_names.length) return { status: "needs_person" as const, authorization_id: id, url: `/settings/connections?setup=${id}` };
   // A program removed since preparation leaves the request prepared: the person installs it again and checks from the same page.

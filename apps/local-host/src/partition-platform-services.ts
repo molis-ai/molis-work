@@ -16,7 +16,6 @@ import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
-import { directoryForHome } from "./plugin-directory-service.js";
 import { PERSONAL_SPACE_DIRECTORY, partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
@@ -432,8 +431,7 @@ export function forgetRetainedPlatformRecords(home: string, installId: string, p
     const settings = openPersonSettings(home);
     try { settings.clearInstall(installId); } finally { settings.close(); }
   });
-  // The local directories the person let it read follow them like their settings (batch 108): they go with the last place it was in.
-  directoryForHome(home).forgetInstallation(installId, null);
+  // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
 }
 
 /**

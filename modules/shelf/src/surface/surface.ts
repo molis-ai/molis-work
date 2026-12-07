@@ -5,7 +5,6 @@ import { shelfUiContribution } from "./ui.js";
 import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { SHELF_STYLES } from "./styles.js";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
-import { shelfBoardSpecimens } from "./board-specimens.js";
 
 /**
  * Shelf as the platform hosts it (44B, decision 66; 113-4): a platform part the Host mounts itself (`ShelfPart` in apps/local-host, from
@@ -21,8 +20,6 @@ export const shelfSurface: HostSurfaceRegistration = {
     order: 8,
     contributions: [shelfUiContribution, shelfSettingsUiContribution],
     stylesheet: SHELF_STYLES,
-    frameStyleFeatures: ["settings-document"],
     clientFactory: SHELF_CLIENT_FACTORY_SCRIPT,
-    specimens: shelfBoardSpecimens,
   },
 };

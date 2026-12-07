@@ -13,8 +13,6 @@ export const registration: PluginRegistration = {
     order: 9,
     contributions: [pagesUiContribution],
     stylesheet: PAGES_STYLES,
-    frameStyleFeatures: ["context-toolbar"],
     clientFactory: PAGES_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "button[data-page-id]", idDataset: "pageId" },
   },
 };

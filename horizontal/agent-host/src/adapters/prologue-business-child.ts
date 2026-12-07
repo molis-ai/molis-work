@@ -7,7 +7,7 @@ import { packToDynamicTools } from "./prologue-action-tools.js";
 import { prologueToolName } from "./prologue-node-kit.js";
 import { ensureStopGuard } from "./prologue-stop-guard.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
-import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps } from "./prologue-run.js";
 
 /** Bind the actual child Session's business tools before its first model dispatch. */

@@ -3,7 +3,7 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registration } from "@molis-ai/molis-work-plugin-goals/registration";
-import { workbenchClientSource, pluginOnDemandStylesheet, pluginSettingsStyles, pluginWorkbenchPacks, pluginWorkbenchStyles,
+import { workbenchClientSource, pluginOnDemandStylesheet,
   renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
@@ -15,10 +15,11 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registration, not embedded into shared shell sheets", () => {
   const sheet = renderMolisWorkWorkbenchStylesheet(), rules = goals.stylesheet!;
   const own = pluginOnDemandStylesheet("goals") ?? "";
-  assert.equal(goals.stylesheetLayer, undefined, "PEQ-08: Goals has no beneath-shell special layer");
-  assert.equal(pluginWorkbenchStyles(pluginWorkbenchPacks(), "beneath-shell"), "", "no plugin stays beneath the shell");
+  assert.equal(Object.hasOwn(goals, "stylesheetLayer"), false, "PEQ-08: Goals has no beneath-shell special layer");
+  assert.equal(Object.hasOwn(goals, "stylesheetPrefixes"), false, "113-B1: Goals has no compile-time stylesheetPrefixes hook");
+  assert.deepEqual(registration.manifest.ui.record_row, { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" });
+  assert.deepEqual(registration.manifest.ui.style_features, ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"]);
   assert.equal(count(sheet, ".goal-canvas-shell .goal-event-document {"), 0, "Goals' own rules are not bundled into shared workbench.css");
-  assert.ok(!pluginWorkbenchStyles().includes(".goal-canvas-shell .goal-event-document {"), "nor bundled into shared pluginWorkbenchStyles");
   assert.ok(own.includes(".goal-event-document .filters") && own.includes(".goal-canvas-shell .goal-event-document {"),
     "Goals' own rules are served on demand through the shared plugin channel");
   // The canvas restyles the Goal document inside Goals' own sheet, so its rules come after the Goal document rules.
@@ -30,8 +31,7 @@ test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registrati
 });
 
 test("RAC-2091 and APR-19 project rule settings use the shared authorization styles on both settings surfaces", () => {
-  assert.equal(goals.settingsStylesheet, undefined);
-  assert.doesNotMatch(pluginSettingsStyles(), /\.project-rules-page|\[data-authorization-rule-form\]/u);
+  assert.equal(Object.hasOwn(goals, "settingsStylesheet"), false);
   for (const sheet of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet()]) {
     assert.equal([...sheet.matchAll(/\.authorization-settings-body\s*\{[^}]*overflow:\s*auto/gu)].length, 1);
     assert.doesNotMatch(sheet, /\.project-rules-page|\[data-project-rules-form\]/u);

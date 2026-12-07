@@ -12,7 +12,7 @@ import { connectorAssistantModel, modelMaterial, takingUpSteps, toolField, until
 const SOURCE = "Quarterly inventory: 17 blue notebooks remain.";
 const TITLE = "Inventory from the connected source";
 const SETUP_TITLE = "本会话未完成的服务接入（当前状态）";
-type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; commit_held: boolean; completion_ready: boolean; intent_revision: string }> };
+type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; status: string }> };
 // A separate process serves the actual MCP resource and records every read outside the Assistant.
 const RESOURCE_SERVER = `import {createInterface} from 'node:readline';
 import {appendFileSync} from 'node:fs';
@@ -43,8 +43,8 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE }, 1);
     // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
-    if (scenario === "read-only") steps.push([8, { name: "board-open", input: { node: "setup" } }]);
-    const firstReadTurn = scenario === "read-only" ? 10 : 5, firstReadRequest = firstReadTurn + (scenario === "read-only" ? 2 : 1);
+    if (scenario === "read-only") steps.push([6, { name: "board-open", input: { node: "setup" } }]);
+    const firstReadTurn = scenario === "read-only" ? 8 : 5, firstReadRequest = firstReadTurn + (scenario === "read-only" ? 2 : 1);
     const reply = (body: Record<string, unknown>, turn: number) => {
       if (turn === 1) return { name: "find-capabilities", input: { query: "准备本地 MCP" } };
       if (turn === 2) return call("change-capability", "connectors.local.prepare", "system.connectors", setup);
@@ -52,16 +52,13 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       if (turn === 4) return "等待本人填写来源凭据。";
       if (scenario === "read-only" && turn < firstReadTurn) {
         if (turn === 5) {
-          // ASC-34: current intent and withdrawn wait are facts in the new request, not inferred from old replies.
+          // ASC-34: withdrawn wait and current setup status are facts in the new request, not inferred from old replies.
           const snapshot = modelMaterial(body.messages, SETUP_TITLE) as SetupSnapshot;
           assert.equal(snapshot.previous_wait_withdrawn, true);
-          assert.deepEqual(snapshot.requests.map(request => [request.authorization_id, request.commit_held, request.completion_ready]), [[authorization, true, false]]);
-          assert.equal(typeof snapshot.requests[0].intent_revision, "string");
-          return { name: "find-capabilities", input: { query: "按最新要求保留或取消接入" } };
+          assert.deepEqual(snapshot.requests.map(request => [request.authorization_id, request.status]), [[authorization, "prepared"]]);
+          return call("read-capability", "connectors.authorization.read", "system.connectors", { authorization_id: authorization });
         }
-        if (turn === 6) return call("read-capability", "connectors.authorization.read", "system.connectors", { authorization_id: authorization });
-        if (turn === 7) return call("change-capability", "connectors.setup.resolve", "system.connectors", { authorization_id: authorization, intent_revision: toolField(body.messages, "intent_revision"), decision: "retain" });
-        if (turn === 8) return wait();
+        if (turn === 6) return wait();
         return "按最新要求继续等待，接好后只读取。";
       }
       // ASC-28 ASC-34: the real failure said setup was done, then only promised a read. The existing one-time guard
@@ -171,7 +168,7 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   await settled(2);
   const snapshot = modelMaterial(model.requests.at(-1)?.messages, SETUP_TITLE) as SetupSnapshot;
   assert.deepEqual(snapshot.requests.map(row => row.authorization_id), [own.authorization_id]);
-  assert.equal(snapshot.requests[0]?.commit_held, true);
+  assert.equal(snapshot.requests[0]?.status, "prepared");
   assert.equal(snapshot.previous_wait_withdrawn, false, "a prior normal completion did not register a wait");
   const capabilities = prefix + "/api/assistant/capabilities";
   const { capabilities: available } = await home.web.get<{ capabilities: { capability_id: string; expected: string }[] }>(capabilities);

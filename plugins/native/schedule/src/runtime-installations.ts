@@ -3,7 +3,7 @@ import type { PluginInstallationClient, PluginInstallationView } from "@molis-ai
 import type { OperationRecoveryInstallation } from "./operation-management.js";
 import type { ReminderRecoveryInstallation } from "./reminder-management.js";
 
-/** The public Runtime directory owns identity; the public action directory owns callable functions. */
+/** The public Runtime directory owns plugin UUID identity; the public action directory owns callable functions. */
 export function scheduleInstallations(installations: PluginInstallationClient, observed: readonly PluginInstallationView[], views: readonly ActionView[]) {
   const current = (pluginId: string) => {
     const matches = installations.list().filter(item => item.plugin_id === pluginId && item.state === "running");
@@ -11,12 +11,11 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
   };
   const reminder = (pluginId: string): ReminderRecoveryInstallation | null => {
     const record = current(pluginId);
-    return record ? { installation_id: record.install_id, generation: record.installation_generation, title: record.name,
-      publisher: record.publisher_id } : null;
+    return record ? { installation_id: record.install_id, title: record.name, publisher: record.publisher_id } : null;
   };
   const operationsFor = (record: PluginInstallationView, refresh?: () => never): Map<string, ActionView> => {
     const before = observed.find(item => item.install_id === record.install_id && item.plugin_id === record.plugin_id);
-    if (!before || before.installation_generation !== record.installation_generation) {
+    if (!before) {
       return refresh ? refresh() : new Map();
     }
     const groups = new Map<string, ActionView[]>();
@@ -41,13 +40,11 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
     const record = current(pluginId);
     if (!record) return null;
     const available = operationsFor(record, refresh);
-    return available.size ? { installationId: record.install_id, generation: record.installation_generation,
+    return available.size ? { installationId: record.install_id,
       title: record.name, publisher: record.publisher_id,
       operations: [...available].map(([id, view]) => ({ id, description: view.action.title })) } : null;
   };
-  const matches = (pluginId: string, installId: string | null, generation: string | null | undefined) => {
-    const record = installId ? installations.get(installId) : null;
-    return !!record && record.state !== "uninstalled" && record.plugin_id === pluginId && record.installation_generation === generation;
-  };
+  /** Decision 70: plugin ownership follows its unique UUID (`plugin_id`), while C-09 requires a currently running installation. */
+  const matches = (pluginId: string) => current(pluginId) !== null;
   return { current, reminder, operation, operations, matches };
 }

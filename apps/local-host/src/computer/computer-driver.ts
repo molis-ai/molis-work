@@ -111,8 +111,6 @@ function assessAction(action: HostSurfaceAction, label: string, targetName: stri
 export interface DeskContext {
   readonly helper: Pick<HelperConnection, "call">;
   readonly settings: { forbiddenIds(): readonly string[] };
-  /** An action reached the screen. The desk times it so a confirm on this round cannot be that click. */
-  noteInjected(): void;
   /** This call obtained a definite native acknowledgment or finished a synchronous copy. */
   noteCompleted?(): void;
   target(): Target | null;

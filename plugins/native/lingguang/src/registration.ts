@@ -13,7 +13,6 @@ export const registration: PluginRegistration = {
     order: 13,
     contributions: [lingguangUiContribution],
     stylesheet: LINGGUANG_STYLES,
-    clientFactory: LINGGUANG_CLIENT_FACTORY_SCRIPT, clientServed: true,
-    searchRow: { selector: "[data-lingguang-id]", idDataset: "lingguangId" },
+    clientFactory: LINGGUANG_CLIENT_FACTORY_SCRIPT,
   },
 };

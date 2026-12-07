@@ -8,7 +8,6 @@ import { defaultSelfPids, isSelfProcess, tierOf, type AppIdentity } from "./app-
 export interface ComputerRoundHolder {
   readonly sessionId: string;
   readonly projectId: string | null;
-  readonly lastInjectAt: number | null;
 }
 
 /**

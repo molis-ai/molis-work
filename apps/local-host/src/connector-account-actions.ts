@@ -22,7 +22,6 @@ import { webSearchActions, webSearchHandlers } from "./web-search-actions.js";
 import { connectorLocalActions, connectorLocalHandlers } from "./connector-local-actions.js";
 import { connectorSetupAction, connectorSetupHandler } from "./connector-setup.js";
 import { connectorSetupExecuteAction, connectorSetupExecuteHandler } from "./connector-setup-execute.js";
-import { connectorSetupIntentAction, connectorSetupIntentHandler } from "./connector-setup-intent.js";
 import { noProjectMcp, projectMcpUsages, projectMcpUsagesHandler, type ProjectMcpManagementPort } from "./connector-project-mcp.js";
 import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 import type { ConnectorActionInspector } from "./connector-status-view.js";
@@ -109,7 +108,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
   permissions?: Pick<UnifiedPermissionService, "check">): ActionProviderRegistration {
   return {
     provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
-    definitions: [connectorUsagesAction, projectMcpUsages, modelConnectionUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, modelProviderSwitch, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), ...Object.values(webSearchActions), connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
+    definitions: [connectorUsagesAction, projectMcpUsages, modelConnectionUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, modelProviderSwitch, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), ...Object.values(webSearchActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
     handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), modelConnectionUsagesHandler(home), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), modelProviderSwitchHandler(home), connectorPluginSlotSwitchHandler(home, pluginSlots), { capability_id: connectorAccountActions.read.capability_id, version: connectorAccountActions.read.version,
       handle: async (caller, input) => {
         const id = (input as { connection_id: string }).connection_id;
@@ -144,6 +143,6 @@ export function connectorAccountActionProvider(home: string, remember: Connector
           }
           throw error;
         }
-      } }, ...connectorManagementHandlers(home, remember, projectMcp, inspect), ...connectorRecordHandlers(home, permissions), ...webSearchHandlers(home), connectorSetupHandler(home), connectorSetupExecuteHandler(home, remember), connectorSetupIntentHandler(home, remember), ...connectorLocalHandlers(home, remember), ...connectorCliHandlers(home), ...connectorPluginSlotHandlers(home, pluginSlots)],
+      } }, ...connectorManagementHandlers(home, remember, projectMcp, inspect), ...connectorRecordHandlers(home, permissions), ...webSearchHandlers(home), connectorSetupHandler(home), connectorSetupExecuteHandler(home, remember), ...connectorLocalHandlers(home, remember), ...connectorCliHandlers(home), ...connectorPluginSlotHandlers(home, pluginSlots)],
   };
 }

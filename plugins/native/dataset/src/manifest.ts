@@ -70,6 +70,7 @@ export const datasetManifest: PluginManifest = {
       }],
     },
     contributions: [DATASET_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-dataset-id]", id_dataset: "datasetId" },
     views: [
       { view_id: "directory", refresh: {}, slot: "navigator", title: "Dataset", contribution_id: DATASET_UI_CONTRIBUTION_ID, icon: "database", hue: "green", order: 58, group: "make" },
     ],

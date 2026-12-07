@@ -97,6 +97,9 @@ export const feedManifest: PluginManifest = {
       }],
     },
     page_routes: [{ route_id: "feed-stage", path: "/api/stage/feed", query: FEED_PAGE_INPUTS }],
+    style_features: ["keep-edits", "source-ladder", "detail-reading"],
+    search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
+    record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, rail: "core", pinned_default: true, accepts_objects: true,

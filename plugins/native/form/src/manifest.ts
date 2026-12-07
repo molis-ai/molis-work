@@ -77,6 +77,7 @@ export const formManifest: PluginManifest = {
       }],
     },
     contributions: [FORM_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-form-id]", id_dataset: "formId" },
     views: [
       { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
     ],

@@ -56,10 +56,6 @@ export function createScheduleActionPorts(options: {
       if (operation) return operation;
       return options.schedule.setEnabled(jobId, enabled);
     },
-    recoverReminder: input => {
-      if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒恢复入口");
-      return options.reminders.recover(input);
-    },
     rescheduleReminder: input => {
       if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒重新定时入口");
       return options.reminders.reschedule(input);

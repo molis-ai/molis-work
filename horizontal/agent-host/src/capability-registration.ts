@@ -177,7 +177,6 @@ export function registerAgentHostCapabilities<Context>(
       if (!store) return;
       const control = { beforeEffect: assertIdle, assertCurrent: () => context.invocation.assertAuthorityCurrent() };
       await store.endSessionWork(owner, session.session_id, control);
-      host.reviews.permissions.releaseSession(session.session_id, owner.project_id, owner.plugin_id);
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {

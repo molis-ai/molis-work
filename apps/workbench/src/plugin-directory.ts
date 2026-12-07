@@ -1,6 +1,6 @@
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { DirectoryView, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { platformSurface, type DirectoryView, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
@@ -71,9 +71,18 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     seen.add(id);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
+    const search_row = sanitizeUiRecordRow(entry.ui.search_row);
+    const record_row = sanitizeUiRecordRow(entry.ui.record_row);
+    const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), chosen,
-      ...(chosen ? trustedMarks(entry) : homeMarks(entry)), ui: { views } });
+      ...(chosen ? trustedMarks(entry) : homeMarks(entry)),
+      ui: {
+        views,
+        ...(search_row ? { search_row } : {}),
+        ...(record_row ? { record_row } : {}),
+        ...(style_features ? { style_features } : {}),
+      } });
   }
   return entries;
 }
@@ -141,6 +150,12 @@ export interface ClientDirectoryEntry {
   readonly side?: string;
   /** The side tab an open naming one of its items lands in first, when it also has a work-area place (`opens_items`). */
   readonly side_item?: string;
+  /** Row selector & dataset key a search hit or placement jump opens on this surface (`manifest.ui.search_row`). */
+  readonly search_row?: UiRecordRowDeclaration;
+  /** Row selector & dataset key a record tab opens from (`manifest.ui.record_row`; falls back to `search_row`). */
+  readonly record_row?: UiRecordRowDeclaration;
+  /** Specialized platform feature stylesheets declared in `manifest.ui.style_features`. */
+  readonly style_features?: readonly PluginFrameStyleFeature[];
 }
 
 /** Where opening a plugin lands in the side panel, keyed by plugin (`sidePlaces` in the catalog works it out from the same directory). */
@@ -158,7 +173,14 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
   return [
     { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
     { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }) => ({ id, icon: glyph, keep_alive_views: [], accepts_objects, hue, ...place(id) })),
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }): ClientDirectoryEntry => {
+      const row = platformSurface(id)?.search_row;
+      return {
+        id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
+        ...(row ? { search_row: { selector: row.selector, id_dataset: row.attribute } } : {}),
+        ...place(id),
+      };
+    }),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
       const opening = stageOpeningView(entry);
@@ -175,6 +197,9 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         accepts_objects: views.some(view => view.accepts_objects === true),
         ...(Object.keys(records).length ? { record_views: records } : {}),
         ...(aliases.length ? { deep_link_aliases: aliases } : {}),
+        ...(entry.ui.search_row ? { search_row: entry.ui.search_row } : {}),
+        ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
+        ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.id),
         ...side(entry.id),

@@ -39,7 +39,10 @@ export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePa
         if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { answer(true); stop(); return; }
       } catch { /* Only a valid object identity marks the requested record open. */ }
       if (claimed) return;
-      const element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(element => element.dataset[row!.idDataset] === itemId);
+      let element: HTMLElement | undefined;
+      try {
+        element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(candidate => candidate.dataset[row!.idDataset] === itemId);
+      } catch { return; }
       if (element) { answer(true); stop(); element.click(); }
     }
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-assistant-context"] });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { connectorSetupAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorSetupAction, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -140,18 +140,13 @@ test("ASC-08 ASC-23 ASC-36 ASC-37: open, leave, reopen, fill and cancel a protec
   assert.equal(withConnectorConnections(homeDirectory, store => store.list()).length, 1);
   await click("[data-setup-id] a[href='/settings/connections']");
   await waitFor("document.querySelector('[data-connectors-settings]:not([data-setup-id])')");
-  // ASC-34: a real form submission reports the intent hold, keeps secrets out of the DOM, then observes owner activation.
-  const held = await prepare("等待最新要求");
-  holdConnectorAuthorizationsForSession(homeDirectory, caller.runtime_session_id!, caller.actor_id, "new-request");
-  await open(held.url);
+  // Decision 70 / SLIM-04: a real form submission activates immediately (action-as-grant) and keeps secrets out of the DOM.
+  const immediate = await prepare("直接生效的连接");
+  await open(immediate.url);
   await click("[data-connector-token]"); await command("Input.insertText", { text: fixtureValue }, sessionId);
   await click("[data-connector-auth] button[type=submit]");
-  await waitFor("!document.querySelector('[data-connector-auth]') && /接入暂不提交/.test(document.querySelector('[data-connector-feedback]')?.textContent || '')");
-  assert.equal((await read(held.authorization_id)).status, "pending");
-  assert.equal(withConnectorConnections(homeDirectory, store => store.list()).length, 1);
-  assert.equal(await evaluate(`document.documentElement.outerHTML.includes(${JSON.stringify(fixtureValue)})`), false);
-  await localHost.homeActionClient().invoke(caller, connectorSetupIntentAction, { authorization_id: held.authorization_id, intent_revision: "new-request", decision: "retain" });
-  await waitFor("/连接已保存/.test(document.querySelector('[data-connector-feedback]')?.textContent || '')", 15_000);
-  assert.equal((await read(held.authorization_id)).status, "connected");
+  await waitFor("!document.querySelector('[data-connector-auth]') && /连接已保存/.test(document.querySelector('[data-connector-feedback]')?.textContent || '')", 15_000);
+  assert.equal((await read(immediate.authorization_id)).status, "connected");
   assert.equal(withConnectorConnections(homeDirectory, store => store.list()).length, 2);
+  assert.equal(await evaluate(`document.documentElement.outerHTML.includes(${JSON.stringify(fixtureValue)})`), false);
 });

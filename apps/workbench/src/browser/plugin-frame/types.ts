@@ -50,6 +50,8 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   fragmentRoutes?: readonly string[];
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
+  /** Specialized platform feature stylesheets opted into via `manifest.ui.style_features` (installed & studio plugins). */
+  styleFeatures?: readonly string[];
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; refresh?: PageRefreshScope } }
 export interface FrameConfig {

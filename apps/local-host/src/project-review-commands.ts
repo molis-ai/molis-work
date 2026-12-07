@@ -23,8 +23,8 @@ const fullId = (owner: TrustedReviewReference["owner"], action: ExactActionRefer
     action.capability_id, action.version, action.provider_id, requestId, ...(roundId ? [roundId] : []),
   ]);
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
-const draftLifetime = 10 * 60_000;
-const drafts = new WeakMap<MolisWorkLocalHost, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup; expires: number }>>();
+const MAX_DRAFTS = 100;
+const drafts = new WeakMap<MolisWorkLocalHost, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
 
 export interface ProtectedReviewEntry {
   readonly caller: ActionCallContext;
@@ -90,7 +90,6 @@ function presentSettledReview(record: ProjectTrustedDecision, owner: ProjectRevi
 
 function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: ProjectTrustedDecision | null): ReviewRequest {
   const unavailable = record ? { code: "actions.conflict", reason: { literal: "此请求已有决定" } }
-    : held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at) ? { code: "actions.expired", reason: { literal: "原决定请求已过期" } }
     : held.view.approver.actor_id && held.view.approver.actor_id !== held.caller.actor_id ? { code: "actions.forbidden", reason: { literal: "需要指定的本人决定" } }
     : null;
   return { ...held.view,
@@ -125,14 +124,12 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   const control = host.prepareActionReview(held.caller, held.definition, frozenChoice, project, held.reader);
   const assertCurrent = () => {
     held.assertCurrent();
-    if (held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at)) throw new ActionError("actions.expired", "原决定请求已过期");
     if (held.rules.read(false).revision !== held.rulesRevision) throw stale();
     control.assertCurrent();
   };
   assertCurrent();
   const reference = { ...lookup.action, provider_id: held.definition.provider.provider_id };
   const decisionId = randomUUID();
-  const deadline = held.view.expires_at ? Date.parse(held.view.expires_at) : undefined;
   const beforeEffect = async () => {
     const prior = await inReviewLibrary(host, project, entry, decisions => decisions.sameRequest(command, entry.caller.actor_id, frozenChoice));
     if (prior?.decision_id !== decisionId) {
@@ -150,7 +147,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
     return record;
   };
   const attachExecution = bindProjectReview({
-    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id, deadline,
+    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id,
     entry: { ...entry.action, ...(wholeSubject ? { whole_confirmation_prompted: true, prompted_subject_id: wholeSubject } : {}) },
     review: { review: coverage,
       presentation: { summary: held.view.summary, approver: held.view.approver, requirements: held.view.requirements,
@@ -260,16 +257,18 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
 
 function holdDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, lookup: TrustedReviewLookup) {
   const current = drafts.get(host) ?? new Map();
-  const now = Date.now();
-  for (const [key, value] of current) if (value.expires <= now) current.delete(key);
-  if (current.size >= 100 && !current.has(reference.version)) throw new ActionError("actions.conflict", "待审草稿已达上限，请稍后再试");
-  current.set(reference.version, { project, actor, lookup: structuredClone(lookup), expires: now + draftLifetime });
+  if (current.has(reference.version)) current.delete(reference.version);
+  else if (current.size >= MAX_DRAFTS) {
+    const oldest = current.keys().next().value;
+    if (oldest !== undefined) current.delete(oldest);
+  }
+  current.set(reference.version, { project, actor, lookup: structuredClone(lookup) });
   drafts.set(host, current);
 }
 
 function heldDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, locator: TrustedReviewLookup): TrustedReviewLookup {
   const cached = drafts.get(host)?.get(reference.version);
-  if (cached && (cached.project !== project || cached.actor !== actor || cached.expires <= Date.now()
+  if (cached && (cached.project !== project || cached.actor !== actor
     || !same(cached.lookup.action, locator.action) || cached.lookup.request_id !== locator.request_id)) throw stale();
   return cached?.lookup ?? locator;
 }

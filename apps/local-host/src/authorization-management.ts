@@ -8,7 +8,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
-import type { PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 import { assistantPolicyEntry, authorizationOwnerTitles, mcpAuthorization, readAssistantPolicy, readMcpAuthorization } from "./authorization-action-owners.js";
 import { listedWorkAuthorizations, readWorkAuthorization } from "./authorization-delegations.js";
@@ -30,7 +30,52 @@ const action = agentAuthorizationActions;
 const missing = () => new ActionError("actions.missing", "找不到这份授权");
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
 /** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
-const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["mcp-client", "assistant-policy", "uninstalled-plugin"]);
+const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"]);
+
+const personSource = (grant: PermissionGrantRecord) => ({
+  kind: "person" as const,
+  actor_id: typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID,
+});
+
+function desktopAppAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<string, string>): AuthorizationEntry {
+  const bundleId = grant.subjectKey.slice("desktop_app:".length);
+  const title = typeof grant.coverage?.label === "string" ? grant.coverage.label
+    : typeof grant.coverage?.name === "string" ? grant.coverage.name
+      : grant.subjectLabel && "literal" in grant.subjectLabel && typeof grant.subjectLabel.literal === "string" ? grant.subjectLabel.literal
+        : bundleId;
+  return {
+    owner: "desktop-app", id: grant.grantId, expected: grant.grantId, project_id: null, title, actor: bundleId, scope: [bundleId],
+    mode: grant.effect === "allow" ? "automatic" : "confirm", lifetime: "ongoing", expires_at: null,
+    status: grant.effect === "allow" ? "active" : "restricted", source: personSource(grant),
+    recent_use_at: uses?.get(grant.grantId) ?? null, changes: ["revoke"],
+  };
+}
+
+function browserSiteAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+  const origin = grant.subjectKey.slice("browser:".length);
+  return {
+    owner: "browser", id: grant.grantId, expected: grant.grantId, project_id: null, title: origin, actor: origin, scope: [origin],
+    mode: grant.effect === "allow" ? "automatic" : "confirm", lifetime: "ongoing", expires_at: null,
+    status: grant.effect === "allow" ? "active" : "restricted", source: personSource(grant),
+    recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+function commandAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<string, string>): AuthorizationEntry {
+  const projectId = grant.scope.kind === "partition" ? grant.scope.partitionId : null;
+  const actorId = grant.subjectKey.startsWith("plugin:") ? grant.subjectKey.slice("plugin:".length) : grant.subjectKey;
+  const cmd = typeof grant.coverage?.command === "string" ? grant.coverage.command : undefined;
+  const args = Array.isArray(grant.coverage?.args) ? grant.coverage.args.map(String) : [];
+  const cwd = typeof grant.coverage?.cwd === "string" ? grant.coverage.cwd : ".";
+  const title = cmd ? [cmd, ...args].join(" ")
+    : grant.subjectLabel && "literal" in grant.subjectLabel && typeof grant.subjectLabel.literal === "string" ? grant.subjectLabel.literal
+      : grant.capability;
+  return {
+    owner: "command", id: grant.grantId, expected: grant.grantId, project_id: projectId, title, actor: actorId,
+    scope: [cmd ?? title, cwd], mode: "automatic", lifetime: "ongoing", expires_at: null,
+    status: "active", source: personSource(grant), recent_use_at: uses?.get(grant.grantId) ?? null, changes: ["revoke"],
+  };
+}
 
 function clientNames(ports: AuthorizationManagementPorts, grants: readonly PermissionGrantRecord[]) {
   const clients = new Map(ports.clientNames.map(row => [row.id, row.title]));
@@ -83,18 +128,34 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
     if (filter.project_id !== undefined) await host.reviews.refresh(filter.project_id ?? ASSISTANT_PERSONAL_OWNER).catch(() => undefined);
     return host.reviews.recentAuthorizationUses();
   });
-  let runtimeRules: Promise<AuthorizationEntry[]> | undefined;
-  const rules = () => runtimeRules ??= agents().then(async host => host.reviews.permissions.list(await uses()));
   let resolvedNames: ReturnType<typeof resolveAuthorizationNames> | undefined;
   const names = () => resolvedNames ??= resolveAuthorizationNames(ports, filter.project_id);
+  const service = ports.host.permissions?.service;
   const reads: Record<AuthorizationOwner, () => Promise<readonly AuthorizationEntry[]>> = {
     "work-delegation": async () => {
       const owner = (await agents()).workDelegations("prologue"), known = await names();
       if (!owner) throw new ActionError("actions.service_unavailable", "工作权限暂时无法读取");
       return listedWorkAuthorizations(owner, ports.assistant(), await uses(), known.owners, known.actions);
     },
-    "run-app": async () => (await rules()).filter(row => row.owner === "run-app"),
-    "session-command": async () => (await rules()).filter(row => row.owner === "session-command"),
+    "desktop-app": async () => {
+      if (!service) return [];
+      const rows = (await service.listGrants(caller, { scopeKey: "home", capabilityPrefix: capability.operateSurface })).items
+        .filter(row => row.subjectKey.startsWith("desktop_app:") && row.capability === capability.operateSurface);
+      const recent = rows.length ? await uses().catch(() => new Map<string, string>()) : undefined;
+      return rows.map(row => desktopAppAuthorization(row, recent));
+    },
+    "browser": async () => {
+      if (!service) return [];
+      const rows = (await service.listGrants(caller, { scopeKey: "home", capabilityPrefix: capability.operateSurface })).items
+        .filter(row => row.subjectKey.startsWith("browser:") && row.capability === capability.operateSurface);
+      return rows.map(browserSiteAuthorization);
+    },
+    "command": async () => {
+      if (!service) return [];
+      const rows = (await service.listGrants(caller, { capabilityPrefix: "exec:cmd:", effect: "allow" })).items;
+      const recent = rows.length ? await uses().catch(() => new Map<string, string>()) : undefined;
+      return rows.map(row => commandAuthorization(row, recent));
+    },
     "mcp-client": async () => {
       const grants = await saved, clientMap = await labels;
       return grants.filter(row => (filter.project_id === undefined || grantProjectId(row) === filter.project_id) && (!filter.client_id || grantClientId(row) === filter.client_id)
@@ -146,15 +207,31 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       return readAssistantPolicy(ports.host, ports.assistant(), ports.contextProject ? ports.projects.get(ports.contextProject) : undefined, key.id, caller, change?.owner === key.owner ? change : undefined);
     case "uninstalled-plugin":
       return uninstalledPluginAuthorization(ports.home, key.id, caller, change?.owner === "uninstalled-plugin" ? change : undefined);
-    case "run-app":
-    case "session-command": {
-      const { reviews } = await ports.agents(), owner = reviews.permissions, current = owner.read(key.owner, key.id, reviews.recentAuthorizationUses());
-      if (!current || !canManage(ports, current.project_id)) throw missing();
-      const { owners } = await resolveAuthorizationNames(ports, current.project_id);
-      if (!change) return { ...current, actor: owners.get(current.actor) ?? current.actor };
+    case "desktop-app":
+    case "browser":
+    case "command": {
+      const service = ports.host.permissions?.service;
+      if (!service) throw missing();
+      const query = key.owner === "command"
+        ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
+        : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
+      const grant = (await service.listGrants(caller, query)).items.find(row =>
+        row.grantId === key.id
+        && (key.owner === "command" || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
+      if (!grant) throw missing();
+      const recent = key.owner === "browser" ? undefined : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
+      const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
+        : key.owner === "browser" ? browserSiteAuthorization(grant)
+          : commandAuthorization(grant, recent);
+      if (!canManage(ports, current.project_id)) throw missing();
+      const actorTitle = SELF_NAMED.has(key.owner) ? current.actor
+        : (await resolveAuthorizationNames(ports, current.project_id)).owners.get(current.actor) ?? current.actor;
+      if (!change) return { ...current, actor: actorTitle };
+      if (change.expected !== grant.grantId) throw new ActionError("actions.conflict", "授权已变化，请按当前状态重新决定", { details: { current } });
       await caller.beforeEffect();
-      const changed = await owner.revoke(key.owner, key.id, change.expected, () => requireSynchronous(caller.assert_authority_current?.()));
-      return { ...changed, actor: owners.get(changed.actor) ?? changed.actor, recent_use_at: reviews.recentAuthorizationUses().get(key.id) ?? null };
+      requireSynchronous(caller.assert_authority_current?.());
+      await service.revoke(caller, grant.grantId);
+      return { ...current, actor: actorTitle, status: "revoked", changes: [], availability: "unavailable" };
     }
   }
 }

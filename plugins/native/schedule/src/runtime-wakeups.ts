@@ -55,7 +55,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
     throw new ActionError("actions.forbidden", "唤醒只接受本安装的调度调用");
   }
   const job = runtime.schedule.get(input.job_id);
-  if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || job.authorization !== "current" || !runtime.schedule.isExecuting(job.job_id)) {
+  if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || !runtime.schedule.isExecuting(job.job_id)) {
     throw new ActionError("actions.forbidden", "唤醒没有当前执行的提醒");
   }
   const signal = caller.execution_signal ?? caller.signal!;
@@ -80,22 +80,22 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   const views = input.capability_id === SCHEDULE_OPERATION_WAKEUP ? await services.actions!.dependencies!.discover() : [];
   const owners = scheduleInstallations(services.installations!, observed, views);
   if (input.capability_id === SCHEDULE_REMINDER_WAKEUP) return runtime.write(caller.beforeEffect, () => deliverScheduleReminder(runtime.db, input, control, {
-    currentInstallation: reminder => owners.matches(reminder.pluginId, reminder.installationId, reminder.installationGeneration),
+    currentInstallation: reminder => owners.matches(reminder.pluginId),
     deliver: (reminder, dueAt) => runtime.notify({ key: reminder.id + ":" + dueAt, title: notificationTitle(uiText.text("schedule.notification.reminder-title", { plugin: reminder.pluginTitle, text: reminder.text })),
       summary: reminder.text, body: reminder.text, open_plugin_id: reminder.pluginId }),
   }));
   if (input.capability_id !== SCHEDULE_OPERATION_WAKEUP) throw new ActionError("actions.forbidden", "未知的定时唤醒");
   await write(() => prepareScheduledOperation(runtime.db, input));
   return runScheduledOperation(runtime.db, input, control, {
-    write, currentInstallation: run => owners.matches(run.pluginId, run.installationId, run.installationGeneration),
+    write, currentInstallation: run => owners.matches(run.pluginId),
     executor: run => {
       const installation = owners.operation(run.pluginId), target = owners.operations(run.pluginId).get(run.operationId);
       if (!installation || !target) return null;
       const beforeEffect = () => {
         control.beforeEffect();
         const current = owners.current(run.pluginId);
-        if (!current || current.install_id !== run.installationId || current.installation_generation !== run.installationGeneration) {
-          throw new ActionError("actions.plugin_unavailable", "定时操作的安装执行入口已改变");
+        if (!current) {
+          throw new ActionError("actions.plugin_unavailable", "定时操作的所属插件当前未运行");
         }
       };
       return { signal: control.signal, beforeEffect, invoke: async execution => {

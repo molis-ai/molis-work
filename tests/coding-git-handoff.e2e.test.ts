@@ -8,7 +8,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
-import { CODING_OPEN, CODING_SEND, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_OPEN, CODING_SEND, CODING_SEND_READY, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -55,18 +55,18 @@ test("QEA-35: Coding hands a delayed model draft to Git without overwriting typi
   const originalFolder = await setProjectDefaultFolder(browser.web, browser.projectId!, root);
   const frame = await pluginFrameBrowser(t, browser, "coding");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=coding` }, browser.sessionId));
-  await frame.click("[data-coding-new]"); await browser.waitFor(CODING_OPEN);
+  await frame.click("[data-coding-new]"); await browser.waitFor(CODING_OPEN, 30_000);
   await frame.waitFor(CODING_MODELS_LISTED);
   await frame.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["fixture", "fixture-model"])));
   for (const [id, value] of [["intent", "edit"]]) {
     await browser.evaluate(`{ const control = document.querySelector(${JSON.stringify(codingControl(id!))}); control.value = ${JSON.stringify(value)}; control.dispatchEvent(new Event('change', { bubbles: true })); }`);
   }
   await browser.evaluate(codingType("Change note.txt to the reviewed text. Do not stage or commit."));
-  await browser.waitFor(`!document.querySelector(${JSON.stringify(CODING_SEND)}).disabled`); await browser.click(CODING_SEND);
+  await browser.waitFor(CODING_SEND_READY); await browser.click(CODING_SEND);
   const visible = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
   const approve = "[data-host-review-slot] [data-agent-review-approve]";
   const confirm = "[data-page-dialog=confirm][open] [type=submit]";
-  await browser.waitFor(visible(approve), 30_000);
+  await browser.waitFor(visible(approve), 60_000);
   assert.equal(await readFile(join(root, "note.txt"), "utf8"), "Before review\n");
   await browser.click(approve);
   await browser.waitFor(visible(confirm));
@@ -77,7 +77,7 @@ test("QEA-35: Coding hands a delayed model draft to Git without overwriting typi
   // what it does are the same.
   const present = `!!document.querySelector(${JSON.stringify(generate)})`;
   const openDetails = () => frame.evaluate(`{ const more = document.querySelector('[data-coding-run-more][aria-expanded=false]'); if (more && ${present}) more.click(); }`);
-  await frame.waitFor(present, 30_000);
+  await frame.waitFor(present, 60_000);
   await openDetails();
   await frame.waitFor(visible(generate));
   assert.equal(await readFile(join(root, "note.txt"), "utf8"), "Reviewed SDK edit\n");

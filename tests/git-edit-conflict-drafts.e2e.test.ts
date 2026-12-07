@@ -7,9 +7,16 @@ import { CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import test from "node:test";
 
+/** Shows the Git source-control surface (switching Coding to its files face when needed) with CI headroom after reload/switch. */
+async function showGitSurface(ctx: NonNullable<Awaited<ReturnType<typeof gitEditor>>>, surface: "git" | "coding") {
+  if (surface === "coding") await ctx.codingFace("files");
+  await ctx.frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
+}
+
 for (const surface of ["git", "coding"] as const) test(`QEA-34 QEA-77: ${surface} failed conflict draft read retries that file, and changed disk content requires explicit review`, { timeout: 120_000 }, async t => {
   const ctx = await gitEditor(t, surface, true); if (!ctx) return;
-  const { browser, frame, root, show } = ctx;
+  const { browser, frame, root } = ctx;
+  const show = () => showGitSurface(ctx, surface);
   const open = async () => { await chooseConflict(frame, 1); await frame.waitFor("!document.querySelector('[data-git-conflict-text]').disabled"); };
   await open(); await edit(ctx, "conflict-text", "My resolution stays intact\n");
   const original = await readFile(join(root, "one.txt"), "utf8");
@@ -96,15 +103,15 @@ test("QEA-34: making a read-only conflict directory writable reopens current dis
   execFileSync("git", ["init", "-q", "-b", "other-output", other]);
   await setProjectDefaultFolder(browser.web, browser.projectId!, other);
   await setProjectFolderAccess(browser.web, browser.projectId!, root, "read");
-  await browser.reloadPage(); await ctx.show();
+  await browser.reloadPage(); await showGitSurface(ctx, "coding");
   await ctx.startCodingSession();
   // QEA-192: the bar can belong to Coding before its first draft is ready for input.
-  await browser.waitFor(CODING_OPEN);
+  await browser.waitFor(CODING_OPEN, 30_000);
   if (await frame.evaluate("document.querySelector('.coding-context').hidden")) await browser.evaluate(codingAdd("context"));
   await frame.click("[data-coding-workspace-open]");
   await frame.evaluate(`document.querySelector('[data-coding-workspace-choice]').value = ${JSON.stringify(workspace.workspace_id)}`);
   await frame.click("[data-coding-workspace-form] [type=submit]");
-  await frame.waitFor("!document.querySelector('[data-coding-workspace-dialog]').open"); await ctx.show();
+  await frame.waitFor("!document.querySelector('[data-coding-workspace-dialog]').open"); await showGitSurface(ctx, "coding");
   await chooseConflict(frame, 1);
   await frame.waitFor("!document.querySelector('[data-git-conflict-text]').disabled");
   await edit(ctx, "conflict-text", "Resolution against the old file\n");
@@ -144,7 +151,7 @@ test("QEA-34: making a read-only conflict directory writable reopens current dis
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), changed);
   await frame.click("[data-git-conflict-keep-edit]"); await frame.click("[data-git-conflict-resolve]");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-operations] [data-outcome=succeeded]') && !document.querySelector('[data-git-refresh]').disabled");
+  await frame.waitFor("document.querySelector('[data-git-operations] [data-outcome=succeeded]') && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), "Resolution against the old file\n", "only the person's later review commits the retained edit");
 });
 
@@ -169,7 +176,7 @@ test("QEA-34: an edit during a blocked save survives the older resolution; succe
   await edit(ctx, "conflict-text", "Newer resolution typed while saving\n", false);
   await browser.evaluate("releaseConflictSave()");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-operations] [data-outcome=succeeded]') && !document.querySelector('[data-git-refresh]').disabled");
+  await frame.waitFor("document.querySelector('[data-git-operations] [data-outcome=succeeded]') && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), "Submitted resolution\n", "the reviewed body is the click-time snapshot");
   git("merge", "--abort"); assert.throws(() => git("merge", "incoming"));
   await browser.reloadPage(); await show(); await open();

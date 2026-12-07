@@ -8,7 +8,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
-import { CODING_BOX, CODING_OPEN, CODING_SEND, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, CODING_SEND_READY, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 test("QEA-54/QEA-55 · new and ended Coding sessions show unreadable environment facts in place, retry without sending and recover without losing the draft", { timeout: 150_000 }, async t => {
@@ -53,6 +53,8 @@ test("QEA-54/QEA-55 · new and ended Coding sessions show unreadable environment
   for (const [id, value] of [["intent", "discuss"]]) {
     await b.evaluate(`{ const node = document.querySelector(${JSON.stringify(codingControl(id!))}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event('change', { bubbles: true })); }`);
   }
+  await b.waitFor(CODING_READONLY_READY);
+  await b.waitFor(CODING_SEND_READY);
   await b.click(CODING_SEND);
   await frame.waitFor("document.querySelector('[data-coding-workbench]').textContent.includes('环境检查完成后的正常讨论')", 30_000);
   await b.waitFor(`document.querySelector(${JSON.stringify(CODING_BOX)}).value === ''`);

@@ -11,7 +11,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { asideReply } from "./fixtures/ending-review.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, codingControl, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, CODING_SEND_READY, codingControl, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 
 // specs/ai-interaction-experience AC-05: what a person writes into a question, and what they answer, stays with the session,
 // project and object it was asked in. Each test asserts the refusal: the other session, project or object never gets it.
@@ -139,11 +139,12 @@ async function openCoding(t: TestContext, asked: readonly Asked[]) {
     await child.waitFor(CODING_MODELS_LISTED);
     await child.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-plain"])));
     await fill(codingControl("intent"), "discuss");
+    await b.waitFor(CODING_READONLY_READY);
     await fill(CODING_BOX, task);
-    await b.waitFor(`!document.querySelector('${CODING_SEND}').disabled`);
+    await b.waitFor(CODING_SEND_READY);
     await b.click(CODING_SEND);
     await waitFor(`Boolean(document.querySelector('${coding} [data-coding-question][data-ix-question]'))`, 30_000)
-      .catch(async error => { throw new Error(`${(error as Error).message}\nstatus: ${await evaluate<string>(`document.querySelector('${coding} [data-coding-status]')?.textContent ?? ''`)}\ndialog: ${await evaluate<string>(`[...document.querySelectorAll('dialog[open],[role=dialog]:not([hidden]),[role=alertdialog]')].map(node => node.textContent.trim().slice(0, 300)).join(' | ')`)}\nposts: ${JSON.stringify(await evaluate(`window.__sent.filter(one => one.method === 'POST').slice(-4).map(one => [one.url.split('/api/')[1], one.status, one.reply])`))}\nmodel calls: ${JSON.stringify(prompts)}`); });
+      .catch(async error => { throw new Error(`${(error as Error).message}\nstatus: ${await evaluate<string>(`document.querySelector('${coding} [data-coding-status]')?.textContent ?? ''`)}\ncomposer: ${await b.evaluate<string>(`JSON.stringify({ value: document.querySelector('${CODING_BOX}')?.value, sendDisabled: document.querySelector('${CODING_SEND}')?.disabled, status: document.querySelector('${CODING_COMPOSER} .mw-composer__status')?.textContent ?? '', state: document.querySelector('${CODING_COMPOSER} .mw-composer')?.dataset.state ?? '', notice: document.querySelector('${CODING_COMPOSER} .mw-composer')?.dataset.notice ?? '', settling: document.querySelector('${CODING_COMPOSER} .mw-composer__box')?.hasAttribute('data-settling') ?? false })`)}\ndialog: ${await evaluate<string>(`[...document.querySelectorAll('dialog[open],[role=dialog]:not([hidden]),[role=alertdialog]')].map(node => node.textContent.trim().slice(0, 300)).join(' | ')`)}\nposts: ${JSON.stringify(await evaluate(`window.__sent.filter(one => one.method === 'POST').slice(-4).map(one => [one.url.split('/api/')[1], one.status, one.reply])`))}\nmodel calls: ${JSON.stringify(prompts)}`); });
     return evaluate<string>(`document.querySelector('${coding} [data-coding-session][aria-current=true]').dataset.codingSession`);
   };
   /** Shows a session of `project` again through its tab, the way a person switches. */

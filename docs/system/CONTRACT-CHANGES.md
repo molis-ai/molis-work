@@ -10,10 +10,6 @@
 
 2026-12-05 中央账号同步 Auth v1（合同包 2.0.0）。移除旧配置字段 `policyProfile`、计费 DTO 和对应账号动作。安装与 Home 不再读取旧登录记录，使用者需重新登录。Work 的租户和审计动作保留，订阅与席位转至账号中心。
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及Seatbelt 双轨宿主、`databases.project` / `databases.home`、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 状态：现行（2026-10-08 入库；2026-10-29 定 1.0.0 之前均为开发版本；**2026-11-26 用户定开发前阶段统一零存量、零迁移、零兼容、全量 v1**）。分两个阶段：现在在**阶段一，开发前阶段：不留兼容期、不写数据迁移、全量固定 v1**；**阶段二，读取兼容与升级链**暂缓至 1.0.0 首次对外安装起启用。
 
 > **阶段二的起点（用户 2026-10-08 定；2026-10-29 补充「1.0.0 之前都是开发版本」；2026-11-26 明确开发前阶段全量 v1 零迁移）：第一个装到开发机之外的 1.0.0 及以上正式版本。** 1.0.0 之前的所有版本均属开发前阶段，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。这一规则**统一适用于公开合同、动作、Manifest、成果格式以及全部持久化 SQLite 库与带版本文件**：一律固定版本 `1`，改结构或改形状直接原地修改 v1 基线与全部仓内消费者；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码仅休眠保留供未来 1.0 启用。
@@ -807,6 +803,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **storage**：`SqliteBaseline`、`VersionedFile` 去掉 `upgrades`；删 `runSqliteUpgrade`、升级快照与文本转储、`readVersionedFileVersion`、`upgradeVersionedFile*`、`onUpgradePending`、`onStorageOwnerRelease`、`storageOwnerHeldHere`、`SECRET_STORE_FILE` 导出；`upgrade-inspection` 改名 `sqlite-read-only`（`readSqliteStore`），新增 `catalogSchemaVersion`、`RECOVERY_DIRECTORY`。`readVersionedFile(file, path)` 不再带 Home，状态为 `absent`／`current`／`other_version`／`unreadable`。错误码 `storage.store_too_new`、`storage.upgrade_pending`、`storage.upgrade_*` 删除：版本不同一律 `storage.schema_version_mismatch`。
   - **local-host**：删 `home-upgrade*`、`upgrade-maintenance*`、`installer/home-rollback`、`home rollback` CLI、设置 › 更新的回退、`/health` 的 `upgrading`；`acquireUpgradedHomeOwner` 改名 `acquireHomeOwner`；`platform-upgrade-stores` 只留 `projectDatabases`（改名 `project-database-paths`）；`catalogSchemaCompatibilityError` 删除。说明卡去掉「回到上一版」。
   - **desktop（Tauri）**：删 `rollback_to_previous` 命令与 `main-rollback` 能力（`permissions/rollback.toml`）、`config/rollback-hold.json` 的读取、`/health` 的 `upgrading` 等待（`Answer::Upgrading`、`Started::Upgrading`、`wait_for_upgrading_web`、`UPGRADE_WAIT`）、启动时的升级开场页，以及退出确认里「正在升级数据」那一种（`QuitPromptKind` 收为是否询问）；`ensure_molis_work_web` 并入 `start_molis_work_web`。原生词条 `quit-confirm-upgrading-body` 三语与 Rust 侧同批删除（`deny_unknown_fields`）。
+- **第 113 批 B-09 / B-12（2026-12-06）：外壳唯一事件流收拢外观、同步与连接授权的变化，回调不再落回设置页**（开发前阶段原地改，不留旧地址）。对调用方的影响：
+  - **contracts**：`ShellEventFrame` 加 `kind: "platform"`（`partition_id: null`，`topic: PlatformShellTopic` = `appearance` | `sync` | `connections`），只说主题、不带内容；页面听到后用自己的权限重读。
+  - **HTTP**：删 `GET /api/ui/appearance/events`（外观变化改经 `/api/events` 的 `platform` 帧）；服务登录回调（API OAuth 与 MCP OAuth）连好、取消、失败时不再 302 到 `/settings/connectors?connected=…` / `?connection_error=…`，改为在登录窗口里回一张自带关闭脚本、不带工作台的结束页（`no-store`、`no-referrer`、`frame-ancestors 'none'`）；要人决定的 `setup` 与入门回程照旧重定向。设置页不再认 `connected` / `connection_error` 查询参数。
+  - **local-host**：新增 `platformChanged(home, topic)` / `onPlatformChange(home, listener)`；`createAppearanceHttp` 多一个 `home` 参数、不再有 `events()`；`gatherKit` 接受可选 `discoverMatching` 的客户端（`KitClient`），宿主客户端只列上报者。
+  - **sync-replication**：`PersonalSync` 构造选项加可选 `onTransfer`，传输开始、每段进度和结束时调用。
+  - **对外部插件作者**：无影响（插件不读这些帧与地址）。
 - **第 113 批 D-10（2026-12-06）：项目目录改为两层模型（只读 / 可读写 + 默认工作目录），输入 / 输出角色与唯一输出目录删除**（决定 70；开发前阶段，原地改、不留兼容、不写迁移、不升版本号）。操作系统已授权的文件夹默认可读；项目里每个文件夹一个开关「只读 / 可读写」，存在统一权限服务的空间授权 `dir:write:<workspace_id>`（`apps/local-host/src/directory-access.ts` 读写），没有 4 槽上限，同一个文件夹可同时关联到多个项目。[项目合同](../../packages/contracts/src/modules/projects.ts)
   - **动作**：`projects.directories.add_input`、`remove_input`、`set_output` 删除；新增 `projects.directories.add`（`workspace_path`，可选 `access`，缺省 `read_write`）、`remove`、`set_access`（`workspace_id`、`access`）、`set_default`（`workspace_id` | `workspace_path` | `default_output: true`，目标只读时拒绝）。`get`、`repair`、`map_source`、`unmap_source`、`set_instructions` 保留，均为 @1、带 `expected_revision`。设置页路由 `POST /projects/<id>/api/project-settings/directories` 的 `change` 取新动作名；新增项目事件 `project.workspace_access_set`。
   - **形状**：`ProjectDirectory.roles` 删除，改为 `access: "read" | "read_write"` 与 `default: boolean`（恰好一项，总是 `read_write`、不能移除）；`ProjectWorkspaceMembership.roles` 改为 `default: boolean`；类型 `DirectoryRole`、`SourceKind` 与 `ProjectDirectoryPage.source_kinds` 删除，新增 `DirectoryAccess`。`ProjectsQueryApi.outputDirectory` 改名 `defaultDirectory`。目录库成员表 `role_input`、`role_output` 两列换成 `is_default`。

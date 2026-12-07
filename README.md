@@ -1,9 +1,5 @@
 # Molis Work
 
-> **Decision 70 (2026-11-28) Transition Notice**: All new code and reviews follow [`AGENTS.md`](AGENTS.md), [Decision 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70), and the [Slimming & Unified Permissions Spec](specs/slimming-and-unified-permissions/spec.md).
-> Core target: enforce only the 12 Bucket C hard security floors (`C-01..C-12`) under the Non-Interference Principle; unify all plugins on unique UUIDs, per-partition SQLite databases, a single ExtensionHost, and lazy `srcdoc` iframes (zero runtime signing or plugin semver); consolidate default-permanent grants and same-scope cross-capability access (`scope_default`) in `UnifiedPermissionService`; and rebuild Plugin Studio as a specialized Coding Agent.
-> Any pre-113 notes below describing legacy database-version refusal, Home-level plugin DBs, publisher signing, Seatbelt sandboxing, or `tooling/versions.json` are transition-era records and will be updated or retired with code in Batches `113-2`–`113-8`.
-
 **English** | [简体中文](README.zh.md)
 
 Molis Work is a local-first **Agent OS**, **human-AI and team collaboration workbench**, and **multi-plugin platform**: you, the built-in Assistant, and external AI Runtimes work together across projects and mainlines on goals, sessions, feeds, code, documents and calendar, with every fact kept by the plugin or module that owns it (currently local single-Home collaboration, evolving toward shared team projects and team memory).

@@ -1,5 +1,6 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { request as httpRequest, createServer, type Server } from "node:http";
@@ -44,9 +45,11 @@ async function served(t: TestContext) {
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); });
   const port = address.port, origin = `http://127.0.0.1:${port}`;
   /** A GET that arrives with the given Host header, on the real socket. */
-  const getAt = (host: string, path: string) => new Promise<{ status: number; location?: string }>((resolve, reject) => {
+  const getAt = (host: string, path: string) => new Promise<{ status: number; ended: ReturnType<typeof callbackEnding> }>((resolve, reject) => {
     httpRequest({ host: "127.0.0.1", port, path, method: "GET", headers: { host } }, response => {
-      response.resume(); response.on("end", () => resolve({ status: response.statusCode ?? 0, location: response.headers.location }));
+      const body: Buffer[] = [];
+      response.on("data", chunk => body.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, ended: callbackEnding(Buffer.concat(body).toString("utf8")) }));
     }).on("error", reject).end();
   });
   const post = (path: string, body: unknown) => fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -72,7 +75,9 @@ function notion(t: TestContext, workspace = { id: "ws-1", name: "Acme" }) {
   return { workspace, sent, options, tokenRequests: () => sent.filter(request => request.url === TOKEN) };
 }
 const stateOf = (authorization: string) => new URL(authorization).searchParams.get("state")!;
-const done = (id: string) => `/settings/connectors?connected=notion&connection=${id}`;
+/** The page a callback ends on in the login's window: connected, naming the service and the connection; refused, naming the service whose request it ended. */
+const done = (id: string) => ["connected", "notion", id] as const;
+const failed = (service: string | null) => ["failed", service, null] as const;
 
 test("RAC-2533: Notion connects through the generic flow: read, refreshed and checked as every declared service is, with no route of its own", async t => {
   const f = await served(t);
@@ -83,8 +88,8 @@ test("RAC-2533: Notion connects through the generic flow: read, refreshed and ch
   assert.equal(consent.searchParams.get("owner"), "user");
   assert.equal(consent.searchParams.get("client_id"), "notion-app");
   const returned = await f.getAt(f.localhost, `${ALIAS}?state=${stateOf(started.authorization_url)}&code=code-1`);
-  assert.equal(returned.status, 302);
-  assert.equal(returned.location, done(started.connection_id));
+  assert.equal(returned.status, 200);
+  assert.deepEqual(returned.ended, done(started.connection_id));
   const connection = withConnectorConnections(f.home, store => store.require(started.connection_id));
   assert.equal(connection.auth_method, "oauth");
   assert.match(connection.credential_ref ?? "", /^connector-protocol:/u);
@@ -128,25 +133,24 @@ test("RAC-2534: Notion's return address names localhost on the same port, and th
   // Arriving by the address it was started from is not the address registered: the saved redirect_uri must match exactly (rule 3).
   const state = stateOf(started.authorization_url);
   const wrongName = await f.getAt(`127.0.0.1:${f.port}`, `${ALIAS}?state=${state}&code=c`);
-  assert.equal(wrongName.location, "/settings/connectors?connection_error=failed&connector=notion");
+  assert.deepEqual(wrongName.ended, failed("notion"));
   // The arrivals that are not this address are refused. A local Host at another origin (another port) fails the
   // authorization at rule 2: its state is taken, so the right address with the same state finds it used. A Host that is not this machine's (another loopback address such as 127.0.0.2 included) is
   // refused before the record is read (rule 1): the state is untouched and the right address still completes it.
-  const FAILED = "/settings/connectors?connection_error=failed&connector=notion";
   let connected = 0;
   for (const [host, consumes] of [[`localhost:${f.port + 1}`, true], [`127.0.0.2:${f.port}`, false], [`localhost.evil.example:${f.port}`, false],
     [`[::ffff:127.0.0.1]:${f.port}`, false], ["evil.example", false]] as const) {
     const again = await startApiOAuth(f.home, { ...CLIENT, origin: f.origin });
     const refused = await f.getAt(host, `${ALIAS}?state=${stateOf(again.authorization_url)}&code=c`);
-    if (consumes) { assert.equal(refused.status, 302, host); assert.match(refused.location ?? "", /^\/settings\/connectors\?connection_error=failed(&connector=notion)?$/u, host); }
-    else assert.deepEqual([refused.status, refused.location], [302, "/settings/connectors?connection_error=failed"], `${host}: a Host that is not this machine's fails before the record is read`);
+    if (consumes) { assert.equal(refused.status, 400, host); assert.ok([JSON.stringify(failed("notion")), JSON.stringify(failed(null))].includes(JSON.stringify(refused.ended)), host); }
+    else assert.deepEqual([refused.status, refused.ended], [400, failed(null)], `${host}: a Host that is not this machine's fails before the record is read`);
     assert.equal(withConnectorConnections(f.home, store => store.list()).length, connected, `${host} connected nothing`);
     const replay = await f.getAt(f.localhost, `${ALIAS}?state=${stateOf(again.authorization_url)}&code=c`);
     if (consumes) {
-      assert.deepEqual([replay.status, replay.location], [302, "/settings/connectors?connection_error=failed"], `${host}: the state it used is gone`);
+      assert.deepEqual([replay.status, replay.ended], [400, failed(null)], `${host}: the state it used is gone`);
       assert.equal(withConnectorConnections(f.home, store => store.list()).length, connected, host);
     } else {
-      assert.equal(replay.location, done(again.connection_id), `${host}: refused before the record was read`);
+      assert.deepEqual(replay.ended, done(again.connection_id), `${host}: refused before the record was read`);
       connected += 1;
     }
   }
@@ -155,7 +159,7 @@ test("RAC-2534: Notion's return address names localhost on the same port, and th
     const here = await startApiOAuth(f.home, { ...CLIENT, origin });
     assert.equal(here.redirect_uri, registered, origin);
     const ok = await f.getAt(f.localhost, `${ALIAS}?state=${stateOf(here.authorization_url)}&code=c`);
-    assert.equal(ok.location, done(here.connection_id), origin);
+    assert.deepEqual(ok.ended, done(here.connection_id), origin);
   }
 });
 
@@ -166,7 +170,7 @@ test("RAC-2534: only Notion's alias has a host: Gmail, which has an alias withou
   const gmail = await startApiOAuth(f.home, { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "gmail-secret", origin: f.origin });
   assert.equal(gmail.redirect_uri, `${f.origin}/api/feed/connectors/gmail/oauth/callback`);
   const atLocalhost = await f.getAt(f.localhost, `/api/feed/connectors/gmail/oauth/callback?state=${stateOf(gmail.authorization_url)}&code=c`);
-  assert.equal(atLocalhost.location, "/settings/connectors?connection_error=failed&connector=gmail");
+  assert.deepEqual(atLocalhost.ended, failed("gmail"));
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 0);
   // A start that names Notion's localhost address for another service is refused before any record exists.
   const own = `http://localhost:${f.port}${ALIAS}`;
@@ -184,7 +188,7 @@ test("RAC-2534: only Notion's alias has a host: Gmail, which has an alias withou
   assert.equal(asana.redirect_uri, `${f.origin}${GENERIC}`);
   // And it is not taken at localhost either: rule 2 compares against the origin it started from, the alias table has no entry to widen that.
   const asanaAtLocalhost = await f.getAt(f.localhost, `${GENERIC}?state=${stateOf(asana.authorization_url)}&code=c`);
-  assert.deepEqual([asanaAtLocalhost.status, asanaAtLocalhost.location], [302, "/settings/connectors?connection_error=failed&connector=asana"]);
+  assert.deepEqual([asanaAtLocalhost.status, asanaAtLocalhost.ended], [400, failed("asana")]);
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 0);
   // A service a package declares has no more of this than Asana: the alias table is keyed by the service id, which is unique across plugins
   // (`integration-declarations.ts`), and a signed package may not carry an `oauth` method with its flow as data (`assertFree`, S-101), so it can
@@ -205,7 +209,7 @@ test("RAC-2535: the token request is Basic with a JSON body and the workspace is
   remote.workspace.name = "Acme renamed";
   const again = await startApiOAuth(f.home, { ...CLIENT, clientId: "", clientSecret: "", connectionId: first.connection_id, origin: f.origin });
   const same = await f.getAt(f.localhost, `${ALIAS}?state=${stateOf(again.authorization_url)}&code=code-2`);
-  assert.equal(same.location, done(first.connection_id));
+  assert.deepEqual(same.ended, done(first.connection_id));
   assert.equal(secrets.get("oauth"), "refresh-2");
   assert.equal(withConnectorConnections(f.home, store => store.require(first.connection_id)).account_label, "Acme renamed");
   // Another workspace, even under the old name: refused, and the connection and its tokens are as they were.
@@ -213,7 +217,7 @@ test("RAC-2535: the token request is Basic with a JSON body and the workspace is
   const before = JSON.stringify([withConnectorConnections(f.home, store => store.require(first.connection_id)), secrets.get("access"), secrets.get("oauth")]);
   const other = await startApiOAuth(f.home, { ...CLIENT, clientId: "", clientSecret: "", connectionId: first.connection_id, origin: f.origin });
   const refused = await f.getAt(f.localhost, `${ALIAS}?state=${stateOf(other.authorization_url)}&code=code-3`);
-  assert.equal(refused.location, "/settings/connectors?connection_error=failed&connector=notion");
+  assert.deepEqual(refused.ended, failed("notion"));
   assert.equal(JSON.stringify([withConnectorConnections(f.home, store => store.require(first.connection_id)), secrets.get("access"), secrets.get("oauth")]), before);
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1);
 });

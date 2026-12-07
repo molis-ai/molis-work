@@ -76,7 +76,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const execution: ActionExecutionContext = { ...actionExecutionContext(context, reference,
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
-        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
+        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
       checkDecision?.attach(execution);
       const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, definition, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();

@@ -1,9 +1,5 @@
 # 版本与发布策略
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 状态：0.1.0 开发前阶段（2026-11-26 更新）。产品载体统一为 0.1.0（插件没有版本号，内置插件范围以 `plugins/native/*` 与构建后的 `BUILTIN_PLUGIN_CATALOG` 为准）；尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样，全部持久化存储固定为干净 v1 基线（见 [检查清单第 3–4 节](CHECKLIST.md#3-各库版本表)）。原 [0.3.0 候选](v0.3.0.md)只作历史基线记录。
 
 Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG 和一份发布前检查清单。根包、桌面端、Tauri 跟同一版本，插件没有版本号（内置插件按内容跟宿主构建，第 7 节），工作区包保持私有 0.0.0；这一编号归属沿用用户 2026-10-08 的决定（`specs/archive/repository-anti-corruption/spec.md` §1「版本与发布策略」），2026-11-02 定产品为 0.1.0。

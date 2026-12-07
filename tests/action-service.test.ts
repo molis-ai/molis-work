@@ -1269,3 +1269,55 @@ test("113 (B) a platform scene is only one the Host reserved: a plugin cannot ta
   assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /预置/.test(error.message), "an unreserved platform scene is refused");
   assert.deepEqual(unreserved.discoverScenes(context).map(view => view.provider.provider_id), ["plugin-a"], "nothing is withdrawn from the plugin");
 });
+
+test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non-human and bare workflow calls while allowing Host-permitted human delegated calls", async () => {
+  const ran: string[] = [];
+  const makeDef = (id: string, effect: "destructive" | "external_send"): ActionDefinition => ({
+    capability_id: id, version: 1, operation: "command",
+    action: {
+      title: id, description: id, kind: "operation", effect, scope: "project",
+      audiences: ["user", "workflow", "mcp", "agent", "plugin"], permissions: [], subject_kinds: [],
+      input_schema: { type: "object" }, output_schema: { type: "object" },
+    },
+  });
+  const erase = makeDef("test.erase", "destructive"), send = makeDef("test.send", "external_send");
+  const service = new ActionService(undefined, { pluginPermits: () => true });
+  service.registerProvider({
+    provider: { provider_id: "target-provider", title: "Target", kind: "system" },
+    definitions: [erase, send],
+    handlers: [erase, send].map(def => ({ ...def, handle: () => { ran.push(def.capability_id); return {}; } })),
+  });
+  const blocked: Array<[string, ActionCallContext]> = [
+    ["bare workflow principal", { ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "w1" } }],
+    ["bare human workflow without delegated_by", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" } }],
+    ["mcp_client delegated workflow", { ...context, audience: "workflow", principal: { kind: "mcp_client", client_id: "c1" }, delegated_by: "p1", delegated_audience: "mcp" }],
+    ["assistant delegated workflow", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent" }],
+    ["scheduled_task delegated workflow", { ...context, audience: "workflow", principal: { kind: "scheduled_task", task_id: "t1" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["plugin delegated workflow", { ...context, audience: "workflow", principal: { kind: "plugin", plugin_uuid: "p1" }, delegated_by: "p1", delegated_audience: "plugin" }],
+    ["system delegated workflow", { ...context, audience: "workflow", principal: { kind: "system" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["human delegated with non-user delegated_audience", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "agent" }],
+    ["human delegated with scene_binding", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user", scene_binding: { scene_id: "s1", binding_id: "b1", provider_id: "p1" } }],
+  ];
+  for (const [label, caller] of blocked) {
+    for (const target of [erase, send]) {
+      assert.equal(service.discoverOne(caller, target)?.availability.code, "actions.unavailable", `${label} -> ${target.capability_id} discoverOne`);
+      await assert.rejects(service.invoke(caller, target, {}), { code: "actions.unavailable" }, `${label} -> ${target.capability_id} invoke`);
+    }
+  }
+  assert.deepEqual(ran, [], "no blocked non-human or bare workflow caller may invoke irreversible actions");
+
+  // Bare kernel without a Host pluginPermits port still refuses delegated calls outright.
+  const bareKernel = new ActionService();
+  bareKernel.registerProvider({
+    provider: { provider_id: "target-provider", title: "Target", kind: "system" },
+    definitions: [erase],
+    handlers: [{ ...erase, handle: () => { ran.push("bare"); return {}; } }],
+  });
+  const humanDelegated: ActionCallContext = { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user" };
+  await assert.rejects(bareKernel.invoke(humanDelegated, erase, {}), { code: "actions.forbidden" }, "without Host pluginPermits, delegated irreversible calls stay refused");
+
+  // With Host pluginPermits approving, direct person-initiated delegated calls pass (User 12-06 §5.1).
+  await service.invoke(humanDelegated, erase, {});
+  await service.invoke(humanDelegated, send, {});
+  assert.deepEqual(ran, ["test.erase", "test.send"]);
+});

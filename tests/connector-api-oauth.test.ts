@@ -1,3 +1,4 @@
+import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext,
 import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connector-access.js";
 import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { catalogOAuthMethod, createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
@@ -157,8 +158,10 @@ test("reauthorization reuses only the selected account's saved app without expos
     await assert.rejects(startApiOAuth(directory, { serviceId: "clickup", displayName: "Wrong service", clientId: "", connectionId: first.connection_id, origin }), /不属于/u);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
-test("connection polling reports the exact account revision and OAuth cancellation returns to the service page", async () => {
+test("B-12 a connection's read reports the exact account revision; an OAuth that ends tells the waiting pages and its own window", async () => {
   const directory = home();
+  // The 连接卡 and the connections page wait on the Home's page bus, not on a timer: each end of a login is said there once.
+  const heard: string[] = [], unheard = onPlatformChange(directory, topic => heard.push(topic));
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
     if (await handleConnectorApiMethodsHttp(req, res, url, directory)) return;
@@ -171,16 +174,23 @@ test("connection polling reports the exact account revision and OAuth cancellati
   try {
     const input = { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "private-app-secret", origin: local };
     const cancelled = await startApiOAuth(directory, input);
+    heard.length = 0;
     const state = new URL(cancelled.authorization_url).searchParams.get("state");
     const response = await fetch(`${local}/api/settings/connectors/methods/oauth/callback?state=${state}&error=access_denied`, { redirect: "manual" });
-    assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), "/settings/connectors?connection_error=cancelled&connector=asana");
+    // The login's window is told how it ended on a page of its own, and keeps the callback's address to itself.
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("location"), null);
+    assert.deepEqual(callbackEnding(await response.text()), ["cancelled", "asana", null]);
     assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.deepEqual(heard, ["connections"], "the cancelled login is said to the waiting pages");
     assert.equal(withConnectorConnections(directory, s => s.list()).length, 0);
     const missing = await fetch(`${local}/api/settings/connectors/connections/${cancelled.connection_id}`);
     assert.equal(missing.status, 404);
     const success = await startApiOAuth(directory, input);
+    heard.length = 0;
     await completeApiOAuth(directory, { ...callback(success.authorization_url), origin: local }, transport("work-account"));
+    assert.deepEqual(heard, ["connections"], "and so is the finished one");
     const result = await (await fetch(`${local}/api/settings/connectors/connections/${success.connection_id}`)).json();
     assert.equal(result.connection.connection_id, success.connection_id);
     assert.equal(result.connection.state, "connected");
@@ -189,6 +199,7 @@ test("connection polling reports the exact account revision and OAuth cancellati
     assert.equal(JSON.stringify(result).includes("private-app-secret"), false);
     assert.equal(JSON.stringify(result).includes("access-work-account"), false);
   } finally {
+    unheard();
     await new Promise<void>(resolve => server.close(() => resolve()));
     rmSync(directory, { recursive: true, force: true });
   }

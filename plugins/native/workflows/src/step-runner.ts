@@ -89,12 +89,20 @@ export function reachFor(ports: Pick<WorkflowsActionPorts, "actions">, caller: A
 }
 export type Reach = ReturnType<typeof reachFor>;
 
+/** What a workflow says at an irreversible step until per-step approval (“执行前先问”) lands (User 2026-12-03 “先全部停用”, C-08). */
+function workflowIrreversibleStepRefusal(effect: ActionView["action"]["effect"]): string | undefined {
+  return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。"
+    : effect === "external_send" ? "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。" : undefined;
+}
+
 /** An action step resolves against the caller's own directory; its mapping must still fit the action's contract. */
 export async function resolveAction(reach: Reach, station: WorkflowStation & { action: WorkflowActionStep }): Promise<WorkflowActionChoice> {
   const ref = station.action.ref;
   const view = await reach.find(ref);
   const choice = view && workflowActionChoices([view])[0];
   if (!choice) throw workflowsErrors.unavailable(`动作「${station.action.title}」v${ref.version} 已不可用或不再接受流程调用；原引用已保留，请重新选择`);
+  const stops = workflowIrreversibleStepRefusal(view.action.effect);
+  if (stops) throw workflowsErrors.unavailable(`动作「${station.action.title}」暂不可用：${stops}`);
   if (!choice.available) throw workflowsErrors.unavailable(`动作「${station.action.title}」暂不可用：${choice.reason}`);
   const problem = actionMappingProblem(station.action, choice);
   if (problem) throw workflowsErrors.not_ready(`动作「${station.action.title}」的字段映射需要调整：${problem}`);

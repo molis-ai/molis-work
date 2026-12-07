@@ -164,7 +164,7 @@ mod tests {
     // RES-08 / S-14: the settings commands answer 设置 › 运行与更新 in the main window only.
     #[test]
     fn res08_s14_runtime_commands_refuse_every_other_window_and_origin() {
-        let settings = Url::parse("http://127.0.0.1:4173/settings/update?desktop=1").unwrap();
+        let settings = Url::parse("http://127.0.0.1:4173/settings/update").unwrap();
         assert!(running_settings_source("main", Some(&settings)));
         assert!(!running_settings_source("capsule", Some(&settings)));
         for address in [

@@ -215,9 +215,10 @@ test("S-return-trip-delivery a window's trips are its own", async () => {
   storage.setItem(KEYS.handoff, JSON.stringify({ id: "window-3", at: 80_000 }));
   assert.equal(startReturnWindow(storage, 80_001, true, () => "window-landing"), "window-landing");
   const at = (path: string) => "?settingsPath=" + encodeURIComponent(path);
-  for (const path of ["/settings/connectors?connected=github", "/settings/connections?connection_error=denied", "/settings/connectors?setup=a-1"])
+  // A login that needs the person's decision lands on its request (`setup`); one that ended lands on a page of its own, not on settings.
+  for (const path of ["/settings/connectors?setup=a-1", "/settings/connections?setup=a-1"])
     assert.equal(returnLanding(at(path), "http://h"), true, path);
-  for (const search of [at("/settings/models"), at("/settings/connectors?connector=github"), "?connected=github", ""])
+  for (const search of [at("/settings/models"), at("/settings/connectors?connector=github"), at("/settings/connectors?connected=github"), "?setup=a-1", ""])
     assert.equal(returnLanding(search, "http://h"), false, search);
   // ⑫ An owner of another window does nothing with them.
   const mine = memory(), first = owner({ storage: mine, window: "window-a" }), second = owner({ storage: mine, window: "window-b" });

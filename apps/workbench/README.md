@@ -70,7 +70,9 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## Home 外观
 
-设置里点一张外观卡片或一个字体按钮就立即生效，共用提示条给「撤销」（再设一次原值）；样张画的是正在用的外观（113 ⑩）。首次打开使用宿主提供的快照和样式引用。顶层文档订阅 Home 的外观变化流（`/api/ui/appearance/events`，只发不带内容的 `ready`/`changed`），再经同源 `BroadcastChannel` 的「已过期」信号（`browser/stale-signal.ts`）告诉同源的框架各自用本页权限重读；信号不带内容，同源的插件 `srcdoc` 框架与创作台预览框架也能发，最多引起一次合并后的重读。终端按等宽字重测原会话。
+设置里点一张外观卡片或一个字体按钮就立即生效，共用提示条给「撤销」（再设一次原值）；样张画的是正在用的外观（113 ⑩）。首次打开使用宿主提供的快照和样式引用。顶层文档经外壳唯一的事件流（`/api/events`，B-09）听 `platform` 帧的 `appearance` 主题（只说主题、不带内容），外观没有自己的流；再经同源 `BroadcastChannel` 的「已过期」信号（`browser/stale-signal.ts`）告诉同源的框架各自用本页权限重读；信号不带内容，同源的插件 `srcdoc` 框架与创作台预览框架也能发，最多引起一次合并后的重读。终端按等宽字重测原会话。
+
+外壳的几处状态不轮询，都听同一条 `/api/events`（B-09、B-12）：同步指示听 `platform`/`sync`，助理的工作列表听不属任何项目的 `attention` 帧（面板收着时只记下过期，打开再读），原处连接卡听 `platform`/`connections`（另在窗口回到前台时读一次）；三者在 `reset` 或断线重连后各重读一次，没有带渲染游标的页面加入时读一次。服务登录的回调只在登录窗口里出一张结束页并自行关闭，不再把那个窗口带到设置页。
 
 改动后用 `node scripts/run-tests.mjs --jobs 1 tests/appearance-settings.e2e.test.ts` 核对真实页面。外观及动作边界见 [B/C 运行合同](../../specs/font-and-skin-system/bc-runtime-contract.md)。
 

@@ -1,9 +1,5 @@
 # Plugin Platform
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：100% 删除运行期发布者签名/信任分级/吊销与插件版本号，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程 `ExtensionHost`（`A1`）与按需懒加载 `srcdoc` iframe（`A2`），以 `S01..S22` Opt-In Manifest 接入平台协作，合并 Artifact/ProcessItem，取消 `capabilities.consumes` 二次白名单改为同域 `via: "scope_default"` 默认放行（`UnifiedPermissionService`）。
-> 本文中涉及内置 vs 生成插件双标、`process_items.produces` 与 `artifact_type_id + schema_version` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
-
 ## 1. 三个组成部分
 
 - `packages/kernel`：Capability 注册、选择、权限判定和生命周期骨架。

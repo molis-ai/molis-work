@@ -122,7 +122,8 @@ export class PersonalSync {
   private device:ReturnType<typeof syncDevicePreference>;
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
-  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch}) {
+  /** `onTransfer`: bytes of a cycle or a conflict moved, or a transfer began or ended; the indicator's status changed with them. */
+  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch;onTransfer?:()=>void}) {
     validateSyncEndpoint(options.endpoint);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
@@ -158,13 +159,14 @@ export class PersonalSync {
     return withSyncDatabase(this.options.home,run);
   }
   private trackTransfer(kind:'cycle'|'conflict') {
-    const progress={kind,done:0,total:0};
-    this.transfers.add(progress);
+    const progress={kind,done:0,total:0},told=()=>{try{this.options.onTransfer?.();}catch{/* telling never fails a transfer */}};
+    this.transfers.add(progress);told();
     const onProgress:NonNullable<BlobChannel['onProgress']>=delta=>{
       progress.total+=delta.total;
       progress.done=Math.min(progress.total,progress.done+delta.done);
+      told();
     };
-    return {onProgress,finish:()=>this.transfers.delete(progress)};
+    return {onProgress,finish:()=>{if(this.transfers.delete(progress))told();}};
   }
   private get transferBytes(){
     const total={done:0,total:0};

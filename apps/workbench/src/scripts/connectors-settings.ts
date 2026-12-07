@@ -645,22 +645,16 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       }));
       box.querySelectorAll('[data-connection-retry-at]').forEach(recheck);
       const params = page.address().searchParams;
-      const errorCode = params.get('connection_error');
-      const connected = params.get('connected');
-      const id = box.dataset.openConnector || params.get('connector') || connected || '';
+      const id = box.dataset.openConnector || params.get('connector') || '';
       const notice = recalled(noticeKey);
       const opened = id ? openService(id, !notice) : null;
       click('[data-setup-cancel]', button => perform(button, box.querySelector('[data-connector-feedback]'), async () => { await api('authorizations/' + box.dataset.setupId, undefined, 'DELETE'); await reload(id); }));
-      if (errorCode) {
-        output(box.querySelector('[data-connectors-error]'), globalThis.t.text(errorCode === 'cancelled' ? "workbench.connectors-settings.authorization-was-canceled-existing-connections-unaffected-choos" : "workbench.connectors-settings.authorization-didn-t-finish-check-app-s-callback"), true);
-      }
       if (notice && panelFor(notice.service)) {
         const panel = panelFor(notice.service), feedback = panel.querySelector('[data-connector-feedback]'), offered = notice.replaces && !box.dataset.setupId && offerReplacement(panel, notice.id, notice.replaces);
         openService(notice.service, false);
         output(feedback, box.dataset.setupId ? glue(feedback.textContent, notice.message) : glue(notice.message, offered ? globalThis.t.text("workbench.connectors-settings.below-can-move-what-used-old-connection-new") : '')); remember(noticeKey, null);
         if (!offered) requestAnimationFrame(() => { reveal(feedback); feedback.focus?.({ preventScroll: true }); });
       } else if (opened && box.dataset.openConnector) requestAnimationFrame(() => opened.querySelector('[data-connection-toggle]')?.focus({ preventScroll: true }));
-      if (connected && panelFor(connected)) output(panelFor(connected).querySelector('[data-connector-feedback]'), globalThis.t.text("workbench.connectors-settings.connected-carry-molis-work-window-can-close-page"));
       box.querySelectorAll('[data-connector-next-link]').forEach(link => {
         const project = params.get('project') || /^\\/projects\\/([^/]+)/.exec(location.pathname)?.[1];
         const plugin = link.dataset.connectorNextLink; const next = new URL(link.getAttribute('href'), location.origin);
@@ -671,7 +665,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const preparedWait = box.querySelector('[data-pending-setup]');
       if (preparedWait) { watchConnection(preparedWait, undefined, null, Number(preparedWait.dataset.setupExpires), preparedWait.dataset.pendingSetup); return; }
       const pending = recalled(stateKey);
-      if (pending?.authorizationId && pending.expires > Date.now() && !connected && !errorCode) {
+      if (pending?.authorizationId && pending.expires > Date.now()) {
         const area = panelFor(pending.service)?.querySelector('[data-protocol="' + pending.method + '"]');
         if (area) { openService(pending.service, false); expand(area); if (typeof pending.replaces === 'string') area.dataset.replaces = pending.replaces; watchConnection(area, pending.id, pending.url || null, pending.expires, pending.authorizationId); }
       } else if (pending) remember(stateKey, null);

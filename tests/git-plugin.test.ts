@@ -1,4 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import test from "node:test";
 
 import { HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type HostReviewSettledPayload, type HostWorkspaceChangedPayload,
@@ -6,16 +12,25 @@ import { HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EV
 import type { PluginEventDeliveryContext, PluginEventRecord } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import {
+  GIT_PLUGIN_ID,
   createGitPlugin,
   gitManifest,
   headLabel,
   mayHaveChangedFiles,
   parseGitFileChanged,
   parseGitResult,
+  parsePorcelainStatus,
+  prepareGitOperation,
   projectGit,
+  readConflictFile,
 } from "@molis-ai/molis-work-plugin-git";
-import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
+import { conflictBlocks, hasConflictBlock } from "../plugins/native/git/dist/conflict-blocks.js";
 import { withPageText } from "./fixtures/page-text.js";
+import { addProjectFolder, setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
+import { openTestHome } from "./fixtures/test-home.js";
+import { workspaceContext } from "./fixtures/test-vcs.js";
+
+const exec = promisify(execFile);
 
 const NUL = String.fromCharCode(0);
 
@@ -169,4 +184,162 @@ test("BL-379 any person-approved workspace operation makes Git's pages read agai
   await assert.rejects(async () => contribution.onEvent!(record, delivery(() => { throw stale; })), error => error === stale);
   assert.equal(invalidated, 1, "a delivery no longer current moves nothing");
   await plugin.stop!(context);
+});
+
+async function seedConflictRepo(root: string, fileName = "one.txt", ours = "current one.txt\n", theirs = "incoming one.txt\n") {
+  const git = (...args: string[]) => exec("git", args, { cwd: root });
+  await git("init", "-q", "-b", "main");
+  await git("config", "user.name", "Fixture");
+  await git("config", "user.email", "fixture@example.invalid");
+  await writeFile(join(root, fileName), "base\n");
+  await git("add", fileName);
+  await git("commit", "-qm", "base");
+  await git("checkout", "-qb", "incoming");
+  await writeFile(join(root, fileName), theirs);
+  await git("add", fileName);
+  await git("commit", "-qm", "incoming");
+  await git("checkout", "-q", "main");
+  await writeFile(join(root, fileName), ours);
+  await git("add", fileName);
+  await git("commit", "-qm", "main");
+  await assert.rejects(git("merge", "incoming"));
+}
+
+test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside ours, recognizes tab-separated markers, and resolve validation matches", async t => {
+  const conflictWithRule = [
+    "<<<<<<< HEAD",
+    "Heading",
+    "==========",
+    "ours body",
+    "=======",
+    "theirs body",
+    ">>>>>>> incoming",
+    "",
+  ].join("\n");
+  const blocks = conflictBlocks(conflictWithRule);
+  assert.equal(blocks.length, 1);
+  assert.deepEqual(blocks[0]!.ours, ["Heading", "==========", "ours body"]);
+  assert.deepEqual(blocks[0]!.theirs, ["theirs body"]);
+  assert.equal(hasConflictBlock(conflictWithRule), true);
+
+  // Applying "pick ours" keeps the 10-equals line intact and leaves zero conflict blocks.
+  const lines = conflictWithRule.split("\n");
+  lines.splice(blocks[0]!.start, blocks[0]!.end - blocks[0]!.start + 1, ...blocks[0]!.ours);
+  const pickedOurs = lines.join("\n");
+  assert.equal(pickedOurs, "Heading\n==========\nours body\n");
+  assert.equal(hasConflictBlock(pickedOurs), false, "10-equals line is not a conflict marker");
+
+  // Lone marker-shaped line is ordinary content; complete block with tab-delimited divider still blocks resolution.
+  assert.deepEqual(conflictBlocks("=======\t\n"), []);
+  assert.equal(hasConflictBlock("=======\t\n"), false);
+  const tabbed = ["<<<<<<< HEAD", "ours", "=======\t", "theirs", ">>>>>>> incoming", ""].join("\n");
+  assert.equal(conflictBlocks(tabbed).length, 1);
+  assert.deepEqual(conflictBlocks(tabbed)[0]!.ours, ["ours"]);
+  assert.deepEqual(conflictBlocks(tabbed)[0]!.theirs, ["theirs"]);
+  assert.equal(hasConflictBlock(tabbed), true, "tab after 7 equals inside a conflict block is recognized");
+
+  // Verify backend readConflictFile + prepareGitOperation enforce the exact same parser contract on a real conflict repo.
+  const root = await realpath(await mkdtemp(join(tmpdir(), "git-conflict-parser-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await seedConflictRepo(root, "note.txt", "Heading\n==========\nours body\n", "theirs body\n");
+  const workspace = { workspace_id: "ws-parser", canonical_path: root };
+  const context = workspaceContext(workspace);
+  const read = await readConflictFile(context, workspace.workspace_id, "note.txt");
+  assert.equal(read.outcome, "conflict-file");
+  assert.equal(read.conflicts, 1);
+  await prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content: pickedOurs });
+  await prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content: "=======\t\n" });
+  await assert.rejects(
+    prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content: tabbed }),
+    /git\.error\.resolution-has-markers|还有冲突标记/u,
+  );
+});
+
+test("QEA-34: read-only conflict directory refuses resolve without writing, and after becoming writable requires disk reload before approving a resolution", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t);
+  const project = await home.createProject("Read-only conflict reload", ["git"]);
+  const root = join(home.home, "conflict-repo");
+  const other = join(home.home, "other-output");
+  await mkdir(root);
+  await mkdir(other);
+  await seedConflictRepo(root, "one.txt");
+  await exec("git", ["init", "-q", "-b", "other-output", other]);
+
+  await setProjectDefaultFolder(home.web, project.project_id, other);
+  const ws = await addProjectFolder(home.web, project.project_id, root, "read");
+  const gitApi = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${GIT_PLUGIN_ID}`;
+
+  // 1. Read-only folder still allows reading the conflict file and its revision.
+  const initial = await home.web.get<{ outcome: string; text: string; revision: string }>(
+    `${gitApi}/conflict?workspace_id=${encodeURIComponent(ws.workspace_id)}&path=one.txt`,
+  );
+  assert.equal(initial.outcome, "conflict-file");
+  const original = await readFile(join(root, "one.txt"), "utf8");
+  assert.equal(initial.text, original);
+
+  // 2. Resolving in a read-only folder is refused with projects.directory_read_only, leaves disk intact, and creates no review.
+  const resolution = "Resolution against the old file\n";
+  await assert.rejects(
+    home.web.post(`${gitApi}/operations`, {
+      workspace_id: ws.workspace_id,
+      operation_id: randomUUID(),
+      revision: initial.revision,
+      operation: { action: "resolve", path: "one.txt", content: resolution },
+    }),
+    { status: 403, code: "projects.directory_read_only" },
+  );
+  assert.equal(await readFile(join(root, "one.txt"), "utf8"), original, "read-only refusal writes no file");
+  const pendingAfterRefusal = await home.web.get<{ reviews: Array<{ request: { operation?: { kind: string } } }> }>(
+    `/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`,
+  );
+  assert.equal(pendingAfterRefusal.reviews.filter(row => row.request.operation?.kind === "git-operation").length, 0);
+
+  // 3. External edit lands while changing directory permissions to read-write.
+  const changed = original.replace("current one.txt", "edited while changing directory permissions");
+  await writeFile(join(root, "one.txt"), changed);
+  await setProjectFolderAccess(home.web, project.project_id, root, "read_write");
+
+  // 4. Resubmitting with the old revision is refused; the caller must reload current disk first.
+  await assert.rejects(
+    home.web.post(`${gitApi}/operations`, {
+      workspace_id: ws.workspace_id,
+      operation_id: randomUUID(),
+      revision: initial.revision,
+      operation: { action: "resolve", path: "one.txt", content: resolution },
+    }),
+    (error: { status?: number }) => (error.status ?? 0) >= 400,
+    "old conflict revision must be refused after disk content changed",
+  );
+  assert.equal(await readFile(join(root, "one.txt"), "utf8"), changed);
+  const pendingAfterStale = await home.web.get<{ reviews: Array<{ request: { operation?: { kind: string } } }> }>(
+    `/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`,
+  );
+  assert.equal(pendingAfterStale.reviews.filter(row => row.request.operation?.kind === "git-operation").length, 0);
+
+  // 5. Reloading conflict from disk returns the updated text & revision; preparing and approving against it writes the resolution.
+  const reloaded = await home.web.get<{ outcome: string; text: string; revision: string }>(
+    `${gitApi}/conflict?workspace_id=${encodeURIComponent(ws.workspace_id)}&path=one.txt`,
+  );
+  assert.equal(reloaded.outcome, "conflict-file");
+  assert.equal(reloaded.text, changed);
+  assert.notEqual(reloaded.revision, initial.revision);
+
+  const prepared = await home.web.post<{ review_id: string }>(`${gitApi}/operations`, {
+    workspace_id: ws.workspace_id,
+    operation_id: randomUUID(),
+    revision: reloaded.revision,
+    operation: { action: "resolve", path: "one.txt", content: resolution },
+  });
+  assert.ok(prepared.review_id);
+  const pending = await home.web.get<{ reviews: Array<{ request: { review_id: string; reference: { version: string } } }> }>(
+    `/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`,
+  );
+  const review = pending.reviews.find(row => row.request.review_id === prepared.review_id);
+  assert.ok(review);
+  const decided = await home.web.post<{ receipt: { effect_settled: boolean } }>(
+    `/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews/decide`,
+    { review_id: prepared.review_id, version: review.request.reference.version, decision: "approve" },
+  );
+  assert.equal(decided.receipt.effect_settled, true);
+  assert.equal(await readFile(join(root, "one.txt"), "utf8"), resolution, "only the explicit review against reloaded disk commits the resolution");
 });

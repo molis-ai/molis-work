@@ -3,9 +3,11 @@
 // frame alone, and once. The shipped check (every pane-message handler on either side asks it first) runs here on a small
 // window port. Public entries only (tests may not reach into package sources: pnpm health:check).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { CONTEXT_ACTIONS_FACTORY_SCRIPT, createWorkbenchLocale, createWorkbenchRenderer, PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { installTextForTest, parseLocalePack, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
 
 const ORIGIN = "http://127.0.0.1:4173";
@@ -418,4 +420,239 @@ test("S-30 W3-C2 a side tab's hold flashes the landing on the left only for an a
   page.hold(page.shelf.contentWindow, []);
   page.hold(page.shelf.contentWindow, ["attach.cursor"]);
   assert.deepEqual(page.flashes, ["molis:surface-landing-flash", "molis:surface-landing-flash"], "left and came back: it flashes again");
+});
+
+// S-30 RAC-2801 / RAC-2802 (folded from tests/issue-global-navigation.e2e.test.ts):
+// Side-panel shortcut relay (`molis:side-key` Mod+K / Mod+F) runs the real shipped SIDE_PANEL_SCRIPT
+// and accepts only a connected, visible, non-inert, currently selected `#side-panel iframe[data-side-frame]` at this origin.
+test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejects invisible, inactive, closed, or foreign senders", () => {
+  const localeFile = new URL("../apps/workbench/resources/locales/zh.json", import.meta.url);
+  const pack = parseLocalePack(readFileSync(localeFile, "utf8"), { file: localeFile.pathname, owner: WORKBENCH_TEXT_OWNER });
+  assert.ok(pack.ok);
+  const uninstall = installTextForTest({ locale: "zh", packs: [pack.value] });
+  let sidePanelScript: string;
+  try {
+    const renderer = createWorkbenchRenderer({
+      locale: createWorkbenchLocale(() => "zh"),
+      desktop: { bootstrapScript: "", isDesktopHost: () => false },
+      controlTokenMeta: token => `<meta name="molis-work-page-session" content="${token}">`,
+      renderIconSprite: () => "",
+      themeBootstrapScript: "",
+    });
+    const html = renderer.renderMolisWorkProjectIndex([], "tok");
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.includes("molis:side-key"));
+    assert.ok(script, "chooser document ships SIDE_PANEL_SCRIPT");
+    const start = script.lastIndexOf("(() => {\n  if(document.body.hasAttribute('data-pane-embedded')");
+    assert.ok(start >= 0, "SIDE_PANEL_SCRIPT IIFE located");
+    sidePanelScript = script.slice(start);
+  } finally { uninstall(); }
+
+  type MockEl = {
+    attrs: Record<string, string>;
+    dataset: Record<string, string>;
+    style: Record<string, string> & { setProperty(k: string, v: string): void };
+    classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): void; contains(c: string): boolean };
+    hidden: boolean;
+    inert: boolean;
+    isConnected: boolean;
+    tabIndex: number;
+    id: string;
+    className: string;
+    textContent: string;
+    title: string;
+    parentElement: MockEl | null;
+    children: MockEl[];
+    contentWindow?: Record<string, unknown>;
+    listeners: Record<string, Array<(event: unknown) => void>>;
+    setAttribute(k: string, v: unknown): void;
+    getAttribute(k: string): string | null;
+    hasAttribute(k: string): boolean;
+    removeAttribute(k: string): void;
+    toggleAttribute(k: string, force?: boolean): boolean;
+    addEventListener(type: string, fn: (event: unknown) => void): void;
+    append(...nodes: MockEl[]): void;
+    after(...nodes: MockEl[]): void;
+    replaceChildren(...nodes: MockEl[]): void;
+    remove(): void;
+    focus(): void;
+    matches(sel: string): boolean;
+    closest(sel: string): MockEl | null;
+    querySelector(sel: string): MockEl | null;
+    querySelectorAll(sel: string): MockEl[];
+    contains(node: unknown): boolean;
+    getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number };
+    checkVisibility(opts?: { checkVisibilityCSS?: boolean }): boolean;
+    hidePopover(): void;
+    showPopover(): void;
+  };
+  const makeEl = (overrides: Partial<MockEl> = {}): MockEl => {
+    const classes = new Set<string>();
+    const el: MockEl = {
+      attrs: {}, dataset: {},
+      style: Object.assign({} as Record<string, string>, { setProperty(k: string, v: string) { this[k] = v; } }),
+      classList: { add(...c) { c.forEach(x => classes.add(x)); }, remove(...c) { c.forEach(x => classes.delete(x)); }, toggle(c, force) { if (force ?? !classes.has(c)) classes.add(c); else classes.delete(c); }, contains(c) { return classes.has(c); } },
+      hidden: false, inert: false, isConnected: true, tabIndex: 0, id: "", className: "", textContent: "", title: "",
+      parentElement: null, children: [], listeners: {},
+      setAttribute(k, v) { el.attrs[k] = String(v); },
+      getAttribute(k) { return Object.hasOwn(el.attrs, k) ? el.attrs[k]! : null; },
+      hasAttribute(k) { return Object.hasOwn(el.attrs, k); },
+      removeAttribute(k) { delete el.attrs[k]; },
+      toggleAttribute(k, force) { const on = force ?? !Object.hasOwn(el.attrs, k); if (on) el.attrs[k] = ""; else delete el.attrs[k]; return on; },
+      addEventListener(type, fn) { (el.listeners[type] ||= []).push(fn); },
+      append(...nodes) { for (const n of nodes) if (n && typeof n === "object") { n.parentElement = el; el.children.push(n); } },
+      after() {},
+      replaceChildren(...nodes) { el.children = []; el.append(...nodes); },
+      remove() { el.isConnected = false; if (el.parentElement) el.parentElement.children = el.parentElement.children.filter(c => c !== el); },
+      focus() {},
+      matches() { return false; },
+      closest(sel) {
+        for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
+          if (sel === "[data-side-body]" && "sideBody" in cur.dataset) return cur;
+          if (sel === "[hidden],[inert]" && (cur.hidden || cur.inert)) return cur;
+        }
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      contains(node) { return node === el || el.children.some(c => c.contains(node)); },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 360, bottom: 800, width: 360, height: 800 }; },
+      checkVisibility() { return el.isConnected && !el.hidden && !el.inert && el.style.visibility !== "hidden" && !el.closest("[hidden],[inert]"); },
+      hidePopover() {}, showPopover() {},
+      ...overrides,
+    };
+    return el;
+  };
+
+  const tab = makeEl({ dataset: { sideTab: "plugin:issues/capture", sidePlugin: "issues/capture" } });
+  const tabItem = makeEl();
+  tabItem.append(tab);
+  const body = makeEl({ dataset: { sideBody: "plugin:issues/capture" } });
+  const issueFrame = makeEl({
+    dataset: { sideFrame: "" },
+    contentWindow: { name: "issue-capture-frame", postMessage() {} },
+  });
+  const foreignFrame = makeEl({ contentWindow: { name: "foreign-shortcut" } });
+  body.append(issueFrame);
+  body.querySelector = sel => sel === "iframe" ? issueFrame : null;
+  const panel = makeEl({ id: "side-panel", children: [body] });
+  panel.querySelector = sel => sel === `[data-side-body="${body.dataset.sideBody}"]` ? body : sel === "[data-side-body]" ? body : null;
+  panel.querySelectorAll = sel => sel === "[data-side-body]" ? [body] : sel === "iframe[data-side-frame]" ? (issueFrame.isConnected ? [issueFrame] : []) : [];
+  const strip = makeEl({ children: [tab] });
+  strip.querySelector = sel => sel.includes("data-side-tab") ? tab : null;
+  strip.querySelectorAll = sel => sel.includes("data-side-tab") ? [tab] : [];
+  const stage = makeEl();
+  const workspace = makeEl();
+  const docBody = makeEl();
+  const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
+  const documentListeners: Record<string, Array<(event: unknown) => void>> = {};
+  const dispatchedKeys: Array<{ type: string; key: string; metaKey: boolean; ctrlKey: boolean }> = [];
+  class MockKeyboardEvent {
+    readonly key: string; readonly metaKey: boolean; readonly ctrlKey: boolean;
+    constructor(readonly type: string, init: { key: string; metaKey?: boolean; ctrlKey?: boolean } = { key: "" }) {
+      this.key = init.key; this.metaKey = Boolean(init.metaKey); this.ctrlKey = Boolean(init.ctrlKey);
+    }
+  }
+  const top: Record<string, unknown> = {
+    addEventListener(type: string, fn: (event: unknown) => void) { (windowListeners[type] ||= []).push(fn); },
+    dispatchEvent(event: unknown) {
+      if (event instanceof MockKeyboardEvent && event.type === "keydown") dispatchedKeys.push(event);
+      return true;
+    },
+    innerWidth: 1440, innerHeight: 900,
+    location: { origin: ORIGIN, pathname: "/", search: "" },
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
+    setTimeout: () => 0, clearTimeout() {},
+  };
+  top.window = top;
+  const storage = new Map<string, string>();
+  const mockStorage = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } };
+  const document = {
+    body: docBody,
+    documentElement: makeEl(),
+    activeElement: docBody,
+    createElement: () => makeEl(),
+    querySelector(sel: string) {
+      if (sel === "[data-tab-workspace]") return null;
+      if (sel === "[data-side-panel]") return panel;
+      if (sel === "[data-side-tabs]") return strip;
+      if (sel === "[data-plugin-stage],.arrival-stage") return stage;
+      if (sel === "[data-workspace]") return workspace;
+      if (sel.includes("data-side-tab")) return tab;
+      return null;
+    },
+    querySelectorAll(sel: string) {
+      if (sel === "#side-panel iframe[data-side-frame]") return issueFrame.isConnected ? [issueFrame] : [];
+      if (sel.includes("data-side-tab")) return [tab];
+      return [];
+    },
+    addEventListener(type: string, fn: (event: unknown) => void) { (documentListeners[type] ||= []).push(fn); },
+    dispatchEvent(event: { type: string }) { (documentListeners[event.type] ?? []).forEach(fn => fn(event)); return true; },
+  };
+  const ctx = vm.createContext({
+    ...top, window: top, document,
+    navigator: { platform: "MacIntel", userAgentData: { platform: "macOS" } },
+    localStorage: mockStorage, sessionStorage: mockStorage,
+    MutationObserver: class { observe() {} disconnect() {} },
+    CustomEvent: class { constructor(readonly type: string, readonly init?: { detail?: unknown }) {} get detail() { return this.init?.detail; } },
+    KeyboardEvent: MockKeyboardEvent,
+    t: { text: pageText("zh") },
+  });
+  vm.runInContext(sidePanelScript, ctx);
+
+  const sendMessage = (data: unknown, source: unknown = issueFrame.contentWindow, origin = ORIGIN) => {
+    for (const fn of windowListeners.message ?? []) fn({ origin, source, data });
+  };
+  const openSide = () => {
+    for (const fn of documentListeners["molis:side-open"] ?? []) fn({ detail: { tab: "plugin", view: "issues/capture" }, preventDefault() {} });
+  };
+  const closeSide = () => sendMessage({ type: "molis:side-close" }, issueFrame.contentWindow, ORIGIN);
+
+  // Panel closed: even a valid frame cannot trigger Mod+K.
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+  assert.deepEqual(dispatchedKeys, [], "closed side panel refuses Mod+K");
+
+  // Open side panel: valid Mod+K and Mod+F from connected visible current frame relay to shell keydown.
+  openSide();
+  assert.equal(docBody.dataset.sideOpen, "true");
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+  sendMessage({ type: "molis:side-key", keys: "Mod+F" });
+  assert.deepEqual(dispatchedKeys.map(e => ({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey })), [
+    { key: "K", metaKey: true, ctrlKey: false },
+    { key: "F", metaKey: true, ctrlKey: false },
+  ], "valid connected, visible, current side frame relays Mod+K and Mod+F");
+  dispatchedKeys.length = 0;
+
+  // Refusals: invalid chord, wrong origin, foreign iframe, page itself, hidden body, visibility:hidden frame,
+  // inert body, inactive side tab, closed panel, and disconnected frame.
+  sendMessage({ type: "molis:side-key", keys: "Mod+Shift+K" });
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" }, issueFrame.contentWindow, "https://wrong-origin.invalid");
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" }, foreignFrame.contentWindow, ORIGIN);
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" }, top, ORIGIN);
+
+  body.hidden = true;
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+  body.hidden = false;
+
+  issueFrame.style.visibility = "hidden";
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+  issueFrame.style.visibility = "";
+
+  body.inert = true;
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+  body.inert = false;
+
+  body.dataset.sideBody = "plugin:inactive/probe";
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+  body.dataset.sideBody = "plugin:issues/capture";
+
+  closeSide();
+  assert.equal(docBody.dataset.sideOpen, "false");
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+
+  openSide();
+  issueFrame.remove();
+  sendMessage({ type: "molis:side-key", keys: "Mod+K" });
+
+  assert.deepEqual(dispatchedKeys, [], "all invisible, inactive, closed, disconnected, wrong-origin, or foreign senders are refused");
 });

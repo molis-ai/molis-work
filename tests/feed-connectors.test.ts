@@ -1,8 +1,10 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { lstat, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 
 
@@ -14,7 +16,7 @@ type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
 
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, homeSqlitePath, readSecretsFileMeta, resetSecretStoreCache, resolveHomeSecurityDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -947,4 +949,36 @@ test("F-pm3-08 connector failure after pending delivery recovery preserves the c
       1,
     );
   });
+});
+
+const LIVE_FEED_HOME_PREFIX = "molis-live-feed-home-";
+
+async function preparedLiveFeedHome(directory: string | undefined): Promise<string> {
+  assert.ok(directory, "Set MOLIS_WORK_LIVE_FEED_HOME to the prepared temporary Home");
+  const temp = await realpath("/tmp");
+  const name = basename(directory);
+  const home = join(temp, name);
+  assert.ok(/^molis-live-feed-home-[a-zA-Z0-9]{6,}$/u.test(name) && (directory === home || directory === join("/tmp", name)),
+    "Use a dedicated Home created with mktemp -d /tmp/molis-live-feed-home-XXXXXXXX");
+  const stat = await lstat(home);
+  assert.ok(stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o777) === 0o700,
+    "The prepared Home must be a private directory owned by this user");
+  const secrets = runWithMolisWorkHome(home, resolveHomeSecurityDirectory);
+  for (const file of [homeSqlitePath(home, "connectors"), join(secrets, "secrets.json"), join(secrets, "secrets.key")]) {
+    assert.ok(await realpath(file) === file, "Prepare the OAuth connections with files inside the temporary Home");
+  }
+  assert.equal(runWithMolisWorkHome(home, readSecretsFileMeta).backend, "aes-gcm-file", "Prepare the Home with the file secret backend");
+  return home;
+}
+
+test("BFR-04 live account setup rejects a missing path, ordinary Home and symlink alias", async t => {
+  const temp = await realpath("/tmp");
+  const ordinaryHome = await mkdtemp(join(temp, "molis-ordinary-home-"));
+  t.after(() => rm(ordinaryHome, { recursive: true, force: true }));
+  const link = join(temp, LIVE_FEED_HOME_PREFIX + randomUUID().replaceAll("-", ""));
+  await symlink(ordinaryHome, link, "dir");
+  t.after(() => rm(link, { force: true }));
+  await assert.rejects(preparedLiveFeedHome(undefined), /Set MOLIS_WORK_LIVE_FEED_HOME/u);
+  await assert.rejects(preparedLiveFeedHome(ordinaryHome), /Use a dedicated Home/u);
+  await assert.rejects(preparedLiveFeedHome(link), /must be a private directory/u);
 });

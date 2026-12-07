@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -171,4 +173,91 @@ test("RAC-2475 while the package is attached the account is listed under its ser
   const service = page.indexOf(`data-connector-item="${SERVICE}"`), account = page.indexOf(`data-connection-row="${connectionId}"`);
   assert.ok(service >= 0 && account > service && !page.slice(service + 1, account).includes("data-connector-item="), "the account is in its service's row");
   assert.equal(page.match(/data-connection-manage="remove"/gu)?.length, 1, "the remove control is in the service's 高级 only");
+});
+
+/** The answer's status, or "unreachable" within a short fixed deadline; the diagnostic never hangs past it. */
+async function diagnosticStatus(url: string, deadlineMs = 200): Promise<number | "unreachable"> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deadlineMs);
+  try {
+    return (await fetch(url, { signal: controller.signal })).status;
+  } catch {
+    return "unreachable";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("RAC-2424 a diagnostic request that never answers reports within its deadline, not as a test timeout", { timeout: 20_000 }, async () => {
+  const server = createServer(() => { /* accept the request, never answer it */ });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const deadlineMs = 200;
+  const started = Date.now();
+  try {
+    assert.equal(await diagnosticStatus(`http://127.0.0.1:${port}/settings/connections`, deadlineMs), "unreachable");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+  assert.ok(Date.now() - started < deadlineMs + 3_000, `reported in ${Date.now() - started} ms`);
+});
+
+test("RAC-2424 an orphan connection from a removed plugin package replaces its token and removes itself cleanly via /api/settings/connectors/connections, persisting across reopen", async t => {
+  const home = await openTestHome(t);
+  assert.equal(await attach(home), true);
+  const made = await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
+    { service_id: SERVICE, display_name: "Orphan probe account", token: probeToken(10) });
+  const id = made.connection.connection_id;
+  await detach(home);
+
+  const listedToken = () => withConnectorConnections(home.home, store => store.resolveToken(id, SERVICE));
+  const controlRequest = (path: string, method: "PATCH" | "DELETE", body?: object) => fetch(`${home.origin}${path}`, {
+    method,
+    headers: {
+      origin: home.origin,
+      "content-type": "application/json",
+      "x-molis-work-control-token": home.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+  // Orphan row is rendered without the removed package's service card or detail panel.
+  const initialPage = await connectionsPage(home);
+  const initialRow = listedRow(initialPage, id);
+  assert.match(initialRow, new RegExp(`data-connection-row="${id}"`, "u"), "the removed package's connection is still listed");
+  assert.match(initialRow, new RegExp(`data-connection-replace="${id}"`, "u"), "orphan row exposes token replacement");
+  assert.match(initialRow, /data-connection-manage="remove"/u, "orphan row exposes removal");
+  assert.doesNotMatch(initialPage, new RegExp(`data-connector-item="${SERVICE}"`, "u"), "removed package has no service row");
+  assert.doesNotMatch(initialPage, new RegExp(`data-connector-detail="${SERVICE}"`, "u"), "removed package has no detail panel");
+
+  const before = (await home.web.get<{ revision: string }>(`/api/settings/connectors/connections/${id}`)).revision;
+  assert.ok(before, "the connection reports its current revision");
+  assert.equal(listedToken(), probeToken(10));
+
+  // Replace the orphan connection's token over HTTP.
+  const replaced = await controlRequest(`/api/settings/connectors/connections/${id}`, "PATCH", { token: probeToken(11) });
+  assert.equal(replaced.status, 200, await replaced.clone().text());
+  const after = (await home.web.get<{ revision: string }>(`/api/settings/connectors/connections/${id}`)).revision;
+  assert.ok(after && after !== before, "replacing the token advances the stored revision");
+  assert.equal(listedToken(), probeToken(11), "the replaced token is stored");
+
+  // Reopening /settings/connections and reading the store directly reflect the new revision and token.
+  const reopenedPage = await connectionsPage(home);
+  assert.match(listedRow(reopenedPage, id), new RegExp(`data-connection-revision="${after.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}"`, "u"),
+    "reopening the connections page keeps the replaced token's revision");
+  assert.equal(listedToken(), probeToken(11));
+
+  // Remove the orphan connection over HTTP (same endpoint as data-connection-manage="remove") and confirm it stays gone across reopen.
+  const removed = await home.web.post<{ removed?: boolean }>(`/api/settings/connectors/connections/${id}/manage`, { action: "remove" });
+  assert.ok(removed);
+  assert.equal(withConnectorConnections(home.home, store => store.list()).some(connection => connection.connection_id === id), false);
+  const afterRemoveList = await home.web.get<{ connections: Array<{ connection_id: string }> }>("/api/settings/connectors/connections");
+  assert.equal(afterRemoveList.connections.some(connection => connection.connection_id === id), false);
+  const missing = await fetch(`${home.origin}/api/settings/connectors/connections/${id}`, { headers: { "x-molis-work-control-token": home.controlToken } });
+  assert.equal(missing.status, 404, "the removed orphan connection is no longer readable");
+  const finalPage = await connectionsPage(home);
+  assert.doesNotMatch(finalPage, new RegExp(`data-connection-row="${id}"`, "u"), "reopening the connections page no longer lists the removed orphan");
+  assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "the Home stores no connection");
 });

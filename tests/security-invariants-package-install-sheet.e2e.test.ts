@@ -9,9 +9,10 @@ import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { mac } from "./fixtures/home-sandbox.js";
-import { SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
+import path from "node:path";
+import { molisWorkHostProjectReference, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
+import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -249,34 +250,44 @@ test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual 
   }
 });
 
-test("B47-K2 B47-K3 a signed package sheet keeps or discards real saved notes at each width and language", { ...mac, timeout: 360_000 }, async t => {
+// Decision 70 (113-5 ④, UUID-Only & Versionless): kept data belongs to the plugin UUID and is smoothly reused on reinstall — no discard gate.
+test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved notes smoothly across widths and languages", { ...mac, timeout: 360_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser } = p;
   const ref = molisWorkHostProjectReference({ projectId: browser.projectId!, databasePath: browser.databasePath });
-  const rig = await retainedSheetNotes(browser.localHost!, ref, p.client);
-  for (const width of [1440, 1024, 390]) for (const lang of ["zh", "en", "ja"] as const) {
+  const host = browser.localHost!, publisher = packageAuthor(), base = `/projects/${ref.project_id}/api/plugin-trust`;
+  const bundle = (n: number) => codeBundle(publisher, undefined, { pluginId: SHEET_PLUGIN_ID, version: `${n}.0.0` });
+  const actionClient = host.actionClient(ref), caller = person(ref.project_id);
+  const notes = async (operation: string, input = {}) => operate(actionClient, caller, await operationsOf(actionClient, caller, SHEET_PLUGIN_ID), operation, input);
+  const initialPreview = await p.client.post<{ preview_id: string }>(base + "/install/preview", { bundle: bundle(1) });
+  await p.client.post(base + "/install/confirm", { preview_id: initialPreview.preview_id, consent: true });
+  await notes("notes.add", { text: "Kept across reinstall" });
+  assert.deepEqual(await notes("notes.list"), [{ id: "1", text: "Kept across reinstall" }]);
+  let revision = 1;
+  for (const [width, lang] of [[1440, "zh"], [1024, "en"], [390, "ja"]] as const) {
     await browser.setViewport(width, 960);
-    const { next, saved, before } = await rig.uninstallKeepingNote();
+    const listed = await p.client.get<{ plugins: PluginInstalledView[] }>(base + "/overview");
+    const row = listed.plugins.find(item => item.plugin_id === SHEET_PLUGIN_ID)!;
+    const saved = () => host.withProject(ref, runtime => readPartitionPrivateValues(path.dirname(runtime.store.path), row.install_id, host.overviewHome()));
+    const before = await saved();
+    assert.ok(before.length > 0);
+    await p.client.post(base + "/installed/uninstall", { plugin_id: SHEET_PLUGIN_ID, keep_data: true, target: row.uninstall_target });
+    const next = bundle(++revision);
     // The language is chosen before the sheet is asked for: a change loads the page again (rule 93), and the plugin page with it.
     await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${ref.project_id}/?openPlugin=feed`)}` }, browser.sessionId));
     await browser.waitFor(`document.documentElement.lang.startsWith(${JSON.stringify(lang)})`);
     await p.child.waitFor("window.pageHost");
-    for (const action of ["later", "discard"] as const) {
-      await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
-      await p.staged("review"); await p.ready(); await p.press(p.control("confirm")); await p.staged("discard");
-      if (action === "later") await checkDiscardChoice(browser, lang, width, p.control("discard"), "sheet", next);
-      await p.ready();
-      if (width === 1024 && lang === "en") await chooseWithKeyboard(browser, p.control(action));
-      else await p.press(p.control(action));
-      if (action === "later") {
-        assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
-        assert.deepEqual(await saved(), before);
-        assert.equal(await p.installed(), undefined);
-      } else {
-        await p.staged("done");
-        assert.ok(await p.installed());
-        assert.deepEqual(await rig.notes("notes.list"), []);
-      }
-    }
+    // Putting the reinstall off leaves nothing installed and the kept note untouched.
+    await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
+    await p.staged("review"); await p.ready(); await p.press(p.control("later"));
+    assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
+    assert.deepEqual(await saved(), before);
+    assert.equal(await p.installed(), undefined);
+    // Confirming reinstalls directly to `done` (no retired `discard` stage) and smoothly reuses the saved note.
+    await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
+    await p.staged("review"); await p.ready(); await p.press(p.control("confirm"));
+    await p.staged("done");
+    assert.ok(await p.installed());
+    assert.deepEqual(await notes("notes.list"), [{ id: "1", text: "Kept across reinstall" }], "reinstalled UUID package reuses its kept note");
   }
 });

@@ -556,7 +556,7 @@ type ManifestCode = "plugin.manifest_invalid" | "plugin.entrypoint_missing" | "p
 const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestCode; message: string }> = [
   { rule: "not an object", input: null, code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
   { rule: "an array", input: [], code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
-  { rule: "no publisher", input: declarationManifest({ publisher: undefined }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
+  { rule: "a publisher that is not an object", input: declarationManifest({ publisher: "example" }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
   { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称或类型不合法" },
   { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称或类型不合法" },
   { rule: "an unknown kind", input: declarationManifest({ kind: "service" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称或类型不合法" },
@@ -610,6 +610,11 @@ for (const { rule, input, code, message } of SHAPE_RULES) {
     assert.deepEqual(parseFailure(input), { code, message });
   });
 }
+
+test("Manifest shape: omitting optional publisher parses cleanly (Decision 70)", () => {
+  const { publisher: _omitted, ...withoutPublisher } = declarationManifest();
+  assert.equal(parseFailure(withoutPublisher), null);
+});
 
 test("Manifest shape: a current Manifest with every optional block spelled out parses and comes back as the same value", () => {
   const input = declarationManifest({

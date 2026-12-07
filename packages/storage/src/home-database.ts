@@ -349,6 +349,7 @@ onHeldHomeSqliteReleased(covers => {
       const db = ref.deref();
       if (db?.isOpen) {
         try { db.close(); } catch { /* already closed */ }
+        Object.defineProperty(db, "close", { value: () => {}, configurable: true });
       }
     }
   }

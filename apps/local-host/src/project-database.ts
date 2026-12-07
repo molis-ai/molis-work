@@ -51,5 +51,10 @@ function inspectDatabase(path: string, existingOnly: boolean, home?: string): st
     if (existingOnly && version !== PROJECT_DATABASE_BASELINE.version) throw catalogErrors.project_recovery_unsupported_schema("catalog.project_recovery_unsupported_schema");
     if (version === PROJECT_DATABASE_BASELINE.version) projectReplicationTriggers(inspection.db);
     return path;
+  } catch (error) {
+    // A hot rollback journal left by an interrupted crash cannot be replayed on a read-only handle (`SQLITE_READONLY_RECOVERY`, 776);
+    // allow the writable connection to replay the journal, after which `bindDatabaseSpace` enforces `C-11` space ownership.
+    if (!existingOnly && (error as { errcode?: unknown }).errcode === 776 && existsSync(`${path}-journal`)) return path;
+    throw error;
   } finally { inspection.close(); }
 }

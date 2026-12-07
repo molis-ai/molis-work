@@ -11,8 +11,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkWebServiceManager, RuntimeIntegrationService, installMolisWorkHome, homeStores } from "@molis-ai/molis-work-app-local-host";
-import { openBaselineHomeSqlite, resolveHomeDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { MolisWorkWebServiceManager, RuntimeIntegrationService, installMolisWorkHome, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
+import { resolveHomeDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -70,7 +70,7 @@ test("RAC-712 the uninstall purge works for a Home whose parent directory is a l
   await catalog.createProject({ display_name: "用户项目", actor_id: "user" });
   catalog.close();
   // The Home block is what the purge's inventory reads file by file: a store path that is not its real path stops it.
-  openBaselineHomeSqlite(f.realHome, "home", homeStores().get("home")!.library!.baseline).close();
+  openHomePluginStore(f.realHome).db.close();
   const service = createDesktopUninstallService({ homeDirectory: f.home, runtimeIntegrationService, webServiceManager });
   const plan = await service.prepare({ purge_user_data: true });
   assert.equal(plan.status, "ready", JSON.stringify(plan.conflicts));

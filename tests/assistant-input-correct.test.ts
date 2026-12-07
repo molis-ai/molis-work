@@ -153,7 +153,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
     reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" },
     input: {}, input_schema: {}, editable: [], missing: [], status: "stale", created_at: at, updated_at: at,
   };
-  const cards = new DatabaseSync(join(home, "assistant", "assistant.db"));
+  const cards = new DatabaseSync(homeSqlitePath(home, "home"));
   try {
     cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)")
       .run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard));

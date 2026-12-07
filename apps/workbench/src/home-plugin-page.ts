@@ -20,7 +20,7 @@ import { scriptJson } from "./plugin-directory.js";
 
 
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
-export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> }, html: string | null, message: string | null, controlToken: string,
+export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row"> } }, html: string | null, message: string | null, controlToken: string,
   locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
   const { htmlLang, appearance } = locale;
   const name = escapeHtml(entry.manifest.name), id = entry.project_plugin_id;
@@ -28,6 +28,8 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
   const live = Boolean(frame || html);
   const client = pluginSurfaceClients().find(item => item.id === id);
   const route = project ? `/projects/${encodeURIComponent(project.project_id)}` : "";
+  const searchRow = entry.manifest.ui?.search_row ? { selector: entry.manifest.ui.search_row.selector, idDataset: entry.manifest.ui.search_row.id_dataset } : client?.searchRow;
+  const recordRow = entry.manifest.ui?.record_row ? { selector: entry.manifest.ui.record_row.selector, idDataset: entry.manifest.ui.record_row.id_dataset } : client?.recordRow;
   const homeConfig = {
     route,
     side: Boolean(side),
@@ -38,7 +40,8 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
       plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
       assets: client?.assets ?? [],
-      ...(client?.searchRow !== undefined ? { searchRow: client.searchRow } : {}),
+      ...(searchRow !== undefined ? { searchRow } : {}),
+      ...(recordRow !== undefined ? { recordRow } : {}),
     },
     lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_uuid)}/`,
   };

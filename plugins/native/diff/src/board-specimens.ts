@@ -1,8 +1,22 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginBoardSpecimen, PluginBoardSpecimenPorts } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { compareRunChangeSet } from "./comparison.js";
 import { DIFF_LABELS } from "./ui.js";
+
+export interface DiffBoardSpecimen {
+  readonly id: string;
+  readonly title: string;
+  readonly place: "column" | "page";
+  readonly html: string;
+}
+
+export interface DiffBoardSpecimenPorts {
+  escape(value: unknown): string;
+  text(value: string, values?: Record<string, string | number>): string;
+  icon(name: string): string;
+  formatDate(value: string): string;
+  readonly sample: "zh" | "en" | "mixed";
+}
 
 /**
  * Diff's rows on the component board (specs/visual-ui-experience VUX-39): a round's change set of three files — one with a
@@ -17,7 +31,7 @@ const AFTER = [
 ].join("\n");
 const review = (review_id: string, before_text: string | null, after_text: string) => ({ review_id, before_text, after_text, decision: "approved" as const, execution: "applied" as const });
 
-export function diffBoardSpecimens(p: PluginBoardSpecimenPorts): readonly PluginBoardSpecimen[] {
+export function diffBoardSpecimens(p: DiffBoardSpecimenPorts): readonly DiffBoardSpecimen[] {
   const view = compareRunChangeSet({ source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 3, content: { scope: "run-frozen", run_id: "board-run", applied: true, coverage: "text-reviews",
     origin: { session_id: "board-session", runtime_session_id: "board-runtime", workspace_id: "board-workspace", workspace_name: "molis-auth" },
     files: [

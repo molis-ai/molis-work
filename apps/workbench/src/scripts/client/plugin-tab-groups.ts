@@ -130,7 +130,7 @@ export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, per
     pane.activeTabId = before.activeTabId; pane.viewPlugin = before.viewPlugin;
     apply(); persist();
   };
-  /* ⌘/Ctrl- or middle-click on a record row (each plugin's catalog recordRow, else its searchRow) opens it behind;
+  /* ⌘/Ctrl- or middle-click on a record row (each plugin's manifest record_row, else its search_row) opens it behind;
      a list that picks several (aria-multiselectable) keeps ⌘/Ctrl-click. */
   const openInBackground = (event) => {
     if ((event.type === "click" && !(event.metaKey || event.ctrlKey)) || (event.type === "auxclick" && event.button !== 1)) return;
@@ -139,7 +139,7 @@ export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, per
     // Records belong to the plugin whose surface or directory section lists them, or that marks a container of its own.
     const scope = target.closest("[data-record-owner], [data-work-surface], [data-plugin-section]");
     const plugin = scope ? scope.dataset.recordOwner || ops.pluginOfSurface(scope.dataset.workSurface || scope.dataset.pluginSection) : "";
-    const spec = rows.find(([id]) => id === plugin);
+    const spec = typeof rows === "function" ? rows(plugin) : rows.find(([id]) => id === plugin);
     const row = spec ? target.closest(spec[1]) : null;
     const itemId = row && scope.contains(row) ? row.dataset[spec[2]] : "";
     if (!itemId || event.type === "click" && scope.contains(row.closest("[aria-multiselectable=true]"))) return;

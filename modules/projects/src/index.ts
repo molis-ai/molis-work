@@ -222,3 +222,8 @@ export {
   PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_GUIDANCE_TABLES, type ProjectGuidanceJournal, type ProjectGuidancePorts, type ProjectGuidance,
 } from "./project-guidance.js";
 export { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "./project-guidance-replica.js";
+export {
+  DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS,
+  defaultInitialProjectPluginIds,
+  type DefaultProjectPluginCatalogEntry,
+} from "./default-plugins.js";

@@ -24,6 +24,36 @@ export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDec
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
 
+/**
+ * A row on a plugin's page that a search hit, placement jump, or record tab opens,
+ * identified by its CSS selector and the camelCase dataset key holding its record id.
+ */
+export interface UiRecordRowDeclaration {
+  readonly selector: string;
+  readonly id_dataset: string;
+}
+
+/** Named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
+export const PLUGIN_FRAME_STYLE_FEATURES = [
+  "artifact-embed",
+  "coding-basics",
+  "coding-companions",
+  "composer",
+  "context-toolbar",
+  "detail-reading",
+  "document-dialogs",
+  "focus-sections",
+  "input-receipts",
+  "interaction",
+  "keep-edits",
+  "presentation-form",
+  "settings-document",
+  "source-ladder",
+  "tree-document",
+] as const;
+
+export type PluginFrameStyleFeature = (typeof PLUGIN_FRAME_STYLE_FEATURES)[number];
+
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
 /** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */

@@ -1,4 +1,4 @@
-import type { UiPageRouteDeclaration, UiViewDeclaration } from "./ui.js";
+import type { PluginFrameStyleFeature, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
 import type { UiHelpDeclaration } from "./ui-help.js";
 import { PLUGIN_CONTRIBUTION_POINTS, type InvalidateTopic, type PluginContributionPoint, type PluginRefreshPolicy } from "./refresh.js";
 import type { PluginEventsDeclaration } from "./plugin-events.js";
@@ -232,6 +232,12 @@ export interface PluginManifest {
     locales?: PluginLocalesDeclaration;
     /** On-demand help topics for this Plugin's pages, resolved from its language files (VUX-55). */
     help?: UiHelpDeclaration;
+    /** Optional row selector & dataset key a search hit or placement jump opens on this Plugin's page (113-B1). */
+    search_row?: UiRecordRowDeclaration;
+    /** Optional row selector & dataset key a record tab opens from; falls back to `search_row` when absent (113-B1). */
+    record_row?: UiRecordRowDeclaration;
+    /** Optional specialized platform feature stylesheets prepended into this framed Plugin's `srcdoc` frame (113-B1). */
+    style_features?: readonly PluginFrameStyleFeature[];
   };
   /** named, typed connection points wired by the user inside a project. */
   ports?: PluginPortsDeclaration;

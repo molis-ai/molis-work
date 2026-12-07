@@ -16,9 +16,5 @@ export const registration: PluginRegistration = {
     order: 5,
     contributions: [feedUiContribution],
     stylesheet: FEED_STYLES,
-    frameStyleFeatures: ["keep-edits", "source-ladder", "detail-reading"],
-    stylesheetPrefixes: ["source-"],
-    searchRow: { selector: "[data-feed-task-toggle]", idDataset: "feedTaskToggle" },
-    recordRow: { selector: "[data-feed-entry-id]", idDataset: "feedEntryId" },
   },
 };

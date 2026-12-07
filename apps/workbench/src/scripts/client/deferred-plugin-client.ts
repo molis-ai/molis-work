@@ -8,7 +8,9 @@ import { slowSurface } from "./slow-surface.js";
  */
 export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each failure says what went wrong (F-21); the toast carries it, and the button on the surface only offers to load it again.
-  const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes }) => [id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes]))}.map(([id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes]) => ({ id, plugin_id, bundle, assets, searchRow, recordRow, pageRoutes, fragmentRoutes }));
+  const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, pageRoutes, fragmentRoutes }) => [id, plugin_id, bundle, assets, pageRoutes, fragmentRoutes]))}.map(([id, plugin_id, bundle, assets, pageRoutes, fragmentRoutes]) => ({ id, plugin_id, bundle, assets, pageRoutes, fragmentRoutes }));
+  const directoryEntry = id => JSON.parse(document.querySelector('script[data-plugin-directory]')?.textContent || '[]').find(entry => entry.id === id);
+  const rowSpec = row => row ? { selector: row.selector, idDataset: row.id_dataset } : undefined;
   const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap(), records = new WeakMap();
   // A record asked of a framed page that is not mounted yet (\`open-record\`) is handed to its frame once the frame listens; the
   // ask is answered \`false\` when the mount fails or the page is put away first.
@@ -65,9 +67,13 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     if (!root || !root.hasAttribute('data-deferred-surface') || root.closest('[hidden], [data-surface-pool]')) return Promise.resolve();
     if (mounting.has(root)) return mounting.get(root);
     const source = root.dataset.pluginPageSource;
-    const pack = source ? { id: root.dataset.workSurface, plugin_id: root.dataset.installedPlugin, bundle: 'installed-plugin', assets: [], projection: source }
+    const base = source ? { id: root.dataset.workSurface, plugin_id: root.dataset.installedPlugin, bundle: 'installed-plugin', assets: [], projection: source }
       : packs.find(pack => pack.id === (root.dataset.pluginClient || root.dataset.workSurface));
-    if (!pack) return Promise.resolve();
+    if (!base) return Promise.resolve();
+    const dir = directoryEntry(base.id);
+    const searchRow = rowSpec(dir?.search_row), recordRow = rowSpec(dir?.record_row);
+    const styleFeatures = source && Array.isArray(dir?.style_features) && dir.style_features.length ? dir.style_features : undefined;
+    const pack = { ...base, ...(searchRow ? { searchRow } : {}), ...(recordRow ? { recordRow } : {}), ...(styleFeatures ? { styleFeatures } : {}) };
     // A real reopen replaces this surface's previous failure, just as its retry button does.
     for (const retry of root.querySelectorAll(':scope > div > [data-ui-client-retry]')) retry.parentElement.remove();
     const template = root.querySelector(':scope > template[data-deferred-content]');

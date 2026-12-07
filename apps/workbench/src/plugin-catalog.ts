@@ -1,4 +1,5 @@
 import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/projects";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView } from "@molis-ai/molis-work-ui-host";
 import { browserSiteDeclarations, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -66,8 +67,8 @@ function entryFor(projectPluginId: ProjectPluginId): PluginRegistration | undefi
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.project_plugin_id === projectPluginId);
 }
 
-/** The project keys of the plugins this build turns on in a new project. */
-export const shippedDefaultPlugins = (): string[] => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.default_enabled === true).map(entry => entry.project_plugin_id);
+/** The project keys of the plugins this build turns on in a new project (from `modules/projects` preset data, D-01). */
+export const shippedDefaultPlugins = (): string[] => defaultInitialProjectPluginIds(BUILTIN_PLUGIN_CATALOG);
 
 /** Surface aliases declared by built-in plugins (`alias -> canonical project_plugin_id`), read from `ui.views[].deep_link_aliases`. */
 export function pluginSurfaceAliases(): Readonly<Record<string, string>> {

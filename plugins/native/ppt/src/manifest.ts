@@ -71,6 +71,7 @@ export const pptManifest: PluginManifest = {
       }],
     },
     contributions: [PPT_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-ppt-id]", id_dataset: "pptId" },
     views: [
       { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
     ],

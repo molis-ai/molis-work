@@ -15,6 +15,5 @@ export const registration: PluginRegistration = {
     contributions: [imagesUiContribution],
     stylesheet: IMAGES_STYLES,
     clientFactory: IMAGES_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-images-job]", idDataset: "imagesJob" },
   },
 };

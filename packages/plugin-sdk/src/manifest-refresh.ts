@@ -1,4 +1,5 @@
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { PLUGIN_FRAME_STYLE_FEATURES, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -63,10 +64,36 @@ function searchSource(value: unknown) {
   return fields(value, { refresh, kinds: kinds => list(kinds, searchKind) });
 }
 
+const VALID_STYLE_FEATURES = new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
+const DATASET_KEY = /^[A-Za-z][A-Za-z0-9]*$/u;
+const CONTROL = /[\u0000-\u001f\u007f]/u;
+
+function recordRow(value: unknown): UiRecordRowDeclaration | undefined {
+  if (!isRecord(value)) return undefined;
+  const selector = typeof value.selector === "string" ? value.selector.trim() : "";
+  const id_dataset = typeof value.id_dataset === "string" ? value.id_dataset.trim() : "";
+  if (!selector || CONTROL.test(selector) || !DATASET_KEY.test(id_dataset)) return undefined;
+  return { selector, id_dataset };
+}
+
+function styleFeatures(value: unknown): readonly PluginFrameStyleFeature[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<PluginFrameStyleFeature>();
+  for (const item of value) {
+    if (typeof item === "string" && VALID_STYLE_FEATURES.has(item)) seen.add(item as PluginFrameStyleFeature);
+  }
+  return seen.size > 0 ? [...seen] : undefined;
+}
+
 /** Existing view/action/overview requirements have already been checked by parsePluginManifest. */
 export function readManifestRefreshFields(manifest: Record<string, unknown>): unknown {
   return fields(manifest, {
-    ui: ui => fields(ui, { views: views => list(views, view) }),
+    ui: ui => fields(ui, {
+      views: views => list(views, view),
+      search_row: recordRow,
+      record_row: recordRow,
+      style_features: styleFeatures,
+    }),
     home: home => fields(home, { refresh }),
     overview_projection: overview => fields(overview, { refresh }),
     mainline: mainline => fields(mainline, { refresh }),

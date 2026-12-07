@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [todoUiContribution],
     stylesheet: TODO_STYLES,
     clientFactory: TODO_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-todo-id]", idDataset: "todoId" },
   },
 };

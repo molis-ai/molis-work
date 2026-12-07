@@ -142,6 +142,7 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-artifacts",
+      "@molis-ai/molis-work-module-projects",
       "@molis-ai/molis-work-ui-host",
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",
@@ -586,6 +587,9 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-design-system",
+      "@molis-ai/molis-work-module-shelf",
+      "@molis-ai/molis-work-plugin-coding",
+      "@molis-ai/molis-work-plugin-diff",
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),

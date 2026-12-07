@@ -29,7 +29,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   const topLevelSurface = plugin => { const surface = findTopLevelSurface(plugin); host.prepareSurface?.(surface, "restore"); return surface; };
   const titleForItem = (plugin, itemId, fallback) => {
-    const row = ((spec) => spec && [...document.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId))(RECORD_ROWS.find(([id]) => id === plugin));
+    const row = ((spec) => spec && [...document.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId))(recordRowOf(plugin));
     return row?.getAttribute("data-frame-asset-title") || row?.querySelector("strong")?.textContent?.trim() || fallback || itemId;
   };
   const selectItem = (surface, itemId, view, intent = "restore", panel) => {
@@ -111,7 +111,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   const openPluginRecord = (plugin, itemId) => {
     // A plugin with no search rows is still opened, and asked for the record by id below (the side panel's files).
-    const spec = SEARCH_ROWS.find(([id]) => id === plugin) || [plugin, '[data-record-row-none]', 'none'];
+    const spec = searchRowOf(plugin) || [plugin, '[data-record-row-none]', 'none'];
     if (typeof itemId !== 'string' || !itemId) return;
     if (embedded) { notifyParent('workbench-pane-open', { plugin, recordId: itemId }); return; }
     if (openInSide(plugin, itemId)) return;
@@ -143,7 +143,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   // page is ready (a frame not mounted yet is mounted first) and answers whether the page showed it. A page the workbench draws itself
   // claims nothing and is given the record as its selection.
   const jumpToRecord = (plugin, itemId, quiet) => {
-    if (!SEARCH_ROWS.some(([id]) => id === plugin)) return;
+    if (!searchRowOf(plugin)) return;
     cancelRecordJump?.();
     const pane = ops.focused(state);
     const current = () => !state.exclusive && ops.focused(state) === pane && pane.viewPlugin === plugin && !pane.activeTabId;

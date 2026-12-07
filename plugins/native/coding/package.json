@@ -21,6 +21,10 @@
     "./registration": {
       "types": "./dist/registration.d.ts",
       "import": "./dist/registration.js"
+    },
+    "./board-specimens": {
+      "types": "./dist/board-specimens.d.ts",
+      "import": "./dist/board-specimens.js"
     }
   },
   "files": [

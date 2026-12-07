@@ -2,8 +2,8 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { declaredRequestService } from "./integration-registry.js";
 import { connectorPluginSlotActions } from "./connector-plugin-slot-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -107,14 +107,14 @@ async function installationsHere(host: MolisWorkLocalHost, reference: LocalHostP
   return [...home, ...project].filter(({ record }) => !seen.has(record.install_id) && Boolean(seen.add(record.install_id))) as Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>;
 }
 
-export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined): Promise<PluginSlotRow[]> {
+export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, home?: string): Promise<PluginSlotRow[]> {
   const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS), rows: PluginSlotRow[] = [];
   for (const { record, manifest } of await installationsHere(host, reference)) {
     for (const slot of manifest.connections?.slots ?? []) {
       if ((slot.binding ?? "installation") !== "installation") continue;
       const { connection } = await actions.invoke(connectorPluginSlotActions.read, { install_id: record.install_id, plugin_id: record.plugin_id, slot_id: slot.slot_id });
       rows.push({ install_id: record.install_id, plugin_id: record.plugin_id, plugin_name: manifest.name, slot_id: slot.slot_id, service_id: slot.service_id,
-        reason: slot.reason, connection_id: connection?.connection_id ?? null, tenant: Boolean(CONNECTOR_REQUEST_SERVICES[slot.service_id]?.tenant) });
+        reason: slot.reason, connection_id: connection?.connection_id ?? null, tenant: Boolean(declaredRequestService(slot.service_id, home)?.tenant) });
     }
   }
   return rows;

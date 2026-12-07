@@ -265,7 +265,7 @@ function endPageMidRequest(c: Awaited<ReturnType<typeof cardHome>>, page_id: str
 test("S-plugin-connection-card ASC-68 C3-8 a page that ends while the request is under way writes nothing: an image key, an image account or a slot's account", { timeout: 120_000 }, async t => {
   const c = await cardHome(t), account = c.token("Work GitHub");
   const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" };
-  const pinned = withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "image-api", displayName: "Images key", token: `${IMAGE_KEY}-existing` }));
+  const pinned = withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "model-api", displayName: "Images key", token: `${IMAGE_KEY}-existing` }));
   const before = records(c.f.home);
   for (const [plugin_id, body] of [
     [c.probes.images.id, { operation: "save_key", target: image, api_key: IMAGE_KEY }],
@@ -414,10 +414,10 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   assert.equal((await c.card(recordsPage, { operation: "enable", target })).status, 200);
   assert.equal(records(c.f.home), afterEnable);
   // A key typed on an image card: one connection, one pin, one binding.
-  const imageConnections = count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'");
+  const imageConnections = count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'model-api'");
   const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" };
   assert.equal((await c.card(imagesPage, { operation: "save_key", target: image, api_key: IMAGE_KEY })).status, 200);
-  assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'"), imageConnections + 1);
+  assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'model-api'"), imageConnections + 1);
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_connection_targets"), 1);
   assert.notEqual(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), null);
 });

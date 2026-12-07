@@ -1,4 +1,5 @@
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
 import { packageAuthor, payloadOf } from "./code-package.js";
 
@@ -38,7 +39,7 @@ export default {
 `;
 
 /** A signed integration code package declaring one connection service and its source integration; `code` replaces its `index.mjs`. */
-export function integrationPackage(publisher = packageAuthor(), options: { pluginId?: string; serviceId?: string; integrationId?: string; version?: string; origins?: string[]; title?: string; code?: string; connectionsUse?: boolean } = {}): PluginPackageBundle {
+export function integrationPackage(publisher = packageAuthor(), options: { pluginId?: string; serviceId?: string; integrationId?: string; version?: string; origins?: string[]; tenant?: ConnectorRequestTenant; title?: string; code?: string; connectionsUse?: boolean } = {}): PluginPackageBundle {
   const pluginId = options.pluginId ?? PLUGIN_ID, serviceId = options.serviceId ?? "example-feed", version = options.version ?? "1.0.0";
   const manifest: PluginManifest = {
     plugin_uuid: pluginId, name: "Feed probe", kind: "integration",
@@ -50,7 +51,8 @@ export function integrationPackage(publisher = packageAuthor(), options: { plugi
     // A signed code package runs in each partition it is installed in (batch 109-3): it declares no runtime scope.
     // A service of the platform's request table takes the table's origins; any other declares its own.
     connection_services: [{ service_id: serviceId, title: options.title ?? "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",
-      auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }], ...serviceId === "github" ? {} : { origins: options.origins ?? ORIGINS } }],
+      auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }],
+      ...(options.tenant ? { tenant: options.tenant } : serviceId === "github" ? {} : { origins: options.origins ?? ORIGINS }) }],
     integrations: [{ integration_id: options.integrationId ?? serviceId, kind: "source", service_id: serviceId }],
   };
   const payload = payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: options.code ?? integrationCode(pluginId, version) });

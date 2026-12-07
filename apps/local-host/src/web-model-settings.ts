@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ALL_MODEL_API_FORMATS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -58,7 +58,7 @@ export async function handleModelSettingsHttp(
     } else if (request.method === "POST" && providerId && !match[2]) {
       const body = await readLocalWebBody(request);
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
-        || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
+        || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
         || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
         || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))

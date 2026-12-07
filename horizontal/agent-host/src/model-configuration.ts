@@ -34,13 +34,15 @@ import type { PrologueModelConfiguration } from "./adapters/prologue.js";
  * with ourselves. `tests/model-protocol-mapping.test.ts` now pins this table
  * against Prologue's own adapter list instead.
  */
-const PROLOGUE_PROTOCOL: Record<ModelApiFormat, string> = {
+const PROLOGUE_PROTOCOL: Partial<Record<ModelApiFormat, string>> = {
   "anthropic-messages": "anthropic-compatible",
   "openai-chat-completions": "openai-compatible",
 };
 
 export function prologueProtocolFor(format: ModelApiFormat): string {
-  return PROLOGUE_PROTOCOL[format];
+  const protocol = PROLOGUE_PROTOCOL[format];
+  if (!protocol) throw new Error(`模型协议 ${format} 不是文本补全协议`);
+  return protocol;
 }
 
 export interface ResolvedModelSelection {

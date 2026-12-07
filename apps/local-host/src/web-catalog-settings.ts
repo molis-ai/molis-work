@@ -89,7 +89,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...(homeDirectory ? { functions_settings: {
       settings: functionsConnectionStatus(homeDirectory),
-      connections: listConnectorConnectionViews(homeDirectory, "typesafe"),
+      connections: listConnectorConnectionViews(homeDirectory, "model-api"),
       selected_connection_id: selectedTypeSafeConnection(homeDirectory)?.connection_id,
     } } : {}),
     // 网页搜索 is one section of 服务连接.

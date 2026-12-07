@@ -1,13 +1,13 @@
 import { isRecord } from "./json-value.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 
-// The shape of a Manifest's `connections` (S0b-2, S-57): the slots where the person may bind one of their accounts. Only the shape, the
-// services and the permission are checked here; what a request may reach, and when, is for the platform while it runs
-// (packages/plugin-runtime `createPluginConnectionsClient`).
+// The shape of a Manifest's `connections` (S0b-2, S-57): the slots where the person may bind one of their accounts. Only the shape,
+// service id syntax and the permission are checked here; which origins a request may reach is resolved from Manifest declarations
+// in the Home's IntegrationRegistry with C-04 origin/SSRF validation at runtime (no closed platform service table).
 
-/** The name a slot goes by, the same rule as a background job's. */
+/** The name a slot or service goes by, the same rule as a background job's. */
 const SLOT_ID = /^[a-z][a-z0-9-]{0,63}$/u;
+const SERVICE_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const SLOT_FIELDS = new Set(["slot_id", "service_id", "reason", "binding"]);
 const BINDINGS: readonly unknown[] = ["installation", "per_record"];
 
@@ -45,8 +45,8 @@ export function connectionDeclarationProblems(value: unknown, permissions: Reado
     if (unknown.length > 0) problems.push(`连接槽 ${id} 不认这些字段：${unknown.join("、")}`);
     if (typeof slot.reason !== "string" || slot.reason.trim().length === 0) problems.push(`连接槽 ${id} 要写明用途（reason）`);
     if (slot.binding !== undefined && !BINDINGS.includes(slot.binding)) problems.push(`连接槽 ${id} 的 binding 只能是 installation 或 per_record`);
-    if (typeof slot.service_id !== "string" || !Object.hasOwn(CONNECTOR_REQUEST_SERVICES, slot.service_id)) {
-      problems.push(`连接槽 ${id} 的 service_id 必须是平台登记了请求来源的服务：${Object.keys(CONNECTOR_REQUEST_SERVICES).join("、")}`);
+    if (typeof slot.service_id !== "string" || !SERVICE_ID.test(slot.service_id)) {
+      problems.push(`连接槽 ${id} 的 service_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字`);
     }
   }
   if (used && (used.some(id => !seen.has(id)) || [...seen].some(id => !used.includes(id))))

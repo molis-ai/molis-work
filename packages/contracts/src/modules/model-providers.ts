@@ -16,8 +16,23 @@ export const modulesModelProvidersContract = {
  * be read, rendered and logged without ever touching the credential.
  */
 
-/** The two request shapes the product speaks. Both are verified against a real provider. */
-export type ModelApiFormat = "anthropic-messages" | "openai-chat-completions";
+/** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
+export type ModelApiFormat =
+  | "anthropic-messages"
+  | "openai-chat-completions"
+  | "openai-images"
+  | "gemini-images"
+  | "typesafe";
+
+export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
+export const IMAGE_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["openai-images", "gemini-images"];
+export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [
+  "anthropic-messages",
+  "openai-chat-completions",
+  "openai-images",
+  "gemini-images",
+  "typesafe",
+];
 
 export interface ModelRecord {
   /** Exactly what the provider expects in the request. Not a display name. */
@@ -190,7 +205,7 @@ export function providerHealth(
   if (!hasCredential && provider.auth_mode !== "none") {
     return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
   }
-  if (!provider.models.some((model) => model.enabled)) {
+  if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {
     return { provider_id: provider.provider_id, status: "no-models", detail: "没有启用任何模型" };
   }
   return { provider_id: provider.provider_id, status: "ready", detail: "" };
@@ -234,6 +249,27 @@ export function modelRequestShape(
       url: anthropicMessagesUrl(base),
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       reply_path: "content[].text",
+    };
+  }
+  if (provider.api_format === "openai-images") {
+    return {
+      url: /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      reply_path: "data[].b64_json",
+    };
+  }
+  if (provider.api_format === "gemini-images") {
+    return {
+      url: base,
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      reply_path: "candidates[].content.parts[]",
+    };
+  }
+  if (provider.api_format === "typesafe") {
+    return {
+      url: base,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      reply_path: "results[]",
     };
   }
   return {

@@ -3,8 +3,8 @@ export const PLUGIN_CONNECTIONS_PERMISSION = "connections:use";
 
 /**
  * One place where a plugin may use an account the person chooses: a slot. The person binds a connection of `service_id` to it in
- * settings; until then, and whenever they unbind it, the plugin's requests go out without credentials. `service_id` names one of the
- * platform's request services (`CONNECTOR_REQUEST_SERVICES`): the plugin never names the origin its requests may reach.
+ * settings; until then, and whenever they unbind it, the plugin's requests go out without credentials. `service_id` names a declared
+ * connection service whose allowed origins come from its Manifest (C-04): the consuming plugin never names the origin its requests reach.
  */
 export interface PluginConnectionSlotDeclaration {
   readonly slot_id: string;

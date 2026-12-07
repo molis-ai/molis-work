@@ -51,8 +51,8 @@ async function openImages(t: TestContext) {
   const value = (field: Field) => evaluate<string>(`document.querySelector(${JSON.stringify(field.selector)}).value`);
   const images = {
     received, evaluate, waitFor, click, value,
-    /** An image-api account in the Home, made the way the settings make one; nothing is bound until the person picks it on the card. */
-    account: (token: string) => withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token })).connection_id,
+    /** A model-api account in the Home, made the way the settings make one; nothing is bound until the person picks it on the card. */
+    account: (token: string) => withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图片测试账号", token })).connection_id,
     /** The person picks `accountId` on the platform connection card that saving the service shows in the generate area (decision 98). */
     pinOnCard: (accountId: string) => pickImageAccountOnCard(browser, { evaluate, waitFor }, accountId),
     /** Clicks into the field, selects what it holds, and types `text` as Chrome's input does (one insertion, as a paste or a committed word is). */

@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, DEMO_PROJECT_ID, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, completeApiOAuth, DEMO_PROJECT_ID, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath, readSecretsFileMeta, resolveHomeSecurityDirectory, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication, createLocalFeedConnectorSync } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 
 type Service = "github" | "gmail";
 const HOME_PREFIX = "molis-live-feed-home-";
@@ -79,11 +80,11 @@ for (const kind of ["github", "gmail"] as const) {
         });
         assert.equal(connected.status, "connected");
         const reads: string[] = [];
-        t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = new URL(String(input));
+        oauthNetwork(t, async (input, init) => {
+          const url = new URL(input);
           assert.equal(url.origin, kind === "github" ? "https://api.github.com" : "https://gmail.googleapis.com");
-          assert.equal(init?.method ?? "GET", "GET");
-          assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${access}`);
+          assert.equal(init.method ?? "GET", "GET");
+          assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${access}`);
           reads.push(url.pathname);
           switch (url.pathname) {
             case "/user": return Response.json({ login: "fixture" }, { headers: { "x-oauth-scopes": "notifications, read:user" } });
@@ -103,6 +104,7 @@ for (const kind of ["github", "gmail"] as const) {
           : ["/gmail/v1/users/me/profile", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/fixture-message"]);
         assert.deepEqual(withConnectorConnections(home, rows => rows.pluginBindings()), []);
       } finally {
+        await closeHomeExtensionHost(home);
         await rm(home, { recursive: true, force: true });
       }
     });

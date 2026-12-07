@@ -13,7 +13,7 @@ import { listConnectorConnectionViews } from "./connector-connection-views.js";
 import { resolveApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 
 /**
  * What the Host's side of the document import refuses: reading the request, the HTML file and the connected service. Every code is

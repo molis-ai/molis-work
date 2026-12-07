@@ -10,7 +10,7 @@ import {
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { webSearchDriver } from "./builtin-drivers.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import { listConnectorConnectionViews, readConnectorConnectionView } from "./connector-connection-views.js";
 import { resolveApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";

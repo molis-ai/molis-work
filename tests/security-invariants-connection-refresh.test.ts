@@ -9,8 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, declaredRequestService, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { createFileSecretStore, homeSqlitePath, openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DatabaseSync } from "node:sqlite";
@@ -199,13 +198,13 @@ for (const missing of ["not-issued", "deleted"] as const) test(`S-70 RAC-349 API
 
 test("S-70 RAC-349 refresh none returns the first 401 even with real OAuth refresh material", { timeout: 30_000 }, async t => {
   const home = await connected(t);
-  // One declaration only, in this isolated process. Exercise the production branch without changing any registered service.
-  const original = Object.getOwnPropertyDescriptor(CONNECTOR_REQUEST_SERVICES, "asana")!;
-  Object.defineProperty(CONNECTOR_REQUEST_SERVICES, "asana", { ...original, value: { ...CONNECTOR_REQUEST_SERVICES.asana, refresh: "none" } });
-  t.after(() => Object.defineProperty(CONNECTOR_REQUEST_SERVICES, "asana", original));
   const refreshes = tokenEndpoint(t, () => assert.fail("refresh none must not reach the token endpoint"));
   const { seen, options } = await asana(t, ["stale-access"]);
-  const answer = await createPluginConnectionsPort(home, options).request(target, dispatch());
+  const asanaProfile = declaredRequestService("asana", home)!;
+  const answer = await createPluginConnectionsPort(home, {
+    ...options,
+    resolveService: id => (id === "asana" ? { ...asanaProfile, refresh: "none" } : declaredRequestService(id, home)),
+  }).request(target, dispatch());
   assert.deepEqual([answer.status, answer.authenticated, answer.body], [401, true, '{"errors":[{"message":"Not Authorized"}]}']);
   assert.deepEqual([seen, refreshes.length], [["Bearer stale-access"], 0]);
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");

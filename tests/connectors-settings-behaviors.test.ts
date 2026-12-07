@@ -114,7 +114,7 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   assert.match(gmail?.outbound_note ?? "", /目前只支持收信，不会发送邮件/);
   assert.deepEqual(
     HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id),
-    ["model-api", "typesafe", "image-api", "mcp-bearer", "github", "gmail", ...catalogConnectorIds()],
+    ["model-api", "mcp-bearer", "github", "gmail", ...catalogConnectorIds()],
   );
   assert.equal(HOST_CONNECTOR_DIRECTORY.some((row) => row.availability === "placeholder"), false);
   for (const row of HOST_CONNECTOR_DIRECTORY) {
@@ -124,7 +124,7 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
     assert.equal(row.capabilities.length, 2, row.connector_id);
     assert.ok(row.capabilities.every((item) => item.label.length > 0), row.connector_id);
     assert.ok(row.capabilities.some((item) => item.fulfillment === "live"), row.connector_id);
-    if (!["model-api", "typesafe", "image-api", "mcp-bearer", "github", "gmail"].includes(row.connector_id)) {
+    if (!["model-api", "mcp-bearer", "github", "gmail"].includes(row.connector_id)) {
       assert.equal(row.auth_kind, row.connector_id === "loom" ? "none" : row.connector_id === "notion" ? "oauth" : row.connector_id === "feishu" ? "feishu" : "token", row.connector_id);
       assert.equal(existsSync(join(ROOT, "..", "plugins", "official-integrations", row.connector_id)), false, row.connector_id);
     }
@@ -253,7 +253,7 @@ test("RAC-2419: a card names the package that declared it, and the package name 
   const github = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "github")!;
   assert.deepEqual(github.declared_by, { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", title: "GitHub" },
     "the card names the declaring plugin by its Manifest name, not by its id");
-  for (const id of ["model-api", "typesafe", "image-api", "mcp-bearer"]) {
+  for (const id of ["model-api", "mcp-bearer"]) {
     assert.equal(HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === id)!.declared_by, null, `${id} is the platform's own`);
   }
   // AP-36: credential field type and composite separator attributes are HTML-escaped.
@@ -339,7 +339,7 @@ test("every connector detail exposes official https setup links", () => {
     icon: () => "",
   };
   for (const row of HOST_CONNECTOR_DIRECTORY) {
-    if (["model-api", "typesafe", "image-api", "mcp-bearer"].includes(row.connector_id)) continue;
+    if (["model-api", "mcp-bearer"].includes(row.connector_id)) continue;
     assert.ok((row.setup_links?.length ?? 0) > 0, row.connector_id);
     for (const link of row.setup_links ?? []) {
       assert.match(link.url, /^https:\/\//, `${row.connector_id}:${link.label}`);

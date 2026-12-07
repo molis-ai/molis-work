@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeIntegrationRegistry, withConnectorConnections, type IntegrationProviderFactory } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections, type IntegrationProviderFactory } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -102,10 +102,14 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
       const account = readAccount(target);
       if (!account) throw missingAccount();
       const config = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : {};
-      const integration = await (await registry).bind(target.serviceId, "source", {
+      const resolvedRegistry = await registry;
+      const integration = await resolvedRegistry.bind(target.serviceId, "source", {
         source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config,
       });
-      const connector = driverConnector(integration.connector_driver);
+      const connector = driverConnector(
+        integration.connector_driver,
+        providerFactory ? undefined : control => sourceAccountClientFor(homeDirectory, resolvedRegistry, target.serviceId, account.connection_id, control),
+      );
       const connectionId = `source:${source.source_id}`;
       const sql = fromProjectConnection(feedDb);
       const signals = new SignalsModule(sql);

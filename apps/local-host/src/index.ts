@@ -173,7 +173,7 @@ export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connector-plugin-requests.js";
-export { createConnectorSourcePort } from "./connector-source-pull.js";
+export { createConnectorSourcePort, sourceAccountClientFor } from "./connector-source-pull.js";
 export { activateConnectorConnection } from "./connector-activation.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
@@ -210,7 +210,7 @@ export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
 export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
 export { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
-export { homeIntegrationRegistry } from "./builtin-integrations.js";
+export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";
 export type { IntegrationProviderFactory } from "./integration-providers.js";
 

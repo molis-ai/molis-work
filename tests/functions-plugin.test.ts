@@ -501,7 +501,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   });
   const page = await (await fetch(`${origin}/settings/functions`)).text();
   assert.match(page, /data-functions-settings/);
-  assert.match(page, /data-connector-detail="typesafe"[\s\S]*data-functions-settings/);
+  assert.match(page, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
   assert.doesNotMatch(page, /sk-live-secret|sk-test|TYPESAFE_API_KEY=sk/);
   const headers = () => ({
     origin,
@@ -517,7 +517,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.equal(direct.status, 400);
   const connectorCreated = await fetch(`${origin}/api/settings/connectors/connections`, {
     method: "POST", headers: headers(),
-    body: JSON.stringify({ service_id: "typesafe", display_name: "TypeSafe 测试账号", token: "sk-live-secret" }),
+    body: JSON.stringify({ service_id: "model-api", display_name: "TypeSafe 测试账号", token: "sk-live-secret" }),
   });
   assert.equal(connectorCreated.status, 201);
   const createdBody = await connectorCreated.json() as { connection: { connection_id: string } };

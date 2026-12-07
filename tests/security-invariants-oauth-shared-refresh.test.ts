@@ -194,7 +194,8 @@ test("RAC-1085 RAC-2420 a call that lost its authority while its refresh was out
 test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its refresh is out keeps nothing of the answer", { timeout: 30_000 }, async t => {
   const { home, id, stored, protocol } = await connected(t), net = network(t);
   const before = { stored: stored(), protocol: protocol() }, stopped = call();
-  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", install_id: undefined, granted: () => true }), stopped.dispatch);
+  const registry = await homeIntegrationRegistry(home);
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: undefined, granted: () => true }), stopped.dispatch);
   try {
     const sent = net.next(), pending = account.request({ url: ASANA_ME });
     await sent;
@@ -211,7 +212,8 @@ test("S-95 C7 RAC-2463: a source call's account whose integration no longer hold
   const { home, id, stored, protocol } = await connected(t), net = network(t);
   const before = { stored: stored(), protocol: protocol() }, pull = call();
   let live = true;
-  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", install_id: undefined, granted: () => live }), pull.dispatch);
+  const registry = await homeIntegrationRegistry(home);
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: undefined, granted: () => live }), pull.dispatch);
   try {
     const sent = net.next(), pending = account.request({ url: ASANA_ME });
     // The pull itself still holds; only the grant the registry answers with goes, as it does once the instance is let go. The real

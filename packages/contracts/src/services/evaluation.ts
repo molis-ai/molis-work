@@ -2,6 +2,7 @@ import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
+import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
 import {
   OBSERVATION_OUTCOMES,
   OBSERVATION_QUERY_FIELDS,
@@ -143,7 +144,7 @@ const MODEL_RUN_INFO_SCHEMA = objectSchema({
   mode: { enum: ["none", "stand_in", "live"] },
   provider: token,
   model_id: token,
-  api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
+  api_format: { enum: ALL_MODEL_API_FORMATS },
 }, ["mode"]);
 
 export const evaluationActions = {
@@ -187,7 +188,7 @@ export const evaluationActions = {
           model: objectSchema({
             provider: token,
             model_id: token,
-            api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
+            api_format: { enum: ALL_MODEL_API_FORMATS },
           }, ["provider", "model_id"]),
           skills: { type: "array", items: objectSchema({ id: token }) },
           plugins: { type: "object", additionalProperties: token },

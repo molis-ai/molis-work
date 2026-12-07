@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
-import { sameThinkingMode, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { sameThinkingMode, TEXT_MODEL_API_FORMATS, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
@@ -107,7 +107,7 @@ export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store:
  */
 export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave): ResolvedModelSelection | null {
   const record = assertSaveable(catalog, save);
-  if (!save.check_connection || !record.enabled) return null;
+  if (!save.check_connection || !record.enabled || !TEXT_MODEL_API_FORMATS.includes(record.api_format)) return null;
   const existing = catalog.models.get(save.provider_id);
   const enabled = record.models.filter((model) => model.enabled).map((model) => model.model_id);
   if (enabled.length === 0) {

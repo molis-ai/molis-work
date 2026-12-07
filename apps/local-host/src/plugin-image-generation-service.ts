@@ -54,10 +54,10 @@ function pinnedImagePort(home: string, namespace: string): PluginImageGeneration
   return {
     ...shared,
     bind: (target, connectionId) => withConnectorConnections(home, store => {
-      const selected = store.require(connectionId, "image-api");
+      const selected = store.require(connectionId, "model-api");
       if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("所选图像连接不可用");
       requirePinnedTo(store.targetOrigin(connectionId), target.base_url);
-      store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "image-api", connectionId });
+      store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "model-api", connectionId });
     }),
     generate: async (request, dispatch) => {
       const connectionId = imageConnectionSnapshot(home, namespace, request).connection_id;
@@ -81,10 +81,10 @@ export function createPluginImageGenerationPort(home: string, namespace: string)
     connections: () => imageConnectionViews(home),
     inspect: target => imageConnectionSnapshot(home, namespace, target),
     bind: (target, connectionId) => withConnectorConnections(home, store => {
-      const base = imageBaseUrl(target.base_url), selected = store.require(connectionId, "image-api");
+      const base = imageBaseUrl(target.base_url), selected = store.require(connectionId, "model-api");
       if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("所选图像连接不可用");
-      store.assertTarget(connectionId, "image-api", base);
-      store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "image-api", connectionId });
+      store.assertTarget(connectionId, "model-api", base);
+      store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "model-api", connectionId });
     }),
     unbind: slotId => { if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.unbind("home", namespace, slotId)); },
     generate: (request, dispatch) => generate(home, namespace, request, dispatch),
@@ -102,7 +102,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
   const beforePin = imageConnectionSnapshot(home, namespace, target);
   if (beforePin.revision !== snapshot.revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
   // Pin only in this authorized effect. Accept our own first pin before capturing the dispatch snapshot.
-  withConnectorConnections(home, store => store.assertTarget(connectionId, "image-api", target.base_url));
+  withConnectorConnections(home, store => store.assertTarget(connectionId, "model-api", target.base_url));
   const pinned = imageConnectionSnapshot(home, namespace, target);
   const current = () => {
     dispatch.assertCurrent();
@@ -123,7 +123,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
           signal: lifetime.signal, beforeDispatch, timeout_ms: IMAGE_TIMEOUT_MS, credential_ref: `image-generation:${target.slot_id}`,
-          resolveCredential: () => { lifetime.assertActive(); current(); return withConnectorConnections(home, store => store.resolveToken(connectionId, "image-api")); } });
+          resolveCredential: () => { lifetime.assertActive(); current(); return withConnectorConnections(home, store => store.resolveToken(connectionId, "model-api")); } });
       })();
       const result = await lifetime.wait(pending);
       await beforeDispatch();

@@ -70,17 +70,24 @@ test("rejected reminder registration/cancellation roll back atomically and pendi
   await f.tick(at); assert.equal((await f.inbox()).length, 1);
 });
 
-test("a reused installation id cannot cancel or deliver a previous generation's reminder", { timeout: 60_000 }, async t => {
+test("Decision 70: same plugin UUID across reinstall generation keeps owning, cancelling and delivering its reminders; disabled plugin does not deliver (C-09)", { timeout: 60_000 }, async t => {
   const f = await scheduleRuntimeFixture(t), at = next(), original = await f.record(), store = await f.store();
-  const old = await f.sdk.invoke(reminderActions.add, { at, text: "original owner" });
-  // Simulate an interrupted reinstall retaining an old domain row; this is the production repository's current generation.
-  pluginInstallRecords(store.db).save({ ...original, installation_generation: "confirmed-reinstall" });
-  assert.deepEqual(await f.sdk.invoke(reminderActions.cancel, old), { cancelled: false });
+  const kept = await f.sdk.invoke(reminderActions.add, { at, text: "survives reinstall" });
+  const cancelled = await f.sdk.invoke(reminderActions.add, { at, text: "cancelled after reinstall" });
+  // Simulate a reinstall changing installation_generation for the same plugin UUID: Decision 70 keeps schedules running seamlessly.
+  pluginInstallRecords(store.db).save({ ...original, installation_generation: "reinstalled-generation" });
+  assert.deepEqual(await f.sdk.invoke(reminderActions.cancel, cancelled), { cancelled: true });
+  // While disabled (C-09), delivery is blocked without locking into needs_confirmation.
+  pluginInstallRecords(store.db).save({ ...original, installation_generation: "reinstalled-generation", state: "disabled" });
   await f.tick(at);
-  assert.equal((await f.inbox()).length, 0);
-  assert.equal(getScheduleReminder(f.scheduleDb(), old.reminderId)?.installationGeneration, original.installation_generation);
+  assert.equal((await f.inbox()).length, 0, "C-09: disabled plugin does not deliver reminders");
+  assert.ok(getScheduleReminder(f.scheduleDb(), kept.reminderId), "reminder stays preserved while disabled");
+  // Re-enabled with the same UUID: delivers cleanly with zero re-confirmation (past DueTimer retry backoff, still within grace).
+  pluginInstallRecords(store.db).save({ ...original, installation_generation: "reinstalled-generation", state: "running" });
   const fresh = await f.sdk.invoke(reminderActions.add, { at, text: "current owner" });
-  assert.equal((await f.tick(at)).failed, 0); assert.deepEqual((await f.inbox()).map(item => item.summary), ["current owner"]);
+  assert.equal((await f.tick(new Date(Date.parse(at) + 60_000).toISOString())).failed, 0);
+  assert.deepEqual((await f.inbox()).map(item => item.summary).sort(), ["current owner", "survives reinstall"]);
+  assert.equal(getScheduleReminder(f.scheduleDb(), kept.reminderId), null);
   assert.equal(getScheduleReminder(f.scheduleDb(), fresh.reminderId), null);
 });
 test("RAC-1670 a reminder whose 「plugin name：text」 passes 200 UTF-16 units is delivered: the notification title is cut to 199 units and 「…」, the summary keeps the whole text, the one-shot job finishes", { timeout: 60_000 }, async t => {

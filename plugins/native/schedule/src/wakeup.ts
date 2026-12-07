@@ -130,11 +130,6 @@ export function rescheduleEnabledConversationTasks(
   for (const task of listScheduleConversationTasks(db)) {
     if (!task.enabled) continue;
     const job = task.job_id ? schedule.get(task.job_id) : null;
-    if (job && "authorization" in job && job.authorization === "needs_confirmation") {
-      setScheduleConversationTaskEnabled(db, task.task_id, false, now);
-      changed = true;
-      continue;
-    }
     if (job && (job.enabled || schedule.isExecuting?.(job.job_id))) continue;
     // A one-off task whose job is gone after its time has run (or was missed — missed runs are not caught up, §5.3): stop it.
     if (task.repeat === "none" && Date.parse(task.run_at ?? "") <= nowMs) {

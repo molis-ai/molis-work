@@ -4,7 +4,7 @@ import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/
 import { parseClockTime } from "./calendar.js";
 import { scheduleErrors, scheduleFailure } from "./error.js";
 import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskRepeat, ScheduleTaskSubject } from "./tasks.js";
-import type { RecoverScheduleReminderInput, RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
+import type { RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
 import type { RecoverScheduledOperationInput, ScheduledOperationView } from "./operation-management.js";
 import { createScheduleSearchHandlers, scheduleSearchActions } from "./search.js";
 import { compareKeys, cursorKey, finishPage, pageFields, pageSize, type SchedulePageRequest } from "./pagination.js";
@@ -19,22 +19,22 @@ const task = object({ task_id: id, title: text, instructions: text, hour: { type
   last_run_at: nullableText, last_error: nullableText, created_at: text, updated_at: text, turns: { type: "array", items: turn }, clock_label: text, next_due_at: nullableText,
   repeat: { enum: ["daily", "none"] }, run_at: nullableText, subject: { anyOf: [{ type: "null" }, object({ kind: id, id })] } });
 const subject = object({ kind: { type: "string", minLength: 1, maxLength: 100 }, id: { type: "string", minLength: 1, maxLength: 400 } });
-const reminder = object({ text, plugin_id: id, plugin_title: text, needs_confirmation: { type: "boolean" }, skipped: { type: "boolean" },
-  installation: { anyOf: [{ type: "null" }, object({ installation_id: id, generation: id, title: text, publisher: text })] } });
+const reminder = object({ text, plugin_id: id, plugin_title: text, skipped: { type: "boolean" },
+  installation: { anyOf: [{ type: "null" }, object({ installation_id: id, title: text, publisher: text })] } });
 // Jobs belong to other plugins' wakeups; their recurrence and last result stay owned by the scheduler service.
 const job = { type: "object", properties: { job_id: id, plugin_id: id, capability_id: id, object_ref: text, title: text, next_due_at: text, enabled: { type: "boolean" },
   created_at: text, updated_at: text, reminder }, required: ["job_id", "plugin_id", "capability_id", "object_ref", "title", "next_due_at", "enabled"] };
 // One reminder as another plugin's background task may read it: what it says, whose it is and when; no installation or wakeup target.
-const reminderItem = object({ job_id: id, text, plugin_id: id, plugin_title: text, next_due_at: text, enabled: { type: "boolean" }, needs_confirmation: { type: "boolean" },
+const reminderItem = object({ job_id: id, text, plugin_id: id, plugin_title: text, next_due_at: text, enabled: { type: "boolean" },
   skipped: { type: "boolean" } });
 const occurrence = object({ projectId: id, operationId: id, dueAt: text, state: { enum: ["pending", "running", "succeeded", "failed", "unknown", "skipped"] },
   detail: nullableText, startedAt: nullableText, finishedAt: nullableText,
   decisions: { type: "array", items: object({ decision: { enum: ["retry", "skip"] }, at: text, previousDetail: nullableText }) } },
   ["projectId", "operationId", "dueAt", "state", "detail", "startedAt", "finishedAt"]);
-const operationView = object({ id, projectId: id, pluginId: id, installationId: nullableText, installationGeneration: nullableText, pluginTitle: text,
+const operationView = object({ id, projectId: id, pluginId: id, installationId: nullableText, pluginTitle: text,
   operationId: id, operationTitle: text, input: {}, inbox: { type: "boolean" }, link: text, jobId: id, jobOwner: id, repeat: { enum: ["none", "daily", "weekly"] }, at: text,
-  state: { enum: ["enabled", "paused", "needs_confirmation", "needs_review", "completed"] }, detail: nullableText,
-  job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, generation: id, title: text, publisher: text,
+  state: { enum: ["enabled", "paused", "needs_review", "completed"] }, detail: nullableText,
+  job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, title: text, publisher: text,
     operations: { type: "array", items: { type: "object", properties: { id, description: text }, required: ["id"] } } })] },
   occurrences: { type: "array", items: occurrence } });
 // Blank or malformed values reach the task owner, whose validation explains what to fix.
@@ -63,7 +63,7 @@ const inferred = <O>() => <const S extends ActionSchema>(name: string, version: 
   output: ActionSchema, permissions: readonly string[], options?: Parameters<typeof define>[8]) => define<InferActionInput<S>, O>(name, version, title, description, operation, input, output, permissions, options);
 
 /** A reminder of this project, without the operations other plugins scheduled or their input (`schedule.reminders.list`). */
-export interface ScheduleReminderItem { job_id: string; text: string; plugin_id: string; plugin_title: string; next_due_at: string; enabled: boolean; needs_confirmation: boolean; skipped: boolean }
+export interface ScheduleReminderItem { job_id: string; text: string; plugin_id: string; plugin_title: string; next_due_at: string; enabled: boolean; skipped: boolean }
 export interface ScheduleTaskInput { title: string; instructions: string; time?: string; notify_important?: boolean; repeat?: ScheduleTaskRepeat; at?: string; subject?: ScheduleTaskSubject }
 /** What a due task still needs from the Host: a configured text model, and a verified workspace bound to the project. */
 export interface ScheduleTaskReadiness { model: boolean; workspace: boolean }
@@ -103,20 +103,16 @@ export const scheduleActions = {
     "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write, { invalidates: ["self", "search"], ...taskSubject }),
   setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复提醒",
     "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write, jobChanged),
-  // C-11: rebinding gives the receiving installation control of an old reminder, including the right to cancel it.
-  recoverReminder: define<RecoverScheduleReminderInput, { job: ScheduleJobView }>("reminders.recover", 1, "确认并恢复旧提醒",
-    "将旧提醒交给所属插件当前运行的安装，恢复原排期。过期时补提醒一次", "local_write",
-    object({ job_id: id }), object({ job }), write, { plugin: false, ...jobChanged }),
   rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
     "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
     object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, jobChanged),
   deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
     object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, jobChanged),
-  // C-11: a plugin could rearm another installation's operation to run with Schedule's authority, including a retry with the saved input.
+  // C-08 / C-11: an unknown-outcome operation requires the person to decide retry or skip.
   recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
-    "将原功能和输入交给所属插件当前运行的安装，保留排期和历史。可恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次。确认本身不会执行插件代码", "local_write",
-    object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, occurrence_due_at: text }, ["operation_id", "decision"]),
+    "核对结果未知的定时操作，保留排期和历史。可选择重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次。确认本身不会执行插件代码", "local_write",
+    object({ operation_id: id, decision: { enum: ["retry", "skip"] }, occurrence_due_at: text }, ["operation_id", "decision"]),
     object({ operation: operationView }), write, { plugin: false, ...jobChanged }),
   searchEntries: scheduleSearchActions.entries,
   subject: scheduleSearchActions.subject,
@@ -130,7 +126,6 @@ export interface ScheduleActionPorts {
   /** Up to `limit` tasks, in `taskPageKey` order after `after` (from the first when null). */
   pageTasks(after: readonly string[] | null, limit: number): readonly ScheduleConversationTaskView[];
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
-  recoverReminder(input: RecoverScheduleReminderInput): ScheduleJobView;
   rescheduleReminder?(input: RescheduleScheduleReminderInput): ScheduleJobView;
   deleteReminder?(input: { job_id: string }): { deleted: true };
   listOperations?(): ScheduledOperationView[];
@@ -231,7 +226,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
         .filter(job => !after || compareKeys(jobKey(job), after, JOB_ORDER) > 0).slice(0, size + 1);
       const page = finishPage(reminders, size, jobKey);
       return { reminders: page.items.map(job => ({ job_id: job.job_id, text: job.reminder!.text, plugin_id: job.reminder!.plugin_id, plugin_title: job.reminder!.plugin_title,
-        next_due_at: job.next_due_at, enabled: job.enabled, needs_confirmation: job.reminder!.needs_confirmation, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
+        next_due_at: job.next_due_at, enabled: job.enabled, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
     }),
     bind(scheduleActions.readiness, () => {
       if (!ports.readiness) throw new ActionError("actions.unredeemed", "当前宿主未提供定时任务就绪检查");
@@ -247,7 +242,6 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     bind(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
     bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
     bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),
-    bind(scheduleActions.recoverReminder, input => ({ job: ports.recoverReminder(input) })),
     bind(scheduleActions.rescheduleReminder, input => {
       if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒重新定时入口");
       return { job: ports.rescheduleReminder(input) };

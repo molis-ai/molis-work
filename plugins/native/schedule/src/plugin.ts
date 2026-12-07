@@ -40,7 +40,7 @@ export function createSchedulePlugin(): PluginDefinition {
         onDue: async (entry, delivery) => {
           if (entry.source !== "plugin") return {};
           const job = runtime.schedule.get(entry.entry_key);
-          if (!job || !job.enabled || job.authorization !== "current") {
+          if (!job || !job.enabled) {
             services.due?.cancel(entry.entry_key);
             return {};
           }
@@ -60,8 +60,9 @@ export function createSchedulePlugin(): PluginDefinition {
             return new Date(Number.isFinite(dueMs) && dueMs > current ? dueMs : current);
           };
           try {
+            let reply: { status?: string } | undefined;
             try {
-              await actions.invoke(action, {
+              reply = await actions.invoke(action, {
                 job_id: job.job_id,
                 plugin_id: job.plugin_id,
                 capability_id: job.capability_id,
@@ -71,7 +72,7 @@ export function createSchedulePlugin(): PluginDefinition {
                 signal: exec.signal,
                 beforeEffect: assertCurrent,
                 assert_authority_current: () => { exec.signal.throwIfAborted(); delivery.beforeEffect(); },
-              });
+              }) as { status?: string } | undefined;
             } catch (error) {
               if (delivery.signal.aborted) throw error;
               try { delivery.beforeEffect(); } catch { throw error; }
@@ -79,6 +80,10 @@ export function createSchedulePlugin(): PluginDefinition {
               if (exec.signal.aborted) return {};
             }
             if (exec.signal.aborted) return {};
+            if (reply?.status === "plugin_unavailable") {
+              // Keep the job enabled and let DueTimer retry once the target plugin is running again (C-09).
+              throw new ActionError("actions.plugin_unavailable", "所属插件当前未运行");
+            }
             await runtime.write(assertCurrent, () => {
               const at = wakeNow();
               runtime.schedule.advanceAfterWake(job.job_id, entry.due_at, at);

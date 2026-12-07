@@ -63,7 +63,6 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
-  assert.equal(getScheduledOperation(db, id)?.installationGeneration, 'next-install');
   await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
 });
@@ -121,6 +120,6 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
   await child.waitFor("!document.querySelector('[data-schedule-operation-dialog]').open && !document.querySelector('[data-schedule-operation-decision]')");
-  assert.deepEqual([getScheduledOperation(scheduleDb, id)?.state, getScheduledOperation(scheduleDb, id)?.installationGeneration], ['completed', 'replacement']);
+  assert.equal(getScheduledOperation(scheduleDb, id)?.state, 'completed');
   assert.equal(listScheduledOperationOccurrences(scheduleDb, id)[0]?.state, 'skipped');
 });

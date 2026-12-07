@@ -72,7 +72,9 @@ export interface KnowledgeAccess { client: ActionClient; caller: ActionCallConte
 export const knowledgeReader = (access: KnowledgeAccess): ActionCallContext => access.reader ?? access.caller;
 export interface KnowledgeServiceOptions {
   /** Current owner state of this bounded selection, checked with the original caller; no status is cached as authority. */
-  sourceState?(access: KnowledgeAccess, subject: ActionSubject, source?: KnowledgeSource): Promise<KnowledgeSourceState>;
+  sourceState?(access: KnowledgeAccess, subject: ActionSubject, source?: KnowledgeSource, views?: readonly ActionView[]): Promise<KnowledgeSourceState>;
+  /** Narrow directory lookup for knowledge source/reader/state actions; defaults to `access.client.discover(knowledgeReader(access))`. */
+  discoverViews?(access: KnowledgeAccess): Promise<readonly ActionView[]>;
   /** The system search, asked with the same access; it answers only from sources the caller may read. */
   search(access: KnowledgeAccess, input: SearchQueryRequest): Promise<SearchQueryResponse>;
   /** The cards organizing wrote and the person edited (spec §5), and the receipts of what was read. */
@@ -165,7 +167,8 @@ export class KnowledgeService {
       .filter((card): card is KnowledgeCardRecord => !!card && !card.excluded && card.state !== "missing" && !cards.some(item => sameSubject(item.subject, card.subject))
         && (!input.kinds?.length || input.kinds.includes(card.subject.kind)) && (!input.plugins?.length || input.plugins.includes(card.plugin_id)));
     if (cards.length >= limit) return { status: found.status, cards: await this.activeResults(access, cards) };
-    const visible = await this.visible(access);
+    const views = await this.discoverViews(access);
+    const visible = visibility(views, knowledgeReader(access).project_id ?? null);
     for (const card of more.filter(visible).slice(0, limit - cards.length)) cards.push(cardHit(card, "card"));
     // Too few hold every word (a whole question rarely does): those that hold some of them, marked so (§6.4).
     const shown = this.listed(project, visible).filter(card => !cards.some(item => sameSubject(item.subject, card.subject))
@@ -178,7 +181,7 @@ export class KnowledgeService {
       const hit = cardHit(card, "related"), snippet = near.get(`${card.subject.kind}\u0000${card.subject.id}`);
       cards.push(snippet ? { ...hit, hint: cutHead(snippet, HINT_CHARS) } : hit);
     }
-    return { status: found.status, cards: await this.activeResults(access, cards) };
+    return { status: found.status, cards: await this.activeResults(access, cards, views) };
   }
 
   /**
@@ -199,7 +202,8 @@ export class KnowledgeService {
    */
   async list(access: KnowledgeAccess, input: KnowledgeListRequest, listing = false): Promise<KnowledgeListResponse> {
     const project = this.project(access);
-    const seen = this.listed(project, await this.visible(access));
+    const views = await this.discoverViews(access);
+    const seen = this.listed(project, visibility(views, knowledgeReader(access).project_id ?? null));
     const sources = new Map<string, { plugin_id: string; plugin_title: string; count: number }>();
     for (const card of seen) {
       const source = sources.get(card.plugin_id) ?? { plugin_id: card.plugin_id, plugin_title: card.plugin_title, count: 0 };
@@ -209,7 +213,7 @@ export class KnowledgeService {
     const kept = seen.filter(card => (!input.plugins?.length || input.plugins.includes(card.plugin_id)) && (!input.kinds?.length || input.kinds.includes(card.subject.kind)));
     const all = relatedFirst(kept, input.related_to ? this.related(project, kept, input.related_to) : []);
     const offset = input.offset ?? 0, limit = input.limit ?? DEFAULT_LIST;
-    return { total: all.length, sources: [...sources.values()], listing, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf)) };
+    return { total: all.length, sources: [...sources.values()], listing, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf), views) };
   }
 
   /**
@@ -221,7 +225,7 @@ export class KnowledgeService {
     const newest = relatedFirst(shown, []).slice(0, KNOWLEDGE_CATALOG_WHOLE_PIECES).map(entryOf);
     const whole = knowledgeCatalogWhole({ pieces: newest, total: shown.length });
     const selected = whole ? newest : relatedFirst(shown, this.related(projectId, shown, words)).slice(0, KNOWLEDGE_CATALOG_RELATED).map(entryOf);
-    const pieces = access ? await this.activeResults(access, selected) : selected;
+    const pieces = access ? await this.activeResults(access, selected, access.reader ? undefined : views) : selected;
     return { total: shown.length, whole: whole && pieces.length === selected.length, pieces };
   }
 
@@ -309,10 +313,16 @@ export class KnowledgeService {
     // Lines found are original text: they count toward the round's fill, and the rest is left with `more`. Counts are not text.
     await access.beforeEffect?.();
     // Recheck after the other reads and the receipt's async authority check; stale text is never assembled into a result.
+    const needsRecheck = this.options.sourceState && read.some(outcome => !("error" in outcome) && outcome.context.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND);
+    let recheckViews: readonly ActionView[] | undefined;
+    if (needsRecheck) {
+      try { recheckViews = await this.discoverViews(access); }
+      catch (error) { throwIfAborted(access, error); }
+    }
     for (let index = 0; index < read.length; index++) {
       const outcome = read[index]!;
       if ("error" in outcome) continue;
-      try { await this.assertActive(access, outcome.context.subject); }
+      try { await this.assertActive(access, outcome.context.subject, recheckViews); }
       catch (error) {
         throwIfAborted(access, error);
         read[index] = { error };
@@ -383,10 +393,12 @@ export class KnowledgeService {
     return this.workspace.glob(access, input, knowledgeActions.glob);
   }
 
-  async activeResults<T extends { subject: ActionSubject }>(access: KnowledgeAccess, selected: readonly T[]): Promise<T[]> {
-    return this.originals.activeResults(access, selected);
+  async activeResults<T extends { subject: ActionSubject }>(access: KnowledgeAccess, selected: readonly T[], views?: readonly ActionView[]): Promise<T[]> {
+    return this.originals.activeResults(access, selected, views);
   }
-  async assertActive(access: KnowledgeAccess, subject: ActionSubject): Promise<void> { await this.originals.assertActive(access, subject); }
+  async assertActive(access: KnowledgeAccess, subject: ActionSubject, views?: readonly ActionView[]): Promise<void> {
+    await this.originals.assertActive(access, subject, views);
+  }
 
   /** Who got original text of which piece, written once the call is still current right before it (PMAT-12). */
   private receipt(access: KnowledgeAccess, reads: Array<{ context: ActionSubjectContext; via: "read" | "grep"; chars: number }>): void {
@@ -407,7 +419,11 @@ export class KnowledgeService {
   /** The rule a caller may be shown a card by, from the directory of the authority it reads with. */
   private async visible(access: KnowledgeAccess): Promise<(card: KnowledgeCardRecord) => boolean> {
     const reader = knowledgeReader(access);
-    return visibility(await access.client.discover(reader), reader.project_id ?? null);
+    return visibility(await this.discoverViews(access), reader.project_id ?? null);
+  }
+
+  private async discoverViews(access: KnowledgeAccess): Promise<readonly ActionView[]> {
+    return this.options.discoverViews ? await this.options.discoverViews(access) : await access.client.discover(knowledgeReader(access));
   }
 
   /** The pieces a call names by subject or ref, in the caller's own project (none: refused before anything is read). */
@@ -435,17 +451,28 @@ export class KnowledgeService {
 
 /** Owns original-source access and its current-state boundary; listing/ranking and round budgets stay in KnowledgeService. */
 class KnowledgeSourceReader {
-  constructor(private readonly options: Pick<KnowledgeServiceOptions, "cards" | "sourceState">, private readonly workspace: KnowledgeWorkspace) {}
+  constructor(private readonly options: Pick<KnowledgeServiceOptions, "cards" | "sourceState" | "discoverViews">, private readonly workspace: KnowledgeWorkspace) {}
   private project(access: KnowledgeAccess): string {
     if (!access.caller.project_id) throw knowledgeErrors.scope("项目资料只能在项目里读取");
     return access.caller.project_id;
   }
   private stored(project: string, subject: ActionSubject): KnowledgeCardRecord | null { return this.options.cards.get(project, subject); }
-  /** A bounded selection only; no whole-project original reads or status authorization cache. */
-  async activeResults<T extends { subject: ActionSubject }>(access: KnowledgeAccess, selected: readonly T[]): Promise<T[]> {
+  private async discoverViews(access: KnowledgeAccess): Promise<readonly ActionView[]> {
+    return this.options.discoverViews ? await this.options.discoverViews(access) : await access.client.discover(knowledgeReader(access));
+  }
+  /** A bounded selection only; discovers once per call for this caller's views and never caches status as authority (C-09). */
+  async activeResults<T extends { subject: ActionSubject }>(access: KnowledgeAccess, selected: readonly T[], views?: readonly ActionView[]): Promise<T[]> {
+    if (!selected.length) return [];
+    const project = this.project(access);
+    let sharedViews = views;
+    if (!sharedViews && this.options.sourceState && selected.some(item => item.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND && !this.stored(project, item.subject)?.excluded)) {
+      try { sharedViews = await this.discoverViews(access); }
+      catch (error) { throwIfAborted(access, error); }
+    }
     const active: T[] = [];
     for (const item of selected) {
-      try { await this.assertActive(access, item.subject); active.push(item); }
+      throwIfAborted(access);
+      try { await this.assertActive(access, item.subject, sharedViews); active.push(item); }
       catch (error) {
         throwIfAborted(access, error);
         /* Unknown, archived and refused results are withheld alike. */
@@ -454,12 +481,12 @@ class KnowledgeSourceReader {
     return active;
   }
 
-  async assertActive(access: KnowledgeAccess, subject: ActionSubject): Promise<void> {
+  async assertActive(access: KnowledgeAccess, subject: ActionSubject, views?: readonly ActionView[]): Promise<void> {
     if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return;
     const card = this.stored(this.project(access), subject);
     if (card?.excluded) throw knowledgeErrors.excluded("这份资料被设为不让 AI 读取；要用它，请在项目资料里取消这个设置");
     if (!this.options.sourceState) return;
-    const state = await this.options.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined);
+    const state = await this.options.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined, views);
     if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("这份资料当前不供任务读取；来源已归档、不可用或状态尚未确认");
   }
 
@@ -467,7 +494,7 @@ class KnowledgeSourceReader {
   private async readable(caller: ActionCallContext, access: KnowledgeAccess, subject: ActionSubject): Promise<boolean> {
     let views: readonly ActionView[];
     try {
-      views = await access.client.discover(caller);
+      views = this.options.discoverViews ? await this.options.discoverViews({ ...access, reader: caller }) : await access.client.discover(caller);
     } catch (error) {
       throwIfAborted(access, error);
       return false;

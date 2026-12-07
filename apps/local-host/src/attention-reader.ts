@@ -14,12 +14,12 @@ import {
 } from "@molis-ai/molis-work-module-attention-resumption";
 import { pageCursor, checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
-import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { readPluginReleaseManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
 import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile } from "./partition-platform-services.js";
-import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
+import { pluginInstallRecords, withInstallArchive } from "./plugin-install-records.js";
 
 /**
  * The partition's Attention, read from each owner (batch 113 item 20): every installation that declares `attention.subjects` and that the
@@ -50,15 +50,26 @@ const HIDDEN_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disa
 export function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | undefined, projectId: string): AttentionOwnerSource[] {
   const reach = home === undefined ? undefined : partitionPluginReachNow(home, projectId);
   const permitted = home === undefined ? undefined : attentionPermitNow(home, projectId);
+  const candidates = pluginInstallRecords(connection).list().filter(record => !HIDDEN_STATES.has(record.state) && reach?.(record.plugin_id) !== false);
+  if (!candidates.length) return [];
   const owners = new Map<string, AttentionOwnerSource>();
-  for (const record of pluginInstallRecords(connection).list()) {
-    if (HIDDEN_STATES.has(record.state) || reach?.(record.plugin_id) === false) continue;
-    const manifest = trustedManifestOf(connection, record);
-    const declaration = manifest?.attention;
-    if (!manifest || !declaration?.subjects.length || owners.has(manifest.plugin_uuid) || permitted?.(manifest.plugin_uuid) === false) continue;
-    const library = libraryOf(home, projectId, manifest.plugin_uuid, record.install_id, manifest.databases);
-    if (library) owners.set(manifest.plugin_uuid, { owner_plugin_uuid: manifest.plugin_uuid, declaration, library });
+  let archive: PluginRuntimeDatabase | null;
+  try {
+    archive = withInstallArchive(connection, db => {
+      for (const record of candidates) {
+        const manifest = trustedManifestOf(db, record);
+        const declaration = manifest?.attention;
+        if (!manifest || !declaration?.subjects.length || owners.has(manifest.plugin_uuid) || permitted?.(manifest.plugin_uuid) === false) continue;
+        const library = libraryOf(home, projectId, manifest.plugin_uuid, record.install_id, manifest.databases);
+        if (library) owners.set(manifest.plugin_uuid, { owner_plugin_uuid: manifest.plugin_uuid, declaration, library });
+      }
+      return db;
+    });
+  } catch {
+    for (const record of candidates) reportOnce("owner_unreadable", record.plugin_id, undefined);
+    return [];
   }
+  if (!archive) return [];
   return [...owners.values()].sort((left, right) => compare(left.owner_plugin_uuid, right.owner_plugin_uuid));
 }
 
@@ -88,9 +99,9 @@ function attentionPermitNow(home: string, projectId: string): ((owner: string) =
 }
 
 /** The Manifest the installation was started with; one whose archived build cannot be read declares nothing here, and the other owners are still read. */
-function trustedManifestOf(connection: PluginRuntimeDatabase, record: PluginInstanceRecord) {
+function trustedManifestOf(archive: PluginRuntimeDatabase, record: PluginInstanceRecord) {
   try {
-    return installedReleaseManifest(connection, record);
+    return readPluginReleaseManifest(archive, record);
   } catch {
     reportOnce("owner_unreadable", record.plugin_id, undefined);
     return null;

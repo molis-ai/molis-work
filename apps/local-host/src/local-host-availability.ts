@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectoryAsync, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { actionDirectoryLookup, callerSees, inListingPassAsync, judgmentRecommendationKeys, sampleRetainedActionDirectoryAsync, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
@@ -46,8 +46,10 @@ export class HostAvailability {
   ) {}
 
   async discover(caller: ActionCallContext, select?: ActionSelection): Promise<ActionView[]> {
-    const views = await this.actionService.discoverAsync(caller, undefined, select);
-    return this.views(caller, views, select ? undefined : views);
+    return inListingPassAsync(async () => {
+      const views = await this.actionService.discoverAsync(caller, undefined, select);
+      return this.views(caller, views, select ? undefined : views);
+    });
   }
 
   async discoverOne(caller: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
@@ -71,7 +73,8 @@ export class HostAvailability {
 
   async views(caller: ActionCallContext, views: readonly ActionView[], dependencySnapshot?: readonly ActionView[]): Promise<ActionView[]> {
     const policy = await this.options.actionAvailability?.snapshotForDiscovery?.(caller) ?? this.options.actionAvailability;
-    const pass = dependencyDirectory(this.actionService, caller, dependencySnapshot);
+    const plannedRoles = dependencySnapshot ? undefined : collectRequiredRoles(views);
+    const pass = dependencyDirectory(this.actionService, caller, dependencySnapshot, plannedRoles);
     return Promise.all(views.map(async view => ({ ...view, availability: await this.resolve(caller, view, new Set(), policy, pass) })));
   }
 
@@ -292,14 +295,30 @@ function mergeCollector(target: VerifiedCheckCollector, source: VerifiedCheckCol
 const actionKey = (reference: ActionReference) => JSON.stringify([reference.capability_id, reference.version, reference.provider_id ?? null]);
 
 type RequiredRole = NonNullable<ActionView["action"]["required_roles"]>[number];
+const roleKey = (role: RequiredRole) => JSON.stringify([role.input_type, role.output_type]);
+
+function collectRequiredRoles(views: readonly ActionView[]): RequiredRole[] {
+  const seen = new Set<string>(), roles: RequiredRole[] = [];
+  for (const view of views) {
+    if (!view.availability.available || !view.action.required_roles?.length) continue;
+    for (const role of view.action.required_roles) {
+      const key = roleKey(role);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      roles.push(role);
+    }
+  }
+  return roles;
+}
 
 /**
  * Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. A reference
  * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheck`): by its provider, or as the only one of its
  * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
  */
-function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[]): DiscoveryPass {
+function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[], plannedRoles?: readonly RequiredRole[]): DiscoveryPass {
   let actions: readonly ActionView[] | Promise<readonly ActionView[]> | undefined = snapshot;
+  const snapshotGeneration = snapshot ? service.directoryGeneration() : undefined;
   let first: ((reference: ActionReference) => ActionView | undefined | Promise<ActionView | undefined>) | undefined;
   let choices: readonly SubjectOfferChoiceView[] | Promise<readonly SubjectOfferChoiceView[]> | undefined;
   const actionMatches = new Map<string, Promise<ActionView | undefined>>();
@@ -307,12 +326,20 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
   const sceneMatches = new Map<string, Promise<ActionSceneView | undefined>>();
   const directory = () => actions ??= service.discoverAsync(caller);
   // A role is matched by its input and output types alone, so only rows of those types are projected (with their availability), never the
-  // whole directory; the rows keep the directory's order. The full snapshot answers when there is one.
+  // whole directory; the rows keep the directory's order. The full snapshot answers when there is one; otherwise one shared pass covers
+  // every distinct role needed by the top-level views instead of running a separate `discoverAsync` per role group.
+  const plannedKeys = plannedRoles?.length ? new Set(plannedRoles.map(roleKey)) : undefined;
+  let plannedRoleRows: Promise<readonly ActionView[]> | undefined;
   const roleRows = new Map<string, Promise<readonly ActionView[]>>();
   const withRoles = (roles: readonly RequiredRole[]) => {
     const fits = (action: ActionView["action"]) => roles.some(role => action.input_type === role.input_type && action.output_type === role.output_type);
     if (Array.isArray(actions)) return actions.filter(view => fits(view.action));
     if (actions) return (actions as Promise<readonly ActionView[]>).then(rows => rows.filter(view => fits(view.action)));
+    if (plannedKeys && roles.every(role => plannedKeys.has(roleKey(role)))) {
+      plannedRoleRows ??= service.discoverAsync(caller, undefined, definition =>
+        plannedRoles!.some(role => definition.action.input_type === role.input_type && definition.action.output_type === role.output_type));
+      return plannedRoleRows.then(rows => rows.filter(view => fits(view.action)));
+    }
     const key = JSON.stringify(roles.map(role => [role.input_type, role.output_type]));
     let rows = roleRows.get(key);
     if (!rows) roleRows.set(key, rows = service.discoverAsync(caller, undefined, definition => fits(definition.action)));
@@ -335,7 +362,11 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
     bindings: reference => {
       const key = sceneKey(reference);
       let rows = bindings.get(key);
-      if (!rows) { rows = service.usages(caller, undefined, reference).then(usages => usages.filter(binding => binding.enabled)); bindings.set(key, rows); }
+      if (!rows) {
+        const snapshotArg = snapshot && snapshotGeneration !== undefined ? { views: snapshot, generation: snapshotGeneration } : undefined;
+        rows = service.usages(caller, undefined, reference, snapshotArg).then(usages => usages.filter(binding => binding.enabled));
+        bindings.set(key, rows);
+      }
       return rows;
     },
     choices: () => choices ??= (Array.isArray(actions) ? subjectOfferChoices(actions) : Promise.resolve(directory()).then(subjectOfferChoices)),

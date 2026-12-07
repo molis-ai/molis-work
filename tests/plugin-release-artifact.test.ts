@@ -614,3 +614,50 @@ function definition(
     },
   };
 }
+
+test("readPluginReleaseManifest memoizes per DB write stamp and invalidates immediately on same-connection and cross-connection writes (C-10/C-12)", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { DatabaseSync } = await import("node:sqlite");
+  const {
+    PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL,
+    SqlitePluginRuntimeReleaseArtifactRepository,
+    createPluginRuntimeReleaseArtifact,
+    readPluginReleaseManifest,
+  } = await import("@molis-ai/molis-work-plugin-runtime");
+  const dir = mkdtempSync(join(tmpdir(), "release-manifest-cache-"));
+  const file = join(dir, "releases.db");
+  const db = new DatabaseSync(file);
+  const external = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA journal_mode = WAL;" + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
+    const def = definition("cache-v1", []);
+    const artifact = createPluginRuntimeReleaseArtifact(def.manifest);
+    new SqlitePluginRuntimeReleaseArtifactRepository(db).save(artifact);
+    const rec = { plugin_id: artifact.plugin_id, manifest_digest: artifact.manifest_digest };
+
+    const first = readPluginReleaseManifest(db, rec);
+    const second = readPluginReleaseManifest(db, rec);
+    assert.ok(first);
+    assert.strictEqual(second, first, "unchanged DB stamp returns the memoized frozen manifest");
+    assert.equal(Object.isFrozen(first), true);
+
+    // Cross-connection tamper must invalidate immediately via PRAGMA data_version (C-10/C-12).
+    external.prepare("UPDATE plugin_runtime_release_artifacts SET artifact_json = ? WHERE plugin_id = ?").run("{}", rec.plugin_id);
+    assert.throws(() => readPluginReleaseManifest(db, rec));
+
+    // Restore valid row from external connection and confirm fresh read succeeds.
+    external.prepare("UPDATE plugin_runtime_release_artifacts SET artifact_json = ? WHERE plugin_id = ?").run(JSON.stringify(artifact), rec.plugin_id);
+    const restored = readPluginReleaseManifest(db, rec);
+    assert.equal(restored?.name, def.manifest.name);
+
+    // Same-connection delete must invalidate immediately via total_changes().
+    db.exec("DELETE FROM plugin_runtime_release_artifacts");
+    assert.equal(readPluginReleaseManifest(db, rec), null);
+  } finally {
+    external.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -9,7 +9,7 @@ import type {
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, CapabilityRegistry, callerSees, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, CapabilityRegistry, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -225,7 +225,10 @@ export class LocalHost<Runtime> {
     const bound = snapshotCaller(caller);
     if (project && prepareRuntime) await this.withRuntime(project, () => undefined);
     caller.signal?.throwIfAborted();
-    return this.availability.views(bound, await this.actionService.inspectAsync(bound));
+    const rows = await this.actionService.inspectAsync(bound);
+    const sees = callerSees(bound);
+    const visible = inDirectoryPass(() => rows.filter(row => sees({ ...row, action_provider: row.provider })));
+    return this.availability.views(bound, rows, visible);
   }
 
   /** `step`: composition-only. The calls a scene run makes are part of that run and take its place on the line. */

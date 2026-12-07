@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 
 // FSS-61: the component board switches language the way the product does (总规范第 93 条, spec FSS-35): it loads again in the chosen language, and every
 // word, date, number and attribute is that language's; the person's own words that happen to be interface words stay as written.
@@ -42,7 +45,7 @@ const READ = `(() => {
 })()`;
 
 test("FSS-61 the board section loads again in the chosen language: words, dates, numbers and attributes change; the person's words that match interface words stay", async (t) => {
-  const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const { evaluate } = browser;
   await openSection(browser);
   const zh = await evaluate<Record<string, unknown>>(READ);
@@ -94,7 +97,7 @@ test("FSS-61 the board section loads again in the chosen language: words, dates,
 });
 
 test("FSS-61 /__ui/catalog switches across zh | en | ja with zero leftover Chinese in en and ja", { timeout: 120_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const { navigate, command, sessionId, origin, waitFor, evaluate } = browser;
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=zh` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-board-lang=ja]') && document.querySelector('#environment')?.dataset.boardEnvShown === 'zh'", 25_000);

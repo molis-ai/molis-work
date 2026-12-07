@@ -10,8 +10,9 @@ import { CODING_EXECUTORS, OFFICIAL_CODING_PACK, type ScenarioPack, type ToolRun
 
 /** The Host tool name a role declares; `prologueToolName` maps it to the pack tool below. */
 export const FIND_SYMBOL_HOST_TOOL = "find-symbol";
-/** The pack tool the model calls. */
-export const FIND_SYMBOL_TOOL = "coding.find-symbol";
+const symbolPackTool = OFFICIAL_CODING_PACK.tools?.find((one) => one.executor === CODING_EXECUTORS.symbols);
+/** The pack tool the model calls, derived from the vendored SDK's official coding pack. */
+export const FIND_SYMBOL_TOOL = symbolPackTool?.registration.name ?? FIND_SYMBOL_HOST_TOOL;
 
 /**
  * `pack` with the symbol tool and its executor added; everything else in the pack is untouched.
@@ -26,8 +27,8 @@ export function withSymbolTool(input: {
   readonly symbolIndex: ToolRunner;
   readonly name: string;
 }): { readonly pack: ScenarioPack; readonly executors: Record<string, ToolRunner> } {
-  const tool = OFFICIAL_CODING_PACK.tools?.find((one) => one.registration.name === FIND_SYMBOL_TOOL);
-  if (tool === undefined) throw new Error("the vendored coding pack no longer declares coding.find-symbol");
+  const tool = symbolPackTool;
+  if (tool === undefined) throw new Error(`the vendored coding pack no longer declares ${CODING_EXECUTORS.symbols}`);
   const executor = CODING_EXECUTORS.symbols;
   return {
     pack: {

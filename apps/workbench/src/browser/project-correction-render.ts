@@ -22,12 +22,12 @@ export function objectCorrections(data: SurfaceHomeDisplay, group: SurfaceGroup,
   const position = data.position;
   if (!controls || !position?.forms.length || item.state !== "ok") return [];
   const choices: Control[] = [], subject = item.subject, expected_revision = data.corrections_revision;
-  const add = (correction: SurfaceDisplayCorrection, label: string) => {
+  const add = (correction: SurfaceDisplayCorrection, label: string, raw = false) => {
     const key = JSON.stringify(["surface-correction", item.owner_plugin_id, subject, correction.correction, correction.form]);
-    controls.set(key, correction); choices.push({ key, label: correctionText(label) });
+    controls.set(key, correction); choices.push({ key, label: raw ? label : correctionText(label) });
   };
   for (const form of position.forms) if (form !== item.form && position.forms.length > 1)
-    add({ correction: "form", form, subject, expected_revision }, "form." + form);
+    add({ correction: "form", form, subject, expected_revision }, say.text({ owner: "workbench", key: `workbench.surfaces.correct.form.${form}` }), true);
   if (position.pin && group.kind !== "attention") add({ correction: "pin", subject, expected_revision }, "pin");
   add({ correction: "remove", subject, expected_revision }, "remove");
   if (expected_revision !== "0") add({ correction: "reset", subject, expected_revision }, "restore");

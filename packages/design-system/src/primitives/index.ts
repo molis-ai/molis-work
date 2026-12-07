@@ -125,7 +125,7 @@ export {
   type MwCheckError,
   type MwCheckFact,
   type MwCommandChipOptions,
-} from "./coding-basics.js";
+} from "./code-basics.js";
 export {
   HOME_PAGE_ADOPTION_STYLES,
   renderCheckSummary,

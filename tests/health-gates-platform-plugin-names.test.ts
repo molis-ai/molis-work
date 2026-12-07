@@ -57,6 +57,36 @@ test("PLAT-26 G1 also counts `_`-separated plugin compounds and targeted legacy 
   assert.equal(countPlatformPluginNames("packages/plugin-sdk/src/a.ts", 'x.replaceAll("<UNTRUSTED_FEED_ITEM_DATA>", "")', sampleIds), 1);
 });
 
+// User 2026-12-06 approval #18 (SLIM-20): ignore TS comments and generic HTML/VCS/PDF/UI/English bare words,
+// while still strictly blocking UUIDs, packages, reverse-DNS IDs, prefixed compounds, and distinct plugin names.
+test("SLIM-20 G1 ignores TS comments and generic bare words while still refusing real plugin coupling", () => {
+  const formUuid = "7e4144c3-753d-4c8d-b536-210c1ef30764";
+  const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const ids = {
+    plugins: ["coding", "diff", "form", "git", "goals", "images", "inbox", "issues", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
+    integrations: ["catalog"],
+    uuids: [formUuid, goalsUuid],
+  };
+  // Generic bare words, generic UI classes/data-attrs, generic filenames, and TS comments/JSDoc backticks pass cleanly.
+  const benign = [
+    "// JSDoc/comment mentions `coding.find-symbol`, `dataset`, `git`, and io.molis.work.goals",
+    "/* block comment: @molis-ai/molis-work-plugin-goals \"coding\" */",
+    'const tag = "form"; const cls = ".form-actions .form-desc"; const attr = "data-diff-folded";',
+    'const words = ["git", "diff", "issues", "pages", "schedule", "todo", "inbox", "risk", "workflows", "images", "ppt"];',
+    'const re = /foo\\/bar/;',
+  ].join("\n");
+  assert.equal(countPlatformPluginNames("apps/local-host/src/git-files.ts", benign, ids), 0);
+  assert.equal(countPlatformPluginNames("packages/plugin-sdk/src/diff-view.ts", benign, ids), 0);
+
+  // Real plugin coupling is STILL strictly caught — including for generic-named plugins (`form`, `git`, `pages`, `diff`) and after regexes!
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const re = /a\\/b/; const id = "${formUuid}";`, ids), 1, "UUID of generic-named plugin still caught after regex");
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const id = "${goalsUuid}";`, ids), 1, "UUID of distinct plugin still caught");
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", 'import x from "@molis-ai/molis-work-plugin-form"; import y from "@molis-ai/molis-work-plugin-git";', ids), 2, "package imports of generic-named plugins still caught");
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", 'const a = "io.molis.work.form"; const b = "io.molis.work.git";', ids), 2, "reverse-DNS IDs of generic-named plugins still caught");
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", 'const a = "form.submit"; const b = "git:write"; const c = "pages_doc";', ids), 3, "prefixed compounds of generic-named plugins still caught");
+  assert.equal(countPlatformPluginNames("apps/local-host/src/coding-panel.ts", 'const x = "coding"; const y = ".goals-row [data-coding-line]";', ids), 4, "distinct plugin bare id, css class, data-attr, and filename still caught");
+});
+
 // A small tree with one plugin, `demo`, and the platform's `isSource` reading: TypeScript under the source areas, not tests.
 const isSource = (file: string) => /^(?:apps|packages|horizontal|modules|server|plugins)\/.+\.ts$/.test(file) && !file.endsWith(".test.ts");
 const listed = (places: Record<string, { count: number; remove_by?: string }>) => JSON.stringify({ places: Object.fromEntries(

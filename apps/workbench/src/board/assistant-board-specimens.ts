@@ -13,7 +13,7 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 const PARAMS: readonly BoardFrameParam[] = [
   ["lang", "workbench.context-onboarding.language-2", WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
   ["text", "workbench.assistant-board-specimens.body-language", [["zh", "中文"], ["en", "English"], ["mixed", "workbench.assistant-board-specimens.mixed"]]],
-  ["work", "workbench.assistant-dock.open-work", [["plan", "workbench.assistant-board-specimens.non-programming-waiting-for-you-to-confirm"], ["coding", "workbench.assistant-board-specimens.programming-running"], ["check", "workbench.assistant-board-specimens.interrupted-to-be-checked"], ["limited", "workbench.assistant-board-specimens.rate-limited-waiting-to-retry"], ["new", "workbench.assistant-dock.new-work"]]],
+  ["work", "workbench.assistant-dock.open-work", [["plan", "workbench.assistant-board-specimens.non-programming-waiting-for-you-to-confirm"], ["programming", "workbench.assistant-board-specimens.programming-running"], ["check", "workbench.assistant-board-specimens.interrupted-to-be-checked"], ["limited", "workbench.assistant-board-specimens.rate-limited-waiting-to-retry"], ["new", "workbench.assistant-dock.new-work"]]],
   ["answer", "workbench.assistant-board-specimens.answering-the-questionnaire", [["ok", "workbench.assistant-board-specimens.taken"], ["refused", "workbench.assistant-board-specimens.refused-simulated"]]],
   ["width", "workbench.assistant-board-specimens.container", [["1280", "workbench.assistant-board-specimens.wide-window"], ["760", "workbench.assistant-board-specimens.one-split-pane"], ["390", "workbench.account-management.phone"]]],
 ];

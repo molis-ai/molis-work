@@ -147,7 +147,7 @@ async function readState(page: Page) {
 
 /** Reads the project's state (sessions, models, directories); a read asked for while one is under way follows it, once. */
 export function refreshState(page: Page): Promise<void> {
-  const { s } = page;
+  const { lifetime, s } = page;
   const run = () => {
     const read = readState(page).finally(() => {
       s.stateRead = null;
@@ -157,9 +157,10 @@ export function refreshState(page: Page): Promise<void> {
   };
   if (!s.stateRead) return run();
   s.stateNext ??= s.stateRead.catch(() => {
-    // The read under way failed; the one waiting asks again.
+    // The read under way failed; the one waiting asks again while the view is still visible.
   }).then(() => {
     s.stateNext = null;
+    if (!lifetime.visible) return;
     return s.stateRead ?? run();
   });
   return s.stateNext;

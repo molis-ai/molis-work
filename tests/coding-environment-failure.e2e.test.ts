@@ -59,8 +59,8 @@ test("QEA-54/QEA-55 · new and ended Coding sessions show unreadable environment
   const calls = model.requests.length;
   await b.evaluate(codingType("下一轮仍要保留"));
   await writeFile(template, "LOCAL_URL=\0binary-again");
-  // Expire the owner's existing successful inspection; the browser still performs its ordinary reload/read.
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 16_000 });
+  // Expire the owner's 15s inspection cache in the out-of-process ExtensionHost; the browser still performs its ordinary reload/read.
+  await new Promise(resolve => setTimeout(resolve, 15_500));
   await b.reloadPage(); await b.waitFor(CODING_OPEN);
   // Expected change (screen-polish POLISH-24): a round's environment card sits inside the round's one-line fold of what it was
   // prepared with (`[data-coding-prep]`), not directly in the round; the card, its actions and what they do are the same.

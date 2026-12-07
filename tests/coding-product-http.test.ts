@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, CODING_SETTINGS_CLIENT_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 
 test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
   // BL305-BUSY-03: keep the existing archived 409, unknown-object 404 and unauthorized 403 HTTP paths.
@@ -31,7 +31,6 @@ test("Coding formal routes preserve drafts and isolate projects across server re
   const close = () => new Promise<void>(resolve => server.close(() => resolve()));
   try {
     new Function('return (' + CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT + ')');
-    new Function(CODING_SETTINGS_CLIENT_SCRIPT);
     await start();
     const projects = [];
     for (const name of ["A","B"]) {
@@ -114,7 +113,11 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{default:boolean})=>item.default),[true]);
     const settingsResponse = await fetch(origin + '/settings/coding-settings?project=' + projects[0]);
     assert.equal(settingsResponse.status, 200);
-    const settingsHtml = await settingsResponse.text();
+    const settingsPage = await settingsResponse.text();
+    assert.match(settingsPage, /data-plugin-slot="workbench\.settings"/, 'plugin settings render inside an opaque srcdoc settings slot');
+    const docMatch = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(settingsPage);
+    assert.ok(docMatch?.[1], 'settings frame carries inert JSON document payload');
+    const settingsHtml = JSON.parse(docMatch[1]) as string;
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
     assert.match(settingsHtml, /只读子任务协作/);

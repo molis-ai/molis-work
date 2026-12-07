@@ -255,7 +255,6 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     const store = new LocalProjectDatabase(database), then = new Date(Date.now() - 360_000);
     const sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => then);
     const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
-    const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let enabled = true, requests = 0;
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
@@ -264,7 +263,11 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     t.mock.method(globalThis, "fetch", async () => { requests++; entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
     try {
-      const client = host.actionClient(reference), pending = client.invoke(caller, feedSourceActions.tick, {});
+      const client = host.actionClient(reference);
+      // Boot Feed before arming a past-due schedule so `services.due` does not race this test's explicit `tick` invocation.
+      await client.discover(caller);
+      const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
+      const pending = client.invoke(caller, feedSourceActions.tick, {});
       const rejected = assert.rejects(pending, code(mode === "disabled" ? "actions.plugin_disabled" : mode === "paused" ? "feed.source_paused" : "feed.source_configuration_changed"));
       await enteredOrFailure(entered.promise, pending);
       assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).skipped, 1, "overlapping timer ticks share the original source guard");

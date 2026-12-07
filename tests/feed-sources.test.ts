@@ -15,7 +15,7 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -606,6 +606,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     try { gmailSource(seeded.db, created.project_id); } finally { seeded.close(); }
     return created.project_id;
   });
+  await recordShippedEnabledConsentAtHome(home, projectId, ["feed", "inbox"]);
   const prefix = `/projects/${encodeURIComponent(projectId)}`;
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

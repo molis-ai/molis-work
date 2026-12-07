@@ -31,14 +31,15 @@ export async function grantGoalsMcp(where: GoalsGrantTarget, project: { project_
     const views = (await Promise.all([project.project_id, null].map(projectId => readMcpActionAccess(web, { clientId, projectId })))).flatMap(access => access.actions);
     const goals = new Set(Object.values(goalsActions).map(action => action.capability_id));
     const wanted = new Set([...goals, ...also.map(action => action.capability_id)]);
-    if (!views.some(view => view.action.scope === "project" && goals.has(view.capability_id))) {
+    const availableHere = (view: (typeof views)[number]) => view.availability.available || view.availability.code !== "actions.plugin_disabled";
+    if (!views.some(view => view.action.scope === "project" && goals.has(view.capability_id) && availableHere(view))) {
       throw new Error(`No Goals action is offered to ${clientId} in project ${project.project_id}: is the project in the Home's catalog?`);
     }
     for (const asked of also) {
-      if (!views.some(view => view.capability_id === asked.capability_id)) {
+      if (!views.some(view => view.capability_id === asked.capability_id && availableHere(view))) {
         throw new Error(`${asked.capability_id} is not offered to ${clientId} in project ${project.project_id}: is its plugin installed there, and is it an action a model's client may hold?`);
       }
     }
-    return await grantMcpActions(web, { clientId, projectId: project.project_id, actions: views.filter(view => wanted.has(view.capability_id)) });
+    return await grantMcpActions(web, { clientId, projectId: project.project_id, actions: views.filter(view => wanted.has(view.capability_id) && availableHere(view)) });
   } finally { await served?.close(); }
 }

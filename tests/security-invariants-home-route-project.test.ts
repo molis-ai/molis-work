@@ -215,7 +215,10 @@ test("S-03 a plugin route's own body limit refuses one byte more before the acti
   const over = await request(items, { method: "POST", raw: sized(1_000_001) });
   assert.equal(over.status, 413);
   assert.equal((await over.json()).code, "actions.input_too_large");
-  const at = await request(items, { method: "POST", raw: sized(1_000_000) });
+  assert.deepEqual((await (await request(`${items}?view=all`)).json() as { items: unknown[] }).items, [], "the over-limit request added no todo before the action ran");
+  const atLimit = `{"title":""${" ".repeat(1_000_000 - 12)}}`;
+  assert.equal(Buffer.byteLength(atLimit), 1_000_000);
+  const at = await request(items, { method: "POST", raw: atLimit });
   assert.notEqual(at.status, 413, "a body at the limit is read; the action then judges the input");
   assert.deepEqual((await (await request(`${items}?view=all`)).json() as { items: unknown[] }).items, [], "neither request added a todo");
 });

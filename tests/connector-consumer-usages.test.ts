@@ -66,7 +66,7 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   // Images runs in each partition it is added to (batch 108): its service is the person's, and the project it is in reports the use.
   const project = await home.createProject("Image usages", ["images"]);
   // The image services are the person's own settings: the person's connections page reads where they are used; an Agent is given none.
-  const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id }, projectClient = home.host.actionClient(project.reference);
+  const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, projectClient = home.host.actionClient(project.reference);
   const { connection } = await projectClient.invoke(scoped, imagesActions.saveConnection, input);
   pinImageAccountByCard(home.home, connection, first!.connection_id);
   // Images' own reporter, read as the person: an image service names an account; its own id is not one, so no use is reported for it.

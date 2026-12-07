@@ -86,13 +86,13 @@ test("headless runtime companions are discovered and called by the official MCP 
         await allowClientActions(host, caller.actor_id, project.project_id, [compareRow], false);
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true, "the person turned this one action off");
         await allowClientActions(host, caller.actor_id, project.project_id, [compareRow]);
-        // Taking Git out of the project withdraws the actions of the plugins only it brought (Diff).
+        // Taking Git out of the project disables the plugins only it brought (Diff, BL-088 registerPluginOffHere).
         catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "owner" });
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true);
-        assert.equal((await client.discover(caller)).some(row => row.capability_id === diffActions.compare.capability_id), false,
-          "the resident Host withdraws the disabled Runtime's actions");
-        // RAC-105-A-GW-03: the resident has withdrawn this disabled provider; the MCP caller sees missing, not plugin_unavailable.
-        await assert.rejects(client.invoke(caller, diffActions.compare, tiny), { code: "actions.missing" });
+        const disabledView = (await client.discover(caller)).find(row => row.capability_id === diffActions.compare.capability_id);
+        assert.equal(disabledView?.availability.available, false, "the resident Host marks the disabled Runtime's actions unavailable");
+        assert.equal(disabledView?.availability.code, "actions.plugin_disabled");
+        await assert.rejects(client.invoke(caller, diffActions.compare, tiny), { code: "actions.plugin_disabled" });
         const kept = (await clientGrants(host, caller.actor_id)).filter(row => row.effect === "allow").map(row => row.capability).sort();
         assert.deepEqual(kept, [`action:${diffActions.compare.capability_id}`, `action:${diffActions.state.capability_id}`,
           `action:${gitActions.selectDiff.capability_id}`, "client:use"].sort(), "taking the plugin out keeps what the person allowed");

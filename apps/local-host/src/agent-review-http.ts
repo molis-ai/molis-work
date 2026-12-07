@@ -111,7 +111,7 @@ export const agentReviewActions = {
   decide: door.define({ capability_id: "agent.reviews.decide", version: 1, scope: "home", effect: "local_write",
     title: "决定一条待审操作", description: "本人批准或拒绝 Agent 请求的一项操作；批准不等于已经发生，回执另说。",
     input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", maxLength: 2000 },
-      remember: { enum: ["session", "app-this-round"] } }, required: ["review_id", "version", "decision"] } },
+      remember: { enum: ["permanent"] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } },
   async ({ ports, page }, input, caller) => {
     const review = ports.agentHost.reviews.get(input.review_id);
     const assertCurrent = () => {
@@ -127,7 +127,7 @@ export const agentReviewActions = {
     assertCurrent();
     try {
       return { receipt: await ports.agentHost.reviews.respond({ review_id: input.review_id, version: input.version, decision: input.decision, actor_id: ports.actorId,
-        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
+        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, {
         beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
       }) };
     } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.cannot-decide")); }
@@ -356,7 +356,10 @@ export async function handleAgentReviewHttp(
     if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 2000)) {
       sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.feedback-too-long") }); return true;
     }
-    if (body.remember !== undefined && body.remember !== "session" && body.remember !== "app-this-round") {
+    if (body.remember !== undefined && body.remember !== "permanent") {
+      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;
+    }
+    if (body.lifespan !== undefined && body.lifespan !== "permanent" && body.lifespan !== "once") {
       sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;
     }
     try {
@@ -364,7 +367,8 @@ export async function handleAgentReviewHttp(
       // 200 carries the receipt, not a claim that the effect happened: that is `effect_settled`, and it stays false until a real result comes back.
       sendLocalWebJson(response, 200, await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent }, agentReviewActions.decide.definition, { review_id: reviewId, version: typeof body.version === "string" ? body.version : "", decision,
         ...(typeof body.note === "string" && body.note !== "" ? { note: body.note } : {}),
-        ...(body.remember === "session" || body.remember === "app-this-round" ? { remember: body.remember } : {}) }));
+        ...(body.remember === "permanent" ? { remember: body.remember } : {}),
+        ...(body.lifespan === "permanent" || body.lifespan === "once" ? { lifespan: body.lifespan } : {}) }));
     } catch (error) { refuse(response, error); }
     return true;
   }

@@ -48,7 +48,7 @@ export { actionPermission, createHostPermissions, declaredPluginCapabilities, ha
 export { pluginPredecessorFor, type PluginPredecessorHandle, type PluginPredecessorOptions } from "./plugin-predecessor.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
-export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
+export { BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
 export { projectDatabases } from "./project-database-paths.js";

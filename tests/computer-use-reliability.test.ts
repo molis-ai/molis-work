@@ -42,7 +42,6 @@ function desk(options: { trees?: Node[][]; steps?: Step[]; nodes?: Node[]; windo
       throw new Error(op);
     } },
     settings: { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
     target: () => target,
     setTarget: () => undefined,
     takeovers: () => 0,

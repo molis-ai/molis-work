@@ -122,7 +122,10 @@ export interface AgentHostComposition {
  * Its capability matrix stays read-only until effect approval is connected.
  */
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
-  const agentHost = new AgentHost(options.prompts ? { prompts: options.prompts } : {});
+  const agentHost = new AgentHost({
+    ...(options.prompts ? { prompts: options.prompts } : {}),
+    ...(options.localHost.permissions?.service ? { permissions: options.localHost.permissions.service } : {}),
+  });
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;
@@ -202,6 +205,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // A block also withdraws any standing approval there; the driver refuses the site from now on.
     prologue?.surfaces?.decide(decision.decision === "block" ? { scope: decision.scope, decision: "forget" } : decision);
   };
+  // C-09: revoking a browser site allow in Settings Authorizations withdraws Prologue's remembered surface rules immediately.
+  const offSiteRevoked = options.localHost.permissions?.service.onRevoked(event => {
+    if (event.scopeKey === "home" && event.subjectKey.startsWith("browser:") && event.capability === "operate:surface") {
+      decideSurfaceSite({ scope: event.subjectKey.slice("browser:".length), decision: "forget" });
+    }
+  });
   const refreshExternalMcp = async (owner: AgentSkillOwner) => {
     if (!options.projectReference) throw hostErrors.project_connection_unavailable("项目连接目录尚未装配");
     const reference = await options.projectReference(owner.project_id); await initialize();
@@ -210,6 +219,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   return { preparePlugin: (caller, reads) => preparePluginAgent(options, caller, reads), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
+    offSiteRevoked?.();
     unregister();
     unregisterDraft();
     externalMcp.close();

@@ -333,7 +333,7 @@ test("only an in-boundary command offers 'allow for this session', and a rule's 
   const ruled = row({ receipt: receipt({ status: "approved", effect_settled: true, decided_by: "alice", standing_rule: { set_by: "alice", set_at: "2026-09-24T00:00:00.000Z" } }) });
   ruled.request.kind = "command";
   ruled.request.document = inside.request.document;
-  assert.match(renderAgentReviewSurface({ rows: [ruled], primitives: p }), /按本会话规则批准 · alice 设定于/);
+  assert.match(renderAgentReviewSurface({ rows: [ruled], primitives: p }), /按长期允许规则批准 · alice 设定于/);
 });
 
 test("a command that names extra paths or the network shows exactly what it asks for and offers no session rule", () => {

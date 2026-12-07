@@ -171,6 +171,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const delegations = createPrologueDelegations(effects, options.permissions);
   const closeDelegations = onFailureClose(() => delegations.close());
   options.reviewQueue?.bindDecisionStore(decisions);
+  if (options.permissions) options.reviewQueue?.bindPermissions(options.permissions);
   const schedule = createPrologueSchedule();
   // Bound after the runtime exists; the redactor it is given reaches it only when a screenshot is taken.
   let surfaceHost: PrologueSurfaces | undefined;

@@ -57,8 +57,8 @@ export interface ComputerState {
   };
   /** The app the Assistant is looking at; null before it chose one. */
   readonly target: ComputerAppView | null;
-  /** Apps the person allowed for the rest of this round (spec D06). */
-  readonly allowed_this_round: readonly string[];
+  /** Ordinary desktop apps permanently allowed by the person in UnifiedPermissionService (Decision 70). */
+  readonly allowed_apps: readonly string[];
   /** The record of the round using the computer. */
   readonly record_id: string | null;
 }

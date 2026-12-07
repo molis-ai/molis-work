@@ -37,7 +37,6 @@ function desk(options: { nodes?: Node[]; truncated?: boolean; picture?: Record<s
       throw new Error(op);
     } },
     settings: { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
     target: () => target,
     setTarget: () => undefined,
     takeovers: () => 0,

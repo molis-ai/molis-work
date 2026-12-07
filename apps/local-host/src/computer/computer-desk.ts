@@ -43,10 +43,7 @@ export class ComputerDesk implements DeskContext {
   private readonly produced: string[] = [];
   private readonly listeners = new Set<(state: ComputerState) => void>();
   private readonly frameListeners = new Set<(png: Buffer) => void>();
-  private allowedThisRound: { session_id: string; apps: Set<string> } | null = null;
   private readonly contexts = new WeakMap<HostSurfaceContext, { readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }>();
-  /** When the last action reached the screen. Null until one does, so a confirm with nothing injected is the person's. */
-  private lastInjectAt: number | null = null;
   /** The window title last read this round, and files this round handed over, took out, or saw as the document. */
   private readonly unsubscribe: () => void;
   private readonly surfaceDriver: ComputerDriver;
@@ -86,7 +83,6 @@ export class ComputerDesk implements DeskContext {
   masked = (bytes: Uint8Array): boolean => this.produced.includes(createHash("sha256").update(bytes).digest("hex"));
   pendingPersonMove = (): boolean => Date.now() - this.lastPersonMove < ComputerDriver.settleMs;
   recordStep = (step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void => { if (this.lease?.record_id) this.options.records.step(this.lease.record_id, step, png); };
-  noteInjected = (): void => { this.lastInjectAt = Date.now(); };
 
   mark = (summary: string, point: { x: number; y: number } | null): void => {
     if (this.mode !== "assistant") return;
@@ -124,7 +120,7 @@ export class ComputerDesk implements DeskContext {
       presence: this.presence(status),
       control: { mode: this.mode, work_id: this.lease?.session_id ?? null, paused_reason: this.pausedReason, activity: this.activityNow },
       target: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name, tier: this.targetApp.verdict.tier, reason: this.targetApp.verdict.reason } : null,
-      allowed_this_round: this.allowedThisRound ? [...this.allowedThisRound.apps] : [],
+      allowed_apps: this.options.settings.allowedAppIds(),
       record_id: this.lease?.record_id ?? null,
     };
   }
@@ -174,13 +170,6 @@ export class ComputerDesk implements DeskContext {
     this.changed();
   }
 
-  /** The person allowed the Assistant to act in this app for the rest of this round (D06); shown in the tab. */
-  allowForRound(sessionId: string, bundleId: string): void {
-    if (this.allowedThisRound?.session_id !== sessionId) this.allowedThisRound = { session_id: sessionId, apps: new Set() };
-    this.allowedThisRound.apps.add(bundleId);
-    this.changed();
-  }
-
   /** A round of this session ended or was stopped: the computer is free again and its record is finished. */
   release(control: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void {
     this.contexts.delete(control);
@@ -193,10 +182,8 @@ export class ComputerDesk implements DeskContext {
       this.options.records.finish(record.id, { outcome: ended ?? "stopped", unfinished });
     }
     this.lease = null;
-    this.lastInjectAt = null;
     this.targetApp = null;
     this.activityNow = null;
-    this.allowedThisRound = null;
     this.produced.length = 0;
     if (this.mode === "assistant") this.mode = "idle";
     const generation = ++this.monitorGeneration;
@@ -213,10 +200,10 @@ export class ComputerDesk implements DeskContext {
   }
 
   /** The round holding the computer, including the project its record was started for. Null when the computer is free. */
-  holding(): { sessionId: string; projectId: string | null; lastInjectAt: number | null } | null {
+  holding(): { sessionId: string; projectId: string | null } | null {
     if (!this.lease) return null;
     const record = this.lease.record_id ? this.options.records.get(this.lease.record_id) : null;
-    return { sessionId: this.lease.session_id, projectId: record?.project_id ?? null, lastInjectAt: this.lastInjectAt };
+    return { sessionId: this.lease.session_id, projectId: record?.project_id ?? null };
   }
 
   /** The run id arrives after attach; fold it into the round's context so the record names it (until the lease is taken). */
@@ -260,7 +247,6 @@ export class ComputerDesk implements DeskContext {
       const metadata = this.contexts.get(control);
       const record = this.options.records.start({ session_id: control.session_id, run_id: metadata?.run_id ?? null, project_id: metadata?.project_id ?? null, goal: metadata?.goal ?? "" });
       this.lease = { control, session_id: control.session_id, record_id: record.id };
-      this.lastInjectAt = null;
       this.contexts.delete(control);
       this.targetApp = null;
       this.mode = "assistant";

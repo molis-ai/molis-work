@@ -98,12 +98,9 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       deps.assertCurrent();
       try { fs.copyFileSync(document.path, destination, fs.constants.COPYFILE_EXCL); }
       catch (error) {
-        // EXCL refusing an existing destination proves no write; other copy failures may have left bytes.
-        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) ctx.noteInjected();
         throw error;
       }
       ctx.noteCompleted?.();
-      ctx.noteInjected();
       return;
     }
     case "app":

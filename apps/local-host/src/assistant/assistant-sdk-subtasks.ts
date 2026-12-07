@@ -134,7 +134,8 @@ export class AssistantSdkSubtasks {
     if (!review || review.project_id !== ownerOf(work) || review.run?.run_id !== child.child_run.run_id || review.run.session_id !== child.child_run.session_id)
       throw assistantErrors.scope("这项审批不属于指定子任务");
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    if (input.remember !== undefined && !["session", "app-this-round"].includes(input.remember)) throw assistantErrors.invalid("请选择原审批支持的授权范围");
+    if (input.remember !== undefined && input.remember !== "permanent") throw assistantErrors.invalid("请选择原审批支持的授权范围");
+    if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("请选择原审批支持的授权范围");
     const authority = await this.ports.authority(work), parent = await adapter.read(run!);
     if (!child.host_tools) throw assistantErrors.stale("原子角色已不可核对");
     const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
@@ -146,7 +147,8 @@ export class AssistantSdkSubtasks {
     };
     const control = { beforeEffect: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); current(); }, assertCurrent: current };
     return await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
-      ...(input.note ? { note: cutHead(String(input.note), 2000) } : {}), ...(input.remember ? { remember: input.remember } : {}) }, control);
+      ...(input.note ? { note: cutHead(String(input.note), 2000) } : {}), ...(input.remember ? { remember: input.remember } : {}),
+      ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, control);
     } finally { entry.release(); }
   }
 

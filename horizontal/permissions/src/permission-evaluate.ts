@@ -151,7 +151,9 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const held: { readonly allow?: GrantView; readonly deny?: GrantView } = THIS_COMPUTER_CAPABILITIES.has(capability) && scopeKey !== HOME_SCOPE_KEY
     ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
-  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants)) return deny("C-09", "disabled");
+  // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
+  const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
+  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) return deny("C-09", "disabled");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};

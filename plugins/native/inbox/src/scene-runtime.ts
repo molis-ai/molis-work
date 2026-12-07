@@ -38,14 +38,70 @@ export type InboxSceneJudgmentInput = Parameters<PluginJudgmentsClient["record"]
  * `prepare` and `consume` run where no action can call Feed, so the action reads the text first and the callbacks find it here. Nothing is
  * stored, and a callback that no action started (so with nothing staged) judges nothing (`actions.subject_unavailable`).
  */
-const stagedContent = new AsyncLocalStorage<{ readonly content: ReadonlyMap<string, InboxFeedContent>; readonly effect: () => Promise<void> }>();
+type StagedFeedScope = { readonly content: ReadonlyMap<string, InboxFeedContent>; readonly effect: () => Promise<void> };
+const stagedContent = new AsyncLocalStorage<StagedFeedScope>();
+// ExtensionHost delivers scene callbacks over MessagePort outside the outbound caller's AsyncLocalStorage; track active scopes until settlement.
+const activeStagedByItem = new Map<string, StagedFeedScope[]>();
+const activeEffectByEntry = new Map<string, (() => Promise<void>)[]>();
+
+function stagedForItem(itemId: string): StagedFeedScope | undefined {
+  return stagedContent.getStore() ?? activeStagedByItem.get(itemId)?.at(-1);
+}
+
+function stagedEffectFor(entryKey: string): (() => Promise<void>) | undefined {
+  return stagedContent.getStore()?.effect ?? activeEffectByEntry.get(entryKey)?.at(-1);
+}
 
 /**
  * Runs `body` with this Feed content visible to the scene callbacks it starts, and to nothing else. `effect` is the initiating action's own
  * last check before an effect: the callback that writes the ledger runs it first, so an action revoked while the model answered writes nothing.
  */
-export function withStagedFeedContent<T>(content: ReadonlyMap<string, InboxFeedContent>, body: () => T, effect: () => Promise<void> = async () => {}): T {
-  return stagedContent.run({ content, effect }, body);
+export function withStagedFeedContent<T>(
+  content: ReadonlyMap<string, InboxFeedContent>,
+  body: () => T,
+  effect: () => Promise<void> = async () => {},
+  entryKey?: string,
+): T {
+  const scope: StagedFeedScope = { content, effect };
+  const keys = [...content.keys()];
+  for (const key of keys) {
+    const list = activeStagedByItem.get(key) ?? [];
+    list.push(scope);
+    activeStagedByItem.set(key, list);
+  }
+  if (entryKey !== undefined) {
+    const effects = activeEffectByEntry.get(entryKey) ?? [];
+    effects.push(effect);
+    activeEffectByEntry.set(entryKey, effects);
+  }
+  const release = () => {
+    for (const key of keys) {
+      const list = activeStagedByItem.get(key);
+      if (!list) continue;
+      const at = list.lastIndexOf(scope);
+      if (at >= 0) list.splice(at, 1);
+      if (list.length === 0) activeStagedByItem.delete(key);
+    }
+    if (entryKey !== undefined) {
+      const effects = activeEffectByEntry.get(entryKey);
+      if (effects) {
+        const at = effects.lastIndexOf(effect);
+        if (at >= 0) effects.splice(at, 1);
+        if (effects.length === 0) activeEffectByEntry.delete(entryKey);
+      }
+    }
+  };
+  let asyncResult = false;
+  try {
+    const result = stagedContent.run(scope, body);
+    if (result && typeof (result as unknown as { then?: unknown }).then === "function") {
+      asyncResult = true;
+      return Promise.resolve(result).finally(release) as unknown as T;
+    }
+    return result;
+  } finally {
+    if (!asyncResult) release();
+  }
 }
 
 /** What a judgment of an entry reads: the reason, the item's text and the entry's detail; one string, so a change anywhere changes it. */
@@ -90,7 +146,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   const fromStaged = (entryKey: string): InboxJudgmentSubject => {
     const entry = options.entry(entryKey);
     if (entry.subject_type !== "feed_item") return subjectOf(entry, null);
-    const item = stagedContent.getStore()?.content.get(entry.subject_id);
+    const item = stagedForItem(entry.subject_id)?.content.get(entry.subject_id);
     if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
     return subjectOf(entry, item);
   };
@@ -113,7 +169,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     record: async (context, subject, value, result) => {
       // The ledger lives in the Home's library and commits by itself: recorded first, so a judgment whose event did not follow is the harmless half.
       // The ledger writes only once the initiating action's and this callback's own checks before an effect have returned.
-      await stagedContent.getStore()?.effect();
+      await stagedEffectFor(subject.entry_key)?.();
       await context.beforeEffect();
       const judgment = judgments.record({ function: value.function,
         subject: { kind: "inbox_entry", id: subject.entry_key, project_id: projectId }, scene_id: INBOX_NEXT_SCENE_ID,
@@ -193,7 +249,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       for (const { subject } of reads) {
         await setImmediate();
         // A judgment of text that changed while the model answered is kept as of the text it read; `recommendations` marks it as based on an earlier version.
-        results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord);
+        results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect, subject.entry_key) as JudgmentRecord);
       }
       return { judgments: results };
     },

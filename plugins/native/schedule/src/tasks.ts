@@ -160,11 +160,12 @@ export function bindScheduleConversationJob(
   db: ScheduleTaskDatabase,
   taskId: string,
   jobId: string,
-  now = () => new Date(),
+  _now = () => new Date(),
 ): ScheduleConversationTaskRecord {
   const task = mustGet(db, taskId);
-  db.prepare("UPDATE schedule_conversation_tasks SET job_id = ?, updated_at = ? WHERE task_id = ?")
-    .run(jobId, now().toISOString(), task.task_id);
+  // `job_id` is local device-only scheduler wiring (excluded from synced `TASK_COLUMNS`), so binding it leaves synced `updated_at` untouched.
+  db.prepare("UPDATE schedule_conversation_tasks SET job_id = ? WHERE task_id = ?")
+    .run(jobId, task.task_id);
   return mustGet(db, task.task_id);
 }
 

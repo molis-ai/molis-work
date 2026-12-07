@@ -28,14 +28,14 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   };
   let owners = await readOwners();
   // Discovery can yield before the transaction. If it described a previous install, roll back and read the new one's own actions.
-  // Use a unique error token rather than a Symbol so the rollback sentinel survives ExtensionHost transaction IPC cleanly.
+  // Use a unique ActionError token rather than a Symbol so the rollback sentinel survives ExtensionHost transaction IPC cleanly.
   const rediscover = `schedule.rediscover:${Math.random().toString(36).slice(2)}:${Date.now()}`;
-  const refresh = capabilityId === scheduleActions.recoverOperation.capability_id ? () => { throw new Error(rediscover); } : undefined;
+  const refresh = capabilityId === scheduleActions.recoverOperation.capability_id ? () => { throw new ActionError("actions.provider_changed", rediscover); } : undefined;
   const write = async <T>(context: ActionExecutionContext, operation: () => T) => {
     for (;;) {
       try { return await runtime.write(context.beforeEffect, operation); }
       catch (error) {
-        if (!(error instanceof Error) || error.message !== rediscover) throw error;
+        if (!(error instanceof ActionError) || error.code !== "actions.provider_changed" || error.message !== rediscover) throw error;
         owners = await readOwners();
       }
     }

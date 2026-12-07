@@ -10,7 +10,8 @@ import { observeConnectorCall } from "./connector-call-observation.js";
 import { connectionEffectGuard } from "./connector-management-actions.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
-export const CONNECTOR_RECORDS_READ = "connectors:records:read";
+import { CONNECTOR_RECORDS_READ } from "./local-provider-permissions.js";
+export { CONNECTOR_RECORDS_READ };
 const errors = defineErrorCodes("connector.records", { unsupported: "unavailable", changed: "conflict", unavailable: "unavailable" });
 
 /** Capability projection and execution use the same existing read adapter declaration. */

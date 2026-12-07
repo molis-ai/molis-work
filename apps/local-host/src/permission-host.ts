@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -284,30 +284,40 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // deeper what it does not hold. The person's act in the Host's trusted UI that a plugin only hands on: the person's own, so only what the
     // person turned off for a plugin it passed through, or that plugin no longer being enabled, refuses it (option 1).
     const askedOf = [...(plugin !== undefined && !own ? [plugin] : []), ...through];
-    const personsOwnAct = plugin === undefined && setOffByPluginPage(caller) === undefined;
+    const pagePlugin = setOffByPluginPage(caller);
+    const personsOwnAct = plugin === undefined && pagePlugin === undefined;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
       if (effect === undefined) continue;
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
-    // A person's, Agent's or workflow's call a plugin handed on is otherwise the original caller's to hold; an own action is the provider's.
-    if (plugin === undefined || own) return true;
-    const asPlugin = { kind: "plugin", plugin_uuid: plugin } as const;
+    // A call set off by an untrusted plugin `srcdoc` iframe (`setOffByPluginPage(caller) !== undefined`, 统筹 12-05 security review:
+    // "Host cannot prove the person clicked") must pass `UnifiedPermissionService.check()` under every plugin it passes through
+    // (`pagePlugin` + `through`) before reaching another provider's irreversible (`destructive` / `external_send`) action (`C-08`, `C-11`, `C-09`).
+    const checkedPlugins = plugin !== undefined
+      ? (own ? [] : [plugin])
+      : pagePlugin !== undefined && isIrreversible(definition.action.effect)
+        ? [...new Set([pagePlugin, ...through])].filter(id => id !== provider.plugin_id)
+        : [];
+    if (checkedPlugins.length === 0) return true;
     // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
     // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.
     if (definition.action.space === "personal" && space !== PERSONAL_SPACE_PROJECT_ID) return false;
     // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09).
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
-    return rememberInDirectoryPass(permissions, `action\0${plugin}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
-      () => permissions.check({
-        scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
-        subject: permissionSubjectOf(asPlugin),
-        caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
-        capability: capability.action(definition.capability_id),
-        effect: definition.action.effect,
-      }).verdict === "allow");
+    return checkedPlugins.every(pluginUuid => {
+      const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
+        () => permissions.check({
+          scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
+          subject: permissionSubjectOf(asPlugin),
+          caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
+          capability: capability.action(definition.capability_id),
+          effect: definition.action.effect,
+        }).verdict === "allow");
+    });
   };
 }
 

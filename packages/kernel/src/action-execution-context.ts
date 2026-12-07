@@ -24,7 +24,7 @@ export function captureActionRegistration(registry: CapabilityRegistry<ActionCal
 export function actionExecutionContext(context: ActionCallContext, reference: ExactActionReference, permissions: readonly string[],
   assertCurrent: () => void, effect: ((context: ActionCallContext, reference: ActionReference) => void | Promise<void>) | undefined,
   registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
-  assertEnvironment?: (context: ActionCallContext, reference: ActionReference) => void): ActionExecutionContext {
+  assertEnvironment?: (context: ActionCallContext, reference: ActionReference) => void, delegatingPluginId?: string): ActionExecutionContext {
   const entry = context.stage_scene_metadata?.entry;
   if (entry && (entry.capability_id !== reference.capability_id || entry.version !== reference.version || entry.provider_id !== reference.provider_id)) {
     context = { ...context }; Reflect.deleteProperty(context, "stage_scene_metadata");
@@ -43,7 +43,21 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
     // A plugin calling as itself (`pluginPrincipalCall`) reaches each target as a new call of its own (batch 113 P 0a), pinned to that target
     // alone, as its direct call is; the call's own pin names the action it was made for, not the targets. The Host's permission service
     // still decides each, here and before every effect. Every other caller keeps its call's pin.
-    const viewed = audience ? { ...retainedContext, audience }
+    const viewed = audience ? (() => {
+      // Directory delegation (`audience: "workflow"`) must strip `stage_scene_metadata` before target availability (T405-FULL17-D S-43).
+      const { stage_scene_metadata: _stage, ...withoutStage } = retainedContext;
+      return {
+        ...withoutStage,
+        audience,
+        ...(delegatingPluginId ? {
+          delegated_by: delegatingPluginId,
+          delegated_audience: retainedContext.audience,
+          ...(retainedContext.delegated_by || retainedContext.enclosing_plugins?.length
+            ? { enclosing_plugins: [...new Set([delegatingPluginId, ...(retainedContext.delegated_by ? [retainedContext.delegated_by] : []), ...(retainedContext.enclosing_plugins ?? [])])] }
+            : {}),
+        } : {}),
+      };
+    })()
       : pluginPrincipalCall(context) ? { ...retainedContext, allowed_actions: Object.freeze(references.map(ownProvider)) } : retainedContext;
     const snapshots = references.map(source => captureActionRegistration(registry, resolve, ownProvider(source), viewed, required));
     const check = () => {

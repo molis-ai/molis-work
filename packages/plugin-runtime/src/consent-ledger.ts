@@ -316,14 +316,6 @@ export class PermissionConsentLedger implements PluginConsentLedger {
   }
 }
 
-/**
- * @deprecated Temporary in-memory shim solely for `apps/local-host/src/home-plugins.ts` until 4B-X1 deletes `HomePluginHost`;
- * zero `plugin_consents` SQLite table exists. Use `PermissionConsentLedger` backed by `UnifiedPermissionService`.
- */
-export class SqlitePluginConsentLedger extends MemoryPluginConsentLedger {
-  constructor(_db?: unknown) { super(); }
-}
-
 export const CONSENT_ACTOR = LOCAL_PERSON_ACTOR_ID;
 
 /**

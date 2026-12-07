@@ -166,9 +166,6 @@ importers:
       '@molis-ai/molis-work-service-appearance':
         specifier: workspace:*
         version: link:horizontal/appearance
-      '@molis-ai/molis-work-service-automation-recommender':
-        specifier: workspace:*
-        version: link:horizontal/automation-recommender
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:horizontal/blueprints
@@ -193,9 +190,6 @@ importers:
       '@molis-ai/molis-work-service-permissions':
         specifier: workspace:*
         version: link:horizontal/permissions
-      '@molis-ai/molis-work-service-person-settings':
-        specifier: workspace:*
-        version: link:horizontal/person-settings
       '@molis-ai/molis-work-service-placement':
         specifier: workspace:*
         version: link:horizontal/placement
@@ -435,9 +429,6 @@ importers:
       '@molis-ai/molis-work-service-appearance':
         specifier: workspace:*
         version: link:../../horizontal/appearance
-      '@molis-ai/molis-work-service-automation-recommender':
-        specifier: workspace:*
-        version: link:../../horizontal/automation-recommender
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
@@ -462,9 +453,6 @@ importers:
       '@molis-ai/molis-work-service-permissions':
         specifier: workspace:*
         version: link:../../horizontal/permissions
-      '@molis-ai/molis-work-service-person-settings':
-        specifier: workspace:*
-        version: link:../../horizontal/person-settings
       '@molis-ai/molis-work-service-placement':
         specifier: workspace:*
         version: link:../../horizontal/placement
@@ -666,18 +654,6 @@ importers:
         specifier: workspace:*
         version: link:../../packages/storage
 
-  horizontal/automation-recommender:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-
   horizontal/blueprints:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -751,18 +727,6 @@ importers:
         version: link:../../packages/storage
 
   horizontal/permissions:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-
-  horizontal/person-settings:
     dependencies:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*

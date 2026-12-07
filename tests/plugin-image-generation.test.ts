@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { personalConfigRegistrations, pluginImageNamespace, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, personalStorageSpace, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
+import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { imagesManifest, imagesActions as actions } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 

@@ -110,7 +110,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
   { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
   { owner: "service:home", fact: "home.selection", entries: ["workbench"], state: "complete" },
-  // Portable person-settings sync channel (`horizontal/person-settings`, wired in `personal-config-sync.ts`): each change received and each
+  // Portable person-settings sync channel (`apps/local-host/src/person-settings`, wired in `personal-config-sync.ts`): each change received and each
   // upload confirmed, never the setting's key or value (batch 108).
   { owner: "service:home", fact: "home.person_settings_sync", entries: ["background"], state: "complete" },
   { owner: "service:automation", fact: "automation.adoption", entries: ["workbench"], state: "complete" },

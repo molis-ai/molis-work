@@ -225,7 +225,7 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 
 - `databases.partition`：每个启用分区一份库，`<分区根>/libraries/<plugin_uuid>.db`，分区根只由 `partitionRoot()` 求；实例按（插件, 分区）起，只拿自己分区的库与文件（`S-partition-isolation`）。旧的项目平台遇到声明它的插件拒绝启动，所以第 109 批之前第三方沙箱包不开放。
 - `overview_projection: { kinds, title_text?, event_window_days? }`：种类见 `OVERVIEW_KINDS`；分区库结构里要有 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、盖章、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（只唤醒那个分区的那个插件，满七天未处理记为过期）。
-- `person_settings.keys`：随本人走的设置，存在 `horizontal/person-settings`；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
+- `person_settings.keys`：随本人走的设置，存在宿主 `apps/local-host/src/person-settings/`（库 `person-settings/person-settings.db`）；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
 - `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：第 106 批只是声明与检查，平台随后续批次用起来（推送与按类市场在第 111 批）。
 
 ## Runtime 流式路由

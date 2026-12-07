@@ -187,7 +187,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-account",
       "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-service-appearance",
-      "@molis-ai/molis-work-service-automation-recommender",
       "@molis-ai/molis-work-service-blueprints",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
@@ -197,8 +196,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-observation",
       "@molis-ai/molis-work-service-permissions",
       "@molis-ai/molis-work-service-evaluation",
-      // Batch 106 (specs/unified-partition-plugins §4.1): the settings that follow the person (evidence holds moved to packages/storage home.db in SLIM-05).
-      "@molis-ai/molis-work-service-person-settings",
       "@molis-ai/molis-work-service-knowledge",
       "@molis-ai/molis-work-service-mainline",
       "@molis-ai/molis-work-service-memory",
@@ -440,12 +437,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage"
     ]
   }),
-  // Batch 106 (specs/unified-partition-plugins §4.1, §11 S-person-settings-private): the settings a plugin declares to follow the person.
-  entry("horizontal/person-settings", "@molis-ai/molis-work-contracts/services/person-settings", {
-    maturity: "slice",
-    capabilities: ["person-settings.values.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
-  }),
   entry("horizontal/observation", "@molis-ai/molis-work-contracts/services/observation", {
     maturity: "slice",
     capabilities: [
@@ -484,11 +475,6 @@ export const WORKSPACE_PACKAGES = [
       "memory.recall.v1",
       "memory.manage.v1"
     ]
-  }),
-  entry("horizontal/automation-recommender", "@molis-ai/molis-work-contracts/services/automation-recommender", {
-    maturity: "slice",
-    capabilities: ["automation.recommendations.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
   }),
   entry("horizontal/knowledge", "@molis-ai/molis-work-contracts/services/knowledge", {
     maturity: "production",

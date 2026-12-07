@@ -12,7 +12,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, codingControl, codingType, codingDeliver, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, CODING_SEND_READY, codingControl, codingType, codingDeliver, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 
 async function fixture(t: TestContext, answer?: (turn: number) => Promise<Response>, title = "共享来源待办") {
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -47,6 +47,7 @@ async function fixture(t: TestContext, answer?: (turn: number) => Promise<Respon
   for (const [id, value] of [["intent", "discuss"]]) {
     await b.evaluate(`{ const control = document.querySelector(${JSON.stringify(codingControl(id!))}); control.value = ${JSON.stringify(value)}; control.dispatchEvent(new Event('change', { bubbles: true })); }`);
   }
+  await b.waitFor(CODING_READONLY_READY);
   // Capture only real requests after the production frame adapter has prepared them; no backend response is replaced.
   await child.evaluate(`{ window.materialCommands = []; const original = window.molisWorkRequest; window.molisWorkRequest = Object.assign(async (url, options) => {
     if (options?.method === 'POST' && String(url).endsWith('/runs')) window.materialCommands.push({ url, body: structuredClone(options.body) });
@@ -64,7 +65,7 @@ async function fixture(t: TestContext, answer?: (turn: number) => Promise<Respon
     await b.waitFor(`[...document.querySelectorAll('[data-composer-pick]')].some(item => item.textContent.includes(${JSON.stringify(title)}))`);
     await b.evaluate(`[...document.querySelectorAll('[data-composer-pick]')].find(item => item.textContent.includes(${JSON.stringify(title)})).click()`);
   };
-  const send = async (text: string) => { await b.evaluate(codingType(text)); await b.waitFor(`!document.querySelector(${JSON.stringify(CODING_SEND)}).disabled`); await b.click(CODING_SEND); };
+  const send = async (text: string) => { await b.evaluate(codingType(text)); await b.waitFor(CODING_SEND_READY); await b.click(CODING_SEND); };
   return { b, child, requests, picked, access, choose, send };
 }
 
@@ -104,7 +105,7 @@ test("QEA-42 QEA-46: Coding sends a real Todo source once and preserves a reject
   assert.equal(requests.length, before, "an excluded picked material creates no inference");
   assert.equal(await child.evaluate("document.querySelector('[data-coding-material-recovery]') !== null"), false, "a source error is marked in its own strip, not offered as removal of an unrelated saved selection");
   await b.click(`${CODING_COMPOSER} .mw-upload [data-composer-remove]`);
-  await b.waitFor(`!document.querySelector(${JSON.stringify(CODING_SEND)}).disabled`);
+  await b.waitFor(CODING_SEND_READY);
   assert.equal(requests.length, before, "removal does not automatically resend");
   await b.click(CODING_SEND);
   await b.waitFor(`document.querySelector(${JSON.stringify(CODING_BOX)}).value === ''`, 30_000);

@@ -59,9 +59,9 @@ export function choicePage<T>(
       const valid = Array.isArray(parsed) && parsed.length > 0
         && (keyTypes ? parsed.length === keyTypes.length && parsed.every((part, index) => typeof part === keyTypes[index])
           : parsed.every(part => typeof part === "string" || typeof part === "number"));
-      if (!valid) throw new Error();
-      after = parsed;
-    } catch { throw workflowsErrors.invalid("分页位置无效"); }
+      if (valid) after = parsed;
+    } catch { /* Reported below through workflowsErrors.invalid. */ }
+    if (after === null) throw workflowsErrors.invalid("分页位置无效");
   }
   const entries = values.map(value => ({ value, key: keyOf(value) }))
     .filter(entry => after === null || compareTuple(entry.key, after) > 0)

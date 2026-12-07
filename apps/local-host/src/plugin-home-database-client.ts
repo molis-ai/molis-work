@@ -56,13 +56,13 @@ export function openPluginDatabase(home: string, pluginUuid: string, declaration
  * the call's trusted project, never from the plugin; its sync collections are bound to that partition, and its pins join that partition's
  * main database (`pinned_rows`).
  */
-export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string, manifest: PluginManifest, authorize: (permission: string) => void,
+export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string | null, manifest: PluginManifest, authorize: (permission: string) => void,
   instance: PluginInstance, borrow?: (path: string, open: () => ReturnType<typeof openPartitionPluginLibrary>) =>
     { db: ReturnType<typeof openPartitionPluginLibrary>; release(): void }, actorId = "", projectDb?: SqliteDatabase): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
   authorize("storage:private");
-  const realHome = realpathSync(home);
+  const realHome = home === null ? null : realpathSync(home);
   const root = pinnedArtifactRoot(business, business.pinned_rows, manifest.plugin_uuid);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
   const path = scope.libraryPath();
@@ -73,7 +73,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   // A write of a plugin with an overview table, whatever made it (a command, a due handler, its own background work), joins the overview
   // index: the library is marked before the write commits and read again right after, read-only and waking nothing, so a reminder time it
   // just wrote arms the timer. Its writes through the project's journal (`events`, `idempotency_records`) touch no overview row and do not.
-  const overviewChanged = manifest.overview_projection?.kinds.length ? overviewWriteJoiner(realHome, scope.partition_id, scope.install_id,
+  const overviewChanged = realHome !== null && manifest.overview_projection?.kinds.length ? overviewWriteJoiner(realHome, scope.partition_id, scope.install_id,
     () => partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0]) : undefined;
   const changed = overviewChanged ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
     overviewChanged(hooks);
@@ -95,7 +95,7 @@ function ledgerDatabaseAdapter(db: ReturnType<typeof openReadOnlyHomeSqlite>): C
 }
 
 function libraryServices(options: {
-  home: string; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
+  home: string | null; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
   root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; actorId?: string; projectDb?: SqliteDatabase; manifest: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
@@ -170,11 +170,11 @@ function libraryServices(options: {
       ...(reads && writes ? {perform: <T>(connection: typeof writer, sql: string, parameters: readonly import("@molis-ai/molis-work-contracts/platform/plugin").PluginSqlValue[], mode: 'read' | 'write', run: () => T) => (connection === reader ? reads : writes)(sql, parameters, mode, run)} : {}),
     }, declaration, authorize, instance, () => closed, journal);
     const assertActive = () => { if (closed) throw new Error('PLUGIN_LIBRARY_CLOSED'); authorize('storage:private'); };
-    const sync = manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client, databasePath: writer.location() ?? undefined,
+    const sync = home !== null && manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client, databasePath: writer.location() ?? undefined,
       ...(options.partitionId === undefined ? {} : { projectId: options.partitionId }),
       ...(projectDb ? { approvalDb: projectDb as unknown as ReplicaDatabase } : {}),
       inTransaction: () => writer.isTransaction, assertActive, authorize, guard: () => {}, perform: writes}) : undefined;
-    const artifactRows = root && manifest && business && options.path !== undefined && options.partitionId !== undefined
+    const artifactRows = home !== null && root && manifest && business && options.path !== undefined && options.partitionId !== undefined
       ? artifactRowLibrary(home, options.path, business, root, triggers, manifest, options.partitionId) : undefined;
     const journalCursor = journal && options.partitionId !== undefined
       ? () => {

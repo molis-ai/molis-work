@@ -316,6 +316,7 @@ test("DOCK-08 Coding comes in place: its page and its row in the settings list, 
   const b = await openPicker(t);
   if (!b) return;
   const { evaluate, press, settled, stayed, waitFor, click } = b;
+  const codingSettings = await pluginFrameBrowser(t, b, "coding:settings");
   const row = '[data-directory-panel="settings"] [data-settings-section="coding-settings"]';
   const has = (selector: string) => evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
   assert.equal(await has(row), false, "not in the project: no row");
@@ -329,8 +330,8 @@ test("DOCK-08 Coding comes in place: its page and its row in the settings list, 
   await evaluate("document.querySelector('[data-plugin-picker-toggle]').click()");
   await click('[data-directory-open="settings"]');
   await click(row);
-  // Its MCP section's script answers once bound: the server-drawn "reading" line gives way to what it read.
-  await waitFor("(() => { const line = document.querySelector('[data-work-surface=settings] [data-coding-mcp-settings] [data-mcp-status]'); return !!line && !/MCP (配置…|settings…)$/.test(line.textContent.trim()); })()", 15_000);
+  // Its MCP section's script answers once bound inside its plugin settings frame: the server-drawn "reading" line gives way to what it read.
+  await codingSettings.waitFor("(() => { const line = document.querySelector('[data-coding-mcp-settings] [data-mcp-status]'); return !!line && !/MCP (配置…|settings…)$/.test(line.textContent.trim()); })()", 15_000);
   assert.equal(await stayed(), true, "still no reload");
   // Taking it away while its settings are showing: the row goes and the list falls back to its first section.
   await evaluate("document.querySelector('[data-plugin-picker-toggle]').click()");

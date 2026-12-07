@@ -476,6 +476,11 @@ export async function recordHomeEnabledConsent(service: UnifiedPermissionService
  * library is opened for this write and let go; the next Host reads it when it starts.
  */
 export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+  const live = activePermissionService(home);
+  if (live) {
+    await recordShippedEnabledConsent(live, partitionId, pluginKeys);
+    return;
+  }
   const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }), { register: false });
   try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }

@@ -5,9 +5,10 @@
  */
 import { join, resolve } from "node:path";
 import { ExtensionHost } from "./extension-host.js";
-import { assertCodeRoots, extensionHostCodeRoots, extensionHostLaunch } from "./launch.js";
+import { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch } from "./launch.js";
 
 const hosts = new Map<string, Promise<ExtensionHost>>();
+const standaloneHosts = new Map<string, Promise<ExtensionHost>>();
 
 export function homeExtensionHost(homeDirectory: string): Promise<ExtensionHost> {
   const home = resolve(homeDirectory);
@@ -23,11 +24,37 @@ export function homeExtensionHost(homeDirectory: string): Promise<ExtensionHost>
   return started;
 }
 
+/**
+ * A confined ExtensionHost for a Home-free standalone project (PG094-CLI-02/03): reads only the ExtensionHost and shipped
+ * built-in bundles, with zero Home directories or installed package roots, and stops when its standalone project closes.
+ */
+export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost> {
+  const key = resolve(scopeKey);
+  const existing = standaloneHosts.get(key);
+  if (existing) return existing;
+  const started = (async () => {
+    const roots = assertCodeRoots([EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY], {});
+    return new ExtensionHost({ launch: await extensionHostLaunch(roots) });
+  })();
+  standaloneHosts.set(key, started);
+  started.catch(() => { if (standaloneHosts.get(key) === started) standaloneHosts.delete(key); });
+  return started;
+}
+
 /** End the Home's ExtensionHost, when one was started: its plugins' workers end with it. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
   const home = resolve(homeDirectory), started = hosts.get(home);
   if (!started) return;
   hosts.delete(home);
+  const host = await started.catch(() => undefined);
+  await host?.stop();
+}
+
+/** End a standalone Home-free project's ExtensionHost, when one was started. */
+export async function closeStandaloneExtensionHost(scopeKey: string): Promise<void> {
+  const key = resolve(scopeKey), started = standaloneHosts.get(key);
+  if (!started) return;
+  standaloneHosts.delete(key);
   const host = await started.catch(() => undefined);
   await host?.stop();
 }

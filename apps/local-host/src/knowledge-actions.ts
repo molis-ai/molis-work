@@ -242,8 +242,12 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     }
     if (!closed && (!ports.backgroundReady || ports.backgroundReady(projectId))) await organizer.kick(projectId);
   };
-  const changed = (projectId: string | null) => {
-    if (closed || !projectId || timers.has(projectId)) return;
+  const changed = (projectId: string | null, debounce = false) => {
+    if (closed || !projectId) return;
+    if (timers.has(projectId)) {
+      if (!debounce) return;
+      clearTimeout(timers.get(projectId));
+    }
     const timer = setTimeout(() => {
       timers.delete(projectId);
       const work = outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, () => settle(projectId)))).finally(() => settling.delete(work));
@@ -312,7 +316,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     registration: { provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", title_text: { owner: "workbench", key: "workbench.provider.knowledge" }, kind: "system" },
       definitions: [...Object.values(knowledgeActions), ...Object.values(knowledgeManageActions)], handlers },
     organizer,
-    changed,
+    changed: projectId => changed(projectId, true),
     projectClosed: projectId => {
       clearTimeout(timers.get(projectId));
       timers.delete(projectId);

@@ -266,8 +266,16 @@ const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
 /** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot` and the plugin's UUID, never named by the plugin. */
 export function partitionPluginScope(home: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
+  return scopedPartitionRoot(partitionRoot(realpathSync(home), partitionId), partitionId, pluginId, installId);
+}
+
+/** The scope of one (plugin, partition) instance in a Home-free standalone project directory (PG094-CLI-02/03). */
+export function standalonePartitionPluginScope(rootDirectory: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
+  return scopedPartitionRoot(realpathSync(rootDirectory), partitionId, pluginId, installId);
+}
+
+function scopedPartitionRoot(root: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
   if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "安装 ID 不是一个普通的目录名");
-  const root = partitionRoot(realpathSync(home), partitionId);
   const inside = (candidate: string): string => {
     const resolved = resolveExisting(candidate);
     if (resolved !== root && !resolved.startsWith(root + path.sep)) {
@@ -352,7 +360,7 @@ function resolveExisting(candidate: string): string {
  * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
  * the partition root cannot lead the library elsewhere.
  */
-export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
+export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string | null, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
   const file = scope.libraryPath();
   // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
   scope.assertOwnPath(path.dirname(file));
@@ -362,7 +370,7 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   let reader: LibraryConnection | undefined;
   try {
     applySqliteBaseline(writer, file, declaration);
-    bindDatabaseSpace(writer, ensureStorageSpace(home));
+    if (home !== null) bindDatabaseSpace(writer, ensureStorageSpace(home));
     if (declaration.pinned_rows) {
       // A fixed version and its owner row share a rollback-journal commit with the project database.
       writer.exec("PRAGMA synchronous=EXTRA");

@@ -42,6 +42,7 @@ test("Feed source navigation, independent nested panes, resize and restore", { t
   assert.equal(await main.evaluate("document.querySelector('[data-feed-workbench]')?.dataset.selectedSource"), source);
   assert.equal(await main.evaluate("document.querySelector('[data-feed-source-menu]').open"), false, "choosing a source closes its menu");
   assert.equal(await main.evaluate("document.querySelector('button[data-feed-view=settings]')?.hidden"), false);
+  await main.waitFor(`[...document.querySelectorAll('[data-feed-rows] [data-feed-entry-id]')].filter(row=>!row.closest('[data-feed-item-wrap]').hidden).every(row=>row.dataset.feedEntryTask===${JSON.stringify(source)})`);
   assert.equal(await main.evaluate(`[...document.querySelectorAll('[data-feed-rows] [data-feed-entry-id]')].filter(row=>!row.closest('[data-feed-item-wrap]').hidden).every(row=>row.dataset.feedEntryTask==="${source}")`), true, "a chosen source shows only its messages");
   await main.click('[data-feed-source-rail] [data-feed-task=all]');
   const bounds = await main.evaluate<number[]>("[...document.querySelectorAll('[data-feed-rows] [data-feed-item-wrap]:not([hidden])')].map(x=>x.getBoundingClientRect().top)");

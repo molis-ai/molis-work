@@ -275,14 +275,14 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
     // Only the per-partition assembly starts such a plugin, one instance per (plugin, partition), each with its own partition's library
     // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
     const scope = options.partitionScope;
-    if (!scope || !options.home || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
+    if (!scope || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
       throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 在每个分区有自己的库，只能由分区装配按分区启动`);
     }
     const authorize = (permission: string) => {
       assertActive();
       context.requireGrant(permission);
     };
-    return openPartitionPluginDatabase(scope, options.home.directory, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined);
+    return openPartitionPluginDatabase(scope, options.home?.directory ?? null, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined);
   }
   const library = homeLibraryFor(definition, options.databaseFor?.(definition), options.record?.(context.install_id) ?? null);
   if (library === undefined) return undefined;

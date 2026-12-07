@@ -24,7 +24,7 @@ import { defineWorkflowContentActions } from "@molis-ai/molis-work-plugin-sdk";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
-import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
+import { renderGoalDocumentFragment, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /**
@@ -82,7 +82,8 @@ async function withGoal<T>(directory: readonly PluginDirectoryEntry[], run: (ren
     const db = store;
     const base = runWithRegisteredText(words, () => buildMolisWorkWebView(db, new GoalProjectApplication(db), { databasePath, projectId: DEMO_PROJECT_ID, demo: true }));
     const shown = { ...base, enabled_plugins: [...EVERYTHING], plugin_directory: directory } as MolisWorkWebView;
-    return await run(() => renderMolisWorkWeb(shown, base.goals[0]!.goal.goal_id));
+    // Post-SLIM-06 6B, Goals' document (including its 「为这个 Goal 新建」 buttons) renders via the Goal document fragment rather than inline in the workbench shell.
+    return await run(() => renderGoalDocumentFragment(shown, base.goals[0]!.goal.goal_id)!);
   } finally { store?.close(); rmSync(folder, { recursive: true, force: true }); }
 }
 

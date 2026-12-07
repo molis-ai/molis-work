@@ -1,15 +1,15 @@
-import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { molisWorkHostProjectReference, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { definePlugin, defineWorkEventsAction, defineSubjectContextAction, subjectContext, defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { definePlugin, defineWorkEventsAction, defineSubjectContextAction, subjectContext, defineSubjectOffersAction, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionReference, type WorkEventView, type SubjectActionOffer, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Events HTTP routes refuse requests", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const admitted = new Set<PluginDefinition>();
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, {}, { installed: admitted }); if (!browser) return;
   const { localHost, store, projectId, command, sessionId, evaluate, waitFor, navigate, origin, web } = browser;
   assert.ok(localHost); assert.ok(projectId);
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
@@ -43,10 +43,10 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
         writes++; return { done: true };
       } },
     ] }; } });
-  // The project's own reader of its installations (batch 109), with the project's plugins started: an unknown plugin's running state is
-  // kept by the project's instance, so what this Runtime saves is what the project's readers, the person's page authority among them, see.
-  const records = await localHost.withProject(reference, projectRuntime => pluginInstallRecords(projectRuntime.store.db), { activatePlugins: true });
-  const runtime = new PluginRuntime(records, undefined, { owners: ISOLATED_OWNERS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  // The project's own plugin platform runs the admitted plugin over the Home's install table (batch 109), so every reader
+  // of the project, the person's page authority among them, sees its lifecycle state.
+  admitted.add(plugin);
+  const runtime = await projectPluginRuntime(localHost, reference);
   const install = runtime.install({ definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   const prefix = "/projects/" + projectId;
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now: new Date().toISOString() };

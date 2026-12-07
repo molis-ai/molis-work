@@ -45,7 +45,7 @@ const catalogEntry: SkillCatalogEntry = {
   pack: { plugin_id: ref.source.plugin_id, title: "会议技能", publisher_label: "示例", scope: "project" },
   state: "manual", settings_revision: 1, enabled: { at: "2026-11-09T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
-const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", version: "1.0.0", install_id: "inst-1", publisher_label: "示例" } as const;
+const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", install_id: "inst-1", publisher_label: "示例" } as const;
 const common = { name: "会议纪要", description: "把一次会议整理成纪要", version: { label: "第 1 版" }, declares: { tools: [], permissions: [], connector_categories: [] },
   scope: "project", where: ["会议"], availability: { available: true }, usage: { kind: "none" }, export: "reference" } as const;
 const entries: KitReportedEntry[] = [
@@ -93,7 +93,7 @@ test("XD-01 CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, e
   let answer: unknown = { entries };
   const { service, calls } = serving([reporter], () => answer);
   assert.deepEqual(await service.invoke(person, reference(reporter), {}), { entries });
-  answer = { entries: [], packs: [{ source: PACK_SOURCE, description: "", status: "uninstalled", upgraded: { from: "1.0.0", to: "1.1.0", at: "2026-11-09" } }] };
+  answer = { entries: [], packs: [{ source: PACK_SOURCE, description: "", status: "uninstalled" }] };
   await service.invoke(person, reference(reporter), {});
   // The input is closed and empty: a reporter reports all it owns in the call's scope, so no kind, no project and no actor come in.
   for (const input of [{ kind: "skill" }, { project_id: "other" }, { actor_id: "x" }]) {

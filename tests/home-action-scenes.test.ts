@@ -18,13 +18,14 @@ import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import { withFunctionsService, withFunctionsServiceAsync, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { homeActions, homeDockScene, homeDockBindingId, HOME_ACTION_PERMISSIONS, createHomeJudgmentTrigger } from "../apps/local-host/dist/home-actions.js";
 import { seedBoard } from "./fixtures/goal-application.js";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 
 test("Home scene uses original bindings and history, accepts unknown judgments, and never projects stale recommendations", async () => {
   const home = await mkdtemp(join(tmpdir(), "home-action-scene-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const databasePath = join(home, "project.db"); seedBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...HOME_ACTION_PERMISSIONS, "feed:read", "inbox:read", "inbox:write", "attention:write", "evidence:read", ...GOALS_ACTION_PERMISSIONS] };
   let effect: (() => void) | undefined;
@@ -152,7 +153,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     await scenes.bind(caller, binding);
     stopInboxOnly();
     const automatic = createLocalFeedApplication(runtime.store.db, { homeJudgment: createHomeJudgmentTrigger({ scenes, context: () => caller, projectId: reference.project_id }) });
-    assert.throws(() => runtime.store.db.transaction(() => {
+    assert.throws(() => feedDatabaseOf(runtime.store.db).transaction(() => {
       automatic.ingestItem({ source, externalId: "rollback", title: "自动材料", summary: "自动材料", occurredAt: new Date().toISOString(), attention: { reason: "manual" } });
       throw new Error("roll back");
     }).immediate(), /roll back/);
@@ -197,7 +198,7 @@ test("judgment history keeps insertion order when multiple results share a times
 test("BCC-07 Home judgment resolves a formally installed plugin's own subjects and pins source authority and revisions", async () => {
   const home = await mkdtemp(join(tmpdir(), "home-unknown-judgment-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const databasePath = join(home, "project.db"); seedBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: "noul", noul: 0.9, choice: null, score: null, legend: null,

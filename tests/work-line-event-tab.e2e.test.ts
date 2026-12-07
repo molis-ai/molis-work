@@ -183,6 +183,7 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
     await click("[data-top-corner-toggle]");
     await waitFor("!!document.querySelector('[data-mainline-search]')");
     await evaluate(`{ const box = document.querySelector('[data-mainline-search]'); box.value = ${JSON.stringify(name)}; box.dispatchEvent(new Event('input', { bubbles: true })); }`);
+    await waitFor(`Boolean(document.querySelector('[data-ml-pick="${id}"]'))`, 10_000);
     await click(`[data-ml-pick="${id}"]`);
     await waitFor(`document.querySelector('.top-corner-page-name')?.textContent.trim() === ${JSON.stringify(name)}`);
   };

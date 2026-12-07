@@ -34,12 +34,21 @@ async function keyboard(b: Browser, key: keyof typeof keys) {
 }
 
 async function focus(frame: Frame, selector: string) {
-  await frame.evaluate(`${node(selector)}.focus()`, undefined, "person");
-  await frame.waitFor(`document.hasFocus() && document.activeElement === ${node(selector)}`).catch(async error => {
-    const focusState = await frame.evaluate(`({ focused: document.hasFocus(), active: document.activeElement?.tagName,
-      targetIsActive: document.activeElement === ${node(selector)}, targetIsVisible: ${node(selector)}?.checkVisibility() })`);
-    throw new Error(`Could not focus ${selector}: ${JSON.stringify(focusState)}`, { cause: error });
-  });
+  await frame.waitFor(`${node(selector)}?.checkVisibility() === true`);
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const ok = await frame.evaluate<boolean>(`(() => {
+      const el = ${node(selector)};
+      if (!el?.checkVisibility()) return false;
+      if (document.activeElement !== el) el.focus();
+      return document.hasFocus() && document.activeElement === el;
+    })()`, undefined, "person");
+    if (ok) return;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  const focusState = await frame.evaluate(`({ focused: document.hasFocus(), active: document.activeElement?.tagName,
+    targetIsActive: document.activeElement === ${node(selector)}, targetIsVisible: ${node(selector)}?.checkVisibility() })`);
+  throw new Error(`Could not focus ${selector}: ${JSON.stringify(focusState)}`);
 }
 
 async function activate(b: Browser, frame: Frame, selector: string, key: "Enter" | " " = "Enter") {

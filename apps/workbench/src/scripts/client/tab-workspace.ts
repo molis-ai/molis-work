@@ -758,8 +758,10 @@ ${TAB_WORKSPACE_DRAG_PART}
   document.addEventListener("molis-work:record-selected", (event) => {
     const plugin = event.detail?.plugin, itemId = event.detail?.itemId;
     if (embedded || applying || !plugin || !itemId) return;
-    const pane = ops.focused(state), tab = ops.activeTab(state);
+    const pane = event.detail?.paneId ? paneById(event.detail.paneId) : ops.focused(state);
+    const tab = pane ? pane.tabs.find((item) => item.id === pane.activeTabId) : null;
     if (!pane || tab?.plugin !== plugin || tab.kind !== "item" || tab.itemId === itemId) return;
+    if (event.detail?.paneTab && event.detail.paneTab !== tab.id) return;
     const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
     if (existing) { if (tab.view === "work") existing.view = "work"; activate(pane.id, existing.id); return; }
     tab.itemId = itemId;

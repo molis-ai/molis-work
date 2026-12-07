@@ -76,6 +76,7 @@ test("the bottom bar marks the words it writes itself as the page's, and the Hos
     const send = "[data-assistant-composer] [data-composer-send]:enabled";
     await waitFor(`document.querySelector(${JSON.stringify(send)})`);
     await click(send);
+    await waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')?.value === ''");
   };
 
   // 1. The person types a message: no mark.

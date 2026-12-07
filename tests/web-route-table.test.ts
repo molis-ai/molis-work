@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
@@ -223,6 +223,9 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
   catalog.addProjectPlugin({ project_id: "personal", plugin_id: "todo", actor_id: "test" });
   const missing = await catalog.createProject({ display_name: "没有库", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "pages", actor_id: "test" });
+  for (const partitionId of [created.project_id, "personal", missing.project_id]) {
+    await recordShippedEnabledConsentAtHome(home, partitionId, catalog.listProjectPlugins(partitionId));
+  }
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "ppt", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "dataset", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "lingguang", actor_id: "test" });

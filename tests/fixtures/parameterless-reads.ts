@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
@@ -55,21 +55,23 @@ const protectedReads: Readonly<Record<string, (projectId: string) => { path: str
 type CatalogRunner = <T>(options: { homeDirectory: string }, body: (catalog: { databasePath: string; projectsDirectory: string; getProject(id: string): { database_path: string } }) => T | Promise<T>) => Promise<T>;
 
 /** Put a project dump into a Home under its own id, through the catalog table's owner; neither data nor identity is rewritten. */
-export function registerProjectCopy(host: MolisWorkLocalHost, home: string, withCatalog: CatalogRunner, databasePath: string, projectId: string, displayName: string): Promise<string> {
-  return host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => {
-    let copy: string;
+export async function registerProjectCopy(host: MolisWorkLocalHost, home: string, withCatalog: CatalogRunner, databasePath: string, projectId: string, displayName: string): Promise<string> {
+  const copy = await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => {
+    let target: string;
     const storage = new LocalSqliteStorage(catalog.databasePath);
     try {
       const projects = new ProjectsModule({ db: storage.db, projects_directory: catalog.projectsDirectory, outputs_directory: join(dirname(catalog.projectsDirectory), "outputs"), plugins: BUILTIN_PLUGIN_REGISTRY });
       const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName, data_class: "user" });
-      copy = record.database_path;
-      mkdirSync(dirname(copy), { recursive: true }); copyFileSync(databasePath, copy);
+      target = record.database_path;
+      mkdirSync(dirname(target), { recursive: true }); copyFileSync(databasePath, target);
       projects.lifecycle.register(record, "project.created", "fixture-restore");
       for (const plugin_id of BUILTIN_PLUGIN_IDS) projects.commands.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "fixture-restore" });
     } finally { storage.close(); }
-    assert.equal(catalog.getProject(projectId).database_path, copy);
-    return copy;
+    assert.equal(catalog.getProject(projectId).database_path, target);
+    return target;
   });
+  await recordShippedEnabledConsentAtHome(home, projectId, [...BUILTIN_PLUGIN_IDS]);
+  return copy;
 }
 
 export interface ParameterlessReadOptions {

@@ -272,7 +272,7 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
   // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it.
-  const { presentation: _shown, ...declared } = structuredClone(goalsManifest);
+  const { presentation: _shown, databases: _databases, sync: _sync, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
   const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);

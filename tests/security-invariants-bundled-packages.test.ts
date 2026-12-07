@@ -142,12 +142,13 @@ test("08-10 S-bundled-packages lists ordinary content packages and reports inval
   } finally { await b.done(); }
 });
 
-test("08-10 S-bundled-packages pack-bundled creates the listed package without a key", async () => {
+test("08-10 S-bundled-packages pack creates the listed package without a key", async () => {
   const out = await mkdtemp(join(tmpdir(), "molis-work-bundled-"));
   try {
     const target = join(out, "bundled-plugins");
+    await mkdir(target, { recursive: true });
     const lines: string[] = [], output = { stdout: (text: string) => lines.push(text), stderr: (text: string) => lines.push(text) };
-    assert.equal(await runPluginCli(["pack-bundled", PACK, target], output), 0, lines.join(""));
+    assert.equal(await runPluginCli(["pack", PACK, join(target, PLUGIN_ID + ".json")], output), 0, lines.join(""));
     const pkg = JSON.parse(await readFile(join(target, PLUGIN_ID + ".json"), "utf8"));
     assert.equal(pkg.payload.manifest.plugin_uuid, PLUGIN_ID);
   } finally { await rm(out, { recursive: true, force: true }); }

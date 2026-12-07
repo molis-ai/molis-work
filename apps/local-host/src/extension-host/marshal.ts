@@ -15,6 +15,8 @@ const REF = "molis.extension_host.function";
  * synchronous part synchronous (the Host, `extension-host.ts`) calls it without waiting.
  */
 const ASYNC = "molis.extension_host.async";
+/** Enumerable own properties on a callable function (e.g. `RetainedActionAuthority.assertCurrent`). */
+const PROPS = "molis.extension_host.props";
 /** A thrown value, sent as data and rebuilt on the other side with the same code, kind, details and text. */
 const ERROR = "molis.extension_host.error";
 /**
@@ -50,7 +52,7 @@ export function sendHandlesAs(find: typeof handleOf): void { handleOf = find; }
 let lifetimeOf: (value: object) => PromiseLike<unknown> | undefined = () => undefined;
 export function sendLifetimesAs(find: typeof lifetimeOf): void { lifetimeOf = find; }
 
-export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true }
+export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true; readonly [PROPS]?: Record<string, unknown> }
 export interface SentError {
   readonly [ERROR]: true;
   readonly name: string;
@@ -62,8 +64,18 @@ export interface SentError {
   readonly text_args?: unknown;
 }
 
-const isRef = (value: unknown): value is FunctionRef => typeof value === "object" && value !== null && typeof (value as Record<string, unknown>)[REF] === "number"
-  && Object.keys(value).length === ((value as Record<string, unknown>)[ASYNC] === true ? 2 : 1);
+const isRef = (value: unknown): value is FunctionRef => {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (typeof record[REF] !== "number") return false;
+  let expected = 1;
+  if (record[ASYNC] === true) expected++;
+  if (Object.hasOwn(record, PROPS)) {
+    if (typeof record[PROPS] !== "object" || record[PROPS] === null || Array.isArray(record[PROPS])) return false;
+    expected++;
+  }
+  return Object.keys(value).length === expected;
+};
 const isPromise = (value: unknown): value is { readonly [PROMISE]: number } => typeof value === "object" && value !== null
   && typeof (value as Record<string, unknown>)[PROMISE] === "number" && Object.keys(value).length === 1;
 const isSignal = (value: unknown): value is { readonly [SIGNAL]: number | { readonly aborted: true; readonly reason: unknown } } =>
@@ -124,7 +136,19 @@ const cloneable = (value: object) => value instanceof Date || value instanceof R
  * is walked like an array. Cycles are kept as cycles.
  */
 export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, binding: Binding, seen = new Map<object, unknown>()): unknown {
-  if (typeof value === "function") return table.add(value as (...args: unknown[]) => unknown, undefined, binding);
+  if (typeof value === "function") {
+    if (seen.has(value)) return seen.get(value);
+    const until = table.outlive && lifetimeOf(value);
+    if (until) binding = table.outlive!(binding, until);
+    const ref = table.add(value as (...args: unknown[]) => unknown, undefined, binding);
+    const keys = Object.keys(value);
+    if (keys.length === 0) return ref;
+    const props: Record<string, unknown> = {};
+    const out: FunctionRef = { ...ref, [PROPS]: props };
+    seen.set(value, out);
+    for (const key of keys) props[key] = encode((value as unknown as Record<string, unknown>)[key], table, binding, seen);
+    return out;
+  }
   if (typeof value !== "object" || value === null) return value;
   if (value instanceof Error) return sendError(value);
   if (cloneable(value)) return value;
@@ -201,7 +225,18 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   resolveHandle: (token: string) => unknown = () => ({}),
   seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
-  if (isRef(value)) return stub(value[REF], value[ASYNC] === true);
+  if (isRef(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const fn = stub(value[REF], value[ASYNC] === true);
+    if (value[PROPS]) {
+      seen.set(value, fn);
+      for (const [key, prop] of Object.entries(value[PROPS])) {
+        if (key === "__proto__" || key === "prototype" || key === "constructor") continue;
+        Object.defineProperty(fn, key, { value: decode(prop, stub, adapt, awaiting, aborting, resolveHandle, seen), enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return fn;
+  }
   if (isPromise(value)) return awaiting(value[PROMISE]);
   if (isHandle(value)) return resolveHandle(value[HANDLE]);
   if (isSignal(value)) {
@@ -255,9 +290,15 @@ export function sendError(error: unknown): SentError {
   };
 }
 
+const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
+
 /** Rebuild a sent error. Each side passes its own constructor for errors that carry a code (the Host: `ActionError`). */
-let coded: (sent: SentError) => Error = sent => Object.assign(new Error(sent.message), { name: sent.name, code: sent.code, ...(sent.kind ? { kind: sent.kind } : {}),
-  ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}) });
+let coded: (sent: SentError) => Error = sent => {
+  const error = Object.assign(new Error(sent.message), { name: sent.name, code: sent.code, ...(sent.kind ? { kind: sent.kind } : {}),
+    ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}) });
+  if (sent.name === "ActionError") Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
+  return error;
+};
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }
 export function receiveError(sent: SentError): Error {
   if (sent.code !== undefined) return coded(sent);

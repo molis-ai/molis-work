@@ -190,23 +190,23 @@ test("FSS-53 pack does not follow a symbolic link out of the project", withProje
   await assert.rejects(packPluginProject(project, path.join(directory, "out.json")), { code: "plugin.package_invalid", message: /symlink/u });
 }));
 
-test("FSS-53 the CLI's validate reads the language files beside the Manifest: a bad placeholder fails it, a language short of a word only tells", withProject(async (directory) => {
+test("FSS-53 the CLI's pack reads the language files beside the Manifest: a bad placeholder fails it, a language short of a word only tells", withProject(async (directory) => {
   const file = path.join(directory, "manifest.json");
   writeProject(directory, manifestOf());
   let output = outputOf();
-  assert.equal(await runPluginCli(["validate", file], output), 0, output.lines.join());
-  assert.equal(JSON.parse(output.lines[0]!).valid, true);
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-1.json")], output), 0, output.lines.join());
+  assert.equal(JSON.parse(output.lines[0]!).packed, true);
   writeFileSync(path.join(directory, "locales/zh.json"), packText("zh", { "notes.main.saved": "已保存 {标题}" }));
   output = outputOf();
-  assert.equal(await runPluginCli(["validate", file], output), 1);
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-2.json")], output), 1);
   const refused = JSON.parse(output.lines[0]!);
-  assert.equal(refused.valid, false);
+  assert.equal(refused.packed, false);
   assert.match(refused.message, /locales\/zh\.json/u);
   assert.match(refused.message, /\{标题\}/u);
   writeFileSync(path.join(directory, "locales/en.json"), packText("en", { "notes.main.saved": "Saved {count}", "notes.main.more": "More" }));
   writeFileSync(path.join(directory, "locales/zh.json"), GOOD["locales/zh.json"]!);
   output = outputOf();
-  assert.equal(await runPluginCli(["validate", file], output), 0, output.lines.join());
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-3.json")], output), 0, output.lines.join());
   assert.deepEqual(JSON.parse(output.lines[0]!).locale_notes.map((note: { code: string; locale: string }) => [note.code, note.locale]), [["ui.locale_missing_key", "zh"]]);
   // Validation only reads data.
   assert.equal((await validatePluginManifestFile(file)).plugin_uuid, PLUGIN_ID);
@@ -360,16 +360,16 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
   };
   const file = path.join(directory, "manifest.json");
 
-  // Missing default-locale keys block CLI validation.
+  // Missing default-locale keys block CLI packing.
   writeProject(directory, manifest, GOOD);
   let out = outputOf();
-  assert.equal(await runPluginCli(["validate", file], out), 1);
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-missing.json")], out), 1);
   assert.match(JSON.parse(out.lines[0]!).message, /notes\.perm\.read/u);
 
   // Default locale complete while zh misses keys: non-blocking notes only.
   writeProject(directory, manifest, { ...GOOD, "locales/en.json": packText("en", fullEn) });
   out = outputOf();
-  assert.equal(await runPluginCli(["validate", file], out), 0, out.lines.join());
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-partial.json")], out), 0, out.lines.join());
   const notes = JSON.parse(out.lines[0]!).locale_notes as Array<{ code: string; key: string }>;
   assert.equal(notes.filter(item => item.code === "ui.locale_missing_key").length, 5);
 

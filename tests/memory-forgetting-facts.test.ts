@@ -19,7 +19,9 @@ test("Independent forgetting facts preserve fixed identities and explicitly empt
   assert.deepEqual(decoded.decisions[0], { ...accepted, source_event_ids: ["original-a", "original-b"] });
   assert.equal(serializeMemoryForgetting(decoded), encoded);
   assert.deepEqual(parseMemoryForgetting('{"format_version":1,"decisions":[]}'), file());
-  for (const body of ["", "{}", "null", '{"format_version":1}', '{"format_version":2,"decisions":[]}'])
+  assert.deepEqual(parseMemoryForgetting('{"format_version":2,"decisions":[]}'), file(), "Decision 70 SLIM-08: tolerate non-1 format_version on read");
+  assert.deepEqual(parseMemoryForgetting('{"decisions":[]}'), file(), "Decision 70 SLIM-08: tolerate omitted format_version on read");
+  for (const body of ["", "{}", "null", '{"format_version":1}'])
     assert.throws(() => parseMemoryForgetting(body), { code: "memory.forgetting_invalid" });
 });
 

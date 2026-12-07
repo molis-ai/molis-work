@@ -15,7 +15,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT
     // project is renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
     const followProjects = async () => {
       if (!document.querySelector("[data-top-corner]") && !document.querySelector("[data-project-menu]")) return;
-      const address = (document.body.dataset.routePrefix || "") + "/" + (document.body.dataset.nativeDesktop === "true" ? "?desktop=1" : "");
+      const address = (document.body.dataset.routePrefix || "") + "/";
       const next = new DOMParser().parseFromString(await molisWorkRequest(address, { as: "text", headers: { Accept: "text/html" } }), "text/html");
       const pair = (selector) => [document.querySelector(selector), next.querySelector(selector)];
       const children = (selector) => { const [mine, theirs] = pair(selector); if (mine && theirs) mine.replaceChildren(...[...theirs.childNodes].map((node) => document.importNode(node, true))); };

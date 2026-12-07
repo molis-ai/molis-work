@@ -40,7 +40,7 @@ export const GIT_STYLES = `
 .git-sc-pick { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:12px; color:var(--muted); }
 .git-sc-log li[data-outcome=succeeded] { color:var(--green); }
 .git-sc-log li[data-outcome=failed], .git-sc-log li[data-outcome=unknown] { color:var(--amber); }
-@container coding-companion (max-width:600px) {
+@container companion-panel (max-width:600px) {
   .git-reader-head { flex-wrap:wrap; }
   .git-reader-head > div { flex-basis:100%; }
 }

@@ -92,8 +92,7 @@ export function editorTurns(c: WritingContext) {
   }
   async function save(w: Workshop): Promise<void> {
     if (w.saving || w.asking) return;
-    const own = w.kind === "own" ? w.skill_id : undefined;
-    w.errors = check(w.fields, c.limits, new Set(c.ownSkills(w.scope).filter(entry => entry.skill.ref.skill_id !== own).map(entry => entry.skill.name.trim())));
+    w.errors = check(w.fields, c.limits);
     if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
     w.saving = true; w.saveFailure = undefined; draw();
     try {

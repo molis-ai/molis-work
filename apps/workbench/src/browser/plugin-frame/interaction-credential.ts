@@ -1,0 +1,213 @@
+import {
+  INTERACTION_CREDENTIAL_TTL_MS,
+  createInteractionCredentialIssuer,
+  createInteractionCredentialWallet,
+} from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { FrameDown, FrameScope, FrameUp } from "./types.js";
+
+export type FrameGestureCheck = (credential?: unknown, options?: { readonly requireFocus?: boolean }) => boolean;
+export type TakeInteractionCredential = () => string | undefined;
+
+export interface FrameInteractionGate {
+  /** Closed-over per-frame bootstrap secret sent to `startChild` before plugin scripts load (never exposed to plugins). */
+  readonly claimSecret: string;
+  /** Verify and consume a parent-issued single-use credential (or live parent userActivation when omitted). */
+  consume: FrameGestureCheck;
+  /** Handle a child's authenticated `interaction-claim` after verifying frame focus and bootstrap secret. */
+  onClaim(secret?: unknown): void;
+  /** Immediately revoke any outstanding credential for this frame. */
+  revoke(): void;
+}
+
+function mintClaimSecret(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Lock down a child frame's capability `MessagePort` BEFORE any plugin script loads in `srcdoc`.
+ * Defines own non-writable, non-configurable bound methods so untrusted plugin scripts cannot monkey-patch
+ * `MessagePort.prototype.postMessage` or `EventTarget.prototype.addEventListener` to hijack the port or sniff credentials.
+ */
+export function hardenFramePort(port: MessagePort): void {
+  for (const method of ["postMessage", "addEventListener", "removeEventListener", "start", "close"] as const) {
+    const fn = port[method];
+    if (typeof fn !== "function") continue;
+    Object.defineProperty(port, method, {
+      value: fn.bind(port),
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
+  }
+}
+
+/**
+ * Parent-side BLIND-22 interaction credential gate for one opaque `srcdoc` plugin frame.
+ *
+ * Security model (C-05 / C-08):
+ * - Only the parent mints credentials; the child can never self-issue.
+ * - Credentials are minted only when the frame is live & visible AND either:
+ *   1. the parent directly observes a trusted `pointerdown`/`mousedown` on `frame`,
+ *   2. focus enters `frame` from the parent (`window.blur` with `document.activeElement === frame` backed by
+ *      live `userActivation` or a fresh `pointerenter` transition onto `frame`), or
+ *   3. the pre-plugin hardened child wallet sends an authenticated `interaction-claim` carrying the closed-over
+ *      per-frame `claimSecret` in response to a native `Event.prototype.isTrusted` `pointerdown`/`keydown` inside
+ *      the currently focused `frame` (passive hover never satisfies `onClaim()`).
+ * - Focus leaving the frame, frame hiding, or disposal immediately revokes all outstanding credentials.
+ * - Every credential is short-lived (5 s) and single-use; an invalid/forged/replayed/expired explicit credential
+ *   is ALWAYS refused (never falls back to `navigator.userActivation.isActive`).
+ */
+export function createFrameInteractionGate(options: {
+  readonly frame: HTMLIFrameElement;
+  readonly port: MessagePort;
+  readonly scope: FrameScope;
+  readonly ttlMs?: number;
+  readonly now?: () => number;
+  readonly targetWindow?: EventTarget;
+}): FrameInteractionGate {
+  const { frame, port, scope } = options;
+  const hostWindow = options.targetWindow ?? window;
+  const ttlMs = options.ttlMs ?? INTERACTION_CREDENTIAL_TTL_MS;
+  const now = options.now ?? (() => Date.now());
+  const issuer = createInteractionCredentialIssuer({ ttlMs, now });
+  const claimSecret = mintClaimSecret();
+  let lastTrustedPointerEnterAt = 0;
+  let lastMintedPointerEnterAt = 0;
+
+  const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
+  const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
+  const hasFreshPointerEnter = () => lastTrustedPointerEnterAt > lastMintedPointerEnterAt && now() - lastTrustedPointerEnterAt <= ttlMs;
+
+  const mint = (): void => {
+    if (!isFrameLive()) return;
+    const issued = issuer.issue();
+    port.postMessage({ type: "interaction-credential", token: issued.token, expiresAt: issued.expiresAt } satisfies FrameDown);
+  };
+
+  const revoke = (): void => {
+    if (!issuer.hasActive()) return;
+    issuer.revokeAll();
+    if (scope.alive) port.postMessage({ type: "interaction-credential-clear" } satisfies FrameDown);
+  };
+
+  const notePointerEnter = (event: Event): void => {
+    if (!event.isTrusted || !isFrameLive()) return;
+    lastTrustedPointerEnterAt = now();
+  };
+  const onFramePress = (event: Event): void => {
+    if (!event.isTrusted || !isFrameLive()) return;
+    lastTrustedPointerEnterAt = now();
+    lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
+    mint();
+  };
+  const onWindowBlur = (): void => {
+    if (!isFrameLive() || document.activeElement !== frame) return;
+    const freshEnter = hasFreshPointerEnter();
+    if (hasParentActivation() || freshEnter) {
+      if (freshEnter) lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
+      mint();
+    }
+  };
+  const revokeIfUnfocused = (event?: Event): void => {
+    if (event?.target === frame) return;
+    if (document.activeElement !== frame) revoke();
+  };
+
+  scope.listen(frame, "pointerenter", notePointerEnter);
+  scope.listen(frame, "pointerdown", onFramePress);
+  scope.listen(frame, "mousedown", onFramePress);
+  scope.listen(hostWindow, "blur", onWindowBlur);
+  scope.listen(hostWindow, "focus", () => revokeIfUnfocused());
+  scope.listen(document, "focusin", revokeIfUnfocused);
+  scope.listen(document, "pointerdown", revokeIfUnfocused);
+  scope.whenVisible(() => () => revoke());
+  scope.own(() => issuer.revokeAll());
+
+  return {
+    claimSecret,
+    consume(credential?: unknown, checkOptions?: { readonly requireFocus?: boolean }): boolean {
+      if (!isFrameLive()) return false;
+      if (checkOptions?.requireFocus && document.activeElement !== frame) return false;
+      if (credential !== undefined) return issuer.consume(credential);
+      return hasParentActivation();
+    },
+    onClaim(secret?: unknown): void {
+      if (!isFrameLive() || document.activeElement !== frame || issuer.hasActive()) return;
+      if (typeof secret !== "string" || secret.length === 0 || secret !== claimSecret) return;
+      mint();
+    },
+    revoke,
+  };
+}
+
+/**
+ * Default fallback gesture check for direct unit callers that do not pass a parent gate.
+ * Explicit non-undefined credentials still fail closed without a real parent issuer.
+ */
+export function fallbackGestureCheck(credential?: unknown): boolean {
+  if (credential !== undefined) return false;
+  return Boolean(navigator.userActivation?.isActive);
+}
+
+/**
+ * Child-side closed-over interaction wallet (installed BEFORE plugin scripts load in `child.ts`).
+ * Captures the browser-native `Event.prototype.isTrusted` and `MessageEvent.prototype.data` getters and bound
+ * `port.postMessage` before plugin code can run, and sends an authenticated `interaction-claim` only on genuine
+ * trusted `pointerdown`/`keydown` gestures when the wallet is empty.
+ */
+export function installChildInteractionWallet(
+  port: MessagePort,
+  scope: FrameScope,
+  options?: { readonly now?: () => number; readonly targetWindow?: EventTarget; readonly claimSecret?: string },
+): { readonly take: TakeInteractionCredential } {
+  const childWindow = options?.targetWindow ?? window;
+  const claimSecret = typeof options?.claimSecret === "string" && options.claimSecret.length > 0 ? options.claimSecret : undefined;
+  const wallet = createInteractionCredentialWallet({ now: options?.now });
+  const NativeEvent = typeof Event !== "undefined" ? Event : undefined;
+  const NativeMessageEvent = typeof MessageEvent !== "undefined" ? MessageEvent : undefined;
+  const nativeIsTrusted = NativeEvent ? Object.getOwnPropertyDescriptor(NativeEvent.prototype, "isTrusted")?.get : undefined;
+  const nativeMessageData = NativeMessageEvent ? Object.getOwnPropertyDescriptor(NativeMessageEvent.prototype, "data")?.get : undefined;
+  const postToParent = port.postMessage.bind(port);
+  const isTrusted = (event: Event): boolean => {
+    if (nativeIsTrusted && NativeEvent && event instanceof NativeEvent) {
+      return Boolean(nativeIsTrusted.call(event));
+    }
+    return event.isTrusted === true;
+  };
+  const readData = (event: MessageEvent<FrameDown>): FrameDown | undefined => {
+    if (nativeMessageData && NativeMessageEvent && event instanceof NativeMessageEvent) {
+      return nativeMessageData.call(event) as FrameDown | undefined;
+    }
+    return event.data;
+  };
+
+  const onMessage = (event: MessageEvent<FrameDown>): void => {
+    const data = readData(event);
+    if (!data || typeof data !== "object") return;
+    if (data.type === "interaction-credential") wallet.receive({ token: data.token, expiresAt: data.expiresAt });
+    else if (data.type === "interaction-credential-clear") wallet.clear();
+  };
+  port.addEventListener("message", onMessage);
+
+  const onTrustedGesture = (event: Event): void => {
+    if (!claimSecret || !scope.alive || !scope.visible || !isTrusted(event) || wallet.hasValid()) return;
+    postToParent({ type: "interaction-claim", secret: claimSecret } satisfies FrameUp);
+  };
+  const onBlur = (): void => { wallet.clear(); };
+  childWindow.addEventListener("pointerdown", onTrustedGesture, { capture: true, passive: true });
+  childWindow.addEventListener("keydown", onTrustedGesture, { capture: true, passive: true });
+  childWindow.addEventListener("blur", onBlur);
+
+  scope.own(() => {
+    port.removeEventListener("message", onMessage);
+    childWindow.removeEventListener("pointerdown", onTrustedGesture, { capture: true });
+    childWindow.removeEventListener("keydown", onTrustedGesture, { capture: true });
+    childWindow.removeEventListener("blur", onBlur);
+    wallet.clear();
+  });
+
+  return { take: () => wallet.take() };
+}

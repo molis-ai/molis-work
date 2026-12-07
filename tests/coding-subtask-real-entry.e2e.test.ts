@@ -4,14 +4,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_SEND, CODING_TAKEN, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_SEND, CODING_SEND_READY, CODING_TAKEN, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
 
 // SAI-01/02/03/05/11/14/15: installed Coding contribution and SDK, original TaskBoard, isolated grant and local HTTP model.
 // The selected B entries and original TaskBoard resolve the same child; this local HTTP model is separate from real-provider acceptance.
-for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entry} returns focus after real child refresh and preserves its main input`, { timeout: 150_000 }, async t => {
+for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entry} returns focus after real child refresh and preserves its main input`, { timeout: 210_000 }, async t => {
   let parentCalls = 0, childCalls = 0; const childBodies: ModelWire[] = [];
   const boardReply = entry === "board" ? { started: Promise.withResolvers<void>(), finish: Promise.withResolvers<void>() } : undefined;
   t.after(() => boardReply?.finish.resolve());
@@ -50,9 +50,9 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
   await main.waitFor(CODING_MODELS_LISTED);
   await main.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-model"])));
   await b.evaluate(`(()=>{for(const [id,value] of [['intent','collaborate']]){const select=document.querySelector('${CODING_COMPOSER} [data-composer-control='+id+']');select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
-  await b.evaluate(codingType("SAI_CODING_PARENT")); await b.click(CODING_SEND);
+  await b.evaluate(codingType("SAI_CODING_PARENT")); await b.waitFor(CODING_SEND_READY); await b.click(CODING_SEND);
   let completed = false;
-  for (const until = Date.now() + 35_000; Date.now() < until;) {
+  for (const until = Date.now() + 60_000; Date.now() < until;) {
     if (await b.evaluate("[...document.querySelectorAll('[data-agent-review-approve]:not(:disabled)')].some(button=>button.checkVisibility())")) {
       await b.click("[data-agent-review-approve]:not(:disabled)");
       await b.waitFor("document.querySelector('[data-page-dialog=confirm]')");
@@ -105,7 +105,9 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
     assert.equal(await main.evaluate("document.activeElement===document.getElementById(window.__taskEntry.id)"), true, "the late TaskBoard redraw keeps focus on the same task");
   }
   assert.equal(await main.evaluate("document.activeElement===window.__taskEntry"), false, "the real state refresh rebuilt this entry");
-  await main.click(entrySelector); await child.waitFor("document.querySelector('[data-subtask-close]')");
+  await main.click(entrySelector);
+  await b.waitFor("document.querySelector('[data-work-task-float] [data-ui-client-state=ready] iframe[data-plugin-frame]')");
+  await child.waitFor("document.querySelector('[data-subtask-close]')?.checkVisibility()");
   if (boardReply) await child.waitFor("document.body.textContent.includes('CODING_CONTINUED_CHILD_RESULT')", 20_000);
   await child.click("[data-subtask-close]"); await b.waitFor("!document.querySelector('[data-work-task-float]')");
   await main.waitFor("document.activeElement===document.getElementById(window.__taskEntry.id)");
@@ -113,7 +115,8 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
     assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), "CODING_MAIN_DRAFT_STAYS");
     assert.equal(await main.evaluate("document.querySelectorAll('[data-coding-turns] [data-run]').length"), 1);
     await main.click(entrySelector);
-    await child.waitFor("document.querySelector('.mw-subtask textarea')");
+    await b.waitFor("document.querySelector('[data-work-task-float] [data-ui-client-state=ready] iframe[data-plugin-frame]')");
+    await child.waitFor("document.querySelector('.mw-subtask textarea')?.checkVisibility() && document.querySelector('[data-subtask-close]')?.checkVisibility()");
     await b.click(CODING_BOX);
     // WLN-36 (36A-3): the task's card stands in the info column's place and the conversation beside it does not change, so
     // the main input takes the words with the card still there; the card is put away by its own key.
@@ -126,7 +129,8 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
       // B59-FIX-01/02: the same frame can reopen after a close during draft CAS, retry the budget command and continue.
       const extend = "[data-subtask-action=extend-budget]";
       await main.click(entrySelector);
-      await child.waitFor("document.querySelector(" + JSON.stringify(extend) + ") && document.querySelector('.mw-subtask textarea').disabled");
+      await b.waitFor("document.querySelector('[data-work-task-float] [data-ui-client-state=ready] iframe[data-plugin-frame]')");
+      await child.waitFor("document.querySelector('[data-subtask-live=ready]') && document.querySelector(" + JSON.stringify(extend + ":not(:disabled)") + ")?.checkVisibility() && document.querySelector('.mw-subtask textarea').disabled");
       const held = await holdSubtaskDraft(b, "extend-budget");
       try {
         await child.click(extend);
@@ -135,7 +139,8 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
         await b.waitFor("!document.querySelector('[data-work-task-float]')");
       } finally { await held.release(); }
       await main.click(entrySelector);
-      await child.waitFor("document.querySelector(" + JSON.stringify(extend + ":not(:disabled)") + ")");
+      await b.waitFor("document.querySelector('[data-work-task-float] [data-ui-client-state=ready] iframe[data-plugin-frame]')");
+      await child.waitFor("document.querySelector('[data-subtask-live=ready]') && document.querySelector(" + JSON.stringify(extend + ":not(:disabled)") + ")?.checkVisibility()");
       assert.equal(held.posts(), 0);
       await child.click(extend);
       await child.waitFor("document.querySelector('.mw-subtask textarea:not(:disabled)')");

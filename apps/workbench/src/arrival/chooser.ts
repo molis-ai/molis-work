@@ -79,14 +79,12 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
         attrs: {
           id: `row-${entry.project_id}`, role: "option", "aria-selected": String(on), tabindex: on ? "0" : "-1",
           "data-id": entry.project_id, "data-name": entry.display_name, "data-mark": mark(entry), "data-href": entryPath(entry.project_id), "data-opened-at": arrival.opened[entry.project_id] ?? null,
-          "data-demo": entry.data_class === "regenerable_demo" ? "" : null,
         },
       });
     };
     const projectRows = ordered.map(project => {
       const opened = arrival.opened[project.project_id];
-      const demo = project.data_class === "regenerable_demo";
-      const caption = [demo ? uiText.text("workbench.chooser.demo-data") : "", opened ? time.ago(opened) : uiText.text("workbench.chooser.not-opened-yet")].filter(Boolean).join(" · ");
+      const caption = opened ? time.ago(opened) : uiText.text("workbench.chooser.not-opened-yet");
       return row(project, caption);
     }).join("");
     const failed = `<div class="mw-empty mw-empty--error chooser-error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><h2>${uiText("workbench.chooser.can-t-read-project-list-right-now")}</h2><p>${uiText("workbench.chooser.project-directory-computer-didn-t-answer-personal-space")}</p>${renderButton({ variant: "secondary", size: "md", icon: "refresh", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</div>`;

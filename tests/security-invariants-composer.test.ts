@@ -293,16 +293,14 @@ test("S-composer-source-call B10-R4: duplicate owners never receive near, even w
   }
 });
 
-test("S-composer-source-call B10-R5: Assistant refuses stale or missing picks before creating any work", async (t) => {
+test("S-composer-source-call B10-R5: Assistant refuses missing picks before creating any work, while current pin reads latest revision (Decision 70)", async (t) => {
   const { f, post } = await composerHome(t);
-  for (const [id, revision] of [["n1", "r0"], ["missing", "r1"]]) {
-    const result = await post("/api/assistant/send", { request_id: `refused-${id}`, text: "带上这份资料", materials: [{ material_id: "pick-a", kind: "object", title: "笔记", explicit: true,
-      object: { kind: NOTE_KIND, id }, reference: { material: { subject: { kind: NOTE_KIND, id }, pin: { mode: "current", read_revision: revision } } } }] });
-    assert.equal(result.status, 400, JSON.stringify(result.body));
-    assert.equal(result.body.code, "assistant.invalid");
-    assert.equal((result.body.details as { unreadable: Array<{ material_id: string }> }).unreadable[0]!.material_id, "pick-a");
-    assert.equal((result.body.details as { work?: unknown }).work, undefined, "no failure draft was created");
-  }
+  const result = await post("/api/assistant/send", { request_id: "refused-missing", text: "带上这份资料", materials: [{ material_id: "pick-a", kind: "object", title: "笔记", explicit: true,
+    object: { kind: NOTE_KIND, id: "missing" }, reference: { material: { subject: { kind: NOTE_KIND, id: "missing" }, pin: { mode: "current", read_revision: "r1" } } } }] });
+  assert.equal(result.status, 400, JSON.stringify(result.body));
+  assert.equal(result.body.code, "assistant.invalid");
+  assert.equal((result.body.details as { unreadable: Array<{ material_id: string }> }).unreadable[0]!.material_id, "pick-a");
+  assert.equal((result.body.details as { work?: unknown }).work, undefined, "no failure draft was created");
   const works = await f.request("/api/assistant/works");
   assert.deepEqual((await works.json() as { works: unknown[] }).works, []);
   const check = await f.request("/api/assistant/requests/never-sent");

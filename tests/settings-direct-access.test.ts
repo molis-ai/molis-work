@@ -96,7 +96,7 @@ test("the personal space is a place settings pages name and show, but not a row 
   assert.equal(projects.status, 200);
   assert.doesNotMatch(projects.text, new RegExp(`data-project-row="${PERSONAL_SPACE_PROJECT_ID}"`), "the personal space is not one of the person's projects");
   assert.match(projects.text, /data-project-pane="create" aria-labelledby/, "with no project of their own, creating one is what the page shows");
-  assert.match(projects.text, /data-demo-action="create"/);
+  assert.doesNotMatch(projects.text, /data-demo-action="create"/);
 
   // Authorizations & personal memory never expose `personal` as an ordinary user project option or move target (P1-3).
   const authEmpty = await open("/settings/authorizations", {});

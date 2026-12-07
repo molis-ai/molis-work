@@ -39,6 +39,7 @@ export { goalsDeliverableActions, goalsArtifactInputActions, createGoalsDelivera
 import type { GoalsBoardPorts } from "./library-actions.js";
 import { goalsCollectionAction, createGoalsCollectionActionHandler } from "./collection-action.js";
 import type { GoalsDocumentReadPorts } from "./document-read-ports.js";
+import type { GoalsPresentationBatchReader } from "./module/presentation-read.js";
 
 export type GoalListActionInput = Omit<GoalEventDirectoryQuery, "project_id">;
 export type GoalNoteActionInput = Omit<RecordGoalNoteInput, "project_id" | "actor_id" | "actor_kind">;
@@ -125,7 +126,7 @@ export const GOALS_ACTIONS: readonly ActionDefinition[] = Object.values(goalsAct
 export const GOALS_ACTION_PERMISSIONS = ["goals:read", "goals:write", "goals:decide", "attention:write", "context-ledger:write", "artifacts:read"] as const;
 
 /** The plugin keeps its original transaction, event history and idempotency owner. */
-export function createGoalsActionHandlers({ events, acknowledgements, projectId, history, planning, lifecycle, tree, configuration, readGoal, readSearchHeaders, readContract, collection, board, deliverables, materials }: {
+export function createGoalsActionHandlers({ events, acknowledgements, projectId, history, planning, lifecycle, tree, configuration, readGoal, readSearchHeaders, readContract, collection, board, deliverables, materials, batchReader }: {
   events: GoalEventApplication; acknowledgements: GoalEventAcknowledgementsApi; projectId: string; history: GoalHistoryQueryPorts; planning: GoalsPlanningActionPorts;
   lifecycle: GoalsLifecycleActionPorts; tree: GoalTreeApplicationApi; configuration: GoalsConfigurationActionPorts;
   readGoal: Parameters<typeof createGoalDocumentActionHandler>[1]["goal"];
@@ -137,6 +138,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
   deliverables: Omit<GoalDeliverablePorts, "projectId" | "goalExists" | "boundObjects">;
   /** The platform's materials service, as the caller, for inputs bound by an exact fixed version. */
   materials: Pick<GoalsInputPorts, "readMaterial" | "pinned">;
+  batchReader?: GoalsPresentationBatchReader;
 }): ActionHandlerBinding[] {
   const goalExists = (goalId: string) => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId));
   const currentGoal = (goalId: string) => {
@@ -183,7 +185,17 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
         updated_at: goal.updated_at, summary: "", content: "context", open: { surface: "goals", id: goal.goal_id },
       }));
       const page = searchEntriesPage(headers, input, pageCaller(caller));
+      const summaries = batchReader?.readSearchSummaries(projectId, page.entries.map(entry => entry.subject.id));
       return { ...page, entries: page.entries.map(entry => {
+        const row = summaries?.get(entry.subject.id);
+        if (row) {
+          const hint = row.work_status === "completed" ? "已完成，明确继续后开启新一轮"
+            : row.work_status === "cancelled" ? "已取消，普通记录不会重开"
+            : row.has_pending_decision ? "可记录，待用户决定"
+            : row.has_blocking_concern ? "可记录，尚不可完成"
+            : "可记录";
+          return { ...entry, summary: searchText(row.progress_summary ?? hint, 400) };
+        }
         const state = events.readState(projectId, entry.subject.id);
         return { ...entry, summary: searchText(state.progress_summary?.summary ?? nextHint(state), 400) };
       }) };

@@ -7,8 +7,21 @@ import type { Page } from "./page.js";
 import { drawWelcomePrep, refreshRunPrep } from "./prep-fold.js";
 import { api, status } from "./request.js";
 import { surfaceChanged } from "./select.js";
-import type { StateRead } from "./shapes.js";
+import type { SessionRecord, StateRead } from "./shapes.js";
 import { clearWorkspaceSync, followWorkspace, isWorkspaceSynced, showWorkspace } from "./workspace.js";
+
+const stateReads = new WeakMap<Page, { seq: number; created: Map<string, { record: SessionRecord; afterSeq: number }> }>();
+const stateTracker = (page: Page) => {
+  let tracker = stateReads.get(page);
+  if (!tracker) stateReads.set(page, tracker = { seq: 0, created: new Map() });
+  return tracker;
+};
+
+/** Keeps a freshly created session visible until a `/state` read that began after `POST /sessions` settles. */
+export function noteCreatedSession(page: Page, session: SessionRecord): void {
+  const tracker = stateTracker(page);
+  tracker.created.set(session.session_id, { record: session, afterSeq: tracker.seq });
+}
 
 /** Puts the session's remembered start (intent, model, directory, effort) back on the composer. */
 export function applyConfiguration(page: Page) {
@@ -129,8 +142,14 @@ async function readState(page: Page) {
   const before = s.current && s.state.sessions.find(item => item.session_id === s.current)?.title;
   const defaultFolder = s.state.workspaces?.find(item => item.default === true)?.workspace_id;
   const path = s.workspaceId && s.workspaceId !== defaultFolder ? "/state?workspace_id=" + encodeURIComponent(s.workspaceId) : "/state";
+  const tracker = stateTracker(page), seq = ++tracker.seq;
   const result = await api<StateRead>(page, path);
-  s.state = result;
+  const missing: SessionRecord[] = [];
+  for (const [id, entry] of tracker.created) {
+    if (result.sessions.some(item => item.session_id === id) || entry.afterSeq < seq) tracker.created.delete(id);
+    else missing.push(entry.record);
+  }
+  s.state = missing.length ? { ...result, sessions: [...missing, ...result.sessions] } : result;
   s.stateLoaded = true;
   retitle(page, s.current, before, s.current && result.sessions.find(item => item.session_id === s.current)?.title);
   composerModels.fill(result.models);

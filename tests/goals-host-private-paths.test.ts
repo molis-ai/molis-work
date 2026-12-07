@@ -77,14 +77,14 @@ test("PEQ-03 Host demo-seed is plugin-neutral and carries no Goals plugin ID, Go
   assert.doesNotMatch(demoSeed, /1bb0edb2-133e-4ec8-a8aa-f6461b1ba891|"goals\.|DEMO_GOALS/u, "apps/local-host/src/demo-seed.ts hardcodes Goals again");
 });
 
-test("PEQ-03 Continuity server and app-server carry no hardcoded Goals plugin ID or capability names", () => {
+test("PEQ-03 BLIND-25 Continuity server and app-server carry no hardcoded Goals coupling and retired continuity-{admin,gateway} stay deleted", () => {
+  assert.equal(existsSync(join(HOST, "continuity-admin.ts")), false, "continuity-admin.ts stays deleted (BLIND-25)");
+  assert.equal(existsSync(join(HOST, "continuity-gateway.ts")), false, "continuity-gateway.ts stays deleted (BLIND-25)");
   const serverSources = [
     ...sources(join(ROOT, "modules", "local-collab", "src", "continuity")),
     ...sources(join(ROOT, "apps", "server", "src")),
-    join(HOST, "continuity-admin.ts"),
-    join(HOST, "continuity-gateway.ts"),
   ];
-  const found = serverSources.filter(path => /1bb0edb2-133e-4ec8-a8aa-f6461b1ba891|["']goals\.|project_goals/u.test(text(path)));
+  const found = serverSources.filter(path => /1bb0edb2-133e-4ec8-a8aa-f6461b1ba891|["']goals\.|project_goals|\bgoal_ids\b|\bgoal_id\b|\bgoal_event_cursor\b|\bexpected_goal_cursor\b/u.test(text(path)));
   assert.deepEqual(found, [], `Continuity hardcodes Goals again: ${where(found)}`);
 });
 

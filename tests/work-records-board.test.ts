@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { WORK_RECORD_STYLES, renderCategoryBar, renderKindMark } from "@molis-ai/molis-work-design-system";
-import { WORK_RECORDS_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
+import { WORK_RECORDS_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { withPageText } from "./fixtures/page-text.js";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";

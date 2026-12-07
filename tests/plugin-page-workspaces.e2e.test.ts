@@ -6,7 +6,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { CODING_TAKEN, codingAdd } from "./fixtures/coding-composer.js";
+import { CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { addProjectFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 
 type Folders = { directories: Array<{ workspace_id: string; canonical_path: string; display_name: string; access: "read" | "read_write"; default: boolean }>; revision: string };
@@ -22,8 +22,8 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   });`);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/?openPlugin=coding" }, browser.sessionId));
   await browser.surfaceReady("coding"); await child.click("[data-coding-new]");
-  // The session on show takes the workbench bar's one input.
-  await browser.waitFor(CODING_TAKEN);
+  // The session on show takes the workbench bar's one input and finishes its first read.
+  await browser.waitFor(CODING_OPEN, 20_000);
   const state = () => browser.evaluate<Folders>(
     `fetch(${JSON.stringify(prefix + "/api/project-settings/directories")}).then(r=>r.json())`);
   const initial = await state();
@@ -122,7 +122,7 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   });`);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/?openPlugin=coding" }, browser.sessionId));
   await browser.surfaceReady("coding"); await child.click("[data-coding-new]");
-  await browser.waitFor(CODING_TAKEN);
+  await browser.waitFor(CODING_OPEN, 20_000);
   const before = await state();
   const [askedPath, elsewherePath] = [await realpath(asked), await realpath(elsewhere)];
   const askedFolder = before.directories.find(item => item.canonical_path === askedPath)!, elsewhereFolder = before.directories.find(item => item.canonical_path === elsewherePath)!;

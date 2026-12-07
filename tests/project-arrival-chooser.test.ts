@@ -11,7 +11,7 @@ const NOW = "2026-10-01T10:00:00";
 const hoursAgo = (n: number) => new Date(Date.parse(NOW) - n * 3_600_000).toISOString();
 const projects = [
   { project_id: "local-1", display_name: "工作台", data_class: "user" as const },
-  { project_id: "demo-1", display_name: "Molis Work 示例项目", data_class: "regenerable_demo" as const },
+  { project_id: "demo-1", display_name: "Molis Work 示例项目", data_class: "user" as const },
   { project_id: "local-2", display_name: "另一份项目", data_class: "user" as const },
 ];
 const arrival = (extra: Partial<Parameters<typeof renderMolisWorkProjectIndex>[2] & object> = {}) =>
@@ -60,12 +60,11 @@ test("the project last opened is preselected, so Enter continues where the perso
   assert.doesNotMatch(gone, /\/projects\/deleted/);
 });
 
-test("each row says how long ago it was opened, and a demo project says what it is", () => {
+test("each row says how long ago it was opened", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) } }));
   assert.match(rowOf(html, "local-2"), /data-opened-at="/);
   assert.match(html, /2 小时前/);
-  assert.match(html, /演示数据 · 还没打开过/);
-  assert.match(rowOf(html, "demo-1"), /data-demo/);
+  assert.doesNotMatch(rowOf(html, "demo-1"), /data-demo/);
   assert.match(html, /还没打开过/);
 });
 

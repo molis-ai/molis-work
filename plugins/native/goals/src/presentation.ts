@@ -153,7 +153,8 @@ export function goalNextStep(state: Pick<GoalEventStateView, "work_status" | "pe
 
 /** The two item parts: 「建成目标」 through the create handler Goals already has, and the next step of many Goals in one read. */
 export function createGoalItemHandlers(projectId: string, create: ActionHandlerBinding, query: Pick<GoalsQueryApi, "getGoal">,
-  events: Pick<GoalEventApplication, "readState">, read: <T>(body: () => T) => T, ready: Promise<void>): ActionHandlerBinding[] {
+  events: Pick<GoalEventApplication, "readState">, read: <T>(body: () => T) => T, ready: Promise<void>,
+  batch?: GoalsPresentationBatchReader): ActionHandlerBinding[] {
   return [
     bindActionHandler(itemCreate, async (input, caller) => {
       const result = await create.handle(caller, { title: input.name, idempotency_key: input.request_id }) as CreateGoalIntentResult;
@@ -162,10 +163,27 @@ export function createGoalItemHandlers(projectId: string, create: ActionHandlerB
     bindActionHandler(itemNext, async (input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
-      return read(() => ({ items: input.subjects.filter(subject => subject.kind === "goal").map(subject => {
-        const goal = query.getGoal(projectId, subject.id);
-        return { subject, next: currentGoal(goal) ? goalNextStep(events.readState(projectId, goal.goal_id)) : null };
-      }) }));
+      return read(() => {
+        const subjects = input.subjects.filter(subject => subject.kind === "goal");
+        if (batch) {
+          const states = batch.readCollectionStates(projectId, subjects.map(subject => subject.id));
+          return { items: subjects.map(subject => {
+            const goal = query.getGoal(projectId, subject.id);
+            const row = currentGoal(goal) ? states.get(goal.goal_id) : undefined;
+            if (!row || row.work_status === "completed" || row.work_status === "cancelled") return { subject, next: null };
+            const clip = (value: string) => value.trim().slice(0, 200);
+            if (row.pending_decision_question !== null) {
+              return { subject, next: { text: clip(row.pending_decision_question), waiting_on: uiText.text("goals.items.waiting-decision") } };
+            }
+            const next = row.progress_next_step?.trim();
+            return { subject, next: next ? { text: clip(next), ...(row.progress_next_actor?.trim() ? { waiting_on: clip(row.progress_next_actor) } : {}) } : null };
+          }) };
+        }
+        return { items: subjects.map(subject => {
+          const goal = query.getGoal(projectId, subject.id);
+          return { subject, next: currentGoal(goal) ? goalNextStep(events.readState(projectId, goal.goal_id)) : null };
+        }) };
+      });
     }),
   ];
 }

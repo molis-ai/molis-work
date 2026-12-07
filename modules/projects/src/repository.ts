@@ -87,7 +87,7 @@ export function createProjectsSchema(db: ProjectsSqliteDatabase): void {
       project_id TEXT PRIMARY KEY,
       display_name TEXT NOT NULL,
       source TEXT NOT NULL CHECK (source IN ('created')),
-      data_class TEXT NOT NULL CHECK (data_class IN ('user', 'regenerable_demo')),
+      data_class TEXT NOT NULL CHECK (data_class IN ('user')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );

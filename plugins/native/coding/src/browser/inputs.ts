@@ -3,7 +3,7 @@ import { el, errorMessage } from "./dom.js";
 import type { Api, Lifetime, Translate } from "./types.js";
 export interface InputValue { draft: string; question_drafts: Record<string, unknown> }
 interface InputBase extends InputValue { revision: number }
-interface InputState { base: InputBase | null; conflict: boolean; generation: number }
+interface InputState { base: InputBase | null; conflict: boolean; generation: number; inFlight: { fromRevision: number; value: InputValue } | null }
 export interface InputSnapshot { draft?: string; question_drafts?: Readonly<Record<string, unknown>>; input_revision: number }
 interface InputPorts {
  lifetime: Lifetime; root: HTMLElement; current: () => string; api: Api;
@@ -25,7 +25,7 @@ export function codingInputs(ports: InputPorts) {
  const baseFor=(id: string): InputState=>{
   const held=states.get(id);if(held)return held;
   let base: unknown;try{base=JSON.parse(sessionStorage.getItem(key(id))||'null');}catch{/* A corrupt premise is never replaced with a fresh revision for old text. */}
-  const state={base:valid(base)?base:null,conflict:false,generation:0};states.set(id,state);return state;
+  const state={base:valid(base)?base:null,conflict:false,generation:0,inFlight:null};states.set(id,state);return state;
  };
  const remember=(id: string,base: InputBase,adopt=false)=>{const state=baseFor(id);if(adopt&&JSON.stringify(state.base)!==JSON.stringify(base))state.generation++;state.base=copy(base);state.conflict=false;persist(id,base);};
  const node=<T extends keyof HTMLElementTagNameMap>(tag: T,text?: string,cls?: string)=>el(tag,text??'',cls);
@@ -45,8 +45,11 @@ export function codingInputs(ports: InputPorts) {
   const state=baseFor(id),base=state.base;
   if(expected===undefined&&(!base||state.conflict||premise!==undefined&&premise!==state.generation)){state.conflict=true;notice(id);throw new Error(uiText.text('coding.input.compare-first'));}
   const value: InputValue={draft:typeof body.draft==='string'?body.draft:base?.draft??'',question_drafts:copy((body.question_drafts??base?.question_drafts??{}) as Record<string, unknown>)};
-  try{const result=await api<{input_revision: number}>(path(id),'PATCH',{...body,expected_input_revision:expected??base!.revision});lifetime.assertCurrent();ack(id,result.input_revision,value);return result;}
+  const fromRevision=expected??base!.revision,pending={fromRevision,value};
+  state.inFlight=pending;
+  try{const result=await api<{input_revision: number}>(path(id),'PATCH',{...body,expected_input_revision:fromRevision});lifetime.assertCurrent();ack(id,result.input_revision,value);return result;}
   catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='coding.inputs_changed'){state.conflict=true;notice(id);}throw new Error(errorMessage(error),{cause:error});}
+  finally{if(state.inFlight===pending)state.inFlight=null;}
  };
  const compare=async()=>{
   const id=current(),view=saved(await api<InputSnapshot>(path(id)));lifetime.assertCurrent();if(id!==current())return;
@@ -83,6 +86,8 @@ export function codingInputs(ports: InputPorts) {
   write,notice,premise:(id: string)=>baseFor(id).generation,confirmed:(id: string)=>baseFor(id).base?.draft,
   observe(id: string,value: InputSnapshot){const incoming=saved(value);if(!valid(incoming))throw new Error(readText('coding.input.unreadable'));const state=baseFor(id),mine=local(id),base=state.base;
    if(base&&incoming.revision<base.revision)return;
+   // A background read reflecting this window's own in-flight PATCH must defer to that PATCH's ACK instead of bumping generation or flagging a false conflict.
+   if(state.inFlight&&incoming.revision===state.inFlight.fromRevision+1&&shape(incoming)===shape(state.inFlight.value))return;
    const pristine=base?shape(mine)===shape(base):mine.draft===undefined&&mine.question_drafts===undefined;
    if(pristine&&!ports.editing(id)||shape(mine)===shape(incoming)){remember(id,incoming,true);replace(id,copy(incoming));}
    else if(!base||incoming.revision!==base.revision||shape(incoming)!==shape(base))state.conflict=true;

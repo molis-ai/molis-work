@@ -161,7 +161,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       project_id: project.project_id,
       name: project.display_name,
       personal,
-      demo: project.data_class === "regenerable_demo",
+      demo: false,
       opened_at: remembered?.last_opened_at ?? null,
       description: remembered?.description ?? (context ? descriptionFromSummary(context.content) : null),
       progress: progressList,

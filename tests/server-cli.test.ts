@@ -14,7 +14,6 @@ const fixture = fileURLToPath(new URL("./fixtures/server-cli-close.mjs", import.
 const stdoutFixture = fileURLToPath(new URL("./fixtures/server-cli-stdout.mjs", import.meta.url));
 const help = "serve --state DIR --config FILE --host-home DIR [--host-url http://127.0.0.1:4173] [--port 4187]\n"
   + "For LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\n"
-  + "authorize --state DIR --member ID --project ID --host-home DIR --control-token-file FILE [--host-url URL] [--revoke]\n"
   + "members --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n";
 
 function home(t: TestContext): string {
@@ -137,7 +136,7 @@ test("RAC-110: server help, JSON output and startup instructions retain stdout a
   assert.match(lines[0], /^Molis Work Server: http:\/\/127\.0\.0\.1:[1-9]\d*\/continuity$/);
   assert.equal(lines[1], `Owner pairing code: ${join(started.state, "connect.json")} (10 minutes)`);
   assert.equal(lines[2], `Host action client: runtime:cross-device:${owner.id}`);
-  assert.equal(lines[3], "Required action grants: goals.states.read@1, goals.progress.record@1, goals.progress.receipt@1, artifacts.read@1");
+  assert.equal(lines[3], "Required action grants: artifacts.read@1");
   assert.deepEqual(lines.slice(4), [""]);
   const listed = command(started.directory, ["members", "--state", started.state]);
   assert.equal(listed.status, 0, listed.stderr);

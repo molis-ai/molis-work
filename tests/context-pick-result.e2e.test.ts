@@ -55,7 +55,9 @@ test("W3-A3b PICK-01, PICK-05, FLASH-01, FLASH-02, FLASH-03: a result picked up 
       'x-molis-work-idempotency-key': 'w3a3b-hand-result' },
     body: JSON.stringify({ object: { kind: 'pages_document', id: ${JSON.stringify(made.id)} }, source: { title: 'Pages' } }) }).then((r) => r.status)`);
   assert.equal(handed, 200);
+  await evaluate("document.activeElement?.blur()");
   await evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: ${JSON.stringify(workId)} } }))`);
+  await waitFor("document.activeElement?.matches('[data-assistant-composer] .mw-composer__input')", 10_000);
   await evaluate(OPEN_DETAILS);
   await waitFor(`document.querySelector(${JSON.stringify(CARD)})?.checkVisibility() === true`, 15_000);
   assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(CARD)}).getAttribute('aria-label')`), "拿起：访谈纪要");
@@ -73,7 +75,8 @@ test("W3-A3b PICK-01, PICK-05, FLASH-01, FLASH-02, FLASH-03: a result picked up 
   const key = async (name: string, code: string, keyCode: number) => {
     for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: keyCode }, sessionId);
   };
-  await evaluate(`document.querySelector(${JSON.stringify(CARD)}).focus()`);
+  await evaluate(`window.focus(); document.querySelector(${JSON.stringify(CARD)}).focus()`);
+  await waitFor(`document.activeElement === document.querySelector(${JSON.stringify(CARD)})`);
   await key("Enter", "Enter", 13);
   await waitFor(`window.lastFocus?.object?.id === ${JSON.stringify(made.id)}`);
   assert.equal(await evaluate<string>("window.lastFocus.granularity"), "object");
@@ -135,7 +138,8 @@ test("W3-A3b PICK-01, PICK-05, FLASH-01, FLASH-02, FLASH-03: a result picked up 
     const range = document.createRange(); range.setStart(text, 2); range.collapse(true); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`, undefined, "person");
   await waitFor("window.lastLanding?.position === 'cursor' && window.lastLanding.targets[0].anchor !== window.flashGoneAt");
   await evaluate("window.holdJudge = true");
-  await evaluate(`document.querySelector(${JSON.stringify(CARD)}).focus()`);
+  await evaluate(`window.focus(); document.querySelector(${JSON.stringify(CARD)}).focus()`);
+  await waitFor(`document.activeElement === document.querySelector(${JSON.stringify(CARD)})`);
   await key("Enter", "Enter", 13);
   await waitFor(`Boolean(${INSERT})`, 15_000);
   // PICK-05: Esc on the bar puts the bar away, not the card; a judgment that comes back after it does not bring the bar up again
@@ -148,7 +152,8 @@ test("W3-A3b PICK-01, PICK-05, FLASH-01, FLASH-02, FLASH-03: a result picked up 
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal(await evaluate<boolean>(`!${INSERT}`), true, "a judgment after Esc does not bring the bar back");
   assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(CARD)}).getAttribute('aria-current')`), "true", "still in hand");
-  await evaluate(`document.querySelector(${JSON.stringify(CARD)}).focus()`);
+  await evaluate(`window.focus(); document.querySelector(${JSON.stringify(CARD)}).focus()`);
+  await waitFor(`document.activeElement === document.querySelector(${JSON.stringify(CARD)})`);
   await key("Enter", "Enter", 13);
   await waitFor(`Boolean(${INSERT})`, 15_000);
   await evaluate(`${INSERT}.dataset.testInsert="true"`);
@@ -194,7 +199,9 @@ test("PRR-21 QA-017 opens the side panel; W3-A3b PICK-02 on the real result card
       'x-molis-work-idempotency-key': 'w3a3b-pick02-result' },
     body: JSON.stringify({ object: { kind: 'pages_document', id: ${JSON.stringify(made.id)} }, source: { title: 'Pages' } }) }).then((r) => r.status)`);
   assert.equal(handed, 200);
+  await evaluate("document.activeElement?.blur()");
   await evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: ${JSON.stringify(workId)} } }))`);
+  await waitFor("document.activeElement?.matches('[data-assistant-composer] .mw-composer__input')", 10_000);
   await evaluate(OPEN_DETAILS);
   await waitFor(`document.querySelector(${JSON.stringify(CARD)})?.checkVisibility() === true`, 15_000);
   const mouse = (type: string, x: number, y: number, buttons: number) => command("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" && !buttons ? {} : { button: "left" }), buttons, clickCount: 1 }, sessionId);

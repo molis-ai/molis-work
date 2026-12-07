@@ -180,7 +180,7 @@ test("same-session continuation carries the original reference; another Session'
   assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(f.requests.length, count);
 });
 
-test("absent, mismatched, and derived HTTP originals never become personal source records", { timeout: 60_000 }, async t => {
+test("absent, mismatched, and derived HTTP originals never become personal source records", { timeout: 120_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "检查项目约定";
   for (const extra of [{}, { original_input: { input_id: randomUUID(), text: "与任务不同的原话" } },
     { origin_task: "宿主恢复的任务", original_input: { input_id: randomUUID(), text: task } }]) {

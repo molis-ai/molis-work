@@ -41,7 +41,7 @@ test("WLN-11: a done event's card shows what came of it in its owner's words, �
   await evaluate(`document.querySelector(${JSON.stringify(PRESS)}).click()`);
   await waitFor(`${ABOUT} === 'event:homebg_item:b1'`);
   const CARD = "document.querySelector('[data-assistant-event-card] [data-event-card=\"homebg_item:b1\"]')";
-  await waitFor(`${CARD} && !${CARD}.querySelector('[data-card-result]').hidden && ${CARD}.querySelector('.work-card-preview')?.textContent === '三档预算与对比表，附常见问题。'`, 15_000);
+  await waitFor(`${CARD} && !${CARD}.querySelector('[data-card-result]').hidden && ${CARD}.querySelector('.work-card-preview')?.textContent === '三档预算与对比表，附常见问题。' && Boolean(${CARD}.querySelector('[data-event-receive-more]'))`, 15_000);
   assert.deepEqual(await evaluate(`Array.from(${CARD}.querySelectorAll('[data-card-result] .mw-btn')).map(button => [button.textContent.trim(), button.disabled])`), [["打开", false], ["放到 Shelf", false], ["放到…", false]]);
   // M4: the demo project's plugins that declare a receive station are one 「放到…」 menu under the row; Shelf is not in it again.
   await click("[data-assistant-event-card] [data-event-receive-more]");

@@ -151,32 +151,6 @@ test("deleting a project clears what every Home library keeps for it and leaves 
   });
 });
 
-test("the fixed-id demo never starts on what an earlier demo left, however it was removed or reset", async () => {
-  await withHome(async ({ home, catalog }) => {
-    const input = { actor_id: "test-user", user_confirmed: true };
-    const sparks = () => { const store = openLingguangStore(home, DEMO_PROJECT_ID); try { return store.list().map(spark => spark.title); } finally { store.close(); } };
-    const addSpark = (title: string) => { const store = openLingguangStore(home, DEMO_PROJECT_ID); store.create({ title, body: "私密" }); store.close(); };
-
-    await catalog.ensureDemoProject(input);
-    addSpark("删除前的想法");
-    assert.deepEqual(sparks(), ["删除前的想法"]);
-    await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" });
-    assert.deepEqual(sparks(), [], "removing the demo clears its sparks");
-    await catalog.ensureDemoProject(input);
-    assert.deepEqual(sparks(), [], "the demo made again starts empty");
-
-    addSpark("重建前的想法");
-    await catalog.resetDemoProject(input);
-    assert.deepEqual(sparks(), [], "rebuilding the demo clears what the owners kept for it");
-
-    // Left by a version that did not clear it: no receipt remembers it, and the demo still must not show it.
-    await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-2" });
-    addSpark("旧版本留下的想法");
-    await catalog.ensureDemoProject(input);
-    assert.deepEqual(sparks(), []);
-  });
-});
-
 test("FSS-36 the delete dialog lists the library owners' data in the person's language", async () => {
   installHostUiText();
   await withHome(async ({ home }) => {

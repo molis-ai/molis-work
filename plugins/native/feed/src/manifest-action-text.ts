@@ -46,7 +46,6 @@ export const ACTION_TEXT = {
   "feed.runs.overview": ["feed.actions.runs-overview.title", "feed.actions.runs-overview.description"],
   "feed.runs.decide": ["feed.actions.runs-decide.title", "feed.actions.runs-decide.description"],
   "feed.sources.wake": ["feed.actions.sources-wake.title", "feed.actions.sources-wake.description"],
-  "feed.demo.seed": ["feed.actions.demo-seed.title", "feed.actions.demo-seed.description"],
   "feed.information.plan": ["feed.actions.information-plan.title", "feed.actions.information-plan.description"],
   "feed.presentation.values": ["feed.actions.presentation-values.title", "feed.actions.presentation-values.description"],
   "feed.presentation.overview": ["feed.actions.presentation-overview.title", "feed.actions.presentation-overview.description"],

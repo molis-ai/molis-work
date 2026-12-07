@@ -87,8 +87,8 @@ test("S-07 a process that forwards to the resident Host asks a numeric loopback 
   await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
   const address = listener.address();
   assert.ok(address && typeof address === "object");
-  const demo = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog =>
-    (await catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })).project);
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog =>
+    catalog.createProject({ display_name: "Loopback Check", actor_id: "test-user" }));
   // The Home has run a Host before: its token is in the Home, so a forwarding process would find it and send it.
   await mkdir(join(home, "config"), { recursive: true });
   await writeFile(join(home, "config", "web-control-token"), `${TOKEN}\n`, { mode: 0o600 });
@@ -100,19 +100,8 @@ test("S-07 a process that forwards to the resident Host asks a numeric loopback 
   for (const url of refused) {
     assert.throws(() => new LocalActionGatewayClient({ url, homeDirectory: home, clientId: "runtime:codex", projectId: null }), { code: "actions.transport_invalid" }, url);
   }
-
-  // The command line takes the Host's address from MOLIS_WORK_WEB_URL: an address that is not the numeric loopback ends the command, with
-  // nothing sent (the token stays in the Home) and the demo still there. It does not go on to delete in its own process either.
-  const failures: string[] = [];
-  t.mock.method(console, "error", (...message: unknown[]) => { failures.push(message.map(String).join(" ")); });
-  for (const url of refused.slice(0, 3)) {
-    process.env.MOLIS_WORK_WEB_URL = url;
-    assert.equal(await runCli(["demo", "remove", "--home", home, "--confirm"]), 1, url);
-  }
-  assert.equal(failures.length, 3);
-  assert.ok(failures.every(message => /数字回环/.test(message)), failures.join("\n"));
   assert.deepEqual(requests, [], "no request reached any address, the numeric loopback one included");
-  assert.equal(existsSync(demo.database_path), true, "the demo is still there");
+  assert.equal(existsSync(project.database_path), true, "the project is still there");
   await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => assert.equal(catalog.listProjectDeletions().length, 0));
 });
 

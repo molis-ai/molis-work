@@ -16,7 +16,6 @@ import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
 import { bindLocalWebActions, invokeLocalWebCatalogAction } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { seedDemoHomeSamples } from "./demo-plugin-seed.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleModelSettingsHttp } from "./web-model-settings.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -132,9 +131,8 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "mcp-action-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleMcpActionSettingsHttp(request, response, url, serverOptions.homeDirectory, localHost, composition.withCatalog, serverOptions.assertAccountCurrent) },
   { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent) },
   { id: "project-settings", handle: context => {
-    const { request, response, url, serverOptions, projectCount, deletionPorts, localHost, composition } = context;
-    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context),
-      () => seedDemoHomeSamples(homeActions(localHost)), (projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled));
+    const { request, response, url, serverOptions, projectCount, deletionPorts, composition } = context;
+    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context));
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/desktop/pty-client.js")) return false;

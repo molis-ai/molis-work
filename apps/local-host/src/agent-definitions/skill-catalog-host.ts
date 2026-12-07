@@ -105,7 +105,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
       const title = pluginNameWords(manifest, reader ? directoryWordResolver(reader, locale) : undefined).name;
       for (const declaration of manifest.methods) {
-        const method = bodies.find(value => value.skill_id === declaration.skill_id && value.version === declaration.version);
+        const method = bodies.find(value => value.skill_id === declaration.skill_id);
         const body = method?.body;
         let available = availability;
         if (available.available && body === undefined) available = { available: false, reason: "resource_invalid" };
@@ -120,7 +120,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, install_id: record.install_id },
-          pack: { plugin_id: record.plugin_id, title, publisher_label: manifest.publisher.publisher_id,
+          pack: { plugin_id: record.plugin_id, title, publisher_label: manifest.publisher?.publisher_id ?? "",
             ...(authoredHere ? { authored_here: true } : {}), scope }, ...(authoredAt && method ? { authoredAt } : {}),
           assertCurrent: assertInstallation });
       }

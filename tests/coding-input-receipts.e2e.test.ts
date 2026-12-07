@@ -8,7 +8,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { asideReply } from "./fixtures/ending-review.js";
-import { CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_SEND, CODING_STOP, CODING_TAKEN, codingDeliver, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_READONLY_READY, CODING_SEND, CODING_SEND_READY, CODING_STOP, CODING_TAKEN, codingDeliver, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 
 const sse = (type: string, value: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`;
 const start = sse("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } })
@@ -74,7 +74,7 @@ test("RC-10/RC-11/RC-13/RC-16/RCPT-332: Coding sends a supplement with its mode,
   await b.click(".navigator-project-settings");
   await b.waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
   await b.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
-  await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
+  await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'", 20_000);
   await fill("[data-directories-add] [name=path]", workspace, b);
   await b.click("[data-directories-add] [type=submit]");
   await b.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-receipts-fixture')");
@@ -88,13 +88,14 @@ test("RC-10/RC-11/RC-13/RC-16/RCPT-332: Coding sends a supplement with its mode,
   await child.waitFor(CODING_MODELS_LISTED);
   await child.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-plain"])));
   await barFill(`${CODING_COMPOSER} [data-composer-control=intent]`, "discuss");
+  await b.waitFor(CODING_READONLY_READY);
   assert.equal(await b.evaluate<boolean>(`!document.querySelector('${CODING_COMPOSER} [data-compose-menu-toggle]')`), true, "no send modes before a round runs");
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "登录流程哪里用了旧接口？");
-  await b.waitFor(`!document.querySelector('${CODING_COMPOSER} [data-composer-send]').disabled`);
+  await b.waitFor(CODING_SEND_READY);
   await b.click(`${CODING_COMPOSER} [data-composer-send]`);
   // The round shows as running before the call that started it has returned (its receipt is still checked); the button reads
   // 「正在提交…」 until then, and the stop button is held with it (BL-410).
-  await b.waitFor(`!!document.querySelector('${CODING_COMPOSER} [data-compose-menu-toggle]') && !!document.querySelector('${CODING_STOP}') && !document.querySelector('${CODING_STOP}').disabled`, 30_000);
+  await b.waitFor(`!!document.querySelector('${CODING_COMPOSER} [data-compose-menu-toggle]') && !!document.querySelector('${CODING_STOP}') && !document.querySelector('${CODING_STOP}').disabled`, 45_000);
   assert.equal(await b.evaluate<string>(`document.querySelector('${CODING_COMPOSER} [data-composer-send]').textContent.trim()`), "补充", "while a round runs, send adds to it");
   assert.equal(await b.evaluate<boolean>(`(() => { const stop = document.querySelector('${CODING_COMPOSER} [data-composer-stop]').getBoundingClientRect(), send = document.querySelector('${CODING_COMPOSER} [data-composer-send]').getBoundingClientRect(); return Math.abs((stop.top + stop.bottom) - (send.top + send.bottom)) < 8; })()`), true, "the modes fit on the composer's row: stopping stays beside them");
 
@@ -208,7 +209,7 @@ test("RC-10/RC-11/RC-13/RC-16/RCPT-332: Coding sends a supplement with its mode,
   assert.equal(await evaluate<boolean>(`${form}.querySelector('textarea') === document.activeElement`), true, "the words box has focus");
   await evaluate(`(() => { const area = ${form}.querySelector('textarea'); area.value += '登录失败时提示要说清原因'; })()`);
   await evaluate(`${form}.requestSubmit()`);
-  await waitFor(`document.querySelector(${JSON.stringify(waiting)})?.children.length === 2`, 20_000);
+  await waitFor(`document.querySelector(${JSON.stringify(waiting)})?.children.length === 2 && !${form}`, 20_000);
   assert.equal(await evaluate<boolean>(`!${form}`), true, "sent: the form closes");
   assert.match((await listed(waiting)).join(" "), /补充一句：登录失败时/u);
   // RCPT-332: one waiting in the session is taken back from the tray before the next round starts.

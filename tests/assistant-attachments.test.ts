@@ -291,13 +291,21 @@ test("a picture the person brings is kept by the platform's attachments and show
     bothFail.mock.restore();
     assert.deepEqual(failures.map(one => one.status), ["rejected", "rejected"]);
     assert.equal(existsSync(neitherBlob), false, "two offers that both let go leave no orphan blob on disk");
-    // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
-    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
-    assert.equal(long.truncated, true);
-    const [again] = await service.materialAccess.documentInputs([long]);
-    assert.equal(again!.text!.length, 60_000);
-    assert.equal(again!.truncated, true, "the Send's own read of a cut document carries the same mark");
+    // BLIND-20: a long text attachment (past material_text_chars) is kept whole and expanded into readable chunks instead of silently cut to the beginning.
+    const longBody = "开".repeat(20_000) + "中".repeat(40_000) + "TAIL_MARKER_END";
+    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from(longBody, "utf8").toString("base64") });
+    assert.equal(long.truncated, undefined);
+    assert.equal(long.total_chars, longBody.length);
+    assert.ok((long.chunks ?? 0) >= 4, "long text reports multiple readable chunks");
+    assert.equal(long.text, longBody, "readAttachment keeps the full extracted text without silently cutting the tail");
+    const chunkedInputs = await service.materialAccess.documentInputs([long]);
+    assert.equal(chunkedInputs.length, long.chunks, "documentInputs expands a long attachment into ordered readable chunks");
+    assert.equal(chunkedInputs.map(part => part.text ?? "").join(""), longBody, "joining chunks reproduces the entire attachment including the tail");
+    assert.ok(chunkedInputs.at(-1)!.text!.endsWith("TAIL_MARKER_END"));
+    const readChunk = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: chunkedInputs.length });
+    assert.equal(readChunk.chunk?.text, chunkedInputs.at(-1)!.text);
     const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
     assert.equal(short!.truncated, undefined);
+    assert.equal(short!.text, "短短一句");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

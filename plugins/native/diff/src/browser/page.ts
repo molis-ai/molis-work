@@ -51,7 +51,7 @@ export function diffPage(host: Host): void {
     }
   };
   lifetime.listen(root, "click", event => {
-    const target = event.target as Element, file = target.closest<HTMLElement>('[data-action="diff.show-file"]'), open = target.closest<HTMLElement>("[data-companion-open]");
+    const target = event.target as Element, file = target.closest<HTMLElement>('[data-action="code.show-file"]'), open = target.closest<HTMLElement>("[data-companion-open]");
     if (open) host.openPlugin?.(open.dataset.companionOpen ?? "");
     else if (file) { index = Number(file.dataset.changeIndex); void load(); }
     else if (target.closest("[data-companion-refresh]")) void load();

@@ -1177,8 +1177,6 @@
     "goals.actions.create.description": "新しい目標の意図、期待成果、要件、初期の関係を保存します。同じリクエストを再試行しても重複して作成されません。",
     "goals.actions.note.title": "目標にメモを残す",
     "goals.actions.note.description": "目標の履歴にメモを残します。状態を進めたり決定の代わりになったりせず、同じリクエストの再試行でも重複しません。",
-    "goals.actions.demo-seed.title": "デモ用の目標を初期化",
-    "goals.actions.demo-seed.description": "デモプロジェクトにサンプルの目標、関係、作業記録、成果物を追加します。初期化済みのプロジェクトは変更しません。",
     "goals.actions.presentation-values.title": "目標の表示情報",
     "goals.actions.presentation-values.description": "現在の権限の範囲で指定された目標の表示情報を読み取ります。取得できない項目や削除済み項目はそのまま示し、データは変更しません。",
     "goals.actions.presentation-overview.title": "目標のホーム概要",

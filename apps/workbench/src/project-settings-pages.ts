@@ -61,7 +61,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
     const project = view.project!;
     return {
       ...project,
-      data_class: project.data_class ?? (view.demo ? "regenerable_demo" as const : "user" as const),
+      data_class: "user" as const,
     };
   }
 

@@ -89,6 +89,10 @@ function withContribution(state: State, change: (pluginId: string, real: unknown
 }
 
 const stageOf = (html: readonly string[], surface: string) => html.find(item => item.includes(`data-work-surface="${surface}"`)) ?? "";
+const stageDocumentOf = (stage: string): string => {
+  const match = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(stage);
+  return match ? JSON.parse(match[1]!) as string : stage;
+};
 
 test("RAC-433 Coding's stage is its running instance's page through the generic channel, with the embedded plugins' directories and readers in the slots in Manifest order", async () => {
   await withProject(async (store, state) => {
@@ -115,18 +119,20 @@ test("RAC-434 each companion's own stage keeps the markup the Coding client fill
     const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
     for (const [surface, label] of Object.entries({ git: "查看工作区的改动", diff: "打开资料" })) {
       const stage = stageOf(html, surface);
-      assert.match(stage, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${surface} keeps its companion hooks`);
+      assert.match(stage, /data-plugin-document/, `${surface} renders inside an opaque plugin frame`);
+      const doc = stageDocumentOf(stage);
+      assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${surface} keeps its companion hooks`);
       assert.match(stage, /hidden/, `${surface} starts hidden until the client shows it`);
-      assert.ok(stage.includes(label), `${surface} draws its own stage words: ${label}`);
-      assert.doesNotMatch(stage, new RegExp(`>${surface}\\.stage\\.`));
+      assert.ok(doc.includes(label), `${surface} draws its own stage words: ${label}`);
+      assert.doesNotMatch(doc, new RegExp(`>${surface}\\.stage\\.`));
     }
-    const git = stageOf(html, "git");
+    const git = stageDocumentOf(stageOf(html, "git"));
     assert.match(git, /data-git-browser/); assert.match(git, /data-git-results/);
     // A list companion reaches the files it compares through the platform's 资料, which every project page has, so the
     // way is the same whichever plugins the project shows (Files, the plugin it used to name, retired in batch 06).
-    assert.match(stageOf(html, "diff"), /data-companion-open="materials"/);
+    assert.match(stageDocumentOf(stageOf(html, "diff")), /data-companion-open="materials"/);
     const without = renderProjectRuntimeStages(state, store, { shown: ["coding", "diff"], drawn: [], model: model(["coding", "diff"]) }).html;
-    assert.match(stageOf(without, "diff"), /data-companion-open="materials"/);
+    assert.match(stageDocumentOf(stageOf(without, "diff")), /data-companion-open="materials"/);
     assert.equal(stageOf(without, "git"), "", "a plugin the project does not show draws no stage");
   });
 });

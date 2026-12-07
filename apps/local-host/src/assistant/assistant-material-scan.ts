@@ -66,13 +66,18 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     looked.capabilities = views.length; looked.sources = providers.length;
     const read = async (subject: { kind: string; id: string }): Promise<ActionSubjectContext | null> => {
       const lookup = findSubjectReader(views, subject.kind);
-      if (lookup.found !== "one") return null;
-      const reader = lookup.view;
-      try {
-        return await withinTime(actions!.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: subject.id })) as ActionSubjectContext;
-      } catch {
-        return null;
+      if (lookup.found !== "one" && lookup.found !== "ambiguous") return null;
+      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+      const matched: ActionSubjectContext[] = [];
+      for (const reader of candidates) {
+        try {
+          const item = await withinTime(actions!.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: subject.id })) as ActionSubjectContext;
+          if (item.subject.kind === subject.kind && item.subject.id === subject.id) matched.push(item);
+        } catch {
+          // Try remaining candidate readers when multiple plugins share a subject kind.
+        }
       }
+      return matched.length === 1 ? matched[0]! : null;
     };
     // What each live work is about: the objects other objects attach to (a Goal: any kind an owner declares as the other end of a
     // relation placement keeps, `placement_relation`) among the objects it relates to, and the ones their owners attach them to.

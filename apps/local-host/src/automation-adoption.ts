@@ -105,7 +105,7 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
     for (const { item, row } of current) {
       if (row.state !== "off") continue; // Already on (the person did it meanwhile): nothing of ours to undo.
       const update: SkillSettingsSetRequest = { scope: "project", install_id: item.install_id, skill_id: item.skill_id,
-        state: input.skill_state, expected_revision: row.settings_revision };
+        state: input.skill_state };
       // Record the exact revision in the successful local write, before the next await can observe cancellation or revocation.
       await withSkillSettingReceipt({ actor_id: caller.actor_id, project_id: caller.project_id, input: update, record: after => {
         const skill = { install_id: item.install_id, skill_id: item.skill_id, title: item.title, revision: after.settings_revision };
@@ -131,10 +131,10 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
       for (const skill of [...adopted].reverse()) {
         try {
           await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id,
-            state: "off", expected_revision: skill.revision });
+            state: "off" });
           retained.delete(skill);
         } catch (restoreError) {
-          if (!(restoreError instanceof ActionError) || !["skills.settings_conflict", "skills.not_found"].includes(restoreError.code)) throw restoreError;
+          if (!(restoreError instanceof ActionError) || restoreError.code !== "skills.not_found") throw restoreError;
         }
       }
       await caller.beforeEffect();
@@ -177,16 +177,17 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
   const restored: string[] = [], kept: { title: string; reason: string }[] = [];
   for (const skill of adoption.skills) {
     const live = skills.find(row => sameSkill(row, skill));
+    if (!live) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") }); continue; }
     // The person may have already turned it off, or a previous undo may have got this far.
-    if (live?.state === "off") { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.already-off") }); continue; }
+    if (live.state === "off") { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.already-off") }); continue; }
+    if (live.settings_revision !== skill.revision) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.changed-since") }); continue; }
     try {
-      await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: "off", expected_revision: skill.revision });
+      await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: "off" });
       restored.push(skill.title);
       recordSkillDecision(ports.home, caller, decision.work_id, adoption.adoption_id, skill, "undone");
     } catch (error) {
       if (!(error instanceof ActionError)) throw error;
-      if (error.code === "skills.settings_conflict") kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.changed-since") });
-      else if (error.code === "skills.not_found") kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") });
+      if (error.code === "skills.not_found") kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") });
       else throw error;
     }
   }

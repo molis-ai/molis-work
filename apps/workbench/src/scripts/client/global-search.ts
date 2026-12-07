@@ -282,18 +282,24 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   // its own that the shell never reads; it is asked with \`open-record\` instead.
   const documents = () => [document, ...[...document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]')].map((frame) => { try { return frame.contentDocument; } catch { return null; } }).filter(Boolean)];
   // After the owner opened the object in a surface the workbench draws, bring the matched words into view in whichever pane shows it.
+  // For opaque \`srcdoc\` plugin frames, ask the frame over its MessagePort (\`molis-work:locate-text\`, BLIND-21) instead of probing its DOM.
   // \`report(stage)\`: the surface came into view, the words were brought into view, or, after five seconds, only the surface or nothing.
   const locate = (surface, text, report) => {
     const needle = String(text || "").trim().toLowerCase();
     const started = Date.now();
     let seen = false;
+    let inFlight = false;
+    const scheduleNext = () => {
+      if (Date.now() - started > 5000) { report(seen ? "degraded" : "failed"); return; }
+      setTimeout(tick, 150);
+    };
     const attempt = () => {
       for (const doc of documents()) {
         const roots = [...doc.querySelectorAll('[data-work-surface="' + surface + '"]')].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
         if (!roots.length && doc !== document && doc.body) roots.push(doc.body);
         for (const root of roots) {
           if (!seen) { seen = true; report("visible"); }
-          if (!needle) return true;
+          if (!needle) return "done";
           const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             const at = String(node.nodeValue || "").toLowerCase().indexOf(needle);
@@ -316,16 +322,40 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
               const selection = view?.getSelection?.(); selection?.removeAllRanges(); selection?.addRange(range);
             }
             report("highlighted");
-            return true;
+            return "done";
           }
         }
       }
-      return false;
+      if (needle && !inFlight) {
+        let replied = false;
+        let timeoutId = 0;
+        const reply = (found) => {
+          if (replied) return;
+          replied = true;
+          clearTimeout(timeoutId);
+          inFlight = false;
+          if (!seen) { seen = true; report("visible"); }
+          if (found) { report("highlighted"); return; }
+          scheduleNext();
+        };
+        const claimed = documents().some((doc) => !doc.dispatchEvent(new CustomEvent("molis-work:locate-text", {
+          cancelable: true,
+          detail: { surface, text: String(text || "").trim(), reply },
+        })));
+        if (claimed) {
+          if (!replied) {
+            inFlight = true;
+            timeoutId = setTimeout(() => reply(false), Math.max(150, 5000 - (Date.now() - started)));
+          }
+          return "pending";
+        }
+      }
+      return "retry";
     };
     const tick = () => {
-      if (attempt()) return;
-      if (Date.now() - started > 5000) { report(seen ? "degraded" : "failed"); return; }
-      setTimeout(tick, 150);
+      const outcome = attempt();
+      if (outcome === "done" || outcome === "pending") return;
+      scheduleNext();
     };
     setTimeout(tick, 120);
   };
@@ -338,9 +368,17 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     else openPlugin?.(surface);
     mobileDocument();
   };
+  const activeTabOfFocusedPane = () => {
+    const pane = document.querySelector("[data-tab-pane].is-focused") || document.querySelector("[data-tab-pane]");
+    if (!pane) return null;
+    const chrome = document.querySelector("[data-titlebar-tabs]");
+    const strip = chrome?.checkVisibility?.({ visibilityProperty: true }) && chrome.dataset.chromePane === pane.dataset.tabPane
+      ? chrome : pane.querySelector("[data-tab-strip]");
+    return strip?.querySelector('[data-tab-id][aria-current="page"]') || null;
+  };
   // A plugin view listing the kind in \`record_kinds\` was opened on that view; hand it the record and the matched words (\`open-record\`,
   // which its frame claims once it is drawn) and let the page show and mark them itself. A record the page did not show gets one quiet line.
-  const askRecord = (surface, view, request, report) => {
+  const askRecord = (surface, view, request, report, itemId = "") => {
     const started = Date.now();
     const reply = (shown) => {
       if (!shown) { report("failed"); showToast?.(globalThis.t.text("workbench.global-search.record-not-shown")); return; }
@@ -348,21 +386,27 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       if (request.text) report("highlighted");
     };
     const tick = () => {
+      // If the user already left the opened item tab before this delayed ask ran, do not hijack the new tab back to it.
+      if (itemId) {
+        const tab = activeTabOfFocusedPane();
+        if (tab && (tab.dataset.tabKind !== "item" || tab.dataset.plugin !== surface || tab.dataset.itemId !== itemId)) return;
+      }
       const claimed = documents().some((doc) => !doc.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface, view, request, reply } })));
       if (claimed) return;
       if (Date.now() - started > 5000) { reply(false); return; }
       setTimeout(tick, 150);
     };
-    setTimeout(tick, 120);
+    requestAnimationFrame(tick);
   };
   const openHere = (target, kind, title, text, report) => {
     const view = Object.hasOwn(RECORD_VIEWS, target.surface) && Object.hasOwn(RECORD_VIEWS[target.surface], kind) ? RECORD_VIEWS[target.surface][kind] : "";
     if (!view) { openTarget(target, kind, title); locate(target.surface, text, report); return; }
     expandDirectory?.(target.surface);
-    if (ITEM_TABS.includes(target.surface)) openTabItem?.(target.surface, target.id, title);
+    const asItem = ITEM_TABS.includes(target.surface);
+    if (asItem) openTabItem?.(target.surface, target.id, title);
     else openPlugin?.(target.surface, view);
     mobileDocument();
-    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
+    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report, asItem ? target.id : "");
   };
   // The object's own space opens it the same way, on arrival: the page is addressed by project only, and the record and its words
   // wait in this tab's session for that page to take them.

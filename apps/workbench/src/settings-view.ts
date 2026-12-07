@@ -15,7 +15,7 @@ export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;
   source: "created";
-  data_class: "user" | "regenerable_demo";
+  data_class: "user";
   created_at: string;
 }
 

@@ -45,7 +45,7 @@ export const barTakes = (side: boolean, slot: string | undefined): boolean =>
 /* ─── One framed page's receiver ─── */
 
 const ICONS = new Set<string>(PLUGIN_ICON_NAMES);
-const short = (value: unknown, limit: number) => typeof value === "string" ? value.slice(0, limit) : "";
+const plain = (value: unknown) => typeof value === "string" ? value : "";
 const MODES = ["next-boundary", "interrupt", "after-run"] as const;
 
 /*
@@ -54,54 +54,54 @@ const MODES = ["next-boundary", "interrupt", "after-run"] as const;
  * only a platform icon's name; any other is left out (it is only a glyph).
  */
 const want = (ok: boolean): void => { if (!ok) throw new Error("Malformed composer state"); };
-const text = (value: unknown, limit: number): string => { want(typeof value === "string"); return (value as string).slice(0, limit); };
-const maybe = (value: unknown, limit: number) => value === undefined ? undefined : text(value, limit);
-/** The line above the box as the page sent it: one of the two tones, its words and button label bounded. */
+const text = (value: unknown): string => { want(typeof value === "string"); return value as string; };
+const maybe = (value: unknown) => value === undefined ? undefined : text(value);
+/** The line above the box as the page sent it: one of the two tones, its words and button label validated. */
 function noticeOf(value: unknown): ComposerSnapshot["notice"] {
   if (value === null || value === undefined) return null;
   const raw = record(value), action = raw.action === null || raw.action === undefined ? null : record(raw.action);
   const also = action && raw.also !== null && raw.also !== undefined ? record(raw.also) : null;
   want(raw.tone === "readonly" || raw.tone === "info");
-  return { text: text(raw.text, 400), tone: raw.tone as "readonly" | "info", ...icon(raw.icon), action: action ? { label: text(action.label, 100) } : null, ...(also ? { also: { label: text(also.label, 100) } } : {}) };
+  return { text: text(raw.text), tone: raw.tone as "readonly" | "info", ...icon(raw.icon), action: action ? { label: text(action.label) } : null, ...(also ? { also: { label: text(also.label) } } : {}) };
 }
 const flag = (value: unknown) => { want(value === undefined || typeof value === "boolean"); return value === true; };
 const icon = (value: unknown) => { want(value === undefined || typeof value === "string"); return typeof value === "string" && ICONS.has(value) ? { icon: value as PluginIconName } : {}; };
-const list = (value: unknown, limit: number): unknown[] => { want(Array.isArray(value)); return (value as unknown[]).slice(0, limit); };
+const list = (value: unknown): unknown[] => { want(Array.isArray(value)); return value as unknown[]; };
 const record = (value: unknown): Record<string, unknown> => { want(Boolean(value) && typeof value === "object" && !Array.isArray(value)); return value as Record<string, unknown>; };
 const optional = <T>(key: string, value: T | undefined) => value === undefined ? {} : { [key]: value };
 
 function controlOf(raw: unknown): ComposerSnapshot["controls"][number] {
-  const item = record(raw), base = { id: text(item.id, 80), label: text(item.label, 200), ...(flag(item.disabled) ? { disabled: true } : {}) };
-  if (item.kind === "select") return { kind: "select", ...base, value: text(item.value, 400), options: list(item.options, 50).map(one => {
+  const item = record(raw), base = { id: text(item.id), label: text(item.label), ...(flag(item.disabled) ? { disabled: true } : {}) };
+  if (item.kind === "select") return { kind: "select", ...base, value: text(item.value), options: list(item.options).map(one => {
     const option = record(one);
-    return { value: text(option.value, 400), label: text(option.label, 200), ...(flag(option.disabled) ? { disabled: true } : {}) };
+    return { value: text(option.value), label: text(option.label), ...(flag(option.disabled) ? { disabled: true } : {}) };
   }) };
   if (item.kind === "toggle") { want(typeof item.on === "boolean"); return { kind: "toggle", ...base, on: item.on as boolean }; }
   want(item.kind === "button");
-  return { kind: "button", ...base, ...optional("title", maybe(item.title, 200)) };
+  return { kind: "button", ...base, ...optional("title", maybe(item.title)) };
 }
 
 function commandOf(raw: unknown): ComposerSnapshot["commands"][number] {
   const item = record(raw);
   want(item.add === undefined || item.add === false);
-  return { slash: text(item.slash, 80), label: text(item.label, 200), ...optional("hint", maybe(item.hint, 400)),
-    ...(item.keywords === undefined ? {} : { keywords: list(item.keywords, 20).map(word => text(word, 80)) }), ...icon(item.icon), ...(item.add === false ? { add: false as const } : {}),
-    ...optional("group", maybe(item.group, 200)), ...optional("warning", maybe(item.warning, 40)) };
+  return { slash: text(item.slash), label: text(item.label), ...optional("hint", maybe(item.hint)),
+    ...(item.keywords === undefined ? {} : { keywords: list(item.keywords).map(word => text(word)) }), ...icon(item.icon), ...(item.add === false ? { add: false as const } : {}),
+    ...optional("group", maybe(item.group)), ...optional("warning", maybe(item.warning)) };
 }
 
-/** The `/` menu's groups and closing line as the page sent them, bounded. */
+/** The `/` menu's groups and closing line as the page sent them. */
 function commandMenuOf(raw: unknown): ComposerSnapshot["commandMenu"] {
   if (raw === null || raw === undefined) return null;
   const menu = record(raw);
-  return { groups: list(menu.groups, 12).map(one => { const group = record(one); return { label: text(group.label, 200), ...optional("empty", maybe(group.empty, 400)) }; }), ...optional("note", maybe(menu.note, 400)) };
+  return { groups: list(menu.groups).map(one => { const group = record(one); return { label: text(group.label), ...optional("empty", maybe(group.empty)) }; }), ...optional("note", maybe(menu.note)) };
 }
 
-/** The command chip as the page sent it: its words, bounded; the prompt it makes up to 64 KB. */
+/** The command chip as the page sent it. */
 function chipOf(raw: unknown): ComposerSnapshot["chip"] {
   if (raw === null || raw === undefined) return null;
   const chip = record(raw), prompt = chip.prompt === undefined ? null : record(chip.prompt);
-  return { name: text(chip.name, 200), source: text(chip.source, 100), remove: { label: text(record(chip.remove).label, 100) },
-    ...(prompt ? { prompt: { label: text(prompt.label, 100), text: text(prompt.text, 64 * 1024) } } : {}) };
+  return { name: text(chip.name), source: text(chip.source), remove: { label: text(record(chip.remove).label) },
+    ...(prompt ? { prompt: { label: text(prompt.label), text: text(prompt.text) } } : {}) };
 }
 
 function deliveryOf(raw: unknown): ComposerSnapshot["delivery"] {
@@ -110,7 +110,7 @@ function deliveryOf(raw: unknown): ComposerSnapshot["delivery"] {
   for (const mode of MODES) {
     const one = record(item[mode]);
     if (one.available === true) out[mode] = { available: true };
-    else { want(one.available === false); out[mode] = { available: false, reason: text(one.reason, 400) }; }
+    else { want(one.available === false); out[mode] = { available: false, reason: text(one.reason) }; }
   }
   return out as ComposerSnapshot["delivery"];
 }
@@ -118,64 +118,63 @@ function deliveryOf(raw: unknown): ComposerSnapshot["delivery"] {
 function receiverOf(raw: unknown): ComposerSnapshot["receiver"] {
   if (raw === null) return null;
   const item = record(raw);
-  return { label: text(item.label, 200), ...icon(item.icon), ...optional("detail", maybe(item.detail, 100)),
-    ...(item.others === undefined ? {} : { others: list(item.others, 20).map(one => {
-      const other = record(one), id = text(other.id, 1000);
-      want(id.length > 0 && id.length <= 200);
-      return { id, label: text(other.label, 200), ...optional("detail", maybe(other.detail, 100)) };
+  return { label: text(item.label), ...icon(item.icon), ...optional("detail", maybe(item.detail)),
+    ...(item.others === undefined ? {} : { others: list(item.others).map(one => {
+      const other = record(one), id = text(other.id);
+      want(id.length > 0);
+      return { id, label: text(other.label), ...optional("detail", maybe(other.detail)) };
     }) }) };
 }
 
 /**
- * What the page says of itself is drawn by the bar's composer, which escapes every word; here it is bounded and rebuilt, and the
+ * What the page says of itself is drawn by the bar's composer, which escapes every word; here it is validated and rebuilt, and the
  * page's object is always the frame's own plugin's (a page cannot name another owner's object for a source's `near`).
  */
 function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
   try {
-    if (JSON.stringify(snapshot).length > 256 * 1024) return null;
     const raw = record(snapshot), pause = raw.pause === null ? null : record(raw.pause), attachments = raw.attachments === null ? null : record(raw.attachments);
     const near = raw.near === null ? null : record(raw.near);
     want(typeof raw.stop === "boolean" && typeof raw.mentions === "boolean" && typeof raw.sources === "boolean" && typeof raw.submitKeys === "boolean" && typeof raw.draft === "boolean");
     return {
-      entry: text(raw.entry, 80), labels: words(record(raw.labels)), placeholder: text(raw.placeholder, 400),
+      entry: text(raw.entry), labels: words(record(raw.labels)), placeholder: text(raw.placeholder),
       receiver: receiverOf(raw.receiver), delivery: deliveryOf(raw.delivery),
-      pause: pause ? { label: text(pause.label, 100), title: text(pause.title, 200), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
+      pause: pause ? { label: text(pause.label), title: text(pause.title), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
       stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as boolean,
-      controls: list(raw.controls, 12).map(controlOf), commands: list(raw.commands, 200).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
-      attachments: attachments ? { ...optional("accept", maybe(attachments.accept, 400)), ...picturesOf(attachments.pictures) } : null,
-      ...optional("voice", maybe(raw.voice, 80)),
-      near: near ? { kind: text(near.kind, 80), id: text(near.id, 200) } as ComposerSnapshot["near"] : null,
-      required: raw.required === null ? null : text(raw.required, 400),
+      controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
+      attachments: attachments ? { ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
+      ...optional("voice", maybe(raw.voice)),
+      near: near ? { kind: text(near.kind), id: text(near.id) } as ComposerSnapshot["near"] : null,
+      required: raw.required === null ? null : text(raw.required),
       notice: noticeOf(raw.notice),
-      hold: raw.hold === null ? null : text(raw.hold, 400),
+      hold: raw.hold === null ? null : text(raw.hold),
       running: raw.running === true,
     };
   } catch { return null; }
 }
 
 /** A page's `@` answer, kept only as the composer reads one: a title, a hint perhaps, and the words it puts in. */
-const mentionsOf = (found: unknown) => Array.isArray(found) ? found.slice(0, 50).flatMap(one => {
-  try { const item = record(one); return [{ title: text(item.title, 200), ...optional("hint", maybe(item.hint, 400)), insert: text(item.insert, 2000) }]; } catch { return []; }
+const mentionsOf = (found: unknown) => Array.isArray(found) ? found.flatMap(one => {
+  try { const item = record(one); return [{ title: text(item.title), ...optional("hint", maybe(item.hint)), insert: text(item.insert) }]; } catch { return []; }
 }) : [];
 
 /** Files a page named to be replaced, as plain facts; anything else names none. */
-const factsOf = (value: unknown): ComposerFileFact[] => Array.isArray(value) ? value.slice(0, 20).flatMap(one => {
-  try { const raw = record(one); want(typeof raw.size === "number" && typeof raw.lastModified === "number"); return [{ name: text(raw.name, 400), size: raw.size as number, type: text(raw.type, 100), lastModified: raw.lastModified as number }]; } catch { return []; }
+const factsOf = (value: unknown): ComposerFileFact[] => Array.isArray(value) ? value.flatMap(one => {
+  try { const raw = record(one); want(typeof raw.size === "number" && typeof raw.lastModified === "number"); return [{ name: text(raw.name), size: raw.size as number, type: text(raw.type), lastModified: raw.lastModified as number }]; } catch { return []; }
 }) : [];
 
 /** The words of a strip of pictures, when the page asked for one: all three, or none. */
 function picturesOf(value: unknown): { pictures?: { label: string; open: string; close: string } } {
   if (value === undefined) return {};
   const raw = record(value);
-  return { pictures: { label: text(raw.label, 200), open: text(raw.open, 200), close: text(raw.close, 100) } };
+  return { pictures: { label: text(raw.label), open: text(raw.open), close: text(raw.close) } };
 }
 
 /** A page's answer to a file it was given to read, as one of the two the composer knows; anything else did not go. */
 const uploadOf = (raw: unknown): ComposerCalls["upload"][1] => {
   try {
     const item = record(raw);
-    if (item.state === "attached") return { state: "attached", ref: text(item.ref, 400), title: text(item.title, 200), ...optional("meta", maybe(item.meta, 200)) };
-    if (item.state === "failed") return { state: "failed", reason: text(item.reason, 400) };
+    if (item.state === "attached") return { state: "attached", ref: text(item.ref), title: text(item.title), ...optional("meta", maybe(item.meta)) };
+    if (item.state === "failed") return { state: "failed", reason: text(item.reason) };
   } catch { /* falls through: the page's answer is not one the composer reads */ }
   return { state: "failed", reason: "" };
 };
@@ -185,12 +184,12 @@ function words(labels: unknown): ComposerSnapshot["labels"] {
   const kept: Record<string, unknown> = {};
   if (!labels || typeof labels !== "object") return kept as ComposerSnapshot["labels"];
   for (const [key, value] of Object.entries(labels)) {
-    if (typeof value === "string") kept[key] = value.slice(0, 400);
+    if (typeof value === "string") kept[key] = value;
     else if (key === "modes" && value && typeof value === "object") {
       const modes: Record<string, unknown> = {};
       for (const mode of ["next-boundary", "interrupt", "after-run"]) {
         const one = (value as Record<string, { name?: unknown; title?: unknown; description?: unknown }>)[mode];
-        if (one && [one.name, one.title, one.description].every(part => typeof part === "string")) modes[mode] = { name: short(one.name, 100), title: short(one.title, 200), description: short(one.description, 400) };
+        if (one && [one.name, one.title, one.description].every(part => typeof part === "string")) modes[mode] = { name: plain(one.name), title: plain(one.title), description: plain(one.description) };
       }
       kept.modes = modes;
     }
@@ -208,8 +207,8 @@ function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<Compos
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
     : value.state === "unknown"
     ? { state: "unknown", check: () => check(value.check).then(answer => answer === "sent" || answer === "not-sent" ? answer : "unknown") }
-    : value.state === "failed" ? { state: "failed", message: short(value.message, 4000), ...(value.feedback === "page" ? { feedback: "page" } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable.slice(0, 50)
-      .filter(one => one && Number.isInteger(one.index) && typeof one.reason === "string").map(one => ({ index: one.index, reason: short(one.reason, 400) })) } : {}) }
+    : value.state === "failed" ? { state: "failed", message: plain(value.message), ...(value.feedback === "page" ? { feedback: "page" } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
+      .filter(one => one && Number.isInteger(one.index) && typeof one.reason === "string").map(one => ({ index: one.index, reason: plain(one.reason) })) } : {}) }
     : value.state === "sent" ? { state: "sent", ...(value.receipt && typeof value.receipt === "object" ? { receipt: value.receipt as never } : {}) }
     : { state: "failed", message: "" };
 }
@@ -353,12 +352,12 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     if (message.type === "composer-destroy") { drop(); id = 0; return; }
     if (message.type === "composer-answer") {
       const pending = answers.get(message.call); answers.delete(message.call);
-      if (message.error !== undefined) pending?.reject(new Error(short(message.error, 4000))); else pending?.resolve(message.value);
+      if (message.error !== undefined) pending?.reject(new Error(plain(message.error))); else pending?.resolve(message.value);
       return;
     }
     // What the page does to the bar's box acts only while the bar is its own and the page is in sight.
     if (!bound || !field || !visible()) return;
-    if (message.type === "composer-text" && typeof message.text === "string" && message.text.length <= 1024 * 1024) {
+    if (message.type === "composer-text" && typeof message.text === "string") {
       if (field.value === message.text) return;
       text = field.value = message.text; window.molisFit?.(field); field.dispatchEvent(new Event("input", { bubbles: true }));
     } else boxAct(message, bound, field);
@@ -367,9 +366,9 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
 
 /** The page's insert, focus, files and send, on the bar's box while it is the page's own and in sight. */
 function boxAct(message: ComposerUp, bound: ComposerHandle, field: HTMLTextAreaElement) {
-  if (message.type === "composer-insert" && typeof message.text === "string" && message.text.length <= 1024 * 1024) bound.insert(message.text);
+  if (message.type === "composer-insert" && typeof message.text === "string") bound.insert(message.text);
   else if (message.type === "composer-focus") bound.focus();
-  else if (message.type === "composer-attach" && Array.isArray(message.files) && message.files.every(file => file instanceof File)) bound.attach(message.files.slice(0, 20), factsOf(message.replacing));
+  else if (message.type === "composer-attach" && Array.isArray(message.files) && message.files.every(file => file instanceof File)) bound.attach(message.files, factsOf(message.replacing));
   else if (message.type === "composer-send") {
     // A page may submit its own words/files, but cannot make the person disclose another owner's selected reference.
     if (bound.materials().some(item => item.kind === "material")) { bound.focus(); return; }

@@ -146,8 +146,6 @@ export interface PluginRegistration {
   readonly manifest: PluginManifest;
   /** Product setup choice for new projects; stored as ordinary membership and freely removable afterwards. */
   readonly default_enabled?: true;
-  /** Product setup choice for the demo project: set `false` when the plugin has no seeded demo content to show yet. */
-  readonly demo_seed?: false;
   /**
    * Each partition's instance, which the Host starts from this declaration (PG-067). Trusted: the Host reads it from this registration
    * only, never from a Manifest or an installed package. The factory takes nothing from the Host: what an instance needs from it is a

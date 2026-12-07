@@ -22,7 +22,7 @@ export interface PluginRuntimeActions {
  * `instance` is the activation's record as it started: its calls run as that instance, and only its services serve them.
  */
 export function pluginActionProvider(manifest: PluginManifest, contribution: PluginContribution, instance: PluginInstance, providerId: string, projectId: string | undefined,
-  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void }): ActionProviderRegistration {
+  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void; official?: boolean }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
   const words = pluginTextOwner(manifest);
@@ -47,6 +47,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   };
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
+      ...(manifest.summary ? { summary: manifest.summary } : {}), ...(state.official ? { official: true } : {}),
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;
@@ -104,11 +105,11 @@ const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "æ
  * refused as such before anything of the plugin runs. Withdrawn by the returned function, before its own instance registers.
  */
 export function registerPluginOffHere(registry: ActionRegistryPort, manifest: PluginManifest,
-  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string }): () => void {
+  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string; readonly official?: boolean }): () => void {
   const refuse = () => { throw new ActionError(OFF_HERE.code, OFF_HERE.reason); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({
-    provider: { ...provider, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" },
+    provider: { ...provider, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
     definitions: actions,
     handlers: actions.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: refuse, availability: () => OFF_HERE })),
     availability: () => OFF_HERE,

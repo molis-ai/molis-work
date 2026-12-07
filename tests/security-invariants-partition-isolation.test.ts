@@ -927,7 +927,7 @@ test("UPP-21 batch 107 an instance read as enabled and switched off before it st
 
 const PARTITION_PACKAGE = "5e5e9806-508b-4f51-9917-045b1670c363";
 function partitionSettingsPackage(version: string, keys: readonly string[]) {
-  const action = (operation: string) => ({ capability_id: `${PARTITION_PACKAGE}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
+  const action = (operation: string) => ({ capability_id: `${PARTITION_PACKAGE}.settings.${operation}`, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return parsePluginPackage(codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [read.capability_id]: "return { values: [] };", [write.capability_id]: "return { values: [] };" });
@@ -935,7 +935,7 @@ function partitionSettingsPackage(version: string, keys: readonly string[]) {
         { permission: "notes:write", reason: "写笔记" }],
       databases: { partition: declaration },
       actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${PARTITION_PACKAGE}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
-        read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
+        read: { capability_id: read.capability_id }, write: { capability_id: write.capability_id } },
       };
   }, { pluginId: PARTITION_PACKAGE, version }));
 }
@@ -1003,7 +1003,6 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
   const installs = openHomePluginStore(home);
   const writeNoteAction: ActionDefinition<{ id: string }, { count: number; partition: string }> = {
     capability_id: "com.example.partition-notes.write",
-    version: 1,
     operation: "command",
     action: {
       title: "写分区笔记", description: "在当前分区写入一条笔记", kind: "operation", effect: "local_write", scope: "project",
@@ -1047,7 +1046,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"],
   });
   // In-process code registers under its plugin_id (`resolveActionProviderId`: the provider is where the code runs).
-  const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: definition.manifest.plugin_uuid };
+  const ref = { capability_id: writeNoteAction.capability_id, provider_id: definition.manifest.plugin_uuid };
   try {
     const instanceA = await startPartitionPluginInstance(portsA, scopeA, [{ definition }], installs.db);
     const instanceB = await startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db);
@@ -1174,7 +1173,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     read_permission: "pitems:read", write_permission: "pitems:write",
   };
   const writeItem: ActionDefinition<{ id: string }, string[]> = {
-    capability_id: "com.example.pitems.write", version: 1, operation: "command",
+    capability_id: "com.example.pitems.write", operation: "command",
     action: {
       title: "写分区表", description: "写入分区独立库插件表", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["pitems:read", "pitems:write"], subject_kinds: [],
@@ -1216,7 +1215,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   try {
     await platA.start([{ definition: projDef }]);
     await platB.start([{ definition: projDef }]);
-    const ref = { capability_id: writeItem.capability_id, version: writeItem.version, provider_id: projDef.manifest.plugin_uuid };
+    const ref = { capability_id: writeItem.capability_id, provider_id: projDef.manifest.plugin_uuid };
     const rowsA = await actionsA.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-a" });
     const rowsB = await actionsB.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-b" });
     assert.deepEqual(rowsA, ["only-a"]);
@@ -1237,8 +1236,8 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
   const makeSettingsPlugin = (pluginId: string, version: string, key: string, extra: Partial<PluginDefinition["manifest"]> = {}): PluginDefinition => {
     const { read, write } = defineSettingsActions({
       scope: "project",
-      read: { capability_id: `${pluginId}.settings.read`, version: 1, title: "read", description: "read", permissions: [] },
-      write: { capability_id: `${pluginId}.settings.write`, version: 1, effect: "local_write", title: "write", description: "write", permissions: [] },
+      read: { capability_id: `${pluginId}.settings.read`, title: "read", description: "read", permissions: [] },
+      write: { capability_id: `${pluginId}.settings.write`, effect: "local_write", title: "write", description: "write", permissions: [] },
     });
     return {
       manifest: {
@@ -1254,8 +1253,8 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
         actions: [read, write],
         settings_entries: {
           entries: [{ key, title: { key: `${pluginId.split(".").pop()}.settings.title` }, layers: ["project"], schema: { type: "string" } }],
-          read: { capability_id: read.capability_id, version: read.version },
-          write: { capability_id: write.capability_id, version: write.version },
+          read: { capability_id: read.capability_id },
+          write: { capability_id: write.capability_id },
         },
         databases: { partition: declaration },
         ...extra,

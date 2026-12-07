@@ -572,7 +572,7 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
     proposal_id: proposal.proposal_id, reason: "", idempotency_key: "sec-review-apply-1",
     observed_version: String(proposal.version), confirm_all_pending: true,
   };
-  const ownAction = { capability_id: "goals.tree.decide", version: 1, provider_id: goalsUuid };
+  const ownAction = { capability_id: "goals.tree.decide", provider_id: goalsUuid };
 
   await pluginFrameInitScript(t, browser, `
     const factories = {};

@@ -51,8 +51,8 @@ test("RAC-171 the Functions entry exports no Repository or Store; the service op
 test("RAC-172 the Home rule is seeded with the targets the Inbox declaration gives, as when its provider id was written out", async () => {
   await withHome(home => {
     // How the targets were written before they were found by declaration: the one Inbox provider, spelled out.
-    const pinned = (offer_id: string) => subjectOfferChoiceKey({ capability_id: "inbox.actions.prepare", version: 1, provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" },
-      { offer_id, title: offer_id, action: { capability_id: "inbox.entry.status", version: 1 } });
+    const pinned = (offer_id: string) => subjectOfferChoiceKey({ capability_id: "inbox.actions.prepare", provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" },
+      { offer_id, title: offer_id, action: { capability_id: "inbox.entry.status" } });
     seedSceneRules(home, DECLARING_PROVIDER, shippedScenes(), { env: {}, credential: () => null });
     withFunctionsService(home, service => {
       assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map },

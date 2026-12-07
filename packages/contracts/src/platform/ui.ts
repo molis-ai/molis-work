@@ -644,7 +644,7 @@ export interface UiPageFragmentResponse {
 
 /** Trusted Host mediation for this plugin's own project-approval review actions (`C-08`). */
 export interface UiProjectReviewPort {
-  request(input: { readonly action: { readonly capability_id: string; readonly version: number; readonly provider_id: string }; readonly request_id: string; readonly draft: Record<string, unknown> }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
+  request(input: { readonly action: { readonly capability_id: string; readonly provider_id: string }; readonly request_id: string; readonly draft: Record<string, unknown> }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
   decide(input: { readonly reference_token: string; readonly choice_id: string; readonly request_key: string }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
 }
 

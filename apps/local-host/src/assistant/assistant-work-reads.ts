@@ -129,7 +129,7 @@ export class AssistantWorkReads {
       let allMissing = true;
       for (const reader of candidates) {
         try {
-          const item = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
+          const item = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
           if (item.subject.kind === relation.object.kind && item.subject.id === relation.object.id) matched.push(item);
         } catch (error) {
           const code = (error as { code?: string }).code ?? "";

@@ -132,9 +132,9 @@ export function startContext(pluginId: string, services: Partial<PluginHostServi
 export const callerFor = (over: Partial<ActionExecutionContext> = {}): ActionExecutionContext => ({ actor_id: OWNER, project_id: PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN },
   permissions: ["artifact:read"], beforeEffect: async () => {}, ...over });
 
-export function handlerOf(handlers: readonly ActionHandlerBinding[], definition: Pick<ActionDefinition, "capability_id" | "version">): ActionHandlerBinding {
-  const found = handlers.find(handler => handler.capability_id === definition.capability_id && handler.version === definition.version);
-  if (!found) throw new Error(`no handler for ${definition.capability_id}@${definition.version}`);
+export function handlerOf(handlers: readonly ActionHandlerBinding[], definition: Pick<ActionDefinition, "capability_id">): ActionHandlerBinding {
+  const found = handlers.find(handler => handler.capability_id === definition.capability_id);
+  if (!found) throw new Error(`no handler for ${definition.capability_id}`);
   return found;
 }
 
@@ -151,7 +151,7 @@ export function codingDocumentHandler(platform: FakePlatform): ActionHandlerBind
 export async function startShelf(platform: FakePlatform) {
   const coding = codingDocumentHandler(platform), asked: string[] = [];
   const codingView = {
-    capability_id: codingResultDocument.capability_id, version: codingResultDocument.version, operation: codingResultDocument.operation,
+    capability_id: codingResultDocument.capability_id, operation: codingResultDocument.operation,
     provider: { provider_id: CODING_PLUGIN, kind: "plugin" as const, title: "Coding", plugin_id: CODING_PLUGIN, project_id: PROJECT_ID },
     action: codingResultDocument.action, availability: { available: true as const },
   };
@@ -162,9 +162,9 @@ export async function startShelf(platform: FakePlatform) {
     dependencies: {
       discover: async () => [codingView], discoverOne: async reference => actionViewFor([codingView], reference),
       check: async () => {},
-      invoke: async <Output>(reference: { capability_id: string; version: number; provider_id?: string }, input: unknown) => {
-        asked.push(`${reference.capability_id}@${reference.version}`);
-        if (reference.capability_id !== coding.capability_id || reference.version !== coding.version) throw new ActionError("actions.forbidden", "未知能力");
+      invoke: async <Output>(reference: { capability_id: string; provider_id?: string }, input: unknown) => {
+        asked.push(`${reference.capability_id}`);
+        if (reference.capability_id !== coding.capability_id) throw new ActionError("actions.forbidden", "未知能力");
         const answer: unknown = await coding.handle(callerFor(), input);
         return answer as Output;
       },

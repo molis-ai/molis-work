@@ -34,7 +34,7 @@ async function openCodingReviewProject(t: TestContext) {
   const client: ActionClient = home.host.actionClient(project.reference);
   const view = (await client.discover(caller)).find(action => action.capability_id === "coding.background.tasks");
   assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const agents = home.host.ensureAgentService(home.home, () => { throw new Error("The served Home owns the Agent service"); });
   await agents.ready;
   const queue: AgentReviewQueue = agents.agentHost.reviews;
@@ -121,7 +121,6 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
 test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only project query and its overview rows as `background_task`; its reader and the Host's old one are gone", () => {
   const declared = codingManifest.actions?.find(action => action.capability_id === "coding.background.tasks");
   assert.ok(declared, "Coding's Manifest declares the query");
-  assert.equal(declared.version, 1);
   assert.equal(declared.operation, "query");
   assert.equal(declared.action.scope, "project");
   assert.ok(!("home_aggregate" in declared.action), "the Home no longer asks it across projects");
@@ -197,11 +196,11 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
   const stopRoute = codingManifest.routes?.find(route => route.route_id === "coding.background-stop");
   assert.deepEqual([stopRoute?.method, stopRoute?.path], ["POST", "/sessions/:sessionId/background/:taskId/stop"]);
   const stopAction = codingManifest.actions?.find(action => action.capability_id === "coding.background.stop");
-  assert.deepEqual([stopAction?.version, stopAction?.operation, stopAction?.action.audiences], [1, "command", ["user"]]);
+  assert.deepEqual([stopAction?.operation, stopAction?.action.audiences], ["command", ["user"]]);
   const panel = await home.web.post<BackgroundTasksReadResult>(`/projects/${alpha.project_id}/api/mainline/tasks`, {});
   const commands = panel.tasks.flatMap(row => row.commands.map(command => ({ row, ...command })));
-  assert.deepEqual(commands.map(command => [command.role, command.action.capability_id, command.action.version, command.input, command.summary]), [
-    ["stop", "coding.background.stop", 1, { session_id: "a9", task_id: "t9" }, "命令 t9"]]);
+  assert.deepEqual(commands.map(command => [command.role, command.action.capability_id, command.input, command.summary]), [
+    ["stop", "coding.background.stop", { session_id: "a9", task_id: "t9" }, "命令 t9"]]);
   assert.ok(commands.every(command => command.action.provider_id === command.row.source.provider_id), "the action is the answering provider's own");
 
   // W5-01-CODING-50: the same read in the selected language.

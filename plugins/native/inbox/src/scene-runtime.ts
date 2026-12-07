@@ -157,7 +157,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     title: "Inbox 下一步", href: `/projects/${encodeURIComponent(projectId)}/`,
   });
   const publishedRules = (actions: readonly ActionView[]): InboxSceneRule[] => actions.flatMap(view => {
-    const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const function_key = ruleFunctionKey(reference);
     return function_key ? [{ function_key, name: view.action.title, reference }] : [];
   });
@@ -192,11 +192,11 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       ]);
       const candidates = allActions.filter(action => action.action.kind === "judgment");
       const views = candidates.length
-        ? await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id })))
+        ? await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, provider_id: action.provider.provider_id })))
         : [];
       const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible));
       const usage = usages.find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
-      const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.version === current.function.version && action.provider.provider_id === current.function.provider_id);
+      const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.provider.provider_id === current.function.provider_id);
       return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null,
         functions: publishedRules(capabilities).map(rule => ({ function_key: rule.function_key, name: rule.name })),
         capabilities, binding: current,
@@ -219,7 +219,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       const matching = latest.filter(record => {
         const provenance = record.scene_provenance!;
         return provenance.binding_id === usage.binding_id && provenance.binding_revision === usage.revision
-          && provenance.function.capability_id === usage.function.capability_id && provenance.function.version === usage.function.version && provenance.function.provider_id === usage.function.provider_id;
+          && provenance.function.capability_id === usage.function.capability_id && provenance.function.provider_id === usage.function.provider_id;
       });
       if (!matching.length) return { judgments: [] };
       const entryMap: ReadonlyMap<string, InboxSceneEntry> | undefined = prefetchedEntries

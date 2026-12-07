@@ -68,7 +68,7 @@ export interface StudioSandboxPreviewMeta {
   readonly title: string;
   readonly has_client: boolean;
   readonly client_url?: string;
-  readonly actions: readonly { readonly capability_id: string; readonly version: number }[];
+  readonly actions: readonly { readonly capability_id: string }[];
   readonly views: readonly string[];
 }
 
@@ -80,7 +80,7 @@ export interface StudioSandboxPreviewHandle {
     instanceId: string | null,
     key: string | null,
     locale: string | null,
-    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown },
+    call: { readonly capability_id: string; readonly input: unknown },
     signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null>;
 }
@@ -256,7 +256,7 @@ class StudioSandbox implements StudioSandboxPort {
           views: [],
         };
       }
-      const actions = (current.contribution.actions ?? []).map(({ capability_id, version }) => ({ capability_id, version }));
+      const actions = (current.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id }));
       const views = (current.contribution.views ?? []).map(view => view.descriptor.contribution_id);
       const preview_url = `/studio-sandbox/${encodeURIComponent(draft.build_uuid)}?i=${encodeURIComponent(current.instanceId)}&k=${studioSandboxPreviewKey(draft.build_uuid, current.instanceId)}`;
       const client_url = current.clientSha256
@@ -305,7 +305,7 @@ class StudioSandbox implements StudioSandboxPort {
       title: running.title,
       has_client: Boolean(running.clientSha256),
       ...(client_url ? { client_url } : {}),
-      actions: (running.contribution.actions ?? []).map(({ capability_id, version }) => ({ capability_id, version })),
+      actions: (running.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
       views: (running.contribution.views ?? []).map(view => view.descriptor.contribution_id),
     };
   }
@@ -315,7 +315,7 @@ class StudioSandbox implements StudioSandboxPort {
     instanceId: string | null,
     key: string | null,
     locale: string | null,
-    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown },
+    call: { readonly capability_id: string; readonly input: unknown },
     signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null> {
     if (!BUILD_UUID.test(buildUuid) || !instanceId || !key) return Promise.resolve(null);
@@ -447,7 +447,7 @@ class StudioSandbox implements StudioSandboxPort {
       }
       const app = contribution.kind === "app" ? contribution : undefined;
       Object.assign(current, { contribution: app ?? { kind: "app" } });
-      return { ok: true, problems: [], actions: (app?.actions ?? []).map(({ capability_id, version }) => ({ capability_id, version })),
+      return { ok: true, problems: [], actions: (app?.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (app?.views ?? []).map(view => view.descriptor.contribution_id) };
     } catch (error) {
       if (this.#running.get(draft.build_uuid) === current) this.#running.delete(draft.build_uuid);
@@ -459,13 +459,13 @@ class StudioSandbox implements StudioSandboxPort {
 
   async #invoke(running: Running, locale: string | null, call: Parameters<StudioSandboxPort["invoke"]>[1], signal?: AbortSignal): Promise<StudioSandboxCall> {
     const handlers = running.contribution?.actions ?? [];
-    const handler = handlers.find(item => item.capability_id === call.capability_id && (call.version === undefined || item.version === call.version));
+    const handler = handlers.find(item => item.capability_id === call.capability_id);
     if (!handler) return { ok: false, error: { code: "action-missing", text: `The plugin did not contribute ${call.capability_id}.` }, invalidated: [] };
     const from = running.invalidated.length;
     const context: ActionExecutionContext = {
       actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
       permissions: [...running.context.grants], call_id: randomUUID(), ...(locale ? { locale } : {}), ...(signal ? { signal } : {}),
-      current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id, version: handler.version },
+      current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id },
       beforeEffect: async () => { signal?.throwIfAborted(); if (!running.active) throw stopped(); },
     };
     // The caller's cancellation also ends this call's turn in the draft's queue, so the calls behind it are not held up by a call nobody waits

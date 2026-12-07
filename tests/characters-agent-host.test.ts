@@ -145,10 +145,10 @@ test("per-run Character Skill selection excludes unused native packages while pr
   assert.doesNotMatch(body, /DO_NOT_LOAD/);
 });
 
-const actionView: ActionView = { capability_id: "unknown.read", version: 1, operation: "query", provider: { provider_id: "unknown", kind: "plugin", title: "Unknown" },
+const actionView: ActionView = { capability_id: "unknown.read", operation: "query", provider: { provider_id: "unknown", kind: "plugin", title: "Unknown" },
   availability: { available: true }, action: { title: "Read", description: "Read the original record", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-const actionRef = { capability_id: actionView.capability_id, version: 1, provider_id: actionView.provider.provider_id };
+const actionRef = { capability_id: actionView.capability_id, provider_id: actionView.provider.provider_id };
 
 test("Character only narrows explicit action selection; omitted, null and empty preserve their meaning", async () => {
   for (const scope of [undefined, null, [actionRef], []]) {

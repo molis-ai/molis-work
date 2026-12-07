@@ -23,10 +23,10 @@ function serving(answer: (capabilityId: string) => unknown = () => ({})) {
   const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); }, pluginPermits: permitsInOneSpace });
   const calls: string[] = [], seen: unknown[] = [];
   service.registerProvider({ provider: { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system", project_id: "p" }, definitions: declared,
-    handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller: unknown, input: unknown) => { calls.push(definition.capability_id); seen.push(input); return answer(definition.capability_id); } })) });
+    handlers: declared.map(definition => ({ capability_id: definition.capability_id, handle: (_caller: unknown, input: unknown) => { calls.push(definition.capability_id); seen.push(input); return answer(definition.capability_id); } })) });
   return { service, calls, seen, settled };
 }
-const reference = (definition: unknown) => { const { capability_id, version } = definition as ActionDefinition; return { capability_id, version }; };
+const reference = (definition: unknown) => { const { capability_id } = definition as ActionDefinition; return { capability_id }; };
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
 const invalid = code("actions.input_invalid");
 const noDirectories = { project_id: "p", directories: [], source_links: [], revision: "r2", instructions: { off: false, trusted: false } };
@@ -128,19 +128,19 @@ test("SSC-01: a refusal names the part that is wrong and does not repeat the val
 
 test("the declarations are complete, version 1, and the ones the design names", () => {
   assert.deepEqual(inspectActionDeclarations(declared, undefined), []);
-  assert.deepEqual(declared.map(definition => `${definition.capability_id}@${definition.version}:${definition.operation}`), [
-    "projects.directories.get@1:query",
-    "projects.directories.add@1:command",
-    "projects.directories.remove@1:command",
-    "projects.directories.set_access@1:command",
-    "projects.directories.set_default@1:command",
-    "projects.directories.repair@1:command",
-    "projects.directories.map_source@1:command",
-    "projects.directories.set_instructions@1:command",
-    "projects.directories.unmap_source@1:command",
-    "materials.recent@1:query",
-    "materials.recent.record@1:command",
-    "materials.origins@1:query",
+  assert.deepEqual(declared.map(definition => `${definition.capability_id}:${definition.operation}`), [
+    "projects.directories.get:query",
+    "projects.directories.add:command",
+    "projects.directories.remove:command",
+    "projects.directories.set_access:command",
+    "projects.directories.set_default:command",
+    "projects.directories.repair:command",
+    "projects.directories.map_source:command",
+    "projects.directories.set_instructions:command",
+    "projects.directories.unmap_source:command",
+    "materials.recent:query",
+    "materials.recent.record:command",
+    "materials.origins:query",
   ]);
   assert.equal(PROJECT_WORKSPACE_PROVIDER_ID, "system.project-workspaces");
 });

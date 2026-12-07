@@ -14,7 +14,7 @@ import { clientGrants } from "./fixtures/mcp-client-grants.js";
 // passed `beforeEffect` and is revoked during the library's wait begins no transaction (the write fence this change keeps).
 
 const action = (capability_id: string, permission: string, operation: "query" | "command"): ActionDefinition => ({
-  capability_id, version: 1, operation, action: {
+  capability_id, operation, action: {
     title: "BL-943 probe", description: "Reads or writes the probe's own library", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: { id: { type: "integer" } } },

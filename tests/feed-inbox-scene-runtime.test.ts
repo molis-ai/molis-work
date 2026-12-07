@@ -21,7 +21,7 @@ const inboxOwner = registeredBuiltinText(inboxManifest);
 assert.ok(inboxOwner);
 const inInbox = <T>(locale: "zh" | "en", run: () => T): T => runWithLocale(locale, () => runWithRegisteredText(inboxOwner, run));
 const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as never;
-const FUNCTION = { capability_id: "functions.rule.rule-a", version: 2, provider_id: "system.functions" } as const;
+const FUNCTION = { capability_id: "functions.rule.rule-a", provider_id: "system.functions" } as const;
 
 const itemOf = (revision: number, title = "标题"): FeedItemRecord => ({ item_id: "item-1", revision, title, summary: "摘要", body: null, materials: [] }) as never;
 const judgment = (over: Partial<JudgmentRecord> & { subject: JudgmentRecord["subject"]; provenance: NonNullable<JudgmentRecord["scene_provenance"]> }): JudgmentRecord =>
@@ -67,7 +67,7 @@ test("FI-1 RAC-481 Feed recommends only judgments that still hold: the binding, 
   assert.deepEqual(await run({ judgments: [holds] }), { recommendations: [{ item_id: "item-1", suggested_behavior_ids: ["feed.open"] }] });
   for (const [what, judgments, usages] of [["a changed item", [staleRevision], [usage()]], ["a changed binding", [staleBinding], [usage()]], ["a judgment that needed review", [failed], [usage()]],
     ["another subject kind", [other], [usage()]], ["a paused binding", [holds], [usage({ enabled: false })]], ["an unavailable binding", [holds], [usage({ availability: { available: false, reason: "x" } as never })]],
-    ["another function", [holds], [usage({ function: { ...FUNCTION, version: 3 } })]]] as const) {
+    ["another function", [holds], [usage({ function: { ...FUNCTION, capability_id: "functions.rule.rule-b" } })]]] as const) {
     assert.deepEqual(await run({ judgments: [...judgments], usages: [...usages] }), { recommendations: [] }, what);
   }
   const gone = Object.assign(new Error("gone"), { code: "feed.item_not_found" });
@@ -92,7 +92,7 @@ test("FI-1 RAC-481 Feed validates a rule's judgment against the capture scene an
   }
 });
 
-const action = (reference: typeof FUNCTION, title = "规则 A"): ActionView => ({ capability_id: reference.capability_id, version: reference.version, provider: { provider_id: reference.provider_id, title: "Functions" },
+const action = (reference: typeof FUNCTION, title = "规则 A"): ActionView => ({ capability_id: reference.capability_id, provider: { provider_id: reference.provider_id, title: "Functions" },
   action: { kind: "judgment", title } }) as never;
 const entry = (over: Partial<{ revision: number; status: string; reason: string }> = {}) =>
   ({ entry_key: "entry-1", revision: 1, status: "open", reason: "manual", detail: { k: 1 }, subject_type: "manual", subject_id: "entry-1", ...over });

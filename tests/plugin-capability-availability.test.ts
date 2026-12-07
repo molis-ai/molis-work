@@ -19,9 +19,9 @@ const reference = (id: string) => ({ project_id: id, storage_key: `memory:${id}`
 const PLUGINS = ["b5b512e1-8353-4e20-b4ce-43168e55656b", "8b508f3e-cf1f-49d6-b999-dd5309faa691"];
 const shape = { scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" } };
 /** A Host action a plugin may consume: offered to plugins, so its availability is asked as the plugin audience. */
-const backend: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.backend", version: 1, operation: "query",
+const backend: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.backend", operation: "query",
   action: { title: "Backend", description: "Answer a number", kind: "query", effect: "read", audiences: ["user", "plugin"], ...shape } };
-const save: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.save", version: 1, operation: "command",
+const save: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.save", operation: "command",
   action: { title: "Save", description: "Wait for the backend then write", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
 
 function offerBackend(host: LocalHost<unknown>, project: ReturnType<typeof reference>, handle: ActionHandlerBinding["handle"]): () => void {
@@ -121,8 +121,8 @@ test("a plugin query does not discover every action on each read; a command conf
       artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, publish: () => { throw new Error("No Artifact writes expected"); } },
       ui: { register: () => { throw new Error("No UI expected"); }, unregister: () => {} } },
     requireGrant: () => { throw new Error("No grant is declared"); } };
-  const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", version: 1, operation: "query", action: { title: "Read", description: "Read a value", kind: "query", effect: "read", audiences: ["user"], ...shape } };
-  const write: ActionDefinition<Record<string, never>, number> = { capability_id: "example.save", version: 1, operation: "command", action: { title: "Save", description: "Write a value", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
+  const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", operation: "query", action: { title: "Read", description: "Read a value", kind: "query", effect: "read", audiences: ["user"], ...shape } };
+  const write: ActionDefinition<Record<string, never>, number> = { capability_id: "example.save", operation: "command", action: { title: "Save", description: "Write a value", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
   host.actionRegistry(project).registerProvider({ provider: { provider_id: context.install_id, plugin_install_id: context.install_id, title: "Fixture", kind: "plugin" }, definitions: [read, write],
     handlers: [bindOwnerPluginAction(context, read, () => 7), bindOwnerPluginAction(context, write, () => 8)] });
   try {
@@ -150,7 +150,7 @@ test("PW-6 services.actions.availability asks the live Host registry without ope
     assert.deepEqual([missing.available, !missing.available && missing.code], [false, "actions.dependency_missing"]);
     const stop = offerBackend(host, project, () => { calls++; return 3; });
     assert.deepEqual(plugin.actions.availability(backend), { available: true });
-    assert.equal(plugin.actions.availability({ ...backend, version: 2 }).available, false);
+    assert.equal(plugin.actions.availability({ ...backend, capability_id: "missing.backend" }).available, false);
     const foreign = plugin.actions.availability({ ...backend, provider_id: "foreign" });
     assert.deepEqual([foreign.available, !foreign.available && foreign.code], [false, "actions.provider_changed"]);
     assert.equal(opened, opening, "a check opens no runtime"); assert.equal(calls, 0, "a check runs no handler");
@@ -211,8 +211,8 @@ test("A4-K retained owner current re-enters a synchronous read-only plugin scope
   const { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSubjectContextAction, defineSearchEntriesAction } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const permits = hostPluginPermits(...PLUGINS);
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits }), project = reference("retained-state");
-  const reader = defineSubjectContextAction("owner.read", 1, "doc", "资料", []), source = defineSearchEntriesAction("owner.entries", 1, [{ kind: "doc", title: "资料", surface: "owner" }], "资料", []);
-  const state: ActionDefinition = { ...reader, capability_id: "owner.state", version: 1, action: { ...reader.action, input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_STATE_TYPE, input_schema: SUBJECT_STATE_INPUT_SCHEMA, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA } };
+  const reader = defineSubjectContextAction("owner.read", "doc", "资料", []), source = defineSearchEntriesAction("owner.entries", [{ kind: "doc", title: "资料", surface: "owner" }], "资料", []);
+  const state: ActionDefinition = { ...reader, capability_id: "owner.state", action: { ...reader.action, input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_STATE_TYPE, input_schema: SUBJECT_STATE_INPUT_SCHEMA, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA } };
   const write: ActionDefinition = { ...save, capability_id: "host.write", action: { ...save.action, audiences: ["user", "plugin"] } };
   let writes = 0, jobs = 0, armed = false, retained: import("@molis-ai/molis-work-contracts/platform/actions").RetainedSubjectState | undefined;
   const attempts: Promise<void>[] = [];
@@ -234,7 +234,7 @@ test("A4-K retained owner current re-enters a synchronous read-only plugin scope
   try {
     const client = host.actionClient(project), caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
     const offered = await client.discover(caller), provider = offered.find(view => view.capability_id === state.capability_id)!.provider.provider_id;
-    const exact = (ref: ActionDefinition) => ({ capability_id: ref.capability_id, version: ref.version, provider_id: provider });
+    const exact = (ref: ActionDefinition) => ({ capability_id: ref.capability_id, provider_id: provider });
     await client.invoke({ ...caller, subject_state_capture: { subject: { kind: "doc", id: "one" }, reader: exact(reader), source: exact(source), accept: value => { retained = value; } } }, exact(state), { subject_id: "one" });
     assert.ok(retained); armed = true; retained.current(); await Promise.all(attempts);
     assert.equal(writes, 0); assert.equal(jobs, 0);

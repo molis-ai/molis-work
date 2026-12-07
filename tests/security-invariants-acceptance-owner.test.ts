@@ -26,8 +26,8 @@ async function rig(t: Parameters<typeof backgroundRig>[0], options: { reader: bo
   const a = built.project("A"), client = built.host.actionClient(a);
   const provider = (await client.discover(person(a.project_id))).find(view => view.provider.plugin_id === BACKGROUND_PLUGIN_ID)!.provider.provider_id;
   const subject: AcceptanceSubject = { provider_id: provider, subject: { kind: "homebg_task", id: "j1" } };
-  const call = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown, providerId = ACCEPTANCE_PROVIDER_ID) =>
-    client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: providerId }, input) as Promise<T>;
+  const call = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown, providerId = ACCEPTANCE_PROVIDER_ID) =>
+    client.invoke(caller, { capability_id: action.capability_id, provider_id: providerId }, input) as Promise<T>;
   const read = async () => (await call<AcceptanceReadResult>(person(a.project_id), acceptanceActions.read, { subjects: [subject] })).views[0]!;
   return { a, provider, subject, call, read };
 }
@@ -73,7 +73,7 @@ test("S-acceptance-subject-owner: a Host's acting_for does not travel with a plu
   // The work's own round speaks for the work…
   await call(workRound, acceptanceActions.set, { subject: work, requirements: REQUIREMENTS });
   // …but a plugin it calls, handing the same request on, is only itself there: not the work's provider, and without the Host's grant.
-  await assert.rejects(call(workRound, { capability_id: "homebg.relay.set", version: 1 }, { subject: work, requirements: [{ ...REQUIREMENTS[0]!, statement: "改掉" }] }, provider), UNKNOWN);
+  await assert.rejects(call(workRound, { capability_id: "homebg.relay.set" }, { subject: work, requirements: [{ ...REQUIREMENTS[0]!, statement: "改掉" }] }, provider), UNKNOWN);
   const reread = (await call<AcceptanceReadResult>(person(pid), acceptanceActions.read, { subjects: [work] })).views[0]!;
   assert.deepEqual(reread.requirements.map(item => item.statement), ["三档并排"], "the work's requirements are as its own round set them");
 });

@@ -26,7 +26,6 @@ export interface McpActionGrantRow {
   readonly client_id: string;
   readonly project_id: string | null;
   readonly capability_id: string;
-  readonly version: number;
   readonly provider_id: string;
   readonly enabled: boolean;
 }
@@ -34,7 +33,6 @@ export interface McpActionGrantRow {
 /** One row of the access page: the action as the client may see it, and what the permission service answers for it now. */
 export interface McpActionAccessEntry {
   readonly capability_id: string;
-  readonly version: number;
   readonly provider_id: string;
   readonly status: string;
   readonly reason?: string;
@@ -52,7 +50,7 @@ export interface McpActionAccess {
 }
 
 const body = (scope: McpGrantScope, action: GrantedAction, enabled: boolean) => ({
-  client_id: scope.clientId, project_id: scope.projectId, capability_id: action.capability_id, version: action.version,
+  client_id: scope.clientId, project_id: scope.projectId, capability_id: action.capability_id, 
   provider_id: action.provider_id, enabled,
 });
 
@@ -91,7 +89,7 @@ export async function grantMcpActions(client: LocalHostHttpClient, input: McpGra
   for (const view of orderGrantViews(input.actions)) {
     try {
       const scope = { clientId: input.clientId, projectId: view.action.scope === "home" ? null : input.projectId };
-      const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+      const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       saved.push(await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(scope, action, true)));
     } catch (error) {
       if (!isLocalHostHttpError(error)) throw error;

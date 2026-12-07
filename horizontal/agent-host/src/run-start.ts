@@ -336,15 +336,15 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
   if (!actionRefs.length) return undefined;
   const { execution, validateCharacter } = source;
   assertActionsSupported(source);
-  const key = (ref: { capability_id: string; version: number; provider_id: string }) => JSON.stringify([ref.capability_id, ref.version, ref.provider_id]);
+  const key = (ref: { capability_id: string; provider_id: string }) => JSON.stringify([ref.capability_id, ref.provider_id]);
   if (character?.action_tools && actionRefs.some(ref => !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
     throw agentErrors.role_execution_exceeded("所选能力超出了这个 Character 的工具范围");
   }
   const client = frozenActionClient(await grantedActions(source), validateCharacter);
   const directory = await client.discover();
   const tools = actionRefs.map(ref => {
-    const view = directory.find(view => view.capability_id === ref.capability_id && view.version === ref.version && view.provider.provider_id === ref.provider_id);
-    if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力、版本或提供方已不可用，或尚未授权给内置 Agent");
+    const view = directory.find(view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id);
+    if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力或提供方已不可用，或尚未授权给内置 Agent");
     if (!view.availability.available) throw agentErrors.capability_unavailable(view.availability.reason);
     if (execution !== "workspace-write" && execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("当前执行方式只允许查询能力，请移除操作能力或更换执行方式");
     return structuredClone(view);

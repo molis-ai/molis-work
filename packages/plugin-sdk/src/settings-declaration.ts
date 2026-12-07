@@ -6,7 +6,7 @@ import {
   type SettingsReadInput, type SettingsValues, type SettingsWriteInput,
 } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isId, isText } from "./action-declarations.js";
-import { quoted, validVersion } from "./declaration-problems.js";
+import { quoted } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
 import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
@@ -14,7 +14,6 @@ import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 interface SettingsActionOptions {
   readonly capability_id: string;
-  readonly version: number;
   readonly title: string;
   readonly description: string;
   readonly permissions: readonly string[];
@@ -47,8 +46,8 @@ export function defineSettingsActions(options: SettingsActionsOptions): Settings
 
 function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMetadata["scope"], name: SettingsEndpoint, effect: EffectClass): ActionDefinition<Input, SettingsValues> {
   const { operation, ...metadata } = endpoints[name];
-  const { capability_id, version, title, description, permissions } = options;
-  return { capability_id, version, operation, action: {
+  const { capability_id, title, description, permissions } = options;
+  return { capability_id, operation, action: {
     ...metadata, scope, effect, title, description, permissions: [...permissions], subject_kinds: [], audiences: [...metadata.audiences],
     output_type: SETTINGS_READ_OUTPUT_TYPE, output_schema: SETTINGS_READ_OUTPUT_SCHEMA,
   } };
@@ -85,15 +84,15 @@ export function settingsActionProblems(declaration: { readonly read?: unknown; r
 
 function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: SettingsEndpoint, problems: PluginDeclarationProblem[]): ActionMetadata["scope"] | undefined {
   const path = `${root}.${name}`;
-  if (!isJsonObject(ref) || !isId(ref.capability_id) || !validVersion(ref.version)) {
-    problems.push({ path, reason: "设置动作引用需要有效的 capability_id 和 version" });
+  if (!isJsonObject(ref) || !isId(ref.capability_id)) {
+    problems.push({ path, reason: "设置动作引用需要有效的 capability_id" });
     return;
   }
-  problems.push(...extraFields(ref, ["capability_id", "version"], path));
-  const candidates = definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id && row.version === ref.version);
+  problems.push(...extraFields(ref, ["capability_id"], path));
+  const candidates = definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id);
   const definition = candidates[0];
   if (candidates.length !== 1 || !isJsonObject(definition?.action)) {
-    problems.push({ path, reason: "设置动作必须引用本主人唯一声明的动作及版本" });
+    problems.push({ path, reason: "设置动作必须引用本主人唯一声明的动作" });
     return;
   }
   const action = definition.action, expected = endpoints[name];

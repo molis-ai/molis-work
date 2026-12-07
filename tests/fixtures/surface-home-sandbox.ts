@@ -13,19 +13,19 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
   const { editorDialog, distinctForms, objectCard } = options;
   const kind = "sandbox-home-note", secondKind = "sandbox-home-appendix";
   const prefix = "fixture.notes";
-  const start = { capability_id: PACKAGE_ACTIONS.add, version: 1 };
+  const start = { capability_id: PACKAGE_ACTIONS.add };
   const output = { summary: { literal: "Add your first note" }, items: [], next_cursor: null, start: [start] };
   return codeBundle(packageAuthor(), (files, manifest) => {
     const [list, add] = manifest.actions!;
-    const overview = definePresentationOverviewAction(prefix + ".overview", 1, "Notes overview", [], scope);
+    const overview = definePresentationOverviewAction(prefix + ".overview", "Notes overview", [], scope);
     // The overview's starting point is the add action: its intake says the stage opens to write one (the stage's own page decides how).
     const intake = { intake_id: "add", item_kind: kind, title: "New note", verb: "New note", describe: "Write a note", accepts: [], examples: [],
       start: { title: "New note", hint: "Write a note", open: { view_id: "app", panel: "editor" } } };
     const actions: unknown[] = [{ ...list!, action: { ...list!.action, scope } }, { ...add!, action: { ...add!.action, scope, intake } }, overview];
     if (editorDialog) {
-      actions.push(defineSubjectContextAction(prefix + ".context", 1, kind, "Note context", [], scope),
-        definePresentationValuesAction(prefix + ".values", 1, distinctForms ? [kind, secondKind] : [kind], "Note fields", [], scope));
-      if (distinctForms) actions.push(defineSubjectContextAction(prefix + ".appendix", 1, secondKind, "Appendix context", [], scope));
+      actions.push(defineSubjectContextAction(prefix + ".context", kind, "Note context", [], scope),
+        definePresentationValuesAction(prefix + ".values", distinctForms ? [kind, secondKind] : [kind], "Note fields", [], scope));
+      if (distinctForms) actions.push(defineSubjectContextAction(prefix + ".appendix", secondKind, "Appendix context", [], scope));
     }
     manifest.actions = actions as PluginManifest["actions"];
     const contributionId = manifest.plugin_uuid + ".app";
@@ -33,7 +33,7 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
     manifest.presentation = {
       objects: editorDialog ? [{ kind, fields: [{ key: "title", role: "title" }], forms: { row: { fields: ["title"] }, ...(objectCard ? { card: { fields: ["title"] } } : {}) } },
         ...(distinctForms ? [{ kind: secondKind, fields: [{ key: "title", role: "title" }, { key: "summary", role: "summary" }], forms: { row: { fields: ["title", "summary"] } } }] : [])] : [],
-      overview: { capability_id: overview.capability_id, version: overview.version, start: [start] },
+      overview: { capability_id: overview.capability_id, start: [start] },
     } as PluginManifest["presentation"];
     const descriptor = { contribution_id: contributionId, kind: "primary-page", label: "Notes",
       surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] };

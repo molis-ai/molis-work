@@ -7,7 +7,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
 export const queryInput = { type: "object", properties: { item_id: { type: "string" }, text: { type: "string" } } };
 export function queryProbe(name = "queryprobe", scope: "home" | "project" = "home", pages = true) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
-  const action: ActionDefinition<{ item_id?: string; text?: string }, unknown> = { capability_id: `${name}.read`, version: 1, operation: "command", action: {
+  const action: ActionDefinition<{ item_id?: string; text?: string }, unknown> = { capability_id: `${name}.read`, operation: "command", action: {
     title: "Read selected material", description: "Query a declared owner under the original caller", kind: "operation", effect: "local_write", scope, scheduling: "concurrent",
     audiences: ["user", "agent", "mcp"], permissions: ["storage:private"], subject_kinds: [], input_schema: queryInput,
   } };

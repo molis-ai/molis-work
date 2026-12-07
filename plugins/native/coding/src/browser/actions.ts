@@ -4,11 +4,10 @@ import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** An action a round is offered, named by reference only: the Host rechecks authority and Character scope before dispatch. */
-export interface ActionRef { readonly capability_id: string; readonly version: number; readonly provider_id: string }
+export interface ActionRef { readonly capability_id: string; readonly provider_id: string }
 
 interface ActionView {
   readonly capability_id: string;
-  readonly version: number;
   readonly provider: { readonly provider_id: string; readonly title: string };
   readonly operation: string;
   readonly action: { readonly title: string; readonly description: string; readonly audiences: readonly string[] };
@@ -48,7 +47,7 @@ export interface ActionPorts extends PagePorts {
 export function actionsClient(ports: ActionPorts) {
   const { lifetime, q, api, current, selections, save, controls, status } = ports;
   const dialog = q<HTMLDialogElement>('[data-coding-actions-dialog]'), list = q('[data-coding-actions-list]'), error = q('[data-coding-actions-error]'), submit = q<HTMLButtonElement>('[data-coding-actions-save]');
-  const key = (ref: ActionRef) => JSON.stringify([ref.capability_id, ref.version, ref.provider_id]);
+  const key = (ref: ActionRef) => JSON.stringify([ref.capability_id, ref.provider_id]);
   let session = '', ticket = 0, busy = false;
   let chosen: ActionRef[] = [];
   const close = () => { if (busy)
@@ -69,7 +68,7 @@ export function actionsClient(ports: ActionPorts) {
       if (request !== ticket || current() !== id || !dialog.open)
         return;
       const canWrite = ports.intent() === 'execute';
-      const rows: ActionRow[] = data.actions.filter(view => view.action.audiences.includes('agent')).map(view => ({ ref: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
+      const rows: ActionRow[] = data.actions.filter(view => view.action.audiences.includes('agent')).map(view => ({ ref: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
         title: view.action.title, source: view.provider.title,
         available: view.availability.available && (canWrite || view.operation === 'query'),
         reason: !view.availability.available ? view.availability.reason ?? '' : !canWrite && view.operation !== 'query' ? uiText.text('coding.actions.query-only') : view.action.description }));
@@ -84,7 +83,7 @@ export function actionsClient(ports: ActionPorts) {
         check.className = 'mw-check';
         check.checked = chosen.some(ref => key(ref) === key(row.ref));
         check.disabled = !row.available && !check.checked;
-        title.textContent = row.title + ' · v' + row.ref.version;
+        title.textContent = row.title;
         description.textContent = row.source + ' · ' + row.reason;
         copy.append(title, document.createElement('br'), description);
         check.onchange = () => { chosen = chosen.filter(ref => key(ref) !== key(row.ref)); if (check.checked)

@@ -13,13 +13,12 @@ import { activeLocale } from "./web-locale.js";
 const PROVIDER_ID_LIMIT = 512;
 const providerId = (value: unknown) => typeof value === "string" && value.trim().length > 0 && value.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(value);
 
-/** A copy of the reference with only its three fields, or a refusal when the plugin supplied anything else. Shared by the query and directory delegations. */
+/** A copy of the reference with only its two fields, or a refusal when the plugin supplied anything else. Shared by the query and directory delegations. */
 export function checkedReference(reference: ActionReference): ActionReference {
-  const ref = { capability_id: reference?.capability_id, version: reference?.version, ...(reference?.provider_id !== undefined ? { provider_id: reference.provider_id } : {}) };
+  const ref = { capability_id: reference?.capability_id, ...(reference?.provider_id !== undefined ? { provider_id: reference.provider_id } : {}) };
   if (typeof ref.capability_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(ref.capability_id)
-    || !Number.isSafeInteger(ref.version) || ref.version < 1
     || ref.provider_id !== undefined && !providerId(ref.provider_id)) {
-    throw new ActionError("actions.reference_invalid", "查询引用需要有效的动作、版本和提供方");
+    throw new ActionError("actions.reference_invalid", "查询引用需要有效的动作和提供方");
   }
   return ref;
 }

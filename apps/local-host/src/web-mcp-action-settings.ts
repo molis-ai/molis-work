@@ -18,13 +18,13 @@ type ActionChange = ExactActionReference & { readonly enabled: boolean };
 type SettingsControl = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
 
 function readActionChange(input: Record<string, unknown>): ActionChange {
-  const keys = ["client_id", "project_id", "capability_id", "version", "provider_id", "enabled"];
-  const { capability_id, version, provider_id, enabled } = input;
+  const keys = ["client_id", "project_id", "capability_id", "provider_id", "enabled"];
+  const { capability_id, provider_id, enabled } = input;
   if (Object.keys(input).some(key => !keys.includes(key)) || typeof capability_id !== "string" || !capability_id.trim() || typeof provider_id !== "string"
-    || !provider_id.trim() || !Number.isSafeInteger(version) || Number(version) <= 0 || typeof enabled !== "boolean") {
+    || !provider_id.trim() || typeof enabled !== "boolean") {
     throw mcpErrors.grant_invalid("请选择一项能力，并说明打开还是关闭");
   }
-  return { capability_id, version: Number(version), provider_id, enabled };
+  return { capability_id, provider_id, enabled };
 }
 
 const serviceOf = (host: MolisWorkLocalHost): UnifiedPermissionService => {
@@ -44,16 +44,16 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   const reference = await project();
   const projectCurrent = reference && host.holdAuthorizationProject(reference);
   const all = await host.inspectActions(caller, reference);
-  const view = all.find(row => row.capability_id === input.capability_id && row.version === input.version && row.provider.provider_id === input.provider_id
+  const view = all.find(row => row.capability_id === input.capability_id && row.provider.provider_id === input.provider_id
     && row.action.scope === (caller.project_id ? "project" : "home"));
-  if (!view) throw new ActionError("actions.missing", "能力、版本或提供方已失效，请刷新目录");
+  if (!view) throw new ActionError("actions.missing", "能力或提供方已失效，请刷新目录");
   // User 12-06 §5.6: permission-free reversible system actions stay open for every client and cannot be toggled off per external tool.
   if (openByDefault(view)) throw mcpErrors.grant_invalid("免权限的可撤回系统动作对每个客户端都开放，不能单独开关");
   const targets: ActionView[] = [view];
   // An outside client's Home-wide action is allowed or turned off at the Home; it runs from any space whose switch is on.
   if (input.enabled) {
     for (const needed of view.action.required_actions ?? []) {
-      const dependency = all.find(row => row.capability_id === needed.capability_id && row.version === needed.version
+      const dependency = all.find(row => row.capability_id === needed.capability_id
         && (!needed.provider_id || row.provider.provider_id === needed.provider_id));
       if (dependency && clientCheck(service, caller, dependency).verdict !== "allow" && !targets.includes(dependency)) targets.push(dependency);
     }
@@ -69,9 +69,9 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   }
   // The permission service keeps only the current answer, so who turned which action on or off, and when, is a work record.
   recordGrantChanges(home, settingsReader(caller.project_id), targets.map(target => ({ fact: "grants.mcp", change: input.enabled ? "granted" : "revoked",
-    project_id: caller.project_id, subjects: [{ kind: "action_client", id: caller.actor_id }, { kind: "action", id: target.capability_id, version: target.version }],
+    project_id: caller.project_id, subjects: [{ kind: "action_client", id: caller.actor_id }, { kind: "action", id: target.capability_id }],
     detail: { provider_id: target.provider.provider_id, enabled: input.enabled } })));
-  return { client_id: caller.actor_id, project_id: caller.project_id, capability_id: view.capability_id, version: view.version,
+  return { client_id: caller.actor_id, project_id: caller.project_id, capability_id: view.capability_id, 
     provider_id: view.provider.provider_id, enabled: input.enabled };
 }
 

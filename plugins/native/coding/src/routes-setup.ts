@@ -37,7 +37,7 @@ const ROUTES: RouteMaker[] = [
       catch (error) { beforeWrite.assert_current(); character_error = error instanceof Error ? error.message : say("coding.server.character-gone"); }
       return { actions: tools.map(view => ({ ...view, availability: character_error
         ? { available: false, code: "agent.character_unavailable", reason: character_error }
-        : characterTools && !characterTools.some(ref => ref.capability_id === view.capability_id && ref.version === view.version && ref.provider_id === view.provider.provider_id)
+        : characterTools && !characterTools.some(ref => ref.capability_id === view.capability_id && ref.provider_id === view.provider.provider_id)
           ? { available: false, code: "agent.character_scope", reason: say("coding.server.character-scope") } : view.availability })), selected: savedActions(context, record.session_id) };
     });
   },

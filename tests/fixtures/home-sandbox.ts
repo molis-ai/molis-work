@@ -20,7 +20,7 @@ export const SECOND_PLUGIN_ID = "2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d";
 /** The fixture package, asking for the Home (a code package's Manifest `runtime: { scope: "home" }`). */
 export const homePackage = (publisher = packageAuthor(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>
   codeBundle(publisher, undefined, { ...options, scope: "home" });
-export const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+export const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 export const person = (projectId: string | null = DEMO_PROJECT_ID): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "bl628:install", message_ref: "bl628:confirm" } });
 export const operationsOf = async (client: ActionClient, caller: ActionCallContext, pluginId = PACKAGE_PLUGIN_ID) =>
@@ -28,7 +28,7 @@ export const operationsOf = async (client: ActionClient, caller: ActionCallConte
 export const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], localId: string, input: unknown) => {
   const view = views.find(item => item.action.local_id === localId);
   assert.ok(view, `${localId} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 };
 export const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 

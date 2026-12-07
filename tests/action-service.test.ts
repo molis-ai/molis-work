@@ -19,7 +19,7 @@ const provider = { provider_id: "system-judgments", title: "判断规则", kind:
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = {
-  capability_id: "judgments.follow-up", version: 1, operation: "command",
+  capability_id: "judgments.follow-up", operation: "command",
   action: { title: "判断跟进", description: "判断一段反馈是否需要跟进", kind: "judgment", effect: "local_write", scope: "project",
     audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: ["feedback"],
     input_schema: textInput, output_schema: decisionOutput },
@@ -28,7 +28,7 @@ const scene: ActionSceneDefinition = { scene_id: "feedback.arrived", version: 1,
   trigger: "feedback-created", scope: "project", subject_kinds: ["feedback"], input_schema: textInput,
   result_schema: decisionOutput, permissions: [] };
 const binding: ActionSceneBinding = { binding_id: "follow-up", scene_id: scene.scene_id, scene_version: 1,
-  project_id: context.project_id, function: { capability_id: judgment.capability_id, version: 1 }, enabled: true, title: "客户反馈", href: "/projects/project-one/rules/follow-up" };
+  project_id: context.project_id, function: { capability_id: judgment.capability_id }, enabled: true, title: "客户反馈", href: "/projects/project-one/rules/follow-up" };
 
 function consumer(store: Map<string, ActionSceneBinding>, consume: ActionSceneHandlerBinding["consume"]): ActionSceneHandlerBinding {
   return { scene_id: scene.scene_id, version: 1,
@@ -41,12 +41,12 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   const service = new ActionService();
   const id = "2f107d94-bd94-4f2d-aee0-94c9fe7d8d71";
   const write = defineAction<{ text: string }, { id: number }>({
-    capability_id: `${id}.create`, version: 1, operation: "command",
+    capability_id: `${id}.create`, operation: "command",
     action: { title: "新建笔记", description: "将内容保存到当前项目", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "workflow", "agent", "mcp"], permissions: ["notes:write"], subject_kinds: ["text"],
       input_schema: textInput, output_schema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } },
   }, (c, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, body) VALUES (?, ?)").run(c.project_id, input.text).lastInsertRowid) }));
-  const read = defineAction<Record<string, never>, unknown[]>({ capability_id: `${id}.list`, version: 1, operation: "query",
+  const read = defineAction<Record<string, never>, unknown[]>({ capability_id: `${id}.list`, operation: "query",
     action: { ...write.definition.action, title: "读取笔记", kind: "query", effect: "read", permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
@@ -333,7 +333,7 @@ test("D-16 M1 a saved binding is judgment_deleted only on its own provider's ans
     scene_handlers: [consumer(bindings, () => { consumed++; })] });
   await service.bind(context, binding);
   // A second saved binding names a judgment this provider no longer has; the first one keeps working whatever the owner answers.
-  const gone: ActionSceneBinding = { ...binding, binding_id: "gone", function: { capability_id: "judgments.gone", version: 1, provider_id: provider.provider_id } };
+  const gone: ActionSceneBinding = { ...binding, binding_id: "gone", function: { capability_id: "judgments.gone", provider_id: provider.provider_id } };
   bindings.set(gone.binding_id, gone);
   const goneUsage = async () => (await service.usages(context)).find(usage => usage.binding_id === gone.binding_id)!.availability;
   const missing = { available: false, code: "actions.binding_invalid", reason: "scene mismatch: judgment_missing", text_key: "common.scene-mismatch.judgment_missing" };
@@ -386,10 +386,10 @@ test("single capability lookups keep metadata and project isolation without copy
     override descriptors(...args: Parameters<CapabilityRegistry<ActionCallContext>["descriptors"]>) { this.directoryCopies++; return super.descriptors(...args); }
   }
   const registry = new CountingRegistry(); const service = new ActionService(registry);
-  const read: ActionDefinition = { capability_id: "lookup.note.read", version: 1, operation: "query", action: {
+  const read: ActionDefinition = { capability_id: "lookup.note.read", operation: "query", action: {
     title: "Original title", description: "Read this project's record", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["note"],
     input_schema: { type: "object" }, output_schema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] } } };
-  const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id, version: 1 }] } };
+  const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id }] } };
   const register = (project: string) => service.registerProvider({ provider: { provider_id: "notes-" + project, title: "Notes", kind: "plugin", project_id: project },
     definitions: [read, write], handlers: [{ ...read, handle: () => ({ project }) }, { ...write, handle: () => ({ project }) }] });
   const stopA = register("a"), stopB = register("b");
@@ -420,7 +420,7 @@ test("persisted consumer bindings cannot run a judgment authored for a different
   const intent = { scene_id: scene.scene_id, version: scene.version, provider_id: "original-scene" };
   const authored = { ...judgment, action: { ...judgment.action, result_scene: intent } };
   service.registerProvider({ provider, definitions: [authored], handlers: [{ ...authored, handle: () => ({ follow_up: true }) }] });
-  const saved = new Map([[binding.binding_id, { ...binding, function: { capability_id: judgment.capability_id, version: judgment.version, provider_id: provider.provider_id } }]]);
+  const saved = new Map([[binding.binding_id, { ...binding, function: { capability_id: judgment.capability_id, provider_id: provider.provider_id } }]]);
   const register = (provider_id: string) => service.registerProvider({ provider: { provider_id, title: "Consumer", kind: "plugin" }, definitions: [], handlers: [],
     scenes: [scene], scene_handlers: [consumer(saved, () => { consumed++; return "consumed"; })] });
   const stop = register(intent.provider_id);
@@ -666,7 +666,6 @@ test("F-cf-01 query delivery tail rechecks validate_authority and blocks result 
   const service = new ActionService();
   const secretQuery: ActionDefinition<Record<string, never>, { secret: string }> = {
     capability_id: "sensitive.query.read",
-    version: 1,
     operation: "query",
     action: {
       title: "Read sensitive data",
@@ -807,19 +806,19 @@ test("kernel fix C3 a judgment that fails in a scene with no failure consumer is
 
 test("kernel fix C4 a role is filled when any of a provider's actions of that shape is available, not only the first", () => {
   const service = new ActionService();
-  const shaped = (n: number): ActionDefinition => ({ capability_id: `formats.convert-${n}`, version: 1, operation: "query",
+  const shaped = (n: number): ActionDefinition => ({ capability_id: `formats.convert-${n}`, operation: "query",
     action: { title: `转换 ${n}`, description: "转换格式", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_type: "markdown", output_type: "html", input_schema: { type: "object" } } });
   const [first, second] = [shaped(1), shaped(2)];
   let secondOn = true;
   service.registerProvider({ provider: { provider_id: "formats", title: "格式", kind: "system" }, definitions: [first, second], handlers: [
-    { capability_id: first.capability_id, version: 1, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
-    { capability_id: second.capability_id, version: 1, handle: () => ({}), availability: () => secondOn ? { available: true } : { available: false, code: "formats.off", reason: "暂停" } },
+    { capability_id: first.capability_id, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
+    { capability_id: second.capability_id, handle: () => ({}), availability: () => secondOn ? { available: true } : { available: false, code: "formats.off", reason: "暂停" } },
   ] });
-  const dependent: ActionDefinition = { capability_id: "notes.publish", version: 1, operation: "query",
+  const dependent: ActionDefinition = { capability_id: "notes.publish", operation: "query",
     action: { title: "发布", description: "发布笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       required_roles: [{ input_type: "markdown", output_type: "html" }], input_schema: { type: "object" } } };
-  service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, version: 1, handle: () => ({}) }] });
+  service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, handle: () => ({}) }] });
   assert.equal(service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability.available, true);
   // With neither available the role is not filled, and the dependent says why.
   secondOn = false;
@@ -835,7 +834,7 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let current = 3;
   const saved: string[] = [];
-  const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",
+  const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, operation: "command",
     action: { title: "保存", description: "按读到的版本保存", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"],
       permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { value: { type: "string" }, [field]: { type: "integer", minimum: 0 } },
         required: required ? ["value", field] : ["value"] } } });
@@ -861,7 +860,7 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
 });
 
 test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the Host's `true`: no answer, an answer that throws or anything else refuses, and a refusal before the effect writes nothing", async () => {
-  const write: ActionDefinition = { capability_id: "other.write", version: 1, operation: "command", action: { title: "写", description: "写一条", kind: "operation",
+  const write: ActionDefinition = { capability_id: "other.write", operation: "command", action: { title: "写", description: "写一条", kind: "operation",
     effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"], permissions: ["other:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   const written: string[] = [];
@@ -904,7 +903,7 @@ test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the H
 // `resolveAction`. A reference that names its provider gets that one; one that names none gets every candidate, in provider-id order only.
 test("W1-f two providers of the same capability and version agree across directory, metadata, dependency check and invoke; no provider named is ambiguous", async () => {
   const service = new ActionService();
-  const echo: ActionDefinition = { capability_id: "shared.echo", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const echo: ActionDefinition = { capability_id: "shared.echo", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object", properties: { by: { type: "string" } }, required: ["by"] } } };
   const register = (provider_id: string, extra: Record<string, unknown> = {}) => service.registerProvider({
@@ -914,7 +913,7 @@ test("W1-f two providers of the same capability and version agree across directo
   register("prov-b", { official: true });
   register("prov-a");
   const dependent = (name: string, provider_id?: string): ActionDefinition => ({ ...echo, capability_id: `consumer.${name}`,
-    action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) }] } });
+    action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, ...(provider_id ? { provider_id } : {}) }] } });
   const named = dependent("named", "prov-a"), unnamed = dependent("unnamed");
   service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [named, unnamed],
     handlers: [named, unnamed].map(definition => ({ ...definition, handle: () => ({ by: "consumer" }) })) });
@@ -925,7 +924,7 @@ test("W1-f two providers of the same capability and version agree across directo
   assert.deepEqual(providersOf(service.discover(context)), ["prov-a", "prov-b"]);
   assert.deepEqual(providersOf(service.inspect(context)), ["prov-a", "prov-b"]);
   for (const provider_id of ["prov-a", "prov-b"]) {
-    const reference = { capability_id: echo.capability_id, version: 1, provider_id };
+    const reference = { capability_id: echo.capability_id, provider_id };
     assert.equal(service.discoverOne(context, reference)?.provider.provider_id, provider_id);
     assert.deepEqual(await service.invoke(context, reference, {}), { by: provider_id }, `${provider_id} answers its own call`);
   }
@@ -955,7 +954,7 @@ test("W1-f two providers of the same capability and version agree across directo
 // more than one is visible. It never reaches the provider registered later (the hijack case), the one registered first, or the one
 // labelled official: every order and every label placement below gives the same refusal, the same candidates, and runs no handler.
 test("W1-f with several providers and none named, every path is refused as ambiguous whatever the registration order or official label, and no handler runs", async () => {
-  const echo: ActionDefinition = { capability_id: "shared.hijack", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const echo: ActionDefinition = { capability_id: "shared.hijack", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const orders = [["owner", "late"], ["late", "owner"]] as const;
@@ -965,14 +964,14 @@ test("W1-f with several providers and none named, every path is refused as ambig
     for (const provider_id of order) service.registerProvider({
       provider: { provider_id, title: provider_id, kind: "plugin", ...(official === provider_id ? { official: true } : {}) } as Parameters<ActionService["registerProvider"]>[0]["provider"],
       definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
-    const consumer: ActionDefinition = { ...echo, capability_id: "consumer.unnamed", action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, version: 1 }] } };
+    const consumer: ActionDefinition = { ...echo, capability_id: "consumer.unnamed", action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id }] } };
     service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [consumer], handlers: [{ ...consumer, handle: () => { ran.push("consumer"); return {}; } }] });
     const ambiguous = (error: ActionError) => {
       assert.equal(error.code, "actions.provider_ambiguous", label);
       assert.deepEqual((error.details as { candidates: { provider_id: string }[] }).candidates.map(candidate => candidate.provider_id), ["late", "owner"], label);
       return true;
     };
-    const unnamed = { capability_id: echo.capability_id, version: 1 };
+    const unnamed = { capability_id: echo.capability_id };
     await assert.rejects(service.invoke(context, unnamed, {}), ambiguous);
     await assert.rejects(service.invoke(context, echo, {}), ambiguous);
     assert.throws(() => service.invokeSync(context, unnamed, {}), ambiguous);
@@ -986,16 +985,16 @@ test("W1-f with several providers and none named, every path is refused as ambig
 });
 
 test("W1-f a directory row or registration passed back keeps its provider: a later same-id registration neither takes the call nor makes it ambiguous", async () => {
-  const echo: ActionDefinition = { capability_id: "goals.tree.read", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const echo: ActionDefinition = { capability_id: "goals.tree.read", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
   const register = (provider_id: string) => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" },
     definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
   const disposeOwner = register("owner");
-  const view = service.discoverOne(context, { capability_id: echo.capability_id, version: 1 })!;
+  const view = service.discoverOne(context, { capability_id: echo.capability_id })!;
   assert.equal(view.provider.provider_id, "owner");
-  const descriptor = { capability_id: echo.capability_id, version: 1, action_provider: { provider_id: "owner" } };
+  const descriptor = { capability_id: echo.capability_id, action_provider: { provider_id: "owner" } };
   register("squatter");
   await service.invoke(context, view, {});
   await service.invoke(context, descriptor, {});
@@ -1011,7 +1010,7 @@ test("W1-f a directory row or registration passed back keeps its provider: a lat
 // platform's: a plugin registering it is refused whether the platform came first or is momentarily gone, and a plugin that came first
 // is withdrawn when the platform arrives, so a call that names no provider reaches the platform and one that names the plugin is told why.
 test("W1-f a plugin never shares a capability id and version with a system provider, in either order, and plugins still share with one another", async () => {
-  const action: ActionDefinition = { capability_id: "agent.evidence.check", version: 1, operation: "query", action: { title: "Check", description: "Say who answered",
+  const action: ActionDefinition = { capability_id: "agent.evidence.check", operation: "query", action: { title: "Check", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const fresh = () => {
@@ -1022,7 +1021,7 @@ test("W1-f a plugin never shares a capability id and version with a system provi
     return { service, ran, register };
   };
   const reserved = (error: ActionError) => error.code === "kernel.capability_duplicate" && error.message.includes(SYSTEM_IDENTITY_REASON);
-  const unnamed = { capability_id: action.capability_id, version: 1 };
+  const unnamed = { capability_id: action.capability_id };
 
   // Platform first: the plugin's registration is refused, and stays refused while the platform provider is away.
   {
@@ -1073,7 +1072,7 @@ test("W1-f a plugin never shares a capability id and version with a system provi
 // is decided on the project's registrations, so a caller's permissions never re-route an unnamed call; who the candidates are is told
 // only of the ones its audience, permissions and allowed actions let it see, the same test as the directory's.
 test("W1-f an ambiguity names only the candidates the caller may see, never a hidden provider's id or title", async () => {
-  const base: ActionDefinition = { capability_id: "shared.private", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const base: ActionDefinition = { capability_id: "shared.private", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
@@ -1086,7 +1085,7 @@ test("W1-f an ambiguity names only the candidates the caller may see, never a hi
   register("open-b", {});
   register("needs-permission", { permissions: ["secret:read"] });
   register("agent-only", { audiences: ["agent"] });
-  const unnamed = { capability_id: base.capability_id, version: 1 };
+  const unnamed = { capability_id: base.capability_id };
   const candidatesOf = (error: ActionError) => {
     assert.equal(error.code, "actions.provider_ambiguous");
     return (error.details as { candidates: { provider_id: string; title: string }[] }).candidates.map(candidate => candidate.provider_id);
@@ -1111,7 +1110,7 @@ test("W1-f an ambiguity names only the candidates the caller may see, never a hi
 // what it would be told of an identity that exists nowhere: `actions.missing` with the same message and details, never an ambiguity
 // with no one to name, which would still say that hidden providers registered it.
 test("W1-f several providers the caller may see none of give the same code, message and details as a capability that exists nowhere", async () => {
-  const base: ActionDefinition = { capability_id: "shared.guarded", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+  const base: ActionDefinition = { capability_id: "shared.guarded", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["secret:read"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
@@ -1119,7 +1118,7 @@ test("W1-f several providers the caller may see none of give the same code, mess
     service.registerProvider({ provider: { provider_id, title: `Title ${provider_id}`, kind: "plugin" }, definitions: [base],
       handlers: [{ ...base, handle: () => { ran.push(provider_id); return {}; } }] });
   }
-  const shared = { capability_id: base.capability_id, version: 1 }, nowhere = { capability_id: "nowhere.at.all", version: 1 };
+  const shared = { capability_id: base.capability_id }, nowhere = { capability_id: "nowhere.at.all" };
   const answer = (error: ActionError) => ({ code: error.code, message: error.message, details: error.details });
   const answers = async (caller: ActionCallContext, reference: typeof shared) => {
     let invoked: unknown, lookedUp: unknown;
@@ -1146,7 +1145,7 @@ test("W1-f several providers the caller may see none of give the same code, mess
 // which is unique in its scope (a plugin cannot share it). A plugin's action is admitted only by an entry naming that plugin, so once a
 // second plugin registers the same identity a pinned call still reaches the one it meant, and the squatter is neither reached nor in the way.
 test("W1-f an allow-list entry without a provider admits only a system provider; a pinned call reaches its plugin despite a same-named squatter", async () => {
-  const base: ActionDefinition = { capability_id: "owner.contract.read", version: 1, operation: "query", action: { title: "Read", description: "Say who answered",
+  const base: ActionDefinition = { capability_id: "owner.contract.read", operation: "query", action: { title: "Read", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService(), ran: string[] = [];
@@ -1157,7 +1156,7 @@ test("W1-f an allow-list entry without a provider admits only a system provider;
   };
   register("owner-plugin", "plugin");
   register("system.service", "system", "service.read");
-  const owner = { capability_id: base.capability_id, version: 1 }, platform = { capability_id: "service.read", version: 1 };
+  const owner = { capability_id: base.capability_id }, platform = { capability_id: "service.read" };
 
   // An unpinned entry: the platform's action is admitted, the plugin's is not (even while it is the only one of its name).
   const unpinned = { ...context, allowed_actions: [owner, platform] };
@@ -1269,7 +1268,7 @@ test("113 (B) a platform scene is only one the Host reserved: a plugin cannot ta
 test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non-human and bare workflow calls while allowing Host-permitted human delegated calls", async () => {
   const ran: string[] = [];
   const makeDef = (id: string, effect: "destructive" | "external_send"): ActionDefinition => ({
-    capability_id: id, version: 1, operation: "command",
+    capability_id: id, operation: "command",
     action: {
       title: id, description: id, kind: "operation", effect, scope: "project",
       audiences: ["user", "workflow", "mcp", "agent", "plugin"], permissions: [], subject_kinds: [],

@@ -22,7 +22,6 @@ import { type ConnectorWordReader, connectorLinks, projectConnectorStatus, withC
 // ---------------------------------------------------------------------------
 
 export const CONNECTOR_RECORDS_READ_CAPABILITY_ID = "connectors.records.read";
-export const CONNECTOR_RECORDS_READ_VERSION = 1;
 
 /** Capability projection and execution use the same existing read adapter declaration. */
 export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">): boolean =>
@@ -162,7 +161,7 @@ export function describeConnectorStatus(home: string, id: string, actions: reado
     observations: withConnectorObservations(home, store => store.read(id), true) ?? {}, caller,
     noAuthentication: row.auth_method === "none" || protocol?.protocol === "mcp" && protocol.mode === "none",
     actions: actions.filter(view => view.provider.provider_id === connectorMcpProviderId(id)
-      || supportsConnectorRecords(row) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID && view.version === CONNECTOR_RECORDS_READ_VERSION),
+      || supportsConnectorRecords(row) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
   });
 }
 

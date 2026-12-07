@@ -21,12 +21,11 @@ export async function serveManagementAction(request: IncomingMessage, response: 
       || !isGatewayCallId(body.call_id)) throw new ActionError("actions.input_invalid", "管理动作传输参数无效");
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "管理调用属于另一个 Home");
     const capability = body.capability;
-    if (!capability || typeof capability !== "object" || Array.isArray(capability) || Object.keys(capability).some(key => !["capability_id", "version"].includes(key))
-      || !("capability_id" in capability) || typeof capability.capability_id !== "string"
-      || !("version" in capability) || typeof capability.version !== "number" || !Number.isSafeInteger(capability.version)) throw new ActionError("actions.input_invalid", "管理能力引用无效");
+    if (!capability || typeof capability !== "object" || Array.isArray(capability) || Object.keys(capability).some(key => !["capability_id"].includes(key))
+      || !("capability_id" in capability) || typeof capability.capability_id !== "string") throw new ActionError("actions.input_invalid", "管理能力引用无效");
     // Only the platform's protected review operations (44B: no plugin declares management actions).
     const review = (Object.keys(trustedReviewActions) as Array<keyof typeof trustedReviewActions>).find(name =>
-      trustedReviewActions[name].capability_id === capability.capability_id && trustedReviewActions[name].version === capability.version);
+      trustedReviewActions[name].capability_id === capability.capability_id);
     if (!review) throw new ActionError("actions.missing", "这个管理动作或版本不可用");
     const project = catalogManagementProject(home, body.database_path);
     if (!project || project.project_id !== body.project_id) throw new ActionError("actions.scope_mismatch", "管理调用的项目数据库不属于当前 Home");

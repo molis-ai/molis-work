@@ -61,7 +61,7 @@ test("PLIB-15 the four actions whose contracts carried the board's name each hav
   try {
     const entries = await f.client.discover(f.caller);
     for (const definition of [goalsActions.initialize, goalsActions.snapshot, goalsActions.contract, goalsActions.collection]) {
-      assert.deepEqual(entries.filter(entry => entry.capability_id === definition.capability_id).map(entry => entry.version), [1], definition.capability_id);
+      assert.equal(entries.filter(entry => entry.capability_id === definition.capability_id).length, 1, definition.capability_id);
     }
   } finally { await f.close(); }
 });

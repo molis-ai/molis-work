@@ -150,7 +150,6 @@ const MODEL_RUN_INFO_SCHEMA = objectSchema({
 export const evaluationActions = {
   samplesPut: {
     capability_id: "evaluation.samples.put",
-    version: 1,
     operation: "command",
     action: {
       title: "登记评测样本与预期",
@@ -208,7 +207,6 @@ export const evaluationActions = {
 
   samplesList: {
     capability_id: "evaluation.samples.list",
-    version: 1,
     operation: "query",
     action: {
       title: "查看评测样本列表",
@@ -234,7 +232,6 @@ export const evaluationActions = {
 
   samplesRemove: {
     capability_id: "evaluation.samples.remove",
-    version: 1,
     operation: "command",
     action: {
       title: "移除评测样本",
@@ -263,7 +260,6 @@ export const evaluationActions = {
 
   runsExecute: {
     capability_id: "evaluation.runs.execute",
-    version: 1,
     operation: "command",
     action: {
       title: "执行端到端评测",
@@ -331,7 +327,6 @@ export const evaluationActions = {
 
   runsGet: {
     capability_id: "evaluation.runs.get",
-    version: 1,
     operation: "query",
     action: {
       title: "读取评测运行详情",
@@ -351,7 +346,6 @@ export const evaluationActions = {
 
   runsList: {
     capability_id: "evaluation.runs.list",
-    version: 1,
     operation: "query",
     action: {
       title: "查询历史评测运行",
@@ -378,7 +372,6 @@ export const evaluationActions = {
 
   runsCompare: {
     capability_id: "evaluation.runs.compare",
-    version: 1,
     operation: "query",
     action: {
       title: "对比两次评测运行",
@@ -411,7 +404,6 @@ export const evaluationActions = {
 
   reviewsRecord: {
     capability_id: "evaluation.reviews.record",
-    version: 1,
     operation: "command",
     action: {
       title: "记录人工复查与纠正",
@@ -439,7 +431,6 @@ export const evaluationActions = {
 
   metricsSummarize: {
     capability_id: "evaluation.metrics.summarize",
-    version: 1,
     operation: "query",
     action: {
       title: "汇总端到端评测指标",

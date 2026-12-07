@@ -137,7 +137,7 @@ async function confirmTree(t: TestContext, f: Awaited<ReturnType<typeof fixture>
   t.after(() => server.close());
   const read = JSON.parse(await server.callTool('molis_work_v1_review_request', {
     project_id: p, database_path: databasePath, request_id: proposal.proposal_id,
-    action: { capability_id: goalsActions.treeDecide.capability_id, version: goalsActions.treeDecide.version, provider_id: goalsManifest.plugin_uuid },
+    action: { capability_id: goalsActions.treeDecide.capability_id, provider_id: goalsManifest.plugin_uuid },
   })) as ReviewRequest;
   const approved = JSON.parse(await server.callTool('molis_work_v1_review_decide', {
     project_id: p, database_path: databasePath, reference: read.reference, choice_id: 'confirm', request_key: 'tree-sync-approval',

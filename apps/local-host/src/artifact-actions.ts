@@ -21,12 +21,12 @@ import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./proje
  * provider; only the ids asked are kept. A plugin that cannot answer leaves its objects shown by id: a refusal (the caller may not read
  * them) is that answer, anything else is written to the Host log first.
  */
-export function artifactLinkSubjectsPort(client: ActionClient | undefined, declarers: () => ReadonlyMap<string, Pick<ActionDefinition, "capability_id" | "version">> = artifactLinkSubjectActions): NonNullable<ArtifactActionPorts["linkSubjects"]> {
+export function artifactLinkSubjectsPort(client: ActionClient | undefined, declarers: () => ReadonlyMap<string, Pick<ActionDefinition, "capability_id">> = artifactLinkSubjectActions): NonNullable<ArtifactActionPorts["linkSubjects"]> {
   return async (pluginId, ids, caller) => {
     const action = declarers().get(pluginId);
     if (!client || !action) return new Map();
     try {
-      const answer = await client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: pluginId }, { ids: [...ids] }) as ArtifactLinkSubjectsResult;
+      const answer = await client.invoke(caller, { capability_id: action.capability_id, provider_id: pluginId }, { ids: [...ids] }) as ArtifactLinkSubjectsResult;
       const asked = new Set(ids);
       return new Map(answer.objects.filter(item => asked.has(item.id)).map(item => [item.id, { title: item.title, open: item.open }]));
     } catch (error) { logLinkSubjectsFailure(error, pluginId); return new Map(); }

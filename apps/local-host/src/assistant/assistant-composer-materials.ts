@@ -44,7 +44,7 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
       let lastError: unknown = null;
       for (const view of candidates) {
         try {
-          const item = await actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, { subject_id: ref.subject.id }) as ActionSubjectContext;
+          const item = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.subject.id }) as ActionSubjectContext;
           if (item.subject.kind !== ref.subject.kind || item.subject.id !== ref.subject.id || belongsElsewhere(scope, item)) {
             if (candidates.length === 1) throw assistantErrors.scope("这项工作的范围读不到所选资料");
             continue;

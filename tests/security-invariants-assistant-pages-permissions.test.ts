@@ -26,7 +26,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 installHostUiText();
 
 const person = LOCAL_PERSON_ACTOR_ID;
-const update = { capability_id: "pages.update", version: 1, provider_id: PAGES_PLUGIN_ID };
+const update = { capability_id: "pages.update", provider_id: PAGES_PLUGIN_ID };
 const updateReply = (input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { ...update, input } });
 const body = (text: string) => ({ type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text }] }] });
 
@@ -305,7 +305,7 @@ test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be sett
 
 test("APR-07/12/13: exact parameters are previewed, and an original reversible change records policy before a real Todo write", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t), work = createWork(f, "Follow-up for minutes");
-  const action = { capability_id: todoActions.create.capability_id, version: todoActions.create.version, provider_id: TODO_PLUGIN_ID };
+  const action = { capability_id: todoActions.create.capability_id, provider_id: TODO_PLUGIN_ID };
   const input = { title: "Follow up on the approved minutes" };
   const preview = (params: Record<string, unknown>) => f.person.invoke(agentDelegationActions.prepare, {
     work_id: work.work_id, lifetime: "work", choices: [{ action, kind: "exact", input: params }],
@@ -428,7 +428,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
 
 test("APR-11: an empty target needs a label from its own provider before it can be granted", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
   const pluginId = "4c7cf133-5f08-4fd4-847c-a1d4cde12065";
-  const action: ActionDefinition = { capability_id: "fixture.permission_location.move", version: 1, operation: "command", action: {
+  const action: ActionDefinition = { capability_id: "fixture.permission_location.move", operation: "command", action: {
     title: "Move a note", description: "Set the note's folder or collection", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
@@ -458,7 +458,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   const view = (await client.discover()).find(row => row.capability_id === action.capability_id);
   assert.ok(view?.availability.available && view.provider.plugin_id === pluginId, JSON.stringify(view));
   const proposal = (key: "folder" | "collection") => ({ work_id: work.work_id, lifetime: "work" as const, choices: [{
-    kind: "objects" as const, action: { capability_id: action.capability_id, version: action.version, provider_id: view.provider.provider_id },
+    kind: "objects" as const, action: { capability_id: action.capability_id, provider_id: view.provider.provider_id },
     operations: [{ key, targets: [{ key, ids: [""] }] }],
   }] });
   const unnamed = proposal("folder"), preview = await client.invoke(agentDelegationActions.prepare, unnamed);
@@ -476,7 +476,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   assert.equal(saved.selection?.mode, "automatic");
 
   const pages = { work_id: createWork(f, "File a page").work_id, lifetime: "work" as const, choices: [{
-    kind: "objects" as const, action: { capability_id: pagesActions.create.capability_id, version: pagesActions.create.version, provider_id: PAGES_PLUGIN_ID },
+    kind: "objects" as const, action: { capability_id: pagesActions.create.capability_id, provider_id: PAGES_PLUGIN_ID },
     operations: [{ key: "create", targets: [{ key: "folder", ids: [""] }, { key: "goal", ids: [""] }] }],
   }] };
   const labels = (candidate: typeof available) => candidate.candidates[0]?.operations?.[0]?.targets.map(target => target.values[0]?.label);
@@ -527,7 +527,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
     const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external", "connections:use"] }))
       .find(row => row.provider.provider_id === "system.connectors#mcp:" + id && row.action.title === "record_note");
     assert.ok(view?.availability.available);
-    return { id, action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } };
+    return { id, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
   };
   const first = await connect("personal"), other = await connect("team"), work = createWork(f, "Record notes in my service");
   const send = async (current: Pick<typeof f, "service">, target = first.action, note = "Original note") => {

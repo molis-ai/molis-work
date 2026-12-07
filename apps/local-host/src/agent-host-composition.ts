@@ -324,7 +324,6 @@ function currentOriginalInput(caller: HostPluginCaller | undefined) {
   return invocation && "definition" in invocation && invocation.install_id === caller?.install_id
     && invocation.caller.original_input?.install_id === caller.install_id
     && invocation.definition.capability_id === invocation.caller.original_input.action.capability_id
-    && invocation.definition.version === invocation.caller.original_input.action.version
     ? structuredClone(invocation.caller.original_input) : undefined;
 }
 

@@ -25,7 +25,7 @@ function view(pluginId: string, viewId: string): UiContribution {
 function appManifest(input: {
   id: string;
   provides?: string[];
-  requires?: Array<{ capability_id: string; version: number }>;
+  requires?: Array<{ capability_id: string }>;
 }): PluginManifest {
   const requires = (input.requires ?? []).map((requirement) => ({
     ...requirement,
@@ -58,7 +58,7 @@ interface Probe {
 function appPlugin(input: {
   id: string;
   provides?: string[];
-  requires?: Array<{ capability_id: string; version: number }>;
+  requires?: Array<{ capability_id: string }>;
   failUntil?: number;
   contribution?: (manifest: PluginManifest) => PluginContribution;
 }): Probe {
@@ -153,7 +153,7 @@ test("restarting a running Plugin stops it first and does not spend the recovery
 test("a Plugin blocked by an unsatisfied dependency never starts and is not reported as failed", async () => {
   const dependent = appPlugin({
     id: "42243287-7395-4fe3-89ec-cf945dcbcceb",
-    requires: [{ capability_id: "missing.v1", version: 1 }],
+    requires: [{ capability_id: "missing.v1" }],
   });
   const independent = appPlugin({ id: "3177db20-0482-4a82-baae-7377c3f45eec" });
   const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
@@ -188,7 +188,7 @@ test("B-10 independent Plugins start concurrently and a dependent waits only for
   };
   const provider = gated(providerId, { provides: ["probe.capability@1"] });
   const sibling = gated(siblingId);
-  const dependent = gated(dependentId, { requires: [{ capability_id: "probe.capability", version: 1 }] });
+  const dependent = gated(dependentId, { requires: [{ capability_id: "probe.capability" }] });
   const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
 
   const report = supervisor.start([{ definition: dependent.definition }, { definition: sibling.definition }, { definition: provider.definition }]);

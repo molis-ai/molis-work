@@ -128,7 +128,7 @@ test("RAC-2702 a card's hint keeps whole characters, never the high half of one"
   const f = await fixture(t);
   const brief = "x".repeat(159) + "🙂"; // 160 characters, 161 units: the 160-unit hint ends on the high half
   f.cards.put({ project_id: "a", subject: { kind: "page", id: "p1" },
-    source_key: searchSourceKey({ project_id: "a", provider_id: "pages", capability_id: "pages.search.entries", version: 1 })!, provider_id: "pages",
+    source_key: searchSourceKey({ project_id: "a", provider_id: "pages", capability_id: "pages.search.entries" })!, provider_id: "pages",
     plugin_id: "pages", plugin_title: "Pages", content_policy: "context", title: "提示卡", brief, keywords: ["提示"], revision: "1",
     organized_revision: "1", state: "ready", outline: [], edited: [], suggestion: null, excluded: false, error: null,
     updated_at: null, organized_at: null, open: null });
@@ -201,16 +201,16 @@ test("PMAT-09 grep finds literal text without case and names what it could not r
 });
 
 test("PMAT-24 a Coding round carries the knowledge open to its Agent now, inside its Character, besides the person's own picks", () => {
-  const offered = (capability_id: string, available = true, provider_id = "system.knowledge"): ActionView => ({ capability_id, version: 1, operation: "query",
+  const offered = (capability_id: string, available = true, provider_id = "system.knowledge"): ActionView => ({ capability_id, operation: "query",
     provider: { provider_id, title: "项目资料", kind: "system" }, availability: available ? { available: true } : { available: false, code: "mcp.action_revoked", reason: "已撤销" },
     action: { ...knowledgeActions.read.action } }) as ActionView;
-  const picked = [{ capability_id: "pages.subject.read", version: 1, provider_id: "pages" }];
+  const picked = [{ capability_id: "pages.subject.read", provider_id: "pages" }];
   const directory = [offered("knowledge.search"), offered("knowledge.read"), offered("knowledge.grep", false), offered("pages.subject.read", true, "pages")];
   assert.deepEqual(withKnowledgeTools(picked, directory).map(ref => ref.capability_id), ["pages.subject.read", "knowledge.search", "knowledge.read"],
     "a revoked one is left out; a non-knowledge action is not added");
-  assert.deepEqual(withKnowledgeTools([], directory, [{ capability_id: "knowledge.read", version: 1, provider_id: "system.knowledge" }]).map(ref => ref.capability_id), ["knowledge.read"],
+  assert.deepEqual(withKnowledgeTools([], directory, [{ capability_id: "knowledge.read", provider_id: "system.knowledge" }]).map(ref => ref.capability_id), ["knowledge.read"],
     "a Character only narrows");
-  assert.deepEqual(withKnowledgeTools([{ capability_id: "knowledge.read", version: 1, provider_id: "system.knowledge" }], directory).map(ref => ref.capability_id), ["knowledge.read", "knowledge.search"], "no duplicates");
+  assert.deepEqual(withKnowledgeTools([{ capability_id: "knowledge.read", provider_id: "system.knowledge" }], directory).map(ref => ref.capability_id), ["knowledge.read", "knowledge.search"], "no duplicates");
 });
 
 test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the catalog: whole when small, otherwise the pieces related to its words", async () => {
@@ -224,7 +224,7 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
     const response: KnowledgeListResponse = { total, sources: [], listing: false, pieces: Array.from({ length: Math.min(total, limit) }, (_, index) => piece(index + 1)) };
     return response as Output;
   } });
-  const list = [{ capability_id: "knowledge.list", version: 1, provider_id: "system.knowledge" }];
+  const list = [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }];
 
   assert.equal(await knowledgeCatalogMaterial(actions(3), [], "仓库着火"), null, "a round without the list tool gets none");
   const small = await knowledgeCatalogMaterial(actions(3), list, "仓库着火");
@@ -341,8 +341,8 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   let readError: Error = abortError;
   const globClient: ActionClient = {
     discover: async () => [
-      { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, operation: "query" as const, provider: { provider_id: "ws", title: "WS", kind: "system" }, action: workspaceReadActions.file.action, availability: { available: true } } as ActionView,
-      { capability_id: projectDirectoryActions.get.capability_id, version: projectDirectoryActions.get.version, operation: "query" as const, provider: { provider_id: "proj", title: "Proj", kind: "system" }, action: projectDirectoryActions.get.action, availability: { available: true } } as ActionView,
+      { capability_id: workspaceReadActions.file.capability_id, operation: "query" as const, provider: { provider_id: "ws", title: "WS", kind: "system" }, action: workspaceReadActions.file.action, availability: { available: true } } as ActionView,
+      { capability_id: projectDirectoryActions.get.capability_id, operation: "query" as const, provider: { provider_id: "proj", title: "Proj", kind: "system" }, action: projectDirectoryActions.get.action, availability: { available: true } } as ActionView,
     ],
     discoverOne: async () => undefined,
     invoke: async (_caller, ref) => {

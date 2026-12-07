@@ -50,8 +50,8 @@ test("S-blueprint-consent-context: adoption passes its person's settings authori
   assert.equal(checked, 1);
   const layer = host.observation!.layer; layer.flush();
   const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
-  const parent = records.find(r => r.fact === "action.call" && r.detail.action === "blueprints.adoption.apply@1" && r.outcome === "succeeded");
+  const parent = records.find(r => r.fact === "action.call" && r.detail.action === "blueprints.adoption.apply" && r.outcome === "succeeded");
   assert.ok(parent?.work.invocation_id);
-  assert.ok(records.some(r => r.detail.action === "projects.settings.write@1" && r.outcome === "succeeded" &&
+  assert.ok(records.some(r => r.detail.action === "projects.settings.write" && r.outcome === "succeeded" &&
     r.work.parent_invocation_id === parent.work.invocation_id && r.work.call_id === parent.work.call_id));
 });

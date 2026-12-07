@@ -166,7 +166,7 @@ export const inboxPresentation = {
       card: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] }, peek: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] } },
     text: { lines: ["title", "status", "updated_at", "origin", "summary", "judgment"] },
   }],
-  overview: { capability_id: "inbox.presentation.overview", version: 1 },
+  overview: { capability_id: "inbox.presentation.overview" },
 } as const satisfies PresentationDeclaration;
 const inboxObject = { ...inboxPresentation.objects[0], owner: INBOX_PLUGIN_ID, owner_prefix: INBOX_TEXT_PREFIX };
 const inboxOwner = { name: "Inbox", icon: "inbox", hue: presentationOwnerHue(INBOX_PLUGIN_ID) } as const;

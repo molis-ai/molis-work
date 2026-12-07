@@ -27,15 +27,15 @@ export function createSyncActionClient<Runtime>(host: SyncClientHost<Runtime>, r
     if (caller.audience !== "plugin") throw new ActionError("actions.forbidden", "同步入口只接受可信插件 SDK 上下文");
     const bound = verifiedCaller(snapshotCaller(caller));
     const actions = host.actionService.discover(bound);
-    const check = (reference: Pick<ActionDefinition, "capability_id" | "version" | "provider_id">, ancestors = new Set<string>()): void => {
-      const action = actions.find(item => item.capability_id === reference.capability_id && item.version === reference.version);
+    const check = (reference: Pick<ActionDefinition, "capability_id" | "provider_id">, ancestors = new Set<string>()): void => {
+      const action = actions.find(item => item.capability_id === reference.capability_id);
       if (!action) throw new ActionError("actions.missing", "能力未注册或不可访问");
       if (action.action.audiences.length !== 1 || action.action.audiences[0] !== "plugin") {
         throw new ActionError("actions.async_required", "公共能力必须通过 Host 的异步调度入口执行");
       }
       if (reference.provider_id && reference.provider_id !== action.provider.provider_id) throw new ActionError("actions.provider_changed", "能力提供方已变化");
       if (!action.availability.available) throw new ActionError(action.availability.code, action.availability.reason);
-      const key = `${action.capability_id}@${action.version}`;
+      const key = `${action.capability_id}`;
       if (ancestors.has(key)) throw new ActionError("actions.dependency_cycle", "能力存在循环依赖");
       const state = requireSynchronous(host.options.actionAvailability?.(bound, action), "Host 可用性检查需要异步调用");
       if (state && !state.available) throw new ActionError(state.code, state.reason);

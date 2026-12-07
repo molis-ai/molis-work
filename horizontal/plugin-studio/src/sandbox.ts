@@ -18,7 +18,7 @@ export interface StudioSandboxReport {
   readonly ok: boolean;
   readonly problems: readonly StudioSandboxProblem[];
   /** The actions its start contributed, which `sandbox.invoke` can call. */
-  readonly actions: readonly { readonly capability_id: string; readonly version: number }[];
+  readonly actions: readonly { readonly capability_id: string }[];
   /** The views its start registered. */
   readonly views: readonly string[];
 }
@@ -47,7 +47,7 @@ export interface StudioSandboxPreview {
   /** Signed `client.mjs` module URL guarded by `Origin: null` + `sec-fetch-dest: script` + HMAC (C-01). */
   readonly client_url?: string;
   /** Actions contributed by the running sandbox instance. */
-  readonly actions: readonly { readonly capability_id: string; readonly version: number }[];
+  readonly actions: readonly { readonly capability_id: string }[];
   /** Views registered by the running sandbox instance. */
   readonly views: readonly string[];
 }
@@ -57,7 +57,7 @@ export interface StudioSandboxPort {
   start(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }, signal?: AbortSignal): Promise<StudioSandboxReport>;
   /** Calls one of the running build's actions; a build not started yet is started first. `signal` ends the caller's wait at once. */
   invoke(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null },
-    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
+    call: { readonly capability_id: string; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
   /** Prepares a live isolated `srcdoc` preview for the draft's latest build (starting it in the sandbox if needed). */
   preview(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }, signal?: AbortSignal): Promise<StudioSandboxPreview>;
   /**

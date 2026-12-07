@@ -28,8 +28,8 @@ function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
     let caller: ReturnType<typeof localWebActionContext> | undefined;
     const current = () => caller ??= localWebActionContext(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
     return {
-      admit: async input => await client.invoke(await current(), { capability_id: "shelf.items.admit", version: 1, provider_id: PLATFORM_RECEIVE_STATION }, input) as { item: { item_id: string } },
-      remove: async itemId => client.invoke(await current(), { capability_id: "shelf.items.delete", version: 1, provider_id: PLATFORM_RECEIVE_STATION }, { item_id: itemId }),
+      admit: async input => await client.invoke(await current(), { capability_id: "shelf.items.admit", provider_id: PLATFORM_RECEIVE_STATION }, input) as { item: { item_id: string } },
+      remove: async itemId => client.invoke(await current(), { capability_id: "shelf.items.delete", provider_id: PLATFORM_RECEIVE_STATION }, { item_id: itemId }),
     };
   };
 }

@@ -42,16 +42,16 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 
 /** A small notes plugin with what the continuity protocol asks of an owner: a subject reader and version-checked writes. */
 const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, text: { type: "string" } } };
-const create: ActionDefinition = { capability_id: "fixture.notes.create", version: 1, operation: "command", action: {
+const create: ActionDefinition = { capability_id: "fixture.notes.create", operation: "command", action: {
   title: "New note", description: "Create a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] },
   output_schema: { type: "object", properties: { note } } } };
-const update: ActionDefinition = { capability_id: "fixture.notes.update", version: 1, operation: "command", action: {
+const update: ActionDefinition = { capability_id: "fixture.notes.update", operation: "command", action: {
   title: "Edit note", description: "Change a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   result_subject: { id: "note.id", revision: "note.version" },
   input_schema: { type: "object", properties: { id: { type: "string" }, text: { type: "string", title: "内容" }, expected_version: { type: "integer", minimum: 1 } }, required: ["id", "text"] },
   output_schema: { type: "object", properties: { note } } } };
-const subject = defineSubjectContextAction("fixture.notes.subject.read", 1, "note", "笔记", ["notes:read"]);
+const subject = defineSubjectContextAction("fixture.notes.subject.read", "note", "笔记", ["notes:read"]);
 
 async function fixture(t: import("node:test").TestContext, script: Array<(body: any) => Response>) {
   const home = await mkdtemp(join(tmpdir(), "molis-continuity-"));
@@ -100,7 +100,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   return { service, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-const ref = (capability_id: string) => ({ capability_id, version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
+const ref = (capability_id: string) => ({ capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" });
 
 test("a work keeps what it used and produced; an edit by hand shows as changed and the next round is told; the related query finds it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -235,7 +235,7 @@ test("an object the person moved to another project is named where it went, not 
   ]);
   // The placement service follows moves: the old identity finds the object in its new place.
   const where = new Map<string, { project_id: string; title: string }>();
-  const describe: ActionDefinition = { capability_id: "placement.describe", version: 1, operation: "query", action: {
+  const describe: ActionDefinition = { capability_id: "placement.describe", operation: "query", action: {
     title: "对象放在哪里", description: "按对象身份说明它现在存放在哪里", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: { object: { type: "object" } }, required: ["object"] } } };
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "system.placement", kind: "system", title: "放置" }, definitions: [describe],
@@ -249,7 +249,7 @@ test("an object the person moved to another project is named where it went, not 
     } }] });
   // A Home-kept to-do says which project it belongs to; the reader alone would still hand it over.
   let todoProject = "project";
-  const todoReader = defineSubjectContextAction("fixture.todo.subject.read", 1, "todo", "待办", ["notes:read"], "home");
+  const todoReader = defineSubjectContextAction("fixture.todo.subject.read", "todo", "待办", ["notes:read"], "home");
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "efba883a-7685-4698-b35b-47ca86569935", kind: "plugin", title: "Todo" }, definitions: [todoReader],
     handlers: [{ ...todoReader, handle: () => subjectContext({ subject: { kind: "todo", id: "t1" }, revision: "1", title: "Ship it", content: todoProject === "project" ? "ship" : "secret plan of the other project", project_id: todoProject }) }] });
   try {
@@ -283,7 +283,7 @@ test("an object the person moved to another project is named where it went, not 
 test("a subject reader may live in the Home, and one declared with the schema before `open` is still accepted", async () => {
   const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { inspectActionDeclarations } = await import("@molis-ai/molis-work-plugin-sdk");
-  const home = defineSubjectContextAction("fixture.calendar.subject.read", 1, "calendar_item", "日历事项", ["calendar:read"], "home");
+  const home = defineSubjectContextAction("fixture.calendar.subject.read", "calendar_item", "日历事项", ["calendar:read"], "home");
   assert.equal(home.action.scope, "home");
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
   const older = { ...subject, action: { ...subject.action, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } };

@@ -41,13 +41,13 @@ test("a workflow step runs any registered action — even one the Host never hea
   let pauseDiscard: (() => Promise<void>) | undefined;
   let afterDiscard: (() => void) | undefined;
   const notes: string[] = [];
-  const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", version: 1, operation: "command",
+  const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", operation: "command",
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
         link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
         priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },
       output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] },
-      undo: { capability_id: "fixture.tickets.discard", version: 1, input: { ticket_id: "ticket_id" } } } },
+      undo: { capability_id: "fixture.tickets.discard", input: { ticket_id: "ticket_id" } } } },
     async (_context, input) => {
       await pauseTicket?.();
       if (failNext) { failNext = false; throw new Error("工单系统超时"); }
@@ -55,7 +55,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       if (failAfterWrite) { const code = failAfterWrite; failAfterWrite = undefined; throw new ActionError(code, "工单已写入，后续步骤失败"); }
       return { ticket_id: tickets.length, ...(tickets.length === 1 ? { note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) } : {}) };
     });
-  const discard = defineAction<{ ticket_id: number }, { ok: true }>({ capability_id: "fixture.tickets.discard", version: 1, operation: "command",
+  const discard = defineAction<{ ticket_id: number }, { ok: true }>({ capability_id: "fixture.tickets.discard", operation: "command",
     action: { title: "撤回工单", description: "撤回刚建的工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { ticket_id: { type: "integer" } }, required: ["ticket_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
@@ -68,13 +68,13 @@ test("a workflow step runs any registered action — even one the Host never hea
       return { ok: true as const };
     });
   // An undo a workflow cannot reach: its command is not offered to the workflow audience, so the step keeps no undo.
-  const note = defineAction<{ title: string }, { note_id: number }>({ capability_id: "fixture.tickets.note", version: 1, operation: "command",
+  const note = defineAction<{ title: string }, { note_id: number }>({ capability_id: "fixture.tickets.note", operation: "command",
     action: { title: "记一笔", description: "在工单插件里记一笔", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
       output_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
-      undo: { capability_id: "fixture.tickets.unnote", version: 1, input: { note_id: "note_id" } } } },
+      undo: { capability_id: "fixture.tickets.unnote", input: { note_id: "note_id" } } } },
     async (_context, input) => { notes.push(input.title); return { note_id: notes.length }; });
-  const unnote = defineAction<{ note_id: number }, { ok: true }>({ capability_id: "fixture.tickets.unnote", version: 1, operation: "command",
+  const unnote = defineAction<{ note_id: number }, { ok: true }>({ capability_id: "fixture.tickets.unnote", operation: "command",
     action: { title: "撤回记录", description: "撤回刚记的一笔", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },

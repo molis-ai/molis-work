@@ -37,11 +37,11 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
   create: recordChange, outline: recordChange, outline_ai: recordChange, promote: recordChange,
   update: afterWrite, delete: afterWrite,
 };
-function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
+function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   // An action that waits on a model discloses the cost and runs beside the serial queue, like Forms' AI drafting.
-  return createActionDefinition<I, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
+  return createActionDefinition<I, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
 }
-const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", 1, PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
+const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 
 export const pptActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
@@ -49,37 +49,37 @@ export const pptActions = {
   /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
   artifactPin: { ...artifactPin, action: { ...artifactPin.action, ...afterWrite, scheduling: "concurrent" as const } },
   /** Whether a pinned version still matches the ppt object it came from (A4b, 「原文已改」); compares content, not revisions. */
-  artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", 1, "演示稿", read),
+  artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", "演示稿", read),
   /** 「从这一版继续」 (A4b): a new 演示稿 with the content of a pinned version; the version itself is unchanged. */
-  artifactContinue: refreshMetadata(defineArtifactContinueAction("ppt.artifacts.continue", 1, "演示稿", write, { item_kind: PPT_SUBJECT_KIND, artifact_types: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION }] }), afterWrite),
-  list: define<PageRequest, Page<PptRecord> & { ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "演示稿列表", "按游标读取当前项目的演示稿及 AI 大纲可用性", "query", object(pageFields, []),
+  artifactContinue: refreshMetadata(defineArtifactContinueAction("ppt.artifacts.continue", "演示稿", write, { item_kind: PPT_SUBJECT_KIND, artifact_types: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION }] }), afterWrite),
+  list: define<PageRequest, Page<PptRecord> & { ai_available: boolean; ai_unavailable_reason: string | null }>("list", "演示稿列表", "按游标读取当前项目的演示稿及 AI 大纲可用性", "query", object(pageFields, []),
     object({ items: array(record), ...pageResult, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
-  get: define<{ id: string }, { presentation: PptRecord }>("get", 1, "读取演示稿", "读取幻灯片、配色、版本和发布状态；id 来自列表或创建结果", "query", object({ id }), changed),
-  create: define<{ title?: string }, { presentation: PptRecord }>("create", 1, "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: text }, []), changed),
-  update: define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片。先读后改时带上读到的版本（read_version）和改过的幻灯片（edited）：别处在那之后加的、改的幻灯片会留下，同一页两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), title: text, description: text, color_primary: color, color_background: color, color_text: color,
+  get: define<{ id: string }, { presentation: PptRecord }>("get", "读取演示稿", "读取幻灯片、配色、版本和发布状态；id 来自列表或创建结果", "query", object({ id }), changed),
+  create: define<{ title?: string }, { presentation: PptRecord }>("create", "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: text }, []), changed),
+  update: define<Edit, { presentation: PptRecord }>("update", "编辑演示稿", "替换指定字段或整组幻灯片。先读后改时带上读到的版本（read_version）和改过的幻灯片（edited）：别处在那之后加的、改的幻灯片会留下，同一页两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), title: text, description: text, color_primary: color, color_background: color, color_text: color,
     slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]), changed),
-  delete: define<Identity, { ok: true }>("delete", 1, "删除演示稿", "删除当前项目演示稿，待恢复的成果发布需先完成", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
-  export: define<Identity, { filename: string; mime_type: "application/json"; content: string }>("export", 1, "导出演示稿 JSON", "返回已保存演示稿的完整 JSON、文件名和 MIME 类型；不是 PPTX", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
-  promote: define<Identity, { presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "演示稿存为成果", "将当前幻灯片与配色固定为成果，演示稿仍可编辑", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
-  pptx: define<Identity, { filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>("pptx", 1, "导出 PowerPoint 文件",
+  delete: define<Identity, { ok: true }>("delete", "删除演示稿", "删除当前项目演示稿，待恢复的成果发布需先完成", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  export: define<Identity, { filename: string; mime_type: "application/json"; content: string }>("export", "导出演示稿 JSON", "返回已保存演示稿的完整 JSON、文件名和 MIME 类型；不是 PPTX", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
+  promote: define<Identity, { presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", "演示稿存为成果", "将当前幻灯片与配色固定为成果，演示稿仍可编辑", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
+  pptx: define<Identity, { filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>("pptx", "导出 PowerPoint 文件",
     "按已保存的版本生成 .pptx（每页标题、要点、讲者备注与配色），PowerPoint、Keynote、WPS 可直接打开和放映；不含图片与图表", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
-  outline: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline", 1, "按文字生成大纲",
+  outline: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline", "按文字生成大纲",
     "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页；带上读到的版本 read_version，演示稿在那之后被改过时「替换」改为追加，两边都保留；本地处理，不调用模型", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
-  outlineAi: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", 1, "AI 整理成大纲",
+  outlineAi: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", "AI 整理成大纲",
     "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；模型失败或返回空时不写入；带上读到的版本 read_version，演示稿在那之后（含等待模型期间）被改过时，「替换」改为追加到现有页之后，两边都保留", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
-  outlinePages: define<PageRequest, Page<OutlineDocument> & { unavailable_reason: string | null }>("outline_pages", 1, "可做成大纲的文档",
+  outlinePages: define<PageRequest, Page<OutlineDocument> & { unavailable_reason: string | null }>("outline_pages", "可做成大纲的文档",
     "按游标列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object(pageFields, []),
     object({ ...pageResult, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] } })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
    */
-  placementExport: defineObjectExportAction("ppt.placement.export", 1, [PPT_SUBJECT_KIND], "演示稿", read),
-  placementPut: refreshMetadata(defineObjectPutAction("ppt.placement.put", 1, [PPT_SUBJECT_KIND], "演示稿", write), afterWrite),
-  placementRemove: refreshMetadata(defineObjectRemoveAction("ppt.placement.remove", 1, [PPT_SUBJECT_KIND], "演示稿", write), afterWrite),
+  placementExport: defineObjectExportAction("ppt.placement.export", [PPT_SUBJECT_KIND], "演示稿", read),
+  placementPut: refreshMetadata(defineObjectPutAction("ppt.placement.put", [PPT_SUBJECT_KIND], "演示稿", write), afterWrite),
+  placementRemove: refreshMetadata(defineObjectRemoveAction("ppt.placement.remove", [PPT_SUBJECT_KIND], "演示稿", write), afterWrite),
   searchEntries: pptSearchActions.entries,
   files: pptSearchActions.files,
   subject: pptSearchActions.subject,
@@ -124,7 +124,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
   const modelAvailability = (): ActionAvailability => ports.modelAvailability ? ports.modelAvailability() : { available: false, code: "actions.connection_required", reason: t.text("ppt.actions.configure-model-first") };
-  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({ capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => handle(input as I, retainActionAuthority(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), ...(availability ? { availability } : {}) });
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({ capability_id: definition.capability_id, handle: (caller, input) => handle(input as I, retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), ...(availability ? { availability } : {}) });
   const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw pptErrors.unavailable("当前环境不能发出成果");

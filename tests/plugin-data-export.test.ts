@@ -23,7 +23,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
   const view = views.find(item => item.capability_id.endsWith('.' + name));
   assert.ok(view, `${name} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 };
 
 // Audit #7 (PEQ-09): built-in and installed third-party plugins both expose their declared business data
@@ -63,11 +63,11 @@ function exportablePackage(): PluginPackageBundle {
       databases: { partition: DATABASE },
       owner_files: FILES,
       actions: [
-        { capability_id: ACTIONS.add, version: 1, operation: "command", action: { ...common, title: "Add an item", description: "Keep one more item.", kind: "operation", effect: "local_write",
+        { capability_id: ACTIONS.add, operation: "command", action: { ...common, title: "Add an item", description: "Keep one more item.", kind: "operation", effect: "local_write",
           permissions: ["storage:private", DATABASE.write_permission, FILES.write_permission],
           input_schema: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
           output_schema: { type: "boolean" } } },
-        { capability_id: ACTIONS.list, version: 1, operation: "query", action: { ...common, title: "List items", description: "Read the items.", kind: "query", effect: "read",
+        { capability_id: ACTIONS.list, operation: "query", action: { ...common, title: "List items", description: "Read the items.", kind: "query", effect: "read",
           permissions: ["storage:private", DATABASE.read_permission], input_schema: { type: "object", properties: {} },
           output_schema: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } } } },
       ],

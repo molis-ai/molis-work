@@ -100,7 +100,7 @@ function pptRoutes(context: PluginStartContext) {
   ];
 }
 
-const refOf = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const refOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** Discover readable project content stations implementing the workflow-content `list` + `read` roles (Audit #10). */
 async function discoverContentStations(directory: PluginActionDirectory): Promise<Array<{ id: string; list: ActionView; read: ActionView }>> {

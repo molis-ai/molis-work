@@ -28,15 +28,15 @@ const part = (title: string, description: string, permission: "goals:read" | "go
  * listing, binding and releasing a Goal's inputs, its directory, and creating a Goal.
  */
 export const goalsAttachActions = {
-  list: definePlacementRelationAction(GOALS_ATTACH_RELATION, "list", "goals.attach.list", 1,
+  list: definePlacementRelationAction(GOALS_ATTACH_RELATION, "list", "goals.attach.list", 
     { ...part("资料挂在哪些目标上", "读取一个对象此刻挂在哪些目标上；只读。", "goals:read"), target: { kind: GOAL, noun: "Goal", noun_text: { key: "goals.attach.noun" }, open_view: "work" } }),
-  bind: usingServices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "bind", "goals.attach.bind", 1,
+  bind: usingServices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "bind", "goals.attach.bind", 
     part("挂到目标", "把一个对象挂到一个目标上，作为它的输入；不复制、不移动原对象，重复挂接不另加一条。", "goals:write"))), [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]),
-  release: authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "release", "goals.attach.release", 1,
+  release: authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "release", "goals.attach.release", 
     part("从目标取下", "把一个对象从一个目标的输入里取下；原对象不变。", "goals:write"))),
-  candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 1,
+  candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 
     part("可以挂接的目标", "列出这里可以把对象挂上去的目标，已挂上的在前；只读。", "goals:read")),
-  create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 1,
+  create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 
     part("建成目标", "用一个对象新建一个目标并把它挂上去；给了读到的内容时，开头一段作为目标的结果描述。", "goals:write"))), "home", "search", "mainline"),
 } as const;
 
@@ -53,7 +53,7 @@ const goalOf = (target: ActionSubject) => {
 export function createGoalsAttachActionHandlers(windowed: readonly ActionHandlerBinding[], readGoalIds: () => string[]): ActionHandlerBinding[] {
   // Looked up when a part asks: a part over a handler that is not there is refused, the others still answer.
   const of = (definition: ActionDefinition) => (caller: ActionExecutionContext, input: unknown) => {
-    const found = windowed.find(handler => handler.capability_id === definition.capability_id && handler.version === definition.version);
+    const found = windowed.find(handler => handler.capability_id === definition.capability_id);
     if (!found) throw new ActionError("actions.definition_invalid", `Goals 缺少 ${definition.capability_id} 的处理`);
     return found.handle(caller, input);
   };

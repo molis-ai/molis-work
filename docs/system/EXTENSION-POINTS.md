@@ -88,7 +88,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **怎么加**：作者用 `tooling/plugin-cli` 的四条命令：`create`、`dev`、`pack`、`install`（`tooling/plugin-cli/src/cli.ts`，BLIND-13）。本机试跑用 `molis-work plugin dev <源码目录>`（默认新的临时状态目录、授予 Manifest 声明的全部权限），在隔离目录里 `import()` 源码，不进用户的 Home，授权也「不是 OS sandbox」。手册：`docs/platform/PLUGIN-DEVELOPMENT.md`「创建和运行」「打包」。
 
-**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview@1` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm@1` 安装（发布者不固定、不撤销），插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
+**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm` 安装（发布者不固定、不撤销），插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
 
 **目标**。作者改本仓库 0 处，本地签名包已达该口径。面向第三方的上架与审核仍按 BL-058 跟踪。
 
@@ -134,7 +134,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **怎么加**：Manifest 声明 `actions`，在 `start()` 返回处理器（Runtime 插件）；构建期插件的处理器由包里的 `create<X>ActionHandlers` 生成，宿主文件只注入端口（如 `apps/local-host/src/artifact-actions.ts`，`definitions: ARTIFACT_ACTIONS`）。合同：`specs/action-architecture/spec.md` §3；写法：`skills/molis-plugin-dev/capabilities.md`；消费场景：`skills/molis-plugin-dev/host.md`「接到统一判断场景」。
 
-**现在：0。** 权限集合由动作自己推出（例如 `TODO_ACTION_PERMISSIONS` 是 `TODO_ACTIONS.flatMap(...)`），页面、工作流、Agent、外部 MCP 从同一个目录发现（MCP 工具名 `molis_work_v1_action_<动作>__v<版本>`，`apps/mcp/src/action-tools.ts`），场景不再改宿主白名单。**目标：0，已达到。** 这个方向是其他方向的参照。
+**现在：0。** 权限集合由动作自己推出（例如 `TODO_ACTION_PERMISSIONS` 是 `TODO_ACTIONS.flatMap(...)`），页面、工作流、Agent、外部 MCP 从同一个目录发现（MCP 工具名 `molis_work_v1_action_<动作>`，`apps/mcp/src/action-tools.ts`），场景不再改宿主白名单。**目标：0，已达到。** 这个方向是其他方向的参照。
 
 ### 3.6 设置分区
 
@@ -162,7 +162,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 新建入口、项目首页起点 | 0（W5-06 余项第 1 片以前是 3：`goal-inputs-html.ts`、`apps/workbench/src/scripts/client/placement.ts` 与旧首页的客户端脚本（第 15 批随旧首页删去）里各有一张手写的表，已删；服务端按 `creatableKinds`、`homeStarts` 把声明写进页面，客户端只读页面上的值） | 同一个视图的 `creates`（指向本 Manifest 里能新建的工作流内容站，默认标题为「未命名」加 `title`）与 `start`（`title`、`hint`，可选 `icon`），工作台经 `creatableKinds`、`homeStarts`（`plugin-catalog.ts`）读 |
 | 侧栏标签 | 0 | `side` 视图，贡献的目标槽是 `workbench.side`；插件启用才出现 |
 
-**工作台地址只有一个写法**（第 32 批）：服务端、插件和页面都用 `objectLink`／`objectLinkAt`／`objectLinkTemplate`（合同 `platform/object-link`，SDK 转出）写 `?openPlugin=…&openItem=…`，不手拼；只知道对象引用（类型与 id）时写成 `?openObject=<类型>&openItem=<id>`，工作台经系统动作 `objects.open@1`（`system.mainline`）向对象主人的读取器问它开在哪里，调用方读不到的对象不给位置。`tests/object-link.test.ts` 拦手拼的地址。
+**工作台地址只有一个写法**（第 32 批）：服务端、插件和页面都用 `objectLink`／`objectLinkAt`／`objectLinkTemplate`（合同 `platform/object-link`，SDK 转出）写 `?openPlugin=…&openItem=…`，不手拼；只知道对象引用（类型与 id）时写成 `?openObject=<类型>&openItem=<id>`，工作台经系统动作 `objects.open`（`system.mainline`）向对象主人的读取器问它开在哪里，调用方读不到的对象不给位置。`tests/object-link.test.ts` 拦手拼的地址。
 
 **打开插件时落在哪里由声明决定**（W2'-2）：`?openPlugin=`、搜索命中的 `open.surface`、助理通知与放置卡片的 `open`、页面里各处的「打开某插件」都只说是哪个插件（和可选的条目 id），不说位置。工作台在一处（`apps/workbench/src/plugin-catalog.ts` 的 `sideOpenedPlugins`，按本项目运行时目录算出的结果由 `sidePlaces` 写进页面的插件目录数据，页面一侧只读这份数据）按声明决定：有工作区界面（Manifest 声明了 `navigator` 或 `stage` 视图，或内置插件的界面登记有 `workbench.main`、`workbench.directory`；内置插件两者一致，运行时装上的插件只看 Manifest）的在工作区打开，和以前一样，即使它也有 `side` 视图；只有 `side` 视图的打开它的侧栏格，条目 id 原样交给那个视图（`molis-work:select-item`），工作台不解释。所以加一个只住在侧栏的插件不用改任何打开它的地方，存着的链接与 `open` 也不用迁移。第 17 批（风险插件）加一条：有工作区界面的插件，可以让一个 `side` 视图写 `opens_items: true`（一个插件至多一个，别的槽写了 SDK 拒绝），这时**带具体条目**的打开（`openItem`、带 `openItem` 的 `?openPlugin=` 链接）先落在这个侧栏视图里，推导在 `sideOpenedItemPlugins`（同一文件）；不带条目的打开照旧进工作区，人明确选的 `openBeside` 照旧分栏；这个插件自己的帧（舞台或侧栏）发来的打开不改道，所以侧栏里的「展开成整页」直接进工作区——发起方插件由 `apps/workbench/src/browser/plugin-frame/parent.ts` 按帧的身份给，不读页面传来的字。
 | 标题栏 | 插件没有入口 | 标题栏的状态项（后台任务、插件通知铃铛）是宿主的。插件通过 `background_job` 声明（后台任务）或到期提醒、插件事件间接出现，不是自己的槽。新增一种宿主状态项要改 4–7 个文件：`immersive-shell.ts`、一个客户端脚本（如 `apps/workbench/src/scripts/client/attention.ts`）、`apps/workbench/src/scripts/client/initialization.ts`、`styles/immersive-navigation.ts`；进入流程页也要显示时再加 `arrival/shell.ts`、`arrival/chooser.ts`、`styles/arrival.ts` |

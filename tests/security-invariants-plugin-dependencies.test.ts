@@ -9,7 +9,7 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const target: ActionDefinition = { capability_id: "dependency.write", version: 1, operation: "command", action: {
+const target: ActionDefinition = { capability_id: "dependency.write", operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
   scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" },
 } };
@@ -96,7 +96,7 @@ test("SYS-15-D1 PW-6 PW-4 S-15: dynamic dependencies use the real installation, 
   assert.equal(f.stored(), "in space");
   assert.equal(await source.invoke(directory => directory.invoke(target, { text: "kept" })), "kept", "the deny names one plugin only");
   await assert.rejects(source.invoke(directory => directory.invoke(userOnly, { text: "forbidden" })));
-  await assert.rejects(source.invoke(directory => directory.invoke({ ...target, version: 2 }, { text: "forbidden" })));
+  await assert.rejects(source.invoke(directory => directory.invoke({ ...target, capability_id: "missing.target" }, { text: "forbidden" })));
   assert.equal(f.stored(), "kept");
 });
 

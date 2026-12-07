@@ -188,7 +188,7 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
     return fakeBoundActionClient({
       discover: () => client.discover(),
       invoke: (action, input, control) => {
-        assert.deepEqual([action.capability_id, action.version, action.provider_id], ["todo.onboarding.draft", 1, TODO_PLUGIN_ID]);
+        assert.deepEqual([action.capability_id, action.provider_id], ["todo.onboarding.draft", TODO_PLUGIN_ID]);
         titles.push((input as { title: string }).title);
         return client.invoke(action, input, control);
       },

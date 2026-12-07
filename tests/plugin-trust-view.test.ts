@@ -135,7 +135,7 @@ test("RAC-406 plugins.installed.list is the person's read of one project: other 
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
   const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
-  const target = { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version };
+  const target = { capability_id: pluginInstallActions.installed.capability_id };
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
     assert.deepEqual((await actions.discover(caller({ audience }))).filter(view => view.capability_id === target.capability_id), [], `${audience} does not see it`);
     await assert.rejects(actions.invoke(caller({ audience }), target, {}), error => error instanceof ActionError, `${audience} cannot call it`);

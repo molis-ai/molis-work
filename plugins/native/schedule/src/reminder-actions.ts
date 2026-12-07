@@ -7,16 +7,16 @@ import type { ScheduleActionWrite } from "./actions.js";
 /** Schedule owns the declared reminder action provider. */
 export const SCHEDULE_REMINDER_PROVIDER_ID = "schedule.reminders";
 
-const define = <I, O>(capability_id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<I, O> => createActionDefinition<I, O>(capability_id, "local_write", { title, description, audiences: ["plugin"],
+const define = <I, O>(capability_id: string, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<I, O> => createActionDefinition<I, O>(capability_id, "local_write", { title, description, audiences: ["plugin"],
     permissions: [], subject_kinds: [], execution: { timeout_ms: 10_000, cost: "none" },
     // Another plugin's alarm shows on Schedule's page and in the partition's upcoming runs.
-    invalidates: ["self", "overview"], input_schema: input, output_schema: output }, version);
+    invalidates: ["self", "overview"], input_schema: input, output_schema: output });
 /** Stable ids preserve already-published contracts; Schedule now owns their implementation and declaration. */
 export const reminderActions = {
-  add: define<ReminderInput, { reminderId: string }>("reminders.add", 1, "到点提醒", "由 Schedule 在设定时间把提醒放入收件箱，不运行插件代码；每日和每周为固定间隔，每个安装最多 200 条",
+  add: define<ReminderInput, { reminderId: string }>("reminders.add", "到点提醒", "由 Schedule 在设定时间把提醒放入收件箱，不运行插件代码；每日和每周为固定间隔，每个安装最多 200 条",
     object({ at: { type: "string", format: "date-time" }, text: { type: "string", minLength: 1, maxLength: 200 }, repeat: { enum: ["none", "daily", "weekly"] } }, ["at", "text"]),
     object({ reminderId: { type: "string" } })),
-  cancel: define<{ reminderId: string }, { cancelled: boolean }>("reminders.cancel", 1, "取消提醒", "只能取消当前插件安装创建的提醒；已投递的一次性提醒返回 false",
+  cancel: define<{ reminderId: string }, { cancelled: boolean }>("reminders.cancel", "取消提醒", "只能取消当前插件安装创建的提醒；已投递的一次性提醒返回 false",
     object({ reminderId: { type: "string", minLength: 1, maxLength: 100 } }), object({ cancelled: { type: "boolean" } })),
 };
 export const REMINDER_ACTIONS = Object.values(reminderActions);

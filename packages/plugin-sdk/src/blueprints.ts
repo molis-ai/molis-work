@@ -2,7 +2,7 @@ import { type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprin
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isId, isText } from "./action-declarations.js";
-import { quoted, validToken, validVersion } from "./declaration-problems.js";
+import { quoted, validToken } from "./declaration-problems.js";
 import { inspectRoleTemplate, inspectText as textProblems, type RoleTemplateInspectionOptions } from "./role-template.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { assertJson, isJsonObject } from "./json-schema.js";
@@ -139,10 +139,9 @@ export function isBlueprintContentType(value: unknown): value is string {
 }
 
 function inspectRequirement(value: unknown, required: unknown, path: string, problems: PluginDeclarationProblem[]): void {
-  const requirement = objectAt(value, path, ["capability_id", "version", "reason", "optional"], problems);
+  const requirement = objectAt(value, path, ["capability_id", "reason", "optional"], problems);
   if (!requirement) return;
   if (!isId(requirement.capability_id)) problems.push({ path: `${path}.capability_id`, reason: "能力标识无效" });
-  if (!validVersion(requirement.version)) problems.push({ path: `${path}.version`, reason: "版本必须是正安全整数" });
   if (!isText(requirement.reason)) problems.push({ path: `${path}.reason`, reason: "用途必须是非空字符串" });
   if (requirement.optional !== undefined && typeof requirement.optional !== "boolean") {
     problems.push({ path: `${path}.optional`, reason: "optional 必须是布尔值" });

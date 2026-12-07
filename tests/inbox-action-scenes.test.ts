@@ -44,7 +44,7 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       });
     });
     await host.actionClient(reference).discover(caller);
-    const definition: ActionDefinition = { capability_id: "fixture.inbox.batch", version: 1, operation: "command", action: {
+    const definition: ActionDefinition = { capability_id: "fixture.inbox.batch", operation: "command", action: {
       title: "固定判断", description: "local batch fixture", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
     const controller = new AbortController(), cancellation = new Error("cancel batch between entries");
@@ -125,7 +125,7 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
       });
     });
     await host.actionClient(reference).discover(caller);
-    const definition: ActionDefinition = { capability_id: "fixture.inbox.batch.fence", version: 1, operation: "command", action: {
+    const definition: ActionDefinition = { capability_id: "fixture.inbox.batch.fence", operation: "command", action: {
       title: "中途围栏判断", description: "mid-batch fence fixture", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
     let calls = 0;
@@ -218,7 +218,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
     const read = async () => await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState & { binding: ActionSceneBinding | null };
     assert.deepEqual(await actions.invoke(caller, inboxActions.writeJudgment, { function_key: target.function_key }), { function_key: "fi1_target" });
     const binding = (await read()).binding;
-    assert.deepEqual(binding?.function, { capability_id: "functions.rule.fi1_target", version: 1, provider_id: "system.functions" });
+    assert.deepEqual(binding?.function, { capability_id: "functions.rule.fi1_target", provider_id: "system.functions" });
     for (const key of [sceneless.function_key, "fi1_missing"]) {
       await assert.rejects(actions.invoke(caller, inboxActions.writeJudgment, { function_key: key }), { code: "actions.binding_invalid" });
       assert.deepEqual((await read()).binding, binding);
@@ -335,7 +335,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(history().length, 2);
 
     // Any compatible registered judgment can replace Functions; the consumer does not know its ID.
-    const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.judge`, version: 1, operation: "command", action: {
+    const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.judge`, operation: "command", action: {
       title: "本地规则", description: "fixture judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_type: inboxNextScene.result_type,
       output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.done", "inbox.compose", "inbox.verify"] } } }, required: ["status", "suggested_behavior_ids"] },
@@ -344,7 +344,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     let next = "inbox.done", uncertain = false;
     const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: unknown.capability_id, title: "fixture", kind: "plugin", project_id: reference.project_id },
       definitions: [unknown], handlers: [{ ...unknown, handle: () => { unknownEffect?.(); return { status: uncertain ? "needs_review" : "ok", suggested_behavior_ids: [next] }; } }] });
-    const binding: ActionSceneBinding = { ...stopped, function: { capability_id: unknown.capability_id, version: unknown.version }, enabled: true };
+    const binding: ActionSceneBinding = { ...stopped, function: { capability_id: unknown.capability_id }, enabled: true };
     await assert.rejects(scenes.bind({ ...caller, permissions: caller.permissions.filter(p => p !== "inbox:write") }, binding), { code: "actions.forbidden" });
     await scenes.bind(caller, binding);
     const configured = await actions.invoke(caller, inboxActions.readJudgment, {}) as { capabilities: ActionDefinition[]; binding: ActionSceneBinding };
@@ -476,8 +476,8 @@ test("admission actions wait for the Inbox next-step judgment beside the project
   } finally { gate.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-const functionRef = (key: string): ExactActionReference => ({ capability_id: `functions.rule.${key}`, version: 1, provider_id: "system.functions" });
-const candidateKey = ({ capability_id, version, provider_id }: ExactActionReference) => `${capability_id}@${version}:${provider_id}`;
+const functionRef = (key: string): ExactActionReference => ({ capability_id: `functions.rule.${key}`, provider_id: "system.functions" });
+const candidateKey = ({ capability_id, provider_id }: ExactActionReference) => `${capability_id}:${provider_id}`;
 
 function assertSceneCandidateBudget(counts: SceneCandidateCounts, isInbox: boolean, candidates: number) {
   assert.deepEqual(counts.discover, { workflow: 1, user: 1 }, "Kernel directory projections per audience");
@@ -519,7 +519,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   const { rule } = await home.web.post<{ rule: { rule_id: string; revision: string } }>(feed + "/out-rules",
     { name: "Capture", source_id: source.source_id, contains: "launch", judgment: feedRef, admission: "suggest" });
 
-  const incompatible = { capability_id: "fixture.n49.feed_incompatible", version: 1, provider_id: "n49-fixture" };
+  const incompatible = { capability_id: "fixture.n49.feed_incompatible", provider_id: "n49-fixture" };
   const definition: ActionDefinition = { ...incompatible, operation: "command", action: {
     kind: "judgment", effect: "local_write", title: "Fixture judgment", description: "Different output contract", scope: "project",
     audiences: ["user", "workflow"], permissions: [], subject_kinds: ["feed_item"],
@@ -536,7 +536,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   const inspect = host.inspectPreparedActionMetadata;
   t.mock.method(host, "inspectPreparedActionMetadata", async function (this: MolisWorkLocalHost, ...args: Parameters<typeof inspect>) {
     return (await inspect.apply(this, args)).filter(row => row.action.kind !== "judgment" ||
-      allowed.has(candidateKey({ capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id })));
+      allowed.has(candidateKey({ capability_id: row.capability_id, provider_id: row.provider.provider_id })));
   });
   const manyInbox = [inboxRef, feedRef, { ...inboxRef, capability_id: "functions.invoke" }];
   const fixtures = [
@@ -562,7 +562,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
     if ("functions" in body) {
       assert.equal(body.function_key, inboxKey);
       assert.deepEqual(body.functions.map(value => value.function_key), [inboxKey]);
-      assert.deepEqual(body.capabilities?.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })), [inboxRef]);
+      assert.deepEqual(body.capabilities?.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })), [inboxRef]);
       assert.deepEqual(body.binding, inboxBinding);
       assert.deepEqual(body.binding?.function, inboxRef);
       assert.equal(body.summary?.available, !disconnected);

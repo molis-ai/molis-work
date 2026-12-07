@@ -122,13 +122,11 @@ export function readJudgeRequest(body: Record<string, unknown>, ownerOf?: (kind:
 }
 
 /** The creation entry a sentence on a plugin's own page names: the action that creates, and which of its entries. */
-export function readEntry(body: Record<string, unknown>): { readonly capability_id: string; readonly version: number; readonly provider_id?: string; readonly intake_id: string } {
+export function readEntry(body: Record<string, unknown>): { readonly capability_id: string; readonly provider_id?: string; readonly intake_id: string } {
   const raw = body.action;
   if (!raw || typeof raw !== "object") throw invalid("action");
   const reference = raw as Record<string, unknown>;
-  const version = reference.version;
-  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) throw invalid("action.version");
-  return { capability_id: readString(reference.capability_id, "action.capability_id"), version,
+  return { capability_id: readString(reference.capability_id, "action.capability_id"), 
     ...(reference.provider_id !== undefined ? { provider_id: readString(reference.provider_id, "action.provider_id") } : {}),
     intake_id: readString(body.intake_id, "intake_id") };
 }

@@ -13,23 +13,23 @@ import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 /** What the directory says of one action reference: it is there, it is not, or this check cannot tell (another provider's action). */
 export type PresentationCatalogAnswer = "present" | "absent" | "unknown";
-export type PresentationCatalog = (capabilityId: string, version: number) => PresentationCatalogAnswer;
+export type PresentationCatalog = (capabilityId: string) => PresentationCatalogAnswer;
 
 /**
  * A catalog over a list of action definitions. `parsePluginManifest` passes this Manifest's own: a reference to one of its own actions has to
- * name a version it declares, and one to another provider is 「不知道」 and passes; the install-time check against the whole directory is
+ * match one it declares, and one to another provider is 「不知道」 and passes; the install-time check against the whole directory is
  * the composition service's (batch 15 S-1). `complete` says the list is the whole directory, so whatever is not in it is absent.
  */
 export function presentationCatalog(actions: unknown, complete = false): PresentationCatalog {
-  const versions = new Map<string, Set<unknown>>();
+  const known = new Set<string>();
   for (const action of Array.isArray(actions) ? actions : []) {
-    if (isRecord(action) && typeof action.capability_id === "string") versions.set(action.capability_id, (versions.get(action.capability_id) ?? new Set()).add(action.version));
+    if (isRecord(action) && typeof action.capability_id === "string") known.add(action.capability_id);
   }
-  return (capabilityId, version) => versions.get(capabilityId)?.has(version) ? "present" : complete || versions.has(capabilityId) ? "absent" : "unknown";
+  return capabilityId => known.has(capabilityId) ? "present" : complete ? "absent" : "unknown";
 }
 
 const FIELD_KEY = /^[a-z][a-z0-9_]*$/u;
-const ACTION_REF = /^([^@\s]+)@([1-9]\d*)$/u;
+const ACTION_REF = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u;
 const ROLES: ReadonlySet<string> = new Set(PRESENTATION_FIELD_ROLES);
 const RING_STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
 const ATTENTION: ReadonlySet<string> = new Set(PRESENTATION_ATTENTION_STATES);
@@ -213,8 +213,8 @@ function itemSourceProblems(value: unknown, at: string, kind: string, actions: r
   for (const part of Object.keys(WORK_ITEM_PARTS) as WorkItemPart[]) {
     if (value[part] === undefined) continue;
     const ref = parseItemPartReference(value[part]), path = `${at}.${part}`;
-    const action = ref && actions.find(candidate => candidate.capability_id === ref.capability_id && candidate.version === ref.version);
-    if (!ref) problems.push(`${path} 要写成 capability_id@version`);
+    const action = ref && actions.find(candidate => candidate.capability_id === ref.capability_id);
+    if (!ref) problems.push(`${path} 要写成有效的 capability_id`);
     else if (!action) problems.push(`${path} 要是本插件自己声明的动作`);
     else if (!isItemPart(action, part, kind)) problems.push(`${path} 要用 platform/work-items 的定义器定义（${part}），并以 ${kind} 为对象种类`);
   }
@@ -302,9 +302,8 @@ function objectActionProblems(value: unknown, at: string, context: ActionContext
 }
 
 function refProblems(value: unknown, at: string, catalog: PresentationCatalog): string[] {
-  const match = typeof value === "string" ? ACTION_REF.exec(value) : null;
-  if (!match) return [`${at} 要写成 capability_id@version`];
-  return catalog(match[1], Number(match[2])) === "absent" ? [`${at} ${String(value)} 不在动作目录里（本插件的动作要写声明过的版本）`] : [];
+  if (typeof value !== "string" || !ACTION_REF.test(value)) return [`${at} 要写成有效的 capability_id`];
+  return catalog(value) === "absent" ? [`${at} ${String(value)} 不在动作目录里`] : [];
 }
 
 function whenProblems(value: unknown, at: string, states: ReadonlySet<string>): string[] {
@@ -346,16 +345,16 @@ function inputFromProblems(value: unknown, at: string, fields: ReadonlyMap<strin
   return Object.entries(value).flatMap(([input, field]) => input.length > 0 && typeof field === "string" && fields.has(field) ? [] : [`${at}.${input} 要指向本对象声明的字段`]);
 }
 
-const ownAction = (actions: readonly Record<string, unknown>[], capabilityId: unknown, version: unknown) =>
-  actions.find(action => typeof capabilityId === "string" && action.capability_id === capabilityId && action.version === version);
+const ownAction = (actions: readonly Record<string, unknown>[], capabilityId: unknown) =>
+  actions.find(action => typeof capabilityId === "string" && action.capability_id === capabilityId);
 
 /** The overview names a free read declared by this Manifest (SSC-18). */
 function overviewProblems(value: unknown, actions: readonly Record<string, unknown>[], ui: unknown): string[] {
   const at = "presentation.overview";
   if (!isRecord(value)) return [`${at} 必须是对象`];
-  const problems = [...extraKeys(value, ["capability_id", "version", "note", "start"], at)];
-  const action = ownAction(actions, value.capability_id, value.version);
-  if (!action) problems.push(`${at} 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）`);
+  const problems = [...extraKeys(value, ["capability_id", "note", "start"], at)];
+  const action = ownAction(actions, value.capability_id);
+  if (!action) problems.push(`${at} 要指向本 Manifest 自己的一个动作（capability_id 要对上）`);
   else if (!isPresentationOverviewReader(action)) {
     problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要符合 definePresentationOverviewAction 的读取合同，接受空输入，返回 summary、items、next_cursor 和 start，不调用模型、不外发或计费`);
   }
@@ -373,13 +372,13 @@ function startProblems(value: unknown, at: string, actions: readonly Record<stri
   const seen = new Set<string>();
   return value.flatMap((entry, index) => {
     const path = `${at}[${index}]`;
-    if (!isRecord(entry) || extraKeys(entry, ["capability_id", "version"], path).length > 0 || !ownAction(actions, entry.capability_id, entry.version)) {
-      return [`${path} 要是本 Manifest 自己的一个动作（capability_id 和 version 都要对上）`];
+    if (!isRecord(entry) || extraKeys(entry, ["capability_id"], path).length > 0 || !ownAction(actions, entry.capability_id)) {
+      return [`${path} 要是本 Manifest 自己的一个动作（capability_id 要对上）`];
     }
-    const key = `${String(entry.capability_id)}@${String(entry.version)}`;
+    const key = String(entry.capability_id);
     if (seen.has(key)) return [`${path} 重复`];
     seen.add(key);
-    const target = actions.find(action => action.capability_id === entry.capability_id && action.version === entry.version);
+    const target = actions.find(action => action.capability_id === entry.capability_id);
     const body = target && isRecord(target.action) ? target.action : undefined;
     const start = body && isRecord(body.intake) && isRecord(body.intake.start) ? body.intake.start : undefined;
     if (!start) return [`${path} 指向的动作要有创建入口的起点（intake.start）`];

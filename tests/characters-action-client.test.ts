@@ -83,9 +83,9 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   t.after(() => { restore(); Reflect.deleteProperty(globalThis, "t"); });
 
   const { q, inherit, field, list, status, refresh } = actionParts();
-  const chosen = { capability_id: "generated.82933d7e.notes.add", version: 1, provider_id: "plugin:x" };
+  const chosen = { capability_id: "generated.82933d7e.notes.add", provider_id: "plugin:x" };
   const entry = {
-    capability_id: chosen.capability_id, version: 1,
+    capability_id: chosen.capability_id, 
     action: { title: "添加笔记", description: "在当前项目添加笔记", audiences: ["agent"] },
     provider: { provider_id: "plugin:x", title: "校验笔记插件" },
     availability: { available: true, reason: "" },

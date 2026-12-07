@@ -333,7 +333,7 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   assert.deepEqual([again.replayed, again.binding.binding_id], [true, first.binding.binding_id], "the same fixed version is bound once");
 
   // Listed back as the reader: the full reference for one who may read the folder; only the opaque version, no path, for one who may not.
-  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list", version: 1 }, { goal_id: goalId }, person(permissions, m.project.project_id));
+  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list" }, { goal_id: goalId }, person(permissions, m.project.project_id));
   const shown = (await list([...reading, "goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;
   assert.deepEqual([shown.subject, shown.ref, shown.readable], [fixed.ref.subject, fixed.ref, true]);
   const hidden = (await list(["goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;

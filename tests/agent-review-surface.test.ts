@@ -290,7 +290,7 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   item.request.document = { kind: 'file-changes', title_text: { literal: 'Staged changes' }, action_text: { literal: 'Stage these' }, files: [{ path: 'note', before_text: 'before', after_text: 'after', before_mode: '100644', after_mode: '100644' }] };
   // Without a declared reconcile action there is nothing to check against: no entry is offered.
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [item], primitives: p }), /data-agent-review-inspect/);
-  item.request.operation = { ...operation, reconcile_action: { capability_id: 'git.reconcile', version: 1 } };
+  item.request.operation = { ...operation, reconcile_action: { capability_id: 'git.reconcile' } };
   const html = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(html, /data-agent-review-inspect/); assert.doesNotMatch(html, /data-agent-review-approve/);
   // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.

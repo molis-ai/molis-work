@@ -15,7 +15,7 @@ function definition(name: string, key: string, options: {
   link?: string; start?(): Promise<void>;
 } = {}): PluginDefinition {
   const plugin_id = testPluginUuid(`com.example.admission.${name}`);
-  const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
+  const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { kind: "app", plugin_uuid: plugin_id, name, 
@@ -23,7 +23,7 @@ function definition(name: string, key: string, options: {
       permissions: [], capabilities: { provides: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [], ...(options.link ? { links: [{ kind: options.link, role: "output" as const }] } : {}) },
       actions: [read, write], settings_entries: { entries: [{ key, title: { key: `${plugin_id}.settings.title` }, layers: ["project"], schema: { type: "string" } }],
-        read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
+        read: { capability_id: read.capability_id }, write: { capability_id: write.capability_id } },
     },
     async start() {
       await options.start?.();
@@ -44,7 +44,7 @@ test("SPC-C01: public Manifest parsing validates setting text, layers and the ow
     change(copy);
     return () => parsePluginManifest(copy);
   };
-  assert.throws(changed(draft => { draft.settings_entries!.read.version++; }), pathOfRefusal("settings_entries.read"));
+  assert.throws(changed(draft => { draft.settings_entries!.read.capability_id = "missing.read"; }), pathOfRefusal("settings_entries.read"));
   assert.throws(changed(draft => { draft.actions![1]!.action!.input_schema = { type: "object" }; }), pathOfRefusal("settings_entries.write"));
   // 113 W1-d: a settings write declares local_write or destructive; reading or starting a program is not a settings write.
   for (const effect of ["read", "exec", "external_send"] as const) {

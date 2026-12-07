@@ -49,12 +49,12 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     () => reply({ name: "find-capabilities", input: { query: "搜索 内容" } }),
     body => {
       assert.ok(JSON.stringify(body.messages).includes("search.query"), "search is found in the Assistant's directory");
-      return reply({ name: "read-capability", input: { capability_id: "search.query", version: 1, provider_id: SEARCH_PROVIDER_ID, input: { query: "营业执照" } } });
+      return reply({ name: "read-capability", input: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID, input: { query: "营业执照" } } });
     },
     body => {
       const text = JSON.stringify(body.messages);
       assert.ok(text.includes("供应商准入问卷"), "the search result reaches the model");
-      return reply({ name: "read-capability", input: { capability_id: "form.subject.read", version: 1, provider_id: "320281a5-951e-4d88-8059-982a0578e75e", input: { subject_id: form.id } } });
+      return reply({ name: "read-capability", input: { capability_id: "form.subject.read", provider_id: "320281a5-951e-4d88-8059-982a0578e75e", input: { subject_id: form.id } } });
     },
     body => {
       assert.ok(JSON.stringify(body.messages).includes("银行账户"), "the owner's current text reaches the model");

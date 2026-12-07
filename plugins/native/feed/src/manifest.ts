@@ -36,7 +36,7 @@ export const feedManifest: PluginManifest = {
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
   artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
-    preview: { capability_id: "feed.artifacts.preview", version: 1 } }], consumes: [] },
+    preview: { capability_id: "feed.artifacts.preview" } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],

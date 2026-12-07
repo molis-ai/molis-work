@@ -16,7 +16,7 @@ const version = (state: AgentDelegationState) => JSON.stringify([state.storage_v
 type ActionNames = ReadonlyMap<string, { title: string; provider: string }>;
 const scopeName = (scope: AgentDelegationScope, actions?: ActionNames) => scope.kind === "command-exact" ? scope.workspace_path
   : scope.kind === "mcp-exact" ? scope.tool
-  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.version, scope.action.provider_id]))?.title ?? scope.action.capability_id;
+  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.provider_id]))?.title ?? scope.action.capability_id;
 
 function entry(store: WorkDelegationStore, state: AgentDelegationState, uses: ReadonlyMap<string, string>, work?: StoredWork,
   owners?: ReadonlyMap<string, string>, actions?: ActionNames): AuthorizationEntry | undefined {

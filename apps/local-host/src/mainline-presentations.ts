@@ -61,7 +61,6 @@ export async function mainlinePresentations(
           client.invoke<PresentationValuesInput, PresentationValues>(
             {
               capability_id: action.capability_id,
-              version: action.version,
               operation: action.operation,
               action: action.action,
               provider_id: action.provider.provider_id,

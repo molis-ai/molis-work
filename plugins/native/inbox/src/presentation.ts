@@ -8,8 +8,8 @@ import { briefsOf, sameInboxEntry, type InboxContentPorts } from "./content-acti
 import { inboxOrigin } from "./projection.js";
 import { inboxPresentation } from "./ui.js";
 
-const values = definePresentationValuesAction("inbox.presentation.values", 1, ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
-const overview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, inboxPresentation.overview.version, "Inbox 首页概况", ["inbox:read"]);
+const values = definePresentationValuesAction("inbox.presentation.values", ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
+const overview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, "Inbox 首页概况", ["inbox:read"]);
 export const inboxPresentationActions = [values, overview];
 
 type ContentEntry = ReturnType<InboxContentPorts["entry"]>;

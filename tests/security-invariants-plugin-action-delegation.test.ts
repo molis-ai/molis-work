@@ -34,7 +34,7 @@ interface Directive { op: "discover" | "invoke" | "query"; reference?: ActionRef
 /** A plugin (in each partition, batch 109-3) whose one action does what the directive says through `services.actions.directory`, then stores what it got. */
 function delegateProbe(name: string, options: { declare?: boolean; permissions?: readonly string[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
-  const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
+  const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, operation: "command", action: {
     title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "mcp", "workflow"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
@@ -63,7 +63,7 @@ function delegateProbe(name: string, options: { declare?: boolean; permissions?:
 }
 type Probe = ReturnType<typeof delegateProbe>;
 
-const target = (capability_id: string, audiences: ActionAudience[], permissions: string[]): ActionDefinition => ({ capability_id, version: 1, operation: "command",
+const target = (capability_id: string, audiences: ActionAudience[], permissions: string[]): ActionDefinition => ({ capability_id, operation: "command",
   action: { title: capability_id, description: "A delegation target", kind: "operation", effect: "local_write", scope: "project", audiences, permissions, subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } });
 const OPEN = target("delegate.open", ["user", "agent", "mcp", "workflow"], ["delegate:read"]);
@@ -72,7 +72,7 @@ const NO_AGENT = target("delegate.workflow_but_not_agent", ["user", "workflow"],
 const NEEDS_MORE = target("delegate.needs_more", ["user", "agent", "mcp", "workflow"], ["delegate:read", "delegate:admin"]);
 /** A target in no project, so a caller with no project reaches it as well: what refuses it is then the caller's own action list or its authority check. */
 const HOME_OPEN: ActionDefinition = { ...OPEN, capability_id: "delegate.home_open", action: { ...OPEN.action, title: "delegate.home_open", scope: "home" } };
-const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id });
 
 async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("delegator")], grants: readonly string[] = GRANTED) {
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: probes.map(probe => probe.definition) } } });
@@ -167,8 +167,8 @@ test("W5-01-DELEGATE-02 S-43 outside a running action, from another installation
 
 test("W5-01-DELEGATE-02 S-43 a malformed reference is refused before any directory is asked", async t => {
   const s = await setup(t); s.offer([OPEN]);
-  for (const bad of [{ capability_id: "../x", version: 1 }, { capability_id: OPEN.capability_id, version: 0 }, { capability_id: OPEN.capability_id, version: 1, provider_id: "bad\nid" },
-    { capability_id: OPEN.capability_id, version: 1, provider_id: " " }, { capability_id: OPEN.capability_id, version: 1, provider_id: "x".repeat(513) }]) {
+  for (const bad of [{ capability_id: "../x" }, { capability_id: "" }, { capability_id: OPEN.capability_id, provider_id: "bad\nid" },
+    { capability_id: OPEN.capability_id, provider_id: " " }, { capability_id: OPEN.capability_id, provider_id: "x".repeat(513) }]) {
     await assert.rejects(s.run({ op: "invoke", reference: bad }), { code: "actions.reference_invalid" });
   }
   assert.deepEqual(s.ran, []);
@@ -291,7 +291,7 @@ test("T405-FULL17-D S-43 directory delegation removes stage metadata before targ
   const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
   const install = s.installation(s.probe);
   const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
-    entry: { capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider.provider_id },
+    entry: { capability_id: entry.capability_id, provider_id: entry.provider.provider_id },
     owner: { plugin_id: s.probe.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "project" }, scenes: [],
     actions: [{ ...ref(OPEN), provider_id: "delegation-targets" }] } };
   s.availabilitySeen.length = 0;
@@ -336,7 +336,7 @@ test("W5-01-DELEGATE-05 S-43 the target's audience is checked against workflow o
  */
 function mcpShaped(base: ActionCallContext, granted: () => readonly ActionReference[]): ActionCallContext {
   const assertGranted = (reference?: ActionReference) => {
-    if (reference && !granted().some(item => item.capability_id === reference.capability_id && item.version === reference.version)) {
+    if (reference && !granted().some(item => item.capability_id === reference.capability_id)) {
       throw new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销或发生变化，请重新检查对外接入设置");
     }
   };
@@ -347,7 +347,7 @@ function mcpShaped(base: ActionCallContext, granted: () => readonly ActionRefere
 test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client cannot delegate past its own grants: a target open to workflow but not granted to it is refused and never runs", async t => {
   const s = await setup(t); s.offer([OPEN]);
   // The client holds `delegate:read` through some other granted action, so the permission is not what refuses the target: only its grant table is.
-  const granted: ActionReference[] = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }];
+  const granted: ActionReference[] = [{ capability_id: s.probe.action.capability_id, provider_id: s.probe.id }];
   const mcp = mcpShaped(s.caller, () => granted);
   await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, mcp), { code: "actions.dependency_missing" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
@@ -361,7 +361,7 @@ test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client cannot delegate 
 test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client whose grant on the target was withdrawn after its action list was made is refused by its own authority check, and the target never runs", async t => {
   const s = await setup(t); s.offer([OPEN]);
   // The target is still in `allowed_actions`, but the client's authority check no longer accepts it (mcp.action_revoked): the nested call asks that check too.
-  const listed = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }, ref(OPEN)], accepted: ActionReference[] = [listed[0]!];
+  const listed = [{ capability_id: s.probe.action.capability_id, provider_id: s.probe.id }, ref(OPEN)], accepted: ActionReference[] = [listed[0]!];
   const withdrawn: ActionCallContext = { ...mcpShaped(s.caller, () => accepted), get allowed_actions() { return listed.map(item => ({ ...item })); } };
   await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, withdrawn), { code: "mcp.action_revoked" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
@@ -444,7 +444,7 @@ const PERSON_HOLDS_PROVIDER = "system.project-workspaces";
  */
 function routeProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
-  const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
+  const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action as the person on the page", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
@@ -530,7 +530,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate st
  */
 function pageProbe(name: string, delegate: boolean) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
-  const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
+  const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
@@ -724,7 +724,7 @@ test("W5-01-DELEGATE-09 S-43 check refuses what invoke refuses before the target
   const s = await setup(t); s.offer([OPEN, NO_WORKFLOW, NEEDS_MORE]);
   const aim: { current: ActionReference } = { current: ref(OPEN) };
   s.probe.behavior.handle = async context => { await context.services!.actions!.directory!.check(aim.current, {}); return "checked"; };
-  aim.current = { capability_id: "../x", version: 1 };
+  aim.current = { capability_id: "../x" };
   await assert.rejects(s.run({ op: "invoke" }), { code: "actions.reference_invalid" });
   for (const refused of [NO_WORKFLOW, NEEDS_MORE]) {
     aim.current = ref(refused);
@@ -742,7 +742,7 @@ test("W5-01-DELEGATE-09 S-43 check asks the original caller's own checks of the 
   const s = await setup(t); s.offer([OPEN]);
   s.probe.behavior.handle = async context => { await context.services!.actions!.directory!.check(ref(OPEN), {}); return "checked"; };
   // Both callers list the target; what refuses it is each caller's own check, made after the list (the action switched off, the grant withdrawn).
-  const listed = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }, ref(OPEN)].map(item => ({ ...item }));
+  const listed = [{ capability_id: s.probe.action.capability_id, provider_id: s.probe.id }, ref(OPEN)].map(item => ({ ...item }));
   const off = new Set([OPEN.capability_id]);
   const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销"); };
   const assistant: ActionCallContext = { ...s.caller, actor_id: "assistant:round", audience: "agent", allowed_actions: listed,
@@ -767,7 +767,6 @@ test("W5-01-DELEGATE-09 S-43 check asks the original caller's own checks of the 
 test("F-hc2-10 delegated directory invokes and plugin query calls strip hop-scoped trust fields while preserving user_action", async t => {
   const queryTarget: ActionDefinition = {
     capability_id: "delegate.query_target",
-    version: 1,
     operation: "query",
     action: {
       title: "delegate.query_target",
@@ -816,7 +815,7 @@ test("113 P3b C-08 S-irreversible-callers an untrusted plugin iframe (setOffByPl
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Iframe irreversible C-08", []);
   const makeTarget = (id: string, effect: "destructive" | "external_send" | "read"): ActionDefinition => ({
-    capability_id: id, version: 1, operation: effect === "read" ? "query" : "command",
+    capability_id: id, operation: effect === "read" ? "query" : "command",
     action: {
       title: id, description: id, kind: effect === "read" ? "query" : "operation", effect,
       scope: "project", audiences: ["user", "workflow", "plugin"], permissions: [], subject_kinds: [],

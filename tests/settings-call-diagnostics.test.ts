@@ -39,7 +39,7 @@ async function withPages(run: (context: { read: (path: string, locale?: "zh" | "
     };
     const record = (id: string, capability: string, title: string, outcome: Record<string, unknown>, over: Record<string, unknown> = {}, call: Record<string, unknown> = {}) =>
       host.callLog!.record({ actor_id: "web-user", project_id: created.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: id, ...over } as never,
-        { capability_id: capability, version: 1, provider_id: "system.fixture", operation: "command", title, provider_title: "测试服务", ...call } as never, outcome as never);
+        { capability_id: capability, provider_id: "system.fixture", operation: "command", title, provider_title: "测试服务", ...call } as never, outcome as never);
     await run({ read, base, host, projectId: created.project_id, record });
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -240,14 +240,14 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
         assert.match(main!, locale === "en" ? /<strong>新建目标<\/strong>.*Not run.*Goals · MCP client/ : /<strong>新建目标<\/strong>.*未执行.*Goals · MCP 客户端/);
         assert.doesNotMatch(main!, /fixture-client|test\.fixture\.write|test\.disconnected|失败原因|Reason for failure/);
         assert.match(details!, locale === "en" ? /<summary>Technical details<\/summary>/ : /<summary>技术详情<\/summary>/);
-        assert.match(details!, /test\.fixture\.write@1.*fixture-client/);
+        assert.match(details!, /test\.fixture\.write.*fixture-client/);
         assert.match(details!, /test\.disconnected/);
         assert.doesNotMatch(byId(A), /此原因不会被记录/);
 
         const [unknown, reference] = byId(B).split('<details class="capability-contract">');
         assert.match(unknown!, locale === "en" ? /<strong>Unrecognized action<\/strong>/ : /<strong>未识别的操作<\/strong>/);
         assert.doesNotMatch(unknown!, /missing\.action/);
-        assert.match(reference!, /<code>missing\.action@1<\/code>/);
+        assert.match(reference!, /<code>missing\.action<\/code>/);
 
         const [folded, foldedDetails] = byId(E2).split('<details class="capability-contract">');
         const time = folded!.match(/<time datetime="([^"]+)">([^<]+)<\/time>/);

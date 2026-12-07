@@ -32,7 +32,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 
 const definitions: readonly ActionDefinition[] = Object.values(sessionsActions);
-const reference = (definition: ActionDefinition) => `${definition.capability_id}@${definition.version}`;
+const reference = (definition: ActionDefinition) => `${definition.capability_id}`;
 const accepts = (schema: ActionSchema | undefined, value: unknown): boolean => compileActionSchema(schema!)(value) as boolean;
 const output = (definition: ActionDefinition) => definition.action.output_schema;
 
@@ -59,8 +59,8 @@ const scope: ExternalSessionScopeView = { project_ai_reads: [permit], scope_revi
 ] };
 
 test("SRB-11: Sessions declares these actions and no control action", () => {
-  assert.deepEqual(definitions.map(reference), ["sessions.list@1", "sessions.history.read@1", "sessions.history.authorize@1", "sessions.scope.read@1", "sessions.scope.set@1", "sessions.project_ai_read.set@1", "sessions.discovery.run@1",
-    "sessions.attribution.set@1", "sessions.attribution.suggest@1", "sessions.search.entries@1", "sessions.subject.read@1", "sessions.tool.search@1", "sessions.connector.usages@1"]);
+  assert.deepEqual(definitions.map(reference), ["sessions.list", "sessions.history.read", "sessions.history.authorize", "sessions.scope.read", "sessions.scope.set", "sessions.project_ai_read.set", "sessions.discovery.run",
+    "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages"]);
   assert.equal(SESSIONS_PROVIDER_ID, "system.sessions");
   assert.deepEqual([...SESSIONS_PERMISSIONS], ["sessions:read", "sessions:history", "sessions:manage"]);
   for (const definition of definitions) assert.doesNotMatch(definition.capability_id, /resume|send|stop|handoff/u);

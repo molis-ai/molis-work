@@ -16,7 +16,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
 /** The 「能力包」 page's actions (specs/capability-pack/contract-design.md §4.7, §4.9), each by its own path; the provider only where two could answer. */
-type Route = { capability_id: string; version: number; provider_id?: string };
+type Route = { capability_id: string; provider_id?: string };
 const ROUTES = new Map<string, Route>([
   ["list", kitCatalogActions.list],
   ["package-export", { ...pluginPackageExport, provider_id: PLUGIN_INSTALL_PROVIDER_ID }],

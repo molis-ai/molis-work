@@ -14,7 +14,7 @@ import { observed } from "./fixtures/observation-block.js";
 // Workflows reports as itself, in the call that made it, named by the run; a failed attempt and the retry that went through are two records
 // of the same run, told apart, and the action the station ran is the exit's record under the same call. The handoff's text is named, not copied.
 
-const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", version: 1, operation: "command", action: { title: "建工单", description: "A workflow step target",
+const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", operation: "command", action: { title: "建工单", description: "A workflow step target",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
@@ -40,7 +40,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   const created = await call("POST", "/workflows", { title: "反馈建单", chain: { stations: [{ plugin: "feed" },
-    { plugin: "action", action: { ref: { capability_id: STEP.capability_id, version: 1, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } }],
+    { plugin: "action", action: { ref: { capability_id: STEP.capability_id, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } }],
   links: [{ kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" }] } });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;
@@ -59,16 +59,16 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
   const steps = all.filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
   assert.deepEqual(steps.map(record => [record.outcome, record.stage, record.detail.retry ?? false]), [["failed", "function", false], ["succeeded", "function", true]],
     "the attempt that failed and the retry that went through, told apart; the refusal to resend changed nothing and is not a step");
-  const continues = all.filter(record => record.fact === "action.call" && record.detail.action === "workflows.instances.continue@1");
+  const continues = all.filter(record => record.fact === "action.call" && record.detail.action === "workflows.instances.continue");
   for (const step of steps) {
     assert.deepEqual([step.owner, step.entry, step.project_id, step.work.work_ref, step.subjects[0]], [{ kind: "plugin", id: WORKFLOWS_PLUGIN_ID }, "plugin", project.project_id, run,
       { kind: "workflow_run", id: run }], step.outcome);
     assert.ok(step.install_id, "reported as the installation");
     assert.deepEqual(step.conditions.plugin, { id: WORKFLOWS_PLUGIN_ID });
-    assert.deepEqual([step.detail.action, step.detail.action_provider, step.detail.actor], [`${STEP.capability_id}@1`, "platform", "function"]);
+    assert.deepEqual([step.detail.action, step.detail.action_provider, step.detail.actor], [`${STEP.capability_id}`, "platform", "function"]);
     const continueCall = continues.find(record => record.work.call_id === step.work.call_id);
     assert.ok(continueCall?.work.invocation_id, "in the call of the person's continue");
-    const stationCall = all.find(record => record.fact === "action.call" && record.detail.action === `${STEP.capability_id}@1` && record.work.call_id === step.work.call_id);
+    const stationCall = all.find(record => record.fact === "action.call" && record.detail.action === `${STEP.capability_id}` && record.work.call_id === step.work.call_id);
     assert.ok(stationCall, "the action the station ran is the exit's record in the same call");
     // OCL-03: a nested call names the call that made it, so the station's call is a child of the continue that dispatched it.
     assert.equal(stationCall.work.parent_invocation_id, continueCall.work.invocation_id, "the station call names the continue call that made it");
@@ -129,7 +129,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
     chain: {
       stations: [
         { plugin: "feed" },
-        { plugin: "action", action: { ref: { capability_id: STEP.capability_id, version: 1, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } },
+        { plugin: "action", action: { ref: { capability_id: STEP.capability_id, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } },
       ],
       links: [{ kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" }],
     },

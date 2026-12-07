@@ -76,7 +76,7 @@ function originalTarget(card: SurfacePluginCard | undefined, target: Record<stri
 function exactClickClient(client: ActionClient, caller: ActionCallContext, view: ActionView) {
   const target = reference(view);
   if (!view.action.permissions.every(permission => caller.permissions.includes(permission)) || !caller.allowed_actions?.some(action =>
-    action.capability_id === target.capability_id && action.version === target.version && action.provider_id === target.provider_id))
+    action.capability_id === target.capability_id && action.provider_id === target.provider_id))
     throw new ActionError("actions.forbidden", "这项首页操作没有本人执行权限");
   return bindActionClient(client, () => ({ ...caller, permissions: view.action.permissions, allowed_actions: [target],
     user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
@@ -173,7 +173,7 @@ async function clickHomeCard(intent: Extract<Intent, { kind: "click" }>, sample:
   if (target.kind === "home_plugin_settings") return deliver({ kind: "settings", section: "plugins" });
   if (target.kind === "stage") return deliver(stageNavigation(entry, target, prefix));
   const action = target.action;
-  const view = [...sample.views].find(item => item.capability_id + "@" + item.version === action.ref && item.provider.provider_id === action.provider_id);
+  const view = [...sample.views].find(item => item.capability_id === action.ref && item.provider.provider_id === action.provider_id);
   if (!view) throw changed();
   if (target.kind === "project_installation") return enablePackage(click, entry, target, view, () => {
     sample.actionsCurrent?.(); sample.catalog.assertProjectCurrent();

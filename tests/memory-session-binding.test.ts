@@ -105,7 +105,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch.status !== 200,
     JSON.stringify({ overview: overview.body, batch }));
   const ref = { project_id: project, storage_key: f.project.database_path };
-  await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: true });
+  await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: true });
   assert.notEqual((await f.call(project, base + "/change", { action: "reclassify", memory_id: memory.memory_id, expected_version: again.body.memory.version,
     kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" }, operation_id: crypto.randomUUID() })).status, 200);
   const originalClear = { operation_id: crypto.randomUUID() };
@@ -369,7 +369,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal((await f.ended(altRun.run)).phase, "completed");
   assert.notEqual(altRun.runtime_session_id, codingRun.body.run.ref.session_id, "same business id maps to independent runtime sessions");
   const altQueued = await f.host.actionClient(projectRef).invoke(caller,
-    { capability_id: ALT_CODER_ACTIONS.learn.capability_id, version: 1, provider_id: altProviderId },
+    { capability_id: ALT_CODER_ACTIONS.learn.capability_id, provider_id: altProviderId },
     { session_id: altRun.run.session_id, run_id: altRun.run.run_id }) as { outcome: string; task_key: string | null };
   assert.equal(altQueued.outcome, "queued", JSON.stringify(altQueued));
   assert.ok(altQueued.task_key);
@@ -385,7 +385,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const altSameText = altSameRes.body;
   assert.equal((await f.ended(altSameText.run)).phase, "completed");
   const altCrossQueued = await f.host.actionClient(projectRef).invoke(caller,
-    { capability_id: ALT_CODER_ACTIONS.learn.capability_id, version: 1, provider_id: altProviderId },
+    { capability_id: ALT_CODER_ACTIONS.learn.capability_id, provider_id: altProviderId },
     { session_id: altSameText.run.session_id, run_id: altSameText.run.run_id }) as { outcome: string; task_key: string | null };
   assert.equal(altCrossQueued.outcome, "queued");
   assert.equal((await waitTask(altCrossQueued.task_key!)).state, "failed", "mixed-owner pending source refuses whole formation without dropping sources");

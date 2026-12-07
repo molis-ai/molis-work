@@ -47,7 +47,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
   const cancel = new AbortController();
   const runtime: PrologueRuntimePort = { actionTools: true, sessions: { create: async () => ({ ref: { id: "binding-session" } }) },
     async startAgentRun(input) {
-      captured = input.actions!.client; tool = captured.invoke({ capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID }, {}, cancel.signal);
+      captured = input.actions!.client; tool = captured.invoke({ capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}, cancel.signal);
       void tool.catch(() => undefined); started.resolve(); await ready.promise;
       if (failure === "start-failed") throw new Error("actual start port refused");
       return { run: { ref: { id: "binding-run" }, subscribe: () => () => {}, cancel: async () => {} },
@@ -69,7 +69,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
       if (failure === "closed") await adapter.close(); else await adapter.control(handle.ref, { kind: "cancel" });
     }
     else await adapter.control(handle.ref, { kind: "cancel" });
-    await assert.rejects(captured.invoke({ capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID }, {}), { code: "actions.unavailable" });
+    await assert.rejects(captured.invoke({ capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}), { code: "actions.unavailable" });
   }
   if (failure !== "ended" && failure !== "closed") { assert.equal(invokes, 0); assert.equal(expansions, 0); }
   await adapter.close();
@@ -116,7 +116,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
     seen.push(request);
     return seen.length === 1 ? cogniaScriptedResponse({ name: "read-capability", input: {
-      capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project" },
+      capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project" },
     } }) : cogniaScriptedResponse(undefined, "完成。");
   });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });

@@ -58,7 +58,7 @@ function parseFeedGmailScope(value: string): string | null {
   return GMAIL_SCOPE_PRESETS.has(normalized) ? normalized : null;
 }
 
-const idOf = (value: { capability_id: string; version: number }) => `${value.capability_id}@${value.version}`;
+const idOf = (value: { capability_id: string }) => `${value.capability_id}`;
 /** The source actions after which an account source holds no account any more. */
 const RELEASES_ACCOUNT = new Set([feedSourceActions.disconnect.capability_id, feedSourceActions.delete.capability_id]);
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */

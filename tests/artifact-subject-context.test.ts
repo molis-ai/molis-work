@@ -72,7 +72,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   assert.ok(directory.some(view => view.capability_id === "artifacts.subject.read"));
   assert.equal(f.reads(), 0, "discovery must not load private content");
   const { context, reader } = await resolveActionSubject(f.actions, caller, subject());
-  assert.deepEqual(reader, { capability_id: "artifacts.subject.read", version: 1, provider_id: ARTIFACTS_PROVIDER_ID });
+  assert.deepEqual(reader, { capability_id: "artifacts.subject.read", provider_id: ARTIFACTS_PROVIDER_ID });
   assert.deepEqual(context.subject, subject());
   assert.equal(context.title, "第一版原文");
   assert.equal(context.truncated, false);
@@ -124,9 +124,9 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   assert.equal(f.reads(), 0, "the common gate must reject before loading an Artifact");
   const discovered = f.actions.discover(caller).find(view => view.capability_id === "artifacts.subject.read")!;
   await assert.rejects(f.actions.invoke({ ...caller, validate_authority: actual => {
-    assert.deepEqual(actual, { capability_id: discovered.capability_id, version: discovered.version, provider_id: ARTIFACTS_PROVIDER_ID });
+    assert.deepEqual(actual, { capability_id: discovered.capability_id, provider_id: ARTIFACTS_PROVIDER_ID });
     throw new ActionError("authority.revoked", "撤权");
-  } }, { capability_id: discovered.capability_id, version: discovered.version, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id }), { code: "authority.revoked" });
+  } }, { capability_id: discovered.capability_id, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id }), { code: "authority.revoked" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(invoke({ ...caller, signal: controller.signal }), { name: "AbortError" });
   f.disable();

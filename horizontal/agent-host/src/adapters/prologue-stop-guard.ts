@@ -40,7 +40,7 @@ const STOP_HOOK_TIMEOUT_MS = REVIEW_TIMEOUT_MS + 15_000;
 async function changedThisRound(done: { client: AgentActionClient; invoked: ExactActionReference[] }): Promise<boolean> {
   if (!done.invoked.length) return false;
   if (done.client.discoverOne) {
-    const unique = [...new Map(done.invoked.map(ref => [JSON.stringify([ref.capability_id, ref.version, ref.provider_id]), ref])).values()];
+    const unique = [...new Map(done.invoked.map(ref => [JSON.stringify([ref.capability_id, ref.provider_id]), ref])).values()];
     for (const reference of unique) {
       let view: ActionView | undefined;
       try { view = await exactBoundActionView(done.client, reference); } catch { return true; }
@@ -51,7 +51,7 @@ async function changedThisRound(done: { client: AgentActionClient; invoked: Exac
   const views = await done.client.discover().catch(() => null);
   if (!views) return true;
   return done.invoked.some(reference => {
-    const view = views.find(row => row.capability_id === reference.capability_id && row.version === reference.version && row.provider.provider_id === reference.provider_id);
+    const view = views.find(row => row.capability_id === reference.capability_id && row.provider.provider_id === reference.provider_id);
     return !view || view.action.effect !== "read";
   });
 }

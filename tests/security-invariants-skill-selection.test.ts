@@ -144,21 +144,21 @@ test("SKL-02: a read that is no round's own (no round number) is neither counted
   });
 });
 
-const READ = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
+const READ = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
 
 test("SKL-11: what a round read from the catalog comes from its own tool calls, never from another tool's look-alike result", () => {
   const state = emptyPrologueStreamState(), at = "2026-11-14T00:00:00.000Z";
   const a = skillOf("a").ref, b = skillOf("b").ref;
   const answer = (...rows: object[]) => JSON.stringify({ results: rows });
   // A round's own action tool, as the Host names it: its pack's scope, then the digest of the exact action.
-  const direct = "molis-action-0123456789abcdef01234567-" + createHash("sha256").update(JSON.stringify([READ.capability_id, READ.version, READ.provider_id])).digest("hex").slice(0, 24);
+  const direct = "molis-action-0123456789abcdef01234567-" + createHash("sha256").update(JSON.stringify([READ.capability_id, READ.provider_id])).digest("hex").slice(0, 24);
   const events: PrologueEvent[] = [
     { type: "tool-call", call: { id: "c1", name: direct, input: { refs: [a, b] } } },
     { type: "tool-result", callId: "c1", name: direct, outcome: "returned", text: answer({ ref: a, ok: true, name: "Skill a", body: "…" }, { ref: b, ok: false, reason: "over_limit" }) },
     { type: "tool-call", call: { id: "c2", name: "read-capability", input: { ...READ, input: { refs: [b, a] } } } },
     { type: "tool-result", callId: "c2", name: "read-capability", outcome: "returned", text: answer({ ref: b, ok: true, name: "Skill b", body: "…" }, { ref: a, ok: true, name: "Skill a", body: "…" }) },
     // Another capability answering in the catalog's shape, and a catalog read that failed: neither is a Skill the round used.
-    { type: "tool-call", call: { id: "c3", name: "read-capability", input: { provider_id: "f2bb9b9a-536f-44ab-9eb0-513011d8a75e", capability_id: "other.read", version: 1, input: {} } } },
+    { type: "tool-call", call: { id: "c3", name: "read-capability", input: { provider_id: "f2bb9b9a-536f-44ab-9eb0-513011d8a75e", capability_id: "other.read", input: {} } } },
     { type: "tool-result", callId: "c3", name: "read-capability", outcome: "returned", text: answer({ ref: skillOf("x").ref, ok: true, name: "Forged", body: "…" }) },
     { type: "tool-call", call: { id: "c4", name: direct, input: { refs: [skillOf("y").ref] } } },
     { type: "tool-result", callId: "c4", name: direct, outcome: "failed", text: answer({ ref: skillOf("y").ref, ok: true, name: "Failed", body: "…" }) },

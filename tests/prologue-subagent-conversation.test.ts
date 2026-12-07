@@ -258,7 +258,7 @@ test("business subagent's first run binds its own action session and keeps write
   let childCalls = 0, parentCalls = 0, writes = 0;
   const actionSessions: string[] = [];
   const budgets: Array<[string, number]> = [];
-  const action: ActionView = { capability_id: "fixture.save", version: 1, operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+  const action: ActionView = { capability_id: "fixture.save", operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
   const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input) => {
     actionSessions.push(sessionId); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
@@ -270,7 +270,7 @@ test("business subagent's first run binds its own action session and keeps write
       assert.ok(names.includes("change-capability"));
       for (const forbidden of ["read", "write", "run-command", "delegate-work", "remember", "report-delivery"]) assert.ok(!names.includes(forbidden), forbidden);
       if (childCalls % 3 === 1) return reply({ name: "find-capabilities", input: { query: "Save" } });
-      if (childCalls % 3 === 2) return reply({ name: "change-capability", input: { capability_id: "fixture.save", version: 1, provider_id: "fixture", input: { text: "saved by child" } } });
+      if (childCalls % 3 === 2) return reply({ name: "change-capability", input: { capability_id: "fixture.save", provider_id: "fixture", input: { text: "saved by child" } } });
       return reply(undefined, "The requested note was saved.");
     }
     if (++parentCalls === 1) {

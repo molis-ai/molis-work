@@ -173,7 +173,7 @@ test("W3-07-7-01 an online refusal preserves its code and details and never open
 
 test("W3-07-7-03 an authorized management action tool still executes through the resident Runtime gateway and keeps its grants", async t => {
   const env = await residentManagement(t), actor = "runtime:management-actions";
-  const action: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.management.save", version: 1, operation: "command", action: {
+  const action: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.management.save", operation: "command", action: {
     title: "Save management note", description: "Persistent routing fixture", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"] } } };
@@ -189,7 +189,7 @@ test("W3-07-7-03 an authorized management action tool still executes through the
   const context = { runtime_id: "management-actions", stable_work_context_id: "management-action-session", host_declares_stable: true };
   await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user" });
   const web = new LocalHostHttpClient({ origin: env.origin, controlToken: env.token });
-  const reference = { capability_id: action.capability_id, version: 1, provider_id: "management-routing" };
+  const reference = { capability_id: action.capability_id, provider_id: "management-routing" };
   await grantMcpAction(web, { clientId: actor, projectId: env.project.project_id, action: reference });
   const opened: string[] = [], fallbackHost = createMolisWorkLocalHost({ onRuntimeOpen: ref => opened.push(ref.storage_key) });
   changeMcpClientCredential(env.home, actor, "connect");

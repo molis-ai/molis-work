@@ -23,7 +23,7 @@ test("BL492-05 the plugin client passes a checked list to the Host's reader, and
     async readSource(url, options) { await options.beforeEffect(); dispatches.push(options); return { text: url, source_url: url, provider: "article", extractor: "probe", coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }; },
   };
   const client = createPluginMaterialsClient(manifest, port, { install_id: "install-domains", installation_generation: "g1", project_id: null, assertActive() {}, requireGrant() {} });
-  const definition: ActionDefinition = { capability_id: "example.domains.read", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "example.domains.read", operation: "command", action: {
     title: "read", description: "probe", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: ["materials:fetch"], scheduling: "concurrent",
     input_schema: { type: "object" } } };
   const caller = { permissions: ["materials:fetch"], audience: "user", principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext;

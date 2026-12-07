@@ -41,7 +41,7 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     const receivedDocument = await bound.invoke(actions.get, { id: received.subject.id });
     assert.match(JSON.stringify(receivedDocument.document.body), /Actual content/);
     const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
-    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, version: receiver.version, provider_id: receiver.provider.provider_id }] }, content.receive,
+    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Denied", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     const updated = (await bound.invoke(actions.update, { id: document.id, body: body("Edited"), read_version: document.version })).document;
     // Roadmap item 75 (保存合并): was "a save on an older read is refused (pages.conflict)". Now it lands on the latest body:
@@ -106,7 +106,7 @@ test("pages.ai declares the candidate text, the command, the style and whether a
 });
 
 test("a new document can be taken back only while unchanged: create names its undo, discard refuses once it was edited", async () => {
-  assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", version: 1, input: { id: "document.id", expected_version: "created_version" } });
+  assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", input: { id: "document.id", expected_version: "created_version" } });
   assert.deepEqual(inspectActionDeclarations([actions.create, actions.discard], undefined), []);
   assert.equal(actions.discard.action.effect, "local_write", "W1-d taking back an unchanged new document is an ordinary write (user ruling)");
   await fixture(async ({ bound }) => {
@@ -121,7 +121,7 @@ test("a new document can be taken back only while unchanged: create names its un
 });
 
 test("an edit an agent made can be taken back while nothing changed since; the person's own edits keep no record", async () => {
-  assert.deepEqual(actions.update.action.undo, { capability_id: "pages.revert", version: 1, input: { change_id: "change_id" } });
+  assert.deepEqual(actions.update.action.undo, { capability_id: "pages.revert", input: { change_id: "change_id" } });
   assert.deepEqual(inspectActionDeclarations([actions.update, actions.revert], undefined), []);
   await fixture(async ({ bound, client, caller }) => {
     const agent = { ...caller, audience: "agent" as const };
@@ -217,11 +217,10 @@ test("Roadmap item 75 (保存合并): a body sent without block ids (Markdown, t
 
 // ---- W4-2 (specs/context-program §21.10): 存为文档 is Pages' own creation entry -----------------------------------------------------
 test("W4-2-06 W4-2-12: 存为文档 is declared on pages.create@1 with its own deterministic offers query, and the declarations check", () => {
-  assert.equal(actions.create.version, 1);
-  // RAC-633-MIG-01: the current directory exposes the revised shapes at the common starting version.
-  for (const action of Object.values(actions)) assert.equal(action.version, 1, action.capability_id);
+  assert.equal(actions.create.capability_id, "pages.create");
+  for (const action of Object.values(actions)) assert.ok(action.capability_id.startsWith("pages."), action.capability_id);
   const intake = actions.create.action.intake as PersonIntake;
-  assert.deepEqual([intake.intake_id, intake.verb, intake.material_field, intake.effect, intake.prepare], ["document", "存为文档", "markdown", undefined, { capability_id: "pages.intake.offers", version: 1 }]);
+  assert.deepEqual([intake.intake_id, intake.verb, intake.material_field, intake.effect, intake.prepare], ["document", "存为文档", "markdown", undefined, { capability_id: "pages.intake.offers" }]);
   assert.ok(intake.examples.length >= 1 && intake.examples.length <= 3);
   assert.equal(actions.create.action.undo?.capability_id, "pages.discard", "taken back by Pages' own undo, not by a platform rule");
   assert.equal(actions.intakeOffers.operation, "query");
@@ -233,7 +232,7 @@ test("W4-2-06: the offer is the whole input of pages.create from the selection: 
     const offerOf = async (over: Record<string, unknown>, request = "req-1") => (await bound.invoke(actions.intakeOffers, selection(over, request))).offers;
     // Under a heading: the nearest heading names it; the text is the selection, then where it came from.
     const [under] = await offerOf({ heading_path: ["方案", "兼容性"] });
-    assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create", version: 1 }]);
+    assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create" }]);
     assert.deepEqual(under!.input, { title: "兼容性", markdown: "接口先不改，只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
     assert.deepEqual(under!.editable, ["title", "markdown"]);
     // No heading: the selection's own first line, without a list marker.

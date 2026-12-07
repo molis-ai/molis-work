@@ -31,7 +31,7 @@ interface HeldActionReview {
 }
 
 function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoice | undefined {
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const result = extractActionDelegation(view.action, input);
   if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
     targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };

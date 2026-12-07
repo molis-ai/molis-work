@@ -274,7 +274,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
         db.exec("DROP TABLE IF EXISTS search_fts; DROP TABLE IF EXISTS search_documents; DROP TABLE IF EXISTS search_sources;");
         db.exec(`
       CREATE TABLE search_sources (
-        source_key TEXT PRIMARY KEY, project_id TEXT, provider_id TEXT NOT NULL, capability_id TEXT NOT NULL, version INTEGER NOT NULL,
+        source_key TEXT PRIMARY KEY, project_id TEXT, provider_id TEXT NOT NULL, capability_id TEXT NOT NULL,
         plugin_id TEXT NOT NULL, title TEXT NOT NULL, collection_revision TEXT, state TEXT NOT NULL, error TEXT, synced_at INTEGER, checked_at INTEGER
       );
       CREATE TABLE search_documents (
@@ -295,7 +295,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
 
   const transaction = <T>(run: () => T): T => inTransaction(db, run);
   const fromSource = (row: Row): SearchIndexSourceRecord => ({ source_key: str(row.source_key), project_id: nullable(row.project_id), provider_id: str(row.provider_id),
-    capability_id: str(row.capability_id), version: Number(row.version), plugin_id: str(row.plugin_id), title: str(row.title),
+    capability_id: str(row.capability_id), plugin_id: str(row.plugin_id), title: str(row.title),
     collection_revision: nullable(row.collection_revision), state: str(row.state) as SearchIndexSourceRecord["state"], error: nullable(row.error),
     synced_at: row.synced_at == null ? null : Number(row.synced_at), checked_at: row.checked_at == null ? null : Number(row.checked_at) });
   const openOf = (value: unknown) => { if (value == null) return null; try { return JSON.parse(String(value)) as SearchIndexDocument["open"]; } catch { return null; } };
@@ -337,10 +337,10 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     sources: () => (prepareFtsStatement(db, "SELECT * FROM search_sources ORDER BY source_key").all() as Row[]).map(fromSource),
     source: key => { const row = prepareFtsStatement(db, "SELECT * FROM search_sources WHERE source_key = ?").get(key) as Row | undefined; return row ? fromSource(row) : null; },
     saveSource: record => {
-      prepareFtsStatement(db, `INSERT INTO search_sources (source_key, project_id, provider_id, capability_id, version, plugin_id, title, collection_revision, state, error, synced_at, checked_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_key) DO UPDATE SET plugin_id = excluded.plugin_id, title = excluded.title,
+      prepareFtsStatement(db, `INSERT INTO search_sources (source_key, project_id, provider_id, capability_id, plugin_id, title, collection_revision, state, error, synced_at, checked_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_key) DO UPDATE SET plugin_id = excluded.plugin_id, title = excluded.title,
         collection_revision = excluded.collection_revision, state = excluded.state, error = excluded.error, synced_at = excluded.synced_at, checked_at = excluded.checked_at`)
-        .run(record.source_key, record.project_id, record.provider_id, record.capability_id, record.version, record.plugin_id, record.title,
+        .run(record.source_key, record.project_id, record.provider_id, record.capability_id, record.plugin_id, record.title,
           record.collection_revision, record.state, record.error, record.synced_at, record.checked_at);
     },
     removeSource: key => transaction(() => { const removed = dropDocuments("source_key = ?", key); prepareFtsStatement(db, "DELETE FROM search_sources WHERE source_key = ?").run(key); return removed; }),

@@ -372,10 +372,10 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
 
 test("FSS-35 FSS-38 the Artifact version list uses the active producer release of this project", async t => {
   const id = "0f5af56e-5d56-4b3e-b4b2-8481f1954201", artifactType = "6585578e-2fe1-4d62-923e-0d5a179a6f5a.note", word = "producer.artifacts.type-title";
-  const preview = defineArtifactPreviewAction("producer.artifacts.preview", 1, "Preview", []);
+  const preview = defineArtifactPreviewAction("producer.artifacts.preview", "Preview", []);
   const start = async (name: string, release: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
-      preview: { capability_id: preview.capability_id, version: preview.version } };
+      preview: { capability_id: preview.capability_id } };
     const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example" },
       actions: [preview], artifacts: { produces: [{ ...type, title_text: { key: word } }], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "producer" } },

@@ -17,7 +17,7 @@ import { managementGoals } from "./goal-management-caller.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
-const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
+const origin: ActionDefinition = { capability_id: "fixture.typed.progress", operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
   kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["goals:write"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: goalsActions.note.action.output_schema,
@@ -114,7 +114,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const controller = new AbortController();
     const project = { project_id: randomUUID(), storage_key: "memory:typed-effect-tail" };
     const descriptor: ActionDefinition<Record<string, never>, number> = {
-      capability_id: "fixture.typed.effect-tail", version: 1, operation: "command",
+      capability_id: "fixture.typed.effect-tail", operation: "command",
       action: { title: "Tail", description: "Actual Host owner effect", kind: "operation", effect: "local_write",
         scope: "project", audiences: ["plugin"], scheduling: "concurrent",
         permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" } },

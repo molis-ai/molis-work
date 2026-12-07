@@ -105,7 +105,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const set = await served.web.post<Directories>(folders, { change: "set_default", input: { workspace_path: directory, expected_revision: revision } });
   const output = set.directories.find(item => item.default);
   assert.ok(output);
-  const action = { capability_id: readAction.capability_id, version: readAction.version, provider_id: MEMORY_PROVIDER_ID };
+  const action = { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(served.web, { clientId: "agent:prologue", projectId: null, action });
 
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS] };

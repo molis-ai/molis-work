@@ -36,7 +36,7 @@ type PageActionOptions = {
 export function pluginPageActions(manifest: PluginManifest, context: PluginStartContext, options: PageActionOptions) {
   return async (request: PageActionRequest): Promise<unknown> => {
     const reference = checkedReference(request.reference);
-    const own = manifest.actions?.find(action => action.capability_id === reference.capability_id && action.version === reference.version);
+    const own = manifest.actions?.find(action => action.capability_id === reference.capability_id);
     if (own && reference.provider_id && reference.provider_id !== options.provider)
       throw new ActionError("actions.forbidden", "这项动作不是此插件提供的");
     if (!options.actions) throw new ActionError("actions.unavailable", "插件没有动作服务");
@@ -47,7 +47,7 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     const roleRefs: ActionReference[] = own?.action.required_roles?.length
       ? (await options.client.discover({ actor_id: options.caller.actor_id, project_id: request.project_id, permissions: context.grants, audience: "user", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal }))
         .filter(candidate => own.action.required_roles!.some(role => candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type))
-        .map(candidate => ({ capability_id: candidate.capability_id, version: candidate.version, provider_id: candidate.provider.provider_id }))
+        .map(candidate => ({ capability_id: candidate.capability_id, provider_id: candidate.provider.provider_id }))
       : [];
     const caller: ActionCallContext = { actor_id: options.caller.actor_id, project_id: request.project_id, permissions: context.grants,
       // The page is the plugin's own script, so the Host cannot prove a person clicked: the principal is always the plugin (113 W1-e).
@@ -72,7 +72,7 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     const route = projectRouteControl(pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent),
       request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page });
     try {
-      const result = await options.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
+      const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
         operation: view.operation, action: view.action }, request.input, route.control);
       await request.beforeEffect(); return result;
     } finally { route.end(); }

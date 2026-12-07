@@ -126,14 +126,14 @@ test("RAC-825: the onboarding journey, Inbox and the continuity demo call Todo a
 });
 
 test("RAC-870: Coding exposes its result-document action from its own public contract", () => {
-  assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.version, coding.codingResultDocument.operation],
-    ["coding.results.document", 1, "query"]);
+  assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.operation],
+    ["coding.results.document", "query"]);
   assert.ok(codingManifest.actions?.some(row => Object.is(row, coding.codingResultDocument)));
 });
 
 test("RAC-871: the Shelf module exposes its contract from its own public entry", () => {
-  assert.deepEqual([shelf.SHELF_ADMIT_ACTION.capability_id, shelf.SHELF_ADMIT_ACTION.version, shelf.SHELF_ADMIT_ACTION.operation],
-    ["shelf.items.admit", 1, "command"]);
+  assert.deepEqual([shelf.SHELF_ADMIT_ACTION.capability_id, shelf.SHELF_ADMIT_ACTION.operation],
+    ["shelf.items.admit", "command"]);
 });
 
 test("RAC-872: the platform no longer exports the Coding or Shelf contracts", async () => {

@@ -20,15 +20,15 @@ const SEPARATOR = "；";
 const TYPE_ID = "97e2a094-a1e6-4560-8113-8511a1d57858";
 const KEY = `${TYPE_ID}@1`;
 
-const preview = defineArtifactPreviewAction(`${ID}.preview`, 1, "笔记", []);
-const pin = defineArtifactPinAction(`${ID}.pin`, 1, "note", "笔记", []);
-const compare = defineArtifactCompareAction(`${ID}.compare`, 1, "笔记", []);
+const preview = defineArtifactPreviewAction(`${ID}.preview`, "笔记", []);
+const pin = defineArtifactPinAction(`${ID}.pin`, "note", "笔记", []);
+const compare = defineArtifactCompareAction(`${ID}.compare`, "笔记", []);
 // 「从这一版继续」 is the continue action's intake (contract-design §2.3): the types it continues from are named there, not on the type.
-const resume = defineArtifactContinueAction(`${ID}.continue`, 1, "笔记", [], { item_kind: "note", artifact_types: [{ artifact_type_id: TYPE_ID, schema_version: 1 }] });
+const resume = defineArtifactContinueAction(`${ID}.continue`, "笔记", [], { item_kind: "note", artifact_types: [{ artifact_type_id: TYPE_ID, schema_version: 1 }] });
 const resumeFrom = (artifact_types: { artifact_type_id: string; schema_version: number }[], id = `${ID}.continue`) =>
-  defineArtifactContinueAction(id, 1, "笔记", [], { item_kind: "note", artifact_types });
-const reference = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
-const ref = (action: { capability_id: string; version: number }) => `${action.capability_id}@${action.version}`;
+  defineArtifactContinueAction(id, "笔记", [], { item_kind: "note", artifact_types });
+const reference = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
+const ref = (action: { capability_id: string }) => `${action.capability_id}`;
 /** A copy of an action definition with fields of its `action` replaced. */
 const altered = (definition: { action: object }, over: Part, top: Part = {}): Part => ({ ...definition, ...top, action: { ...definition.action, ...over } });
 /** The same action as the other operation, consistent in itself (an operation that disagrees with its kind is a shape problem of its own). */
@@ -76,9 +76,8 @@ test("a produced type without a preview action is refused", () => {
 });
 
 test("a preview that is not one of the plugin's own preview queries is refused", () => {
-  const wrong = (action: Part) => `成果类型 ${KEY} 的预览动作 ${action.capability_id}@1 不是本插件声明的预览查询`;
-  assertRefused(producing(noteType({ preview: { capability_id: `${ID}.nowhere`, version: 1 } })), [`成果类型 ${KEY} 的预览动作 ${ID}.nowhere@1 不是本插件声明的预览查询`]);
-  assertRefused(producing(noteType({ preview: { capability_id: preview.capability_id, version: 2 } })), [`成果类型 ${KEY} 的预览动作 ${preview.capability_id}@2 不是本插件声明的预览查询`]);
+  const wrong = (action: Part) => `成果类型 ${KEY} 的预览动作 ${action.capability_id} 不是本插件声明的预览查询`;
+  assertRefused(producing(noteType({ preview: { capability_id: `${ID}.nowhere` } })), [`成果类型 ${KEY} 的预览动作 ${ID}.nowhere 不是本插件声明的预览查询`]);
   assertRefused(producing(noteType({ preview: reference(compare) })), [wrong(compare)]);
   assertRefused(producing(noteType({ preview: reference(pin) })), [wrong(pin)]);
   assertRefused(producing(noteType({ preview: reference(preview) }), [asCommand(preview), pin, compare, resume]), [wrong(preview)]);
@@ -97,7 +96,7 @@ test("a type that can be pinned on the spot has a compare action, and the pin is
 
 test("a pin or compare that is not the plugin's own action of that kind is refused", () => {
   assertRefused(producing(noteType({ pin: reference(preview) })), [`成果类型 ${KEY} 的固定动作 ${ref(preview)} 不是本插件声明的固定命令`]);
-  assertRefused(producing(noteType({ pin: { capability_id: `${ID}.nowhere`, version: 1 } })), [`成果类型 ${KEY} 的固定动作 ${ID}.nowhere@1 不是本插件声明的固定命令`]);
+  assertRefused(producing(noteType({ pin: { capability_id: `${ID}.nowhere` } })), [`成果类型 ${KEY} 的固定动作 ${ID}.nowhere 不是本插件声明的固定命令`]);
   assertRefused(producing(noteType({ compare: reference(preview) })), [`成果类型 ${KEY} 的比较动作 ${ref(preview)} 不是本插件声明的比较查询`]);
   assertRefused(producing(noteType(), [preview, pin, asCommand(compare), resume]), [`成果类型 ${KEY} 的比较动作 ${ref(compare)} 不是本插件声明的比较查询`]);
   assertRefused(producing(noteType(), [preview, asQuery(pin), compare, resume]), [`成果类型 ${KEY} 的固定动作 ${ref(pin)} 不是本插件声明的固定命令`]);
@@ -143,11 +142,11 @@ test("every problem of every type is reported, produced types first, each in the
 
 test("the artifact problems come after the ones the other declarations raise, in the same message", () => {
   const input = declarationManifest({
-    actions: [preview, { capability_id: `${ID}.broken`, version: 1, action: 5 }],
+    actions: [preview, { capability_id: `${ID}.broken`, action: 5 }],
     artifacts: { produces: [noteType({ title: undefined })], consumes: [] },
   });
   assertRefused(input, [
-    `能力 ${ID}.broken@1 的输入输出、权限或展示定义不完整`,
+    `能力 ${ID}.broken 的输入输出、权限或展示定义不完整`,
     `成果类型 ${KEY} 缺少显示名（title）`,
     `成果类型 ${KEY} 的固定动作 ${ref(pin)} 不是本插件声明的固定命令`,
     `成果类型 ${KEY} 的比较动作 ${ref(compare)} 不是本插件声明的比较查询`,
@@ -155,7 +154,7 @@ test("the artifact problems come after the ones the other declarations raise, in
 });
 
 test("declarations that are not what the shape rules expect do not make the check throw", () => {
-  for (const actions of [undefined, [], {}, [null], [5], [{ capability_id: preview.capability_id, version: 1 }], [{ ...preview, action: null }]]) {
+  for (const actions of [undefined, [], {}, [null], [5], [{ capability_id: preview.capability_id }], [{ ...preview, action: null }]]) {
     const verdict = refusal(declarationManifest({ ...(actions === undefined ? {} : { actions }), artifacts: { produces: [noteType()], consumes: [] } }));
     assert.equal(verdict?.code, "plugin.declaration_invalid", JSON.stringify(actions));
   }

@@ -29,7 +29,7 @@ test("OCL-03 OCL-11: an Assistant turn, its round and the person's later writes 
   const send = steps[0]!, round = all.filter(record => record.fact.startsWith("agent.") && record.work.call_id === send.work.call_id);
   assert.ok(send.work.call_id && round.some(record => record.fact === "agent.run" && record.stage === "started"), "the round the turn started is in the same operation");
   assert.ok(round.every(record => record.project_id === null), "the person's own Assistant work belongs to no project");
-  const draftCall = all.find(record => record.fact === "action.call" && record.detail.action === "assistant.panel.works.draft@1")!;
+  const draftCall = all.find(record => record.fact === "action.call" && record.detail.action === "assistant.panel.works.draft")!;
   assert.deepEqual(draftCall.evidence.map(item => item.ref.kind === "missing" ? item.ref.reason : item.ref.kind), ["by_rule", "by_rule"]);
   assert.ok(!JSON.stringify(all).includes("还没发出去的半句话"));
 });

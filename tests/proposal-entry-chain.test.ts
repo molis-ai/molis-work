@@ -48,15 +48,15 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
   const snapshot = () => client.invoke(goalsActions.snapshot, {});
   try {
     await grantGoalsMcp(served, project, "runtime:chain");
-    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", {
+    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create", {
       goal_id: "draft", title: "整理开发入口", outcome: "提案先保存，用户决定后生效", idempotency_key: "start",
     }));
     assert.equal(created.goal.goal_id, "draft");
-    const note = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.note__v1", {
+    const note = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.note", {
       goal_id: "draft", body: "用户确认以后才能创建子目标", idempotency_key: "source-note",
     }));
     assert.equal(note.recorded, true);
-    const replayNote = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.note__v1", {
+    const replayNote = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.note", {
       goal_id: "draft", body: "用户确认以后才能创建子目标", idempotency_key: "source-note",
     }));
     assert.equal(replayNote.replayed, true);
@@ -82,7 +82,7 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     assert.equal(proposed.proposal.submitted_by, LOCAL_PERSON_ACTOR_ID);
     assert.equal(proposed.proposal.submitted_session_id, null);
     assert.equal((await snapshot()).goals.some((goal) => goal.goal_id === "child"), false);
-    const listed = JSON.parse((await runtime.callTool("molis_work_v1_action_goals.tree.read__v1", {
+    const listed = JSON.parse((await runtime.callTool("molis_work_v1_action_goals.tree.read", {
       proposal_id: proposed.proposal.proposal_id,
     }))) as GoalTreeProposalListResult;
     assert.equal(listed.proposals[0]!.proposal_id, proposed.proposal.proposal_id);
@@ -96,7 +96,7 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     assert.deepEqual(await client.invoke(goalsActions.treeCheck, { ...checkInput, actor_id: "runtime:chain:session" } as never), checked);
     assert.deepEqual(await snapshot(), checkedSnapshot, "a repeated management check preserves the stored item checks and history");
     // R2-02: the real Runtime discovers and calls the current planning-output contract.
-    const runtimeChecked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.tree.check__v1", {
+    const runtimeChecked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.tree.check", {
       proposal_id: proposed.proposal.proposal_id, idempotency_key: "check-proposal-runtime",
     })) as { conflict_item_ids: string[] };
     assert.deepEqual(runtimeChecked.conflict_item_ids, checked.conflict_item_ids);

@@ -230,7 +230,7 @@ test("ROLE-13: one roles.list read holds everything the picker and both settings
 });
 
 test("ROLE-15: the kit catalog reads originals Home-wide with how many projects use them, and this project's members with the sections they changed", async t => {
-  const service = space(t), action = { capability_id: "io.molis.work.goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } as const;
+  const service = space(t), action = { capability_id: "io.molis.work.goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } as const;
   const mine = service.create({ ...content, action_tools: [action] } as never), other = service.create({ ...content, title: "写作者" });
   const member = service.roles.addMember(PROJECT, mine.character_id);
   service.roles.addMember(PROJECT, other.character_id);

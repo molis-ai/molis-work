@@ -7,7 +7,7 @@ import { workBriefErrors } from "./error.js";
 import { BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND } from "./identity.js";
 import type { BriefFixed, BriefVersion } from "./model.js";
 
-export const briefArtifactPreview = defineArtifactPreviewAction("work-brief.artifacts.preview", 1, "简报", [...WORK_BRIEF_READ]);
+export const briefArtifactPreview = defineArtifactPreviewAction("work-brief.artifacts.preview", "简报", [...WORK_BRIEF_READ]);
 
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 interface FixedPayload { title: string; version: number; as_of: string; claims: Array<{ text: string; cites: Array<{ kind: string; id: string; title: string; revision: string }>; supplied_by?: "owner" }>;

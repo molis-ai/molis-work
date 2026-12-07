@@ -8,7 +8,7 @@ import {
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { defineSettingsActions, resolveEffectiveSetting, validateSettingsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 
-const action = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Fixture settings", permissions: [] });
+const action = (capability_id: string) => ({ capability_id, title: "Fixture settings", description: "Fixture settings", permissions: [] });
 const read = action("fixture.settings.read"), write = action("fixture.settings.write");
 const actions = defineSettingsActions({ scope: "project", read, write: { ...write, effect: "local_write" } });
 const entry: SettingEntryDeclaration = {
@@ -16,7 +16,7 @@ const entry: SettingEntryDeclaration = {
   layers: ["project", "personal"], schema: { type: "integer", minimum: 0 }, consequence: ["schedule"],
 };
 const declaration: SettingsDeclaration = {
-  entries: [entry], read: { capability_id: read.capability_id, version: 1 }, write: { capability_id: write.capability_id, version: 1 },
+  entries: [entry], read: { capability_id: read.capability_id }, write: { capability_id: write.capability_id },
 };
 // The fixture plugin's Manifest keys its words `fixture.*` (`ui.locales.text_prefix`).
 const manifest = { settings_entries: declaration, actions: [actions.read, actions.write], plugin_uuid: "98ad8919-eae1-4129-8894-3bfc9dcdb860",

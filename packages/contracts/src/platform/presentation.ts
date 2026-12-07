@@ -51,9 +51,9 @@ export const PRESENTATION_VALUES_OUTPUT_SCHEMA = { type: "object", required: ["i
 export const PRESENTATION_VALUES_AUDIENCES: readonly ActionAudience[] = ["user", "plugin", "agent", "mcp"];
 
 /** The owner's values for its objects of these kinds, read with the caller's authority each time, so a revoked, deleted or unreadable object shows as such (IUI-09). */
-export function definePresentationValuesAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[],
+export function definePresentationValuesAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[],
   scope: "project" | "home" = "project", audiences: readonly ActionAudience[] = PRESENTATION_VALUES_AUDIENCES): ActionDefinition<PresentationValuesInput, PresentationValues> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title, kind: "query", scope, effect: "read", scheduling: "concurrent", audiences: [...audiences],
+  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", scheduling: "concurrent", audiences: [...audiences],
     description: "按调用方此刻的授权读取这些对象要显示的字段；读不了、已删除、此刻读不到的如实给出状态；不修改数据。",
     permissions: [...permissions], subject_kinds: [...kinds], input_type: PRESENTATION_VALUES_INPUT_TYPE, output_type: PRESENTATION_VALUES_OUTPUT_TYPE,
     execution: { cost: "none" }, input_schema: inputSchemaFor<PresentationValuesInput>()(PRESENTATION_VALUES_INPUT_SCHEMA), output_schema: PRESENTATION_VALUES_OUTPUT_SCHEMA } };
@@ -86,7 +86,7 @@ export interface PresentationOverview {
   revision?: string;
   summary: TextRef;
   subjects: ActionSubject[];
-  start: Array<{ capability_id: string; version: number }>;
+  start: Array<{ capability_id: string }>;
   /** How far the plugin's own work has come, as a short tree of its objects (the project's first page shows it under `title`). Optional. */
   outline?: PresentationOutline;
   /** A few sentences that say where the project stands, for the head of the project's first page. Optional. */
@@ -129,8 +129,8 @@ export interface PresentationOutlineNode {
   progress?: { done: number; total: number };
 }
 
-const ACTION_TARGET = { type: "object", required: ["capability_id", "version"], properties: {
-  capability_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 } } } as const;
+const ACTION_TARGET = { type: "object", required: ["capability_id"], properties: {
+  capability_id: { type: "string", minLength: 1 } } } as const;
 const OUTLINE_PROGRESS = { type: "object", required: ["done", "total"], properties: {
   done: { type: "integer", minimum: 0 }, total: { type: "integer", minimum: 1 } } } as const;
 export const PRESENTATION_OUTLINE_NODE_SCHEMA = { type: "object", required: ["subject", "depth"], properties: {
@@ -159,9 +159,9 @@ export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: [
  * Besides the person's own page, a plugin the person granted `actions:delegate` reads it as that person: a delegated call is checked under
  * the `workflow` audience, with the person's permissions as they are.
  */
-export function definePresentationOverviewAction(capabilityId: string, version: number, title: string, permissions: readonly string[],
+export function definePresentationOverviewAction(capabilityId: string, title: string, permissions: readonly string[],
   scope: "project" | "home" = "project"): ActionDefinition<PageRequest, PresentationOverviewPage> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title, kind: "query", scope, effect: "read", audiences: ["user", "workflow"],
+  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", audiences: ["user", "workflow"],
     description: "这个插件现在怎么样：一句概况、前几个对象和开始的入口，还可以带一棵进展树和它存下的开头几句话；只读，不调用模型。", permissions: [...permissions], subject_kinds: [],
     execution: { cost: "none" }, output_type: PRESENTATION_OVERVIEW_OUTPUT_TYPE,
     input_schema: PRESENTATION_OVERVIEW_INPUT_SCHEMA, output_schema: PRESENTATION_OVERVIEW_OUTPUT_SCHEMA } };

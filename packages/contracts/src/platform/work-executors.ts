@@ -150,7 +150,6 @@ export function workExecutorRoleOf(action: { input_type?: string; output_type?: 
 /** What a provider says about one of its role actions; the role fixes the rest. */
 export interface WorkExecutorActionOptions {
   readonly capability_id: string;
-  readonly version: number;
   readonly title: string;
   readonly description: string;
   readonly permissions: readonly string[];
@@ -164,7 +163,7 @@ export interface WorkExecutorActionOptions {
 /** One role action, scoped to the project, with the role's operation, types and schemas filled in. */
 export function defineWorkExecutorAction<R extends WorkExecutorRole>(name: R, options: WorkExecutorActionOptions): ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> {
   const { operation, ...contract } = WORK_EXECUTOR_PROTOCOL[name];
-  return { capability_id: options.capability_id, version: options.version, operation, action: { title: options.title, description: options.description,
+  return { capability_id: options.capability_id, operation, action: { title: options.title, description: options.description,
     kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...new Set<ActionAudience>(["user", ...options.audiences ?? []])],
     permissions: [...options.permissions], subject_kinds: [...options.subject_kinds ?? []], ...(options.scheduling ? { scheduling: options.scheduling } : {}),
     ...(options.execution ? { execution: options.execution } : {}), ...contract } };

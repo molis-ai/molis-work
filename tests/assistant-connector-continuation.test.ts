@@ -11,7 +11,7 @@ const authorizationState = (server: TestHostServer, id: string) => server.web.ge
 const setup = { service_id: "model-api", method: "token", display_name: "Work service" };
 // Each wait is preceded by a board-open: a round binds only its conversation's board, and a wait belongs to a step the round holds.
 const openStep = [3, { name: "board-open", input: { id: "setup", title: "接入工作服务", onFailure: "block-for-human" } }] as const;
-const query = (id: string) => ({ name: "read-capability", input: { capability_id: "connectors.authorization.read", version: 1, provider_id: "system.connectors", input: { authorization_id: id } } });
+const query = (id: string) => ({ name: "read-capability", input: { capability_id: "connectors.authorization.read", provider_id: "system.connectors", input: { authorization_id: id } } });
 
 for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assistant resumes its own setup once without an open page${restart ? " after Host restart" : ""}`, { timeout: 70_000 }, async t => {
   let server: TestHostServer;
@@ -22,7 +22,7 @@ for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assi
   let authorization = "";
   const model = await connectorAssistantModel(t, home.home, takingUpSteps((body, turn) => {
     if (turn === 1) return { name: "find-capabilities", input: { query: "准备服务接入" } };
-    if (turn === 2) return { name: "change-capability", input: { capability_id: "connectors.setup.prepare", version: 1, provider_id: "system.connectors", input: setup } };
+    if (turn === 2) return { name: "change-capability", input: { capability_id: "connectors.setup.prepare", provider_id: "system.connectors", input: setup } };
     if (turn === 3) {
       authorization = String(toolField(body.messages, "authorization_id") ?? "");
       return { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待工作服务接入" } };
@@ -84,7 +84,7 @@ test("ASC-33 ASC-34: latest Send withdraws old wait; continuing setup survives r
   const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "按最新要求等待接入" } });
   const model = await connectorAssistantModel(t, home.home, takingUpSteps((body, turn) => {
     if (turn === 1) return { name: "find-capabilities", input: { query: "准备服务接入" } };
-    if (turn === 2) return { name: "change-capability", input: { capability_id: "connectors.setup.prepare", version: 1, provider_id: "system.connectors", input: setup } };
+    if (turn === 2) return { name: "change-capability", input: { capability_id: "connectors.setup.prepare", provider_id: "system.connectors", input: setup } };
     if (turn === 3) { authorization = String(toolField(body.messages, "authorization_id") ?? ""); return wait(); }
     if (turn === 4) return "等待本人接入。";
     if (turn === 5) return query(authorization);

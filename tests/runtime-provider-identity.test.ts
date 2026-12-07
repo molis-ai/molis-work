@@ -29,16 +29,16 @@ const DEPENDENCY_PROVIDER = "0238f32c-ac6e-4166-82a2-d4392736228d";
 
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 const SAVE: ActionDefinition<Record<string, never>, number> = {
-  capability_id: "shipped.save", version: 1, operation: "command",
+  capability_id: "shipped.save", operation: "command",
   action: { ...shape, title: "保存", description: "写一条记录", kind: "operation", effect: "local_write", permissions: [WRITE], output_schema: { type: "number" },
-    required_actions: [{ capability_id: "host.dependency", version: 1, provider_id: DEPENDENCY_PROVIDER }] },
+    required_actions: [{ capability_id: "host.dependency", provider_id: DEPENDENCY_PROVIDER }] },
 };
 const READ: ActionDefinition<Record<string, never>, string[]> = {
-  capability_id: "shipped.read", version: 1, operation: "query",
+  capability_id: "shipped.read", operation: "query",
   action: { ...shape, title: "读取", description: "读一条记录，并说出自己看得到哪些动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "array", items: { type: "string" } } },
 };
 const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
-  capability_id: "host.dependency", version: 1, operation: "query",
+  capability_id: "host.dependency", operation: "query",
   action: { ...shape, audiences: ["user", "plugin"], title: "宿主能力", description: "插件声明要用的宿主动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "string" } },
 };
 
@@ -237,7 +237,6 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
     assert.equal(await client.invoke(DEPENDENCY, {}), "dependency", "a real non-host provider owns this declared dependency");
     assert.equal(await client.invoke({ ...DEPENDENCY, provider_id: DEPENDENCY_PROVIDER }, {}), "dependency", "an exact owner pin stays usable");
     await assert.rejects(client.invoke({ ...DEPENDENCY, provider_id: "forged-provider" }, {}), { code: "actions.dependency_missing" });
-    await assert.rejects(client.invoke({ ...DEPENDENCY, version: 2 }, {}), { code: "actions.dependency_missing" });
     // 113 P 0a: what a plugin's Manifest lists no longer decides; an action nobody registered is simply not there.
     await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.dependency_missing" });
     // W1-f: plugins may share a name with one another, but a system provider's identity is the platform's alone in its scope.

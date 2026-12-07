@@ -54,7 +54,6 @@ export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
   readonly capability_id: string;
-  readonly version: number;
   /** Persisted consumers can require the original provider even after re-registration. */
   readonly provider_id?: string;
 }
@@ -355,7 +354,7 @@ export interface ActionMetadata {
   /** This project command can execute only with the platform's proof for one original person decision. */
   readonly requires_trusted_decision?: true;
   /** Same-provider query that projects the exact request and prepares its option inputs. */
-  readonly trusted_decision_request?: Pick<ActionReference, "capability_id" | "version">;
+  readonly trusted_decision_request?: Pick<ActionReference, "capability_id">;
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;
@@ -416,7 +415,7 @@ export interface ActionMetadata {
    * The Assistant uses it to watch a job it started and tell the person when it ends (the convention for long work).
    */
   readonly background_job?: {
-    readonly status: { readonly capability_id: string; readonly version: number };
+    readonly status: { readonly capability_id: string };
     readonly id: string;
     readonly input: string;
     readonly state: string;
@@ -431,7 +430,6 @@ export interface ActionMetadata {
    */
   readonly undo?: {
     readonly capability_id: string;
-    readonly version: number;
     readonly input: Readonly<Record<string, string | readonly [string]>>;
   };
 }
@@ -519,7 +517,6 @@ export interface ActionView extends ActionReference {
 
 export interface ActionHandlerBinding {
   readonly capability_id: string;
-  readonly version: number;
   /** Trusted provider promises that this handler completes without yielding. */
   readonly execution?: "sync";
   /**
@@ -770,17 +767,16 @@ function id(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9][a-zA-Z0-9
  */
 const PROVIDER_ID_LIMIT = 512;
 function providerId(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0 && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
-function version(v: unknown): v is number { return typeof v === "number" && Number.isSafeInteger(v) && v > 0; }
 
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
   if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array");
   const refs = value.map(item => {
-    if (!object(item) || !id(item.capability_id) || !version(item.version) || !providerId(item.provider_id)) {
-      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity, version and provider");
+    if (!object(item) || !id(item.capability_id) || !providerId(item.provider_id)) {
+      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider");
     }
-    return { capability_id: item.capability_id, version: item.version, provider_id: item.provider_id };
+    return { capability_id: item.capability_id, provider_id: item.provider_id };
   });
   if (new Set(refs.map(ref => JSON.stringify(ref))).size !== refs.length) throw new ActionError("actions.reference_invalid", "Duplicate action selection");
   return refs;

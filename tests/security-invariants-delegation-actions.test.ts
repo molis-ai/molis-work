@@ -55,13 +55,13 @@ async function fixture(t: TestContext) {
   };
   const decide = (p: Proposal, held = control(p)) => store.actionDecision(subject, p, held);
   const scopes = (selected: ActionView = view("update")): AgentActionDelegationScope => ({ kind: "action-objects",
-    action: { capability_id: selected.capability_id, version: selected.version, provider_id: provider.provider_id },
+    action: { capability_id: selected.capability_id, provider_id: provider.provider_id },
     operations: [{ key: "edit", targets: { document: { owner, ids: [doc.id] } } }] });
   const grant = async (ranges: readonly AgentDelegationScope[], mode: "automatic" | "confirm" | "read-only" = "automatic", forSubject = subject) => {
     const current = await store.read(forSubject);
     return store.grant(forSubject, { expected_version: current?.storage_version ?? 0, mode, scopes: ranges, expires_at: null }, userControl);
   };
-  const exact = (p: Proposal): AgentDelegationScope => ({ kind: "action-exact", action: { capability_id: p.view.capability_id, version: p.view.version, provider_id: provider.provider_id },
+  const exact = (p: Proposal): AgentDelegationScope => ({ kind: "action-exact", action: { capability_id: p.view.capability_id, provider_id: provider.provider_id },
     input_json: canonicalJsonText(p.input)! });
   return { store, work, pages, doc, service, caller, flags, faults, proposal, decide, control, scopes, grant, exact, view, unregister, restart: () => new WorkDelegationStore(storage) };
 }
@@ -74,7 +74,7 @@ test("APR-07/08: current object scope permits changed content through real Pages
   if (permit.decision.state !== "delegation") throw new Error("expected delegation");
   assert.deepEqual(permit.decision.source, { kind: "delegation", delegation: { id: saved.selection_id, revision: 1, grantor_id: "person", work_epoch: f.work.epoch } });
   await f.service.invoke({ ...f.caller, validate_authority: () => permit.beforeEffect(), assert_authority_current: () => permit.assertCurrent() },
-    { capability_id: p.view.capability_id, version: p.view.version, provider_id: p.view.provider.provider_id }, p.input);
+    { capability_id: p.view.capability_id, provider_id: p.view.provider.provider_id }, p.input);
   const after = f.pages.get(f.doc.id); assert.equal(after.title, "Changed"); assert.equal(after.version, f.doc.version + 1);
   assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, title: "Another" }))).decision.state, "delegation");
   assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, folder_id: "" }))).decision.state, "confirm");
@@ -180,7 +180,7 @@ test("APR-07/11: final control rejects revoke during owner await and the actual 
   const permit = await f.decide(p, { assertCurrent: original.assertCurrent, beforeEffect: async () => { await original.beforeEffect(); if (wait) { entered.resolve(); await resume.promise; } } });
   wait = true;
   const refused = assert.rejects(f.service.invoke({ ...f.caller, validate_authority: () => permit.beforeEffect(), assert_authority_current: () => permit.assertCurrent() },
-    { capability_id: p.view.capability_id, version: p.view.version, provider_id: p.view.provider.provider_id }, p.input), { code: "agent.delegation_changed" });
+    { capability_id: p.view.capability_id, provider_id: p.view.provider.provider_id }, p.input), { code: "agent.delegation_changed" });
   await entered.promise; await f.store.revoke(subject, changed(saved), userControl); resume.resolve(); await refused;
   assert.equal(f.pages.get(f.doc.id).title, "Original"); assert.equal(f.pages.get(f.doc.id).version, 1);
   assert.throws(() => permit.assertCurrent(), { code: "agent.delegation_changed" });

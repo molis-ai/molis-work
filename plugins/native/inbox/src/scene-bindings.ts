@@ -25,7 +25,7 @@ export class InboxSceneBindings {
    */
   save(binding: ActionSceneBinding, expectedRevision?: string | null): ActionSceneBinding {
     const stored: ActionSceneBinding = { binding_id: binding.binding_id, scene_id: binding.scene_id, scene_version: binding.scene_version,
-      project_id: binding.project_id, function: { capability_id: binding.function.capability_id, version: binding.function.version,
+      project_id: binding.project_id, function: { capability_id: binding.function.capability_id, 
         ...(binding.function.provider_id ? { provider_id: binding.function.provider_id } : {}) },
       enabled: binding.enabled, title: binding.title, ...(binding.href ? { href: binding.href } : {}) };
     const revision = randomUUID(), at = this.now(), json = JSON.stringify(stored);

@@ -29,7 +29,7 @@ const gate = () => Promise.withResolvers<void>();
 const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
   const view = views.find(item => item.capability_id.endsWith('.' + name));
   assert.ok(view, `${name} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 };
 type Projects = ReturnType<typeof molisWorkHostProjectReference>[];
 
@@ -72,7 +72,7 @@ function codePackage(pluginId: string, options: { permissions: string[]; actions
       ...(options.scope ? { runtime: { scope: options.scope } } : {}),
       actions: Object.entries(options.actions).map(([capability_id, action]) => {
         const operation = action.operation ?? 'command';
-        return { capability_id, version: 1, operation, action: { ...common, title: capability_id, description: 'fixture', kind: operation === 'query' ? 'query' : 'operation',
+        return { capability_id, operation, action: { ...common, title: capability_id, description: 'fixture', kind: operation === 'query' ? 'query' : 'operation',
           effect: operation === 'query' ? 'read' : 'local_write', permissions: action.permissions ?? ['storage:private'],
           input_schema: action.input_schema ?? { type: 'object', properties: { text: { type: 'string' } } }, ...(action.scheduling ? { scheduling: action.scheduling } : {}) } };
       }) } as PluginManifest;
@@ -84,7 +84,7 @@ function waitProvider(host: MolisWorkLocalHost, reference: Projects[number]) {
   const entered = gate(), release = gate(), finished = gate();
   const state = { serviceCalls: 0, externalEffects: 0, entered, release, finished };
   // It waits on an outside response, so it declares itself concurrent, as such an action must: it does not hold the project's line.
-  const wait: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
+  const wait: ActionDefinition = { capability_id: 'fixture.wait', operation: 'command', action: {
     title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], scheduling: 'concurrent',
     input_schema: { type: 'string' }, output_schema: { type: 'string' } } };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
@@ -107,7 +107,7 @@ function revocableCaller(permissions: string[]) {
 }
 
 const CONTROL_ID = '90971ba5-9f20-4e30-a7a5-da981ea9e614';
-const WAIT = JSON.stringify({ capability_id: 'fixture.wait', version: 1 });
+const WAIT = JSON.stringify({ capability_id: 'fixture.wait' });
 
 for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installed code package ${mode} during a nested Action wait writes neither its storage nor the effect; a fresh authorized call recovers`, mac, async t => {
   const { host, refs: [reference], install, rows } = await hostWith(t, [DEMO_PROJECT_ID]);
@@ -190,7 +190,7 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
     return { cursor: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id).goal_event_cursor };
   });
   // A provider on the same dispatch path that keeps what its handler was given: the forged identity must not be in it.
-  const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
+  const probe: ActionDefinition = { capability_id: 'fixture.input-probe', operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
     scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', properties: { goal_id: { type: 'string' } }, required: ['goal_id'] } } };
   const probed: Array<{ actor_id: string; principal: unknown; input: unknown }> = [];
   host.actionRegistry(reference!).registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
@@ -240,9 +240,9 @@ test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reache
     await host.withProject(otherRef!, runtime => goalApplicationOf(runtime).goalEvents.readState('other-project', goal_id).goal_event_cursor)];
   // A query offered to plugins that holds its call open, so the caller the Host issued for it can be presented elsewhere while
   // still issued; and an operation declared for agents only, which is not offered to plugins.
-  const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', version: 1, operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query', effect: 'read',
+  const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query', effect: 'read',
     scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
-  const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', version: 1, operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation', effect: 'local_write',
+  const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation', effect: 'local_write',
     scope: 'project', audiences: ['agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
   const seen: HostPluginCaller[] = [], reached = gate(), release = gate();
   let agentsOnlyCalls = 0;
@@ -256,7 +256,7 @@ test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reache
       body: `try { const out = await services.actions.invoke({ capability_id: input.id ?? ${JSON.stringify(progress.capability_id)}, version: 1 },
         input.id ? { goal_id: input.goal_id } : { goal_id: input.goal_id, based_on_cursor: input.cursor, summary: "progress " + input.key, idempotency_key: input.key });
         return { actor: out?.progress_summary?.actor_id ?? "" }; } catch (error) { return { refused: error.code, message: String(error.message) }; }` },
-    [`${prefix}.goals.peek`]: { operation: 'query', body: `await services.actions.invoke(${JSON.stringify({ capability_id: peek.capability_id, version: 1 })}, {}); return true;` },
+    [`${prefix}.goals.peek`]: { operation: 'query', body: `await services.actions.invoke(${JSON.stringify({ capability_id: peek.capability_id })}, {}); return true;` },
   });
   // The first declares goals:write; the second does not. What a Manifest declares no longer decides a call to another provider,
   // the Host's permission service does (113 P 0a; 0b deleted the consumes list).

@@ -147,7 +147,6 @@ function makeStudioNotesManifest(pluginUuid: string) {
     actions: [
       {
         capability_id: "studio_notes.add",
-        version: 1,
         operation: "command",
         action: {
           ...common,
@@ -163,7 +162,6 @@ function makeStudioNotesManifest(pluginUuid: string) {
       },
       {
         capability_id: "studio_notes.list",
-        version: 1,
         operation: "query",
         action: {
           ...common,
@@ -179,7 +177,6 @@ function makeStudioNotesManifest(pluginUuid: string) {
       },
       {
         capability_id: "studio_notes.network",
-        version: 1,
         operation: "query",
         action: {
           ...common,
@@ -240,7 +237,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
 
   type ModelRequest = { system?: unknown; messages?: unknown; tools?: Array<{ name: string; description?: string }> };
   const studioActionSuffix = (capabilityId: string) =>
-    createHash("sha256").update(JSON.stringify([capabilityId, 1, PLUGIN_STUDIO_PROVIDER_ID])).digest("hex").slice(0, 24);
+    createHash("sha256").update(JSON.stringify([capabilityId, PLUGIN_STUDIO_PROVIDER_ID])).digest("hex").slice(0, 24);
   const buildSuffix = studioActionSuffix("plugin_builder.build");
   const sandboxTestSuffix = studioActionSuffix("plugin_builder.sandbox.test");
   const deleteSuffix = studioActionSuffix("plugin_builder.drafts.delete");
@@ -308,7 +305,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
 
   const homeActions = localHost.homeActionClient();
   const studioCall = <T>(capabilityId: string, input: Record<string, unknown>, caller: ActionCallContext = homePersonCaller()) =>
-    homeActions.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capabilityId, version: 1 }, input) as Promise<T>;
+    homeActions.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capabilityId }, input) as Promise<T>;
 
   // 2. Pillar 2: Advanced Settings soft guidance + C-05 person-only mutation.
   const customRule = "Always title the plugin Pocket Ledger.";
@@ -417,7 +414,7 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
 
   const homeActions = localHost.homeActionClient();
   const studioCall = <T>(capabilityId: string, input: Record<string, unknown>) =>
-    homeActions.invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capabilityId, version: 1 }, input) as Promise<T>;
+    homeActions.invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capabilityId }, input) as Promise<T>;
 
   // 1. Create a real draft and write a full partition-SQLite + client.ts plugin into its draft folder.
   const { draft } = await studioCall<{ draft: StudioDraft }>("plugin_builder.drafts.create", { title: "Studio Notes" });

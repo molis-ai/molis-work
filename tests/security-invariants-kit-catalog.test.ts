@@ -15,7 +15,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 // S-kit-catalog (specs/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
 // by the gatherer, never believed; listing it connects nothing; export and bringing prompt edits back are the person's, through guarded doors.
 
-const FAKE = defineKitReportAction("fake.kit.report", 1, "假上报者", []);
+const FAKE = defineKitReportAction("fake.kit.report", "假上报者", []);
 const NONE = { tools: [], permissions: [], connector_categories: [] };
 const rejects = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
 const refused = (error: unknown) => typeof (error as { code?: unknown }).code === "string";
@@ -35,7 +35,7 @@ async function withPluginReporter(t: TestContext, answer: () => unknown, audienc
   let calls = 0;
   h.f.host.actionRegistry(reference).registerProvider({ provider: { provider_id: "54e4910b-ad2c-40f7-bd41-ea87351c2ca3", title: "假上报者", kind: "plugin", plugin_id: CONTENT_PLUGIN_ID,
     plugin_install_id: installId, project_id: h.f.project.project_id }, definitions: [definition],
-    handlers: [{ capability_id: definition.capability_id, version: definition.version, handle: async () => { calls++; return answer(); } }] });
+    handlers: [{ capability_id: definition.capability_id, handle: async () => { calls++; return answer(); } }] });
   return { h, installId, calls: () => calls };
 }
 const fakeIssues = (kit: KitCatalog) => kit.issues.filter(row => row.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3");
@@ -103,7 +103,7 @@ test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pa
 
 // The gatherer alone, over a directory of named system providers, so each one may be made to overstep (§4.11 #7).
 const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", title: "One", install_id: "i1", publisher_label: "One" } as const;
-const view = (provider_id: string): ActionView => ({ capability_id: `${provider_id}.kit.report`, version: 1, provider: { provider_id, title: provider_id, kind: "system" },
+const view = (provider_id: string): ActionView => ({ capability_id: `${provider_id}.kit.report`, provider: { provider_id, title: provider_id, kind: "system" },
   action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE }, availability: { available: true } }) as never;
 async function gather(answers: Record<string, KitReport>): Promise<KitCatalog> {
   const all: Record<string, KitReport> = { "plugin-install": { entries: [], packs: [{ source: PLUGIN_SOURCE, description: "", status: "enabled" }] }, ...answers };
@@ -208,7 +208,7 @@ test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project,
   // or this person's preview in another project, leaves this one held.
   await h.invoke(promptOverrideActions.preview, { file: fileOf(1, stale.rows[0]!.default_version!) }, { ...h.person, actor_id: "someone-else" });
   const otherProject = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.other.database_path, projectId: h.f.other.project_id }));
-  await otherProject.invoke({ ...h.person, project_id: h.f.other.project_id }, { capability_id: promptOverrideActions.preview.capability_id, version: promptOverrideActions.preview.version },
+  await otherProject.invoke({ ...h.person, project_id: h.f.other.project_id }, { capability_id: promptOverrideActions.preview.capability_id },
     { file: fileOf(1, stale.rows[0]!.default_version!) });
   await confirm(h.person);
   await assert.rejects(confirm(h.person), rejects("agent_definitions.overrides_preview_unknown"), "used once");

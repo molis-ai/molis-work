@@ -8,7 +8,7 @@ import type { GoalEventDirectoryItem } from "./contract/goal-events.js";
  * It derives no lifecycle facts: the order is the one the MCP view used — an open Goal waiting on a decision first, then one that can
  * record progress, other open ones, cancelled, completed; newer before older.
  */
-export const goalsResumeSummaryAction = defineResumeSummaryAction("goals.resume.summary", 1, ["goal"], "目标接续摘要", ["goals:read"]);
+export const goalsResumeSummaryAction = defineResumeSummaryAction("goals.resume.summary", ["goal"], "目标接续摘要", ["goals:read"]);
 
 const STATUS: Record<GoalEventDirectoryItem["work_status"], string> = { open: "进行中", completed: "已完成", cancelled: "已取消" };
 const rank = (goal: GoalEventDirectoryItem): number => {

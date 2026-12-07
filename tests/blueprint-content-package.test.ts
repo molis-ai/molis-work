@@ -11,7 +11,7 @@ const SAMPLE_CONTENT_TYPE = "molis.sample-content.v1";
 const SAMPLE_CONTENT_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"] } as const;
 const sampleAdopterActions = {
   saveDraft: {
-    capability_id: "sample.content.adopt", version: 1, operation: "command",
+    capability_id: "sample.content.adopt", operation: "command",
     action: {
       title: "保存示例内容", description: "示例内容采用动作", kind: "operation", scope: "project", effect: "local_write",
       audiences: ["user", "agent"], permissions: ["sample:write"], subject_kinds: [],
@@ -19,7 +19,7 @@ const sampleAdopterActions = {
     },
   } as ActionDefinition,
   read: {
-    capability_id: "sample.content.read", version: 1, operation: "query",
+    capability_id: "sample.content.read", operation: "query",
     action: {
       title: "读取示例内容", description: "示例内容回读动作", kind: "query", scope: "project", effect: "read",
       audiences: ["user", "agent"], permissions: ["sample:read"], subject_kinds: [],
@@ -45,7 +45,7 @@ function blueprint(language: "zh" | "en" = "zh"): Blueprint {
     parts: [
       { part_id: "home", required: true, layer: "project", proposal: { kind: "content", type: SAMPLE_CONTENT_TYPE, body: translated ? "Outline" : "提纲" } },
       { part_id: "policy", required: true, layer: "project", proposal: { kind: "setting", key: "unknown.settings", value: false } },
-      { part_id: "provider", required: false, layer: "project", proposal: { kind: "capability", requires: { capability_id: "future.calendar.read", version: 1, optional: true, reason: "查询空闲" } } },
+      { part_id: "provider", required: false, layer: "project", proposal: { kind: "capability", requires: { capability_id: "future.calendar.read", optional: true, reason: "查询空闲" } } },
       { part_id: "writer", required: true, layer: "project", proposal: { kind: "role", template: {
         title, instructions: translated ? "Write an outline." : "起草提纲。", action_tools: null,
       } } },
@@ -138,10 +138,10 @@ test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and loc
   for (const [field, change] of [
     ["steps[0].title", (value: Blueprint) => { value.steps[0]!.title = { literal: "raw text" }; }],
     ["steps[1].step_id", (value: Blueprint) => { value.steps[1]!.step_id = "other"; }],
-    ["parts[2].proposal.requires.version", (value: Blueprint) => {
+    ["parts[2].proposal.requires.capability_id", (value: Blueprint) => {
       const proposal = value.parts[2]!.proposal;
       assert.equal(proposal.kind, "capability");
-      proposal.requires.version = 2;
+      proposal.requires.capability_id = "other.capability";
     }],
     ["parts[1].proposal.value", (value: Blueprint) => {
       const proposal = value.parts[1]!.proposal;
@@ -172,7 +172,7 @@ test("SPC-C07: public Manifest parsing validates the content adopter's exact loc
   delete manifest.methods;
   manifest.entrypoints = [{ deployment: "local", entrypoint: "app.js" }];
   const { saveDraft, read } = sampleAdopterActions;
-  const ref = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
+  const ref = ({ capability_id }: ActionDefinition) => ({ capability_id });
   manifest.actions = [saveDraft, read];
   manifest.permissions = ["sample:read", "sample:write"].map(permission => ({ permission, reason: "示例内容" }));
   manifest.adopts = [{ type: SAMPLE_CONTENT_TYPE, title: { key: "common.home" }, schema: SAMPLE_CONTENT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
@@ -196,7 +196,7 @@ test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavai
   });
   const invokePreview = (bundle: typeof bad) => h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle });
   const records = () => h.host.withProject(h.reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(record => record.plugin_id === CONTENT_PLUGIN_ID));
-  function ref({ capability_id, version }: ActionDefinition) { return { capability_id, version }; }
+  function ref({ capability_id }: ActionDefinition) { return { capability_id }; }
   await assert.rejects(invokePreview(bad), { code: "plugin.declaration_invalid" });
   assert.equal(existsSync(join(h.home, "plugin-packages")), false);
   assert.deepEqual(await records(), []);

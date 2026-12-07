@@ -21,7 +21,6 @@ export type HostCapabilityOperation = "query" | "command";
 
 export interface HostCapabilityDescriptor {
   capability_id: string;
-  version: number;
   operation: HostCapabilityOperation;
   /** Transport-neutral metadata for discoverable system actions. */
   readonly action?: import("./actions.js").ActionMetadata;

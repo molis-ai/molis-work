@@ -69,7 +69,7 @@ test("SLIM-17 saving takes any shape and reads it back as saved; nothing is refu
     service.registerProvider(pluginStudioActionProvider(home, () => join(home, "personal-space")));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
     const call = (capability: string, input: Record<string, unknown>) =>
-      service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input) as Promise<StudioSettingsView>;
+      service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<StudioSettingsView>;
 
     const empty = await call("plugin_builder.settings.get", {});
     assert.deepEqual(empty.settings, {});

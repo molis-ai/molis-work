@@ -8,7 +8,7 @@ export const pagesPresentation: PresentationDeclaration = {
   objects: [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND].map(kind => ({ kind,
     fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } }, text: { lines: ["title"] } })),
 };
-const valuesReader = definePresentationValuesAction("pages.presentation.values", 1,
+const valuesReader = definePresentationValuesAction("pages.presentation.values", 
   [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹名称", ["pages:read"]);
 
 // Pages grants metadata access for up to 50 targets in a single delegated read (S-pages-delegation).

@@ -233,7 +233,7 @@ test("SYS-15 S-47 page actions use the real definition, the permission service a
   await f.request(`/api/plugins/${target.id}/save`, { method: "POST", body: { text: "target-owned" } });
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: source.id } });
   const { page_id } = await opened.json();
-  const invoke = (reference: { capability_id: string; version: number; provider_id?: string }, input: unknown = {}) =>
+  const invoke = (reference: { capability_id: string; provider_id?: string }, input: unknown = {}) =>
     f.request("/api/host/plugin-page-actions", { method: "POST", headers: { "x-molis-plugin-page": page_id }, body: { reference, input } });
   const own = await invoke(source.save, { text: "own-page" }); assert.equal(own.status, 200, await own.clone().text());
   assert.equal((await (await invoke(source.state)).json()).value, "own-page");
@@ -261,7 +261,7 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
   const response = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: source.id } });
   assert.equal(response.status, 200, await response.clone().text());
   const { page_id } = await response.json(), headers = { "x-molis-plugin-page": page_id };
-  const availability = (reference: { capability_id: string; version: number; provider_id?: string }) => f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference } });
+  const availability = (reference: { capability_id: string; provider_id?: string }) => f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference } });
   const allowed = await availability(target.state); assert.equal(allowed.status, 200, await allowed.clone().text());
   assert.deepEqual(await allowed.json(), { available: true }); assert.equal(target.seen.length, 0, "metadata never calls the state handler");
   const closed = await availability(target.save); assert.equal(closed.status, 503);
@@ -341,7 +341,7 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
     assert.equal(opened.status, 200, await opened.clone().text());
     const {page_id, refresh} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
     for (const capability_id of capabilities) {
-      const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id, version: 1}, input: {}}});
+      const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id}, input: {}}});
       assert.equal(response.status, 200, await response.clone().text());
       const result = await response.json(); assert.equal(result.view.phase, "waiting"); assert.match(result.html, /data-phase="waiting"/);
     }
@@ -354,7 +354,7 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
     }
     // Flip (113 P 0b PW-6): no Manifest list decides; the page plugin's read of Diff's compare in its own space is let through by the permission service.
     const compared = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
-      body: {reference: {capability_id: "diff.compare", version: 1}, input: {before: "a", after: "b"}}});
+      body: {reference: {capability_id: "diff.compare"}, input: {before: "a", after: "b"}}});
     assert.equal(compared.status, 200, await compared.clone().text()); assert.equal((await compared.json()).identical, false);
   }
 });
@@ -364,7 +364,7 @@ test("SYS-15-U8 S-47 required actions pass on the space default; one the person 
   for (const mode of ["allowed", "turned off"] as const) await t.test(mode, async t => {
     const source = partitionProbe("dependencypage"), target = partitionProbe("dependencyreader"), leaf = partitionProbe("dependencydata");
     leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
-    Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id,version:1}]});
+    Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id}]});
     target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,reason:"读取明确的依赖"});
     for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,reason:"读取明确的依赖"});
     const start = target.definition.start;
@@ -382,7 +382,7 @@ test("SYS-15-U8 S-47 required actions pass on the space default; one the person 
     const opened = await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:source.id}});
     const {page_id} = await opened.json();
     const call = () => f.request("/api/host/plugin-page-actions", {method:"POST",headers:{"x-molis-plugin-page":page_id},
-      body:{reference:{capability_id:target.state.capability_id,version:1},input:{}}});
+      body:{reference:{capability_id:target.state.capability_id},input:{}}});
     // The person's own toggle on this one action for the page's plugin (batch 113 P3 U8, 统筹 12-05 ruling A).
     const toggle = (enabled: boolean) => f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id },
       { scope: { kind: "partition", partitionId: f.space.project_id }, subjectKey: pluginSubjectKey(source.id), capability: capability.action(target.state.capability_id), enabled });
@@ -408,7 +408,7 @@ test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority a
   const f = await servePartition(t, [probe.definition, foreign.definition]);
   await f.grant(probe); await f.grant(foreign);
   const open = async () => (await (await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:probe.id}})).json()).page_id as string;
-  const finish = (id: string, text: string, reference = {capability_id:probe.save.capability_id,version:1}) =>
+  const finish = (id: string, text: string, reference = {capability_id:probe.save.capability_id}) =>
     f.request("/api/host/plugin-pages/"+id, {method:"DELETE",body:{closing:{reference,input:{text}}}});
   const page = await open(), other = await open();
   const pending = f.request(`/api/plugins/${probe.id}/ask`, {method:"POST",body:{},headers:{"x-molis-plugin-page":page}});
@@ -421,7 +421,7 @@ test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority a
   assert.equal((await finish(page, "duplicate")).status, 200);
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note"), "cleanup");
   assert.equal((await f.request(`/api/plugins/${probe.id}/state`, {headers:{"x-molis-plugin-page":other}})).status, 200);
-  assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id,version:1})).status, 403, "even an action the plugin may call cannot be closing cleanup");
+  assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id})).status, 403, "even an action the plugin may call cannot be closing cleanup");
   assert.equal(foreign.contexts.at(-1)!.services!.storage!.get("note"), null);
   const revoked = await open(); await f.grant(probe, probe.permissions.filter(permission => permission !== "pagecleanup:write"));
   assert.equal((await finish(revoked, "revoked")).status, 200);
@@ -437,7 +437,7 @@ test("SYS-15-L4 S-47 a second close cancels cleanup already waiting before it ca
   const f = await servePartition(t, [probe.definition]);
   await f.grant(probe);
   const {page_id} = await (await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:probe.id}})).json();
-  const closing = f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE",body:{closing:{reference:{capability_id:probe.ask.capability_id,version:1},input:{}}}});
+  const closing = f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE",body:{closing:{reference:{capability_id:probe.ask.capability_id},input:{}}}});
   await entered.promise;
   assert.equal((await f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE"})).status, 200);
   // The second close cancels the waiting cleanup (`actions.cancelled`, 499 since T-218): it writes nothing.
@@ -584,7 +584,7 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
   const sessions = new WebSessions(home, () => Date.now(), lifetime);
   const authority = pluginPagesFor(home);
   const { definition: { manifest }, save } = homeProbe("registered");
-  const closingAction = { reference: { capability_id: save.capability_id, version: save.version }, input: { text: "saved on close" } };
+  const closingAction = { reference: { capability_id: save.capability_id }, input: { text: "saved on close" } };
   const writes: unknown[] = [];
   const disconnect = authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {},
     async invoke(call) { await call.beforeEffect(); writes.push(call.input); } });
@@ -693,7 +693,7 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
-    const reference = { capability_id: "io.example.registered.save", version: 1 };
+    const reference = { capability_id: "io.example.registered.save" };
     const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, routes: [],
       actions: [{ ...reference, action: { permissions: [] } }] } as PluginManifest;
     const invoked: unknown[] = [];

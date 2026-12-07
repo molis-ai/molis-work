@@ -419,7 +419,6 @@ export const projectSettingsCapabilities = {
   /** The Runtime the person picked for this project's Agent sessions (`resolveProjectRuntime` reads it); null means the Home default. */
   runtime: {
     capability_id: "projects.settings.runtime.read",
-    version: 1,
     operation: "query",
     action: { title: "项目运行时", description: "读取当前项目选定的 Agent 运行时标识；没有选择时返回空值，表示用默认运行时", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
@@ -428,7 +427,6 @@ export const projectSettingsCapabilities = {
   /** Which Runtime this project's sessions run on is the person's own setting: the local user only. Null returns to the Home default. */
   selectRuntime: {
     capability_id: "projects.settings.runtime.select",
-    version: 1,
     operation: "command",
     action: { title: "选择项目运行时", description: "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
@@ -458,8 +456,8 @@ const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as con
 const closedInput = (properties: Record<string, unknown>): ActionSchema => ({ type: "object", properties: { ...properties, expected_revision: expectedRevision },
   required: [...Object.keys(properties), "expected_revision"] });
 /** A change to this project's directories: the local user's, who stands for the confirmation, committed from the revision they read. */
-const directoryCommand = <Input>(id: string, version: number, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
-  capability_id: id, version, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
+const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
+  capability_id: id, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
     subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
 });
 
@@ -472,38 +470,37 @@ const directoryAccess = { enum: ["read", "read_write"] } as const;
 export const projectDirectoryActions = {
   get: {
     capability_id: "projects.directories.get",
-    version: 1,
     operation: "query",
     action: { title: "项目目录", description: "读取当前项目关联的文件夹：每个是只读还是可读写，哪个是默认工作目录；只读", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
       permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
-  add: directoryCommand<{ workspace_path: string; access?: DirectoryAccess }>("projects.directories.add", 1, "添加目录",
+  add: directoryCommand<{ workspace_path: string; access?: DirectoryAccess }>("projects.directories.add", "添加目录",
     "把本机一个文件夹关联到当前项目，默认可读写，也可以选只读；同一个文件夹可以同时关联到几个项目；路径核实不了时拒绝",
     { type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path", "expected_revision"] }),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
-  remove: directoryCommand<{ workspace_id: string }>("projects.directories.remove", 1, "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
+  remove: directoryCommand<{ workspace_id: string }>("projects.directories.remove", "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
     closedInput({ workspace_id: folderId })),
-  setAccess: directoryCommand<{ workspace_id: string; access: DirectoryAccess }>("projects.directories.set_access", 1, "设为只读或可读写",
+  setAccess: directoryCommand<{ workspace_id: string; access: DirectoryAccess }>("projects.directories.set_access", "设为只读或可读写",
     "把当前项目的一个文件夹设为只读或可读写；只读的文件夹里不写入、不起进程。默认工作目录总是可读写",
     closedInput({ workspace_id: folderId, access: directoryAccess })),
-  setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", 1, "设为默认工作目录",
+  setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", "设为默认工作目录",
     "选当前项目的默认工作目录：没有指定文件夹的一轮、终端和写入都去这里。可以选一个可读写的文件夹、关联一个新文件夹，或设回默认位置；旧文件不搬移、不删除、不覆盖",
     { ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
       required: ["expected_revision"],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
-  repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", 1, "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
+  repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
     closedInput({ workspace_id: folderId, workspace_path: folderPath })),
-  mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", 1, "指定对应的文件夹",
+  mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", "指定对应的文件夹",
     "把另一台设备或已换走的一个目录对应到当前项目的文件夹；已有对应就换掉；读的时候换算，引用不变",
     { ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
       required: ["source_workspace_id", "expected_revision"],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
   // The person's own switch: audiences ["user"] (directoryCommand), so no Agent, MCP client, workflow or plugin turns reading on.
-  setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", 1, "读取仓库说明文件",
+  setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", "读取仓库说明文件",
     "开或关：每一轮是否读默认工作目录里的说明文件（AGENTS.md 等）。打开即确认当前默认工作目录是你选的；只决定读不读，不加任何权限",
     closedInput({ off: { type: "boolean" } })),
-  unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", 1, "取消对应的文件夹",
+  unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", "取消对应的文件夹",
     "取消对应；文件夹还是当前项目的目录，磁盘上的文件不动",
     closedInput({ source_workspace_id: folderId })),
 };
@@ -519,7 +516,6 @@ const projectPluginMembershipSchema: ActionSchema = {
 export const projectPluginActions = {
   get: {
     capability_id: "projects.plugins.get",
-    version: 1,
     operation: "query",
     action: {
       title: "项目插件成员",
@@ -531,7 +527,6 @@ export const projectPluginActions = {
   } as ActionDefinition<Record<string, never>, VersionedProjectPluginMembership>,
   set: {
     capability_id: "projects.plugins.set",
-    version: 1,
     operation: "command",
     action: {
       title: "更改项目插件成员",
@@ -563,7 +558,6 @@ const partitionPluginMembershipSchema: ActionSchema = {
 export const partitionPluginActions = {
   get: {
     capability_id: "partitions.plugins.get",
-    version: 1,
     operation: "query",
     action: {
       title: "分区插件成员",
@@ -575,7 +569,6 @@ export const partitionPluginActions = {
   } as ActionDefinition<Record<string, never>, VersionedPartitionPluginMembership>,
   set: {
     capability_id: "partitions.plugins.set",
-    version: 1,
     operation: "command",
     action: {
       title: "更改分区插件成员",
@@ -601,7 +594,6 @@ export const materialRecentActions = {
   /** To a plugin, only what it can read this moment: a material it cannot read is not named, and not counted. */
   read: {
     capability_id: "materials.recent",
-    version: 1,
     operation: "query",
     // It asks each owner now, so it waits like a call to another service and does not hold the project's queue.
     action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
@@ -613,7 +605,6 @@ export const materialRecentActions = {
   /** Answers nothing about what it kept: a reference the caller cannot read is dropped silently, so a call here cannot probe for one. */
   record: {
     capability_id: "materials.recent.record",
-    version: 1,
     operation: "command",
     // Reading each reference's origin waits on its owner, so it is concurrent too and commits after `beforeEffect()`.
     action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
@@ -626,7 +617,6 @@ export const materialRecentActions = {
 export const materialOriginActions = {
   read: {
     capability_id: "materials.origins",
-    version: 1,
     operation: "query",
     action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "plugin"], scheduling: "concurrent", permissions: [], subject_kinds: ["project"],

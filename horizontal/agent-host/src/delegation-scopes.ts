@@ -5,8 +5,8 @@ import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationO
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value === value.trim();
 const keys = (value: Record<string, unknown>, expected: readonly string[]) => Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key));
-const exactAction = (value: unknown) => isRecord(value) && keys(value, ["capability_id", "version", "provider_id"])
-  && text(value.capability_id) && text(value.provider_id) && Number.isSafeInteger(value.version) && Number(value.version) > 0;
+const exactAction = (value: unknown) => isRecord(value) && keys(value, ["capability_id", "provider_id"])
+  && text(value.capability_id) && text(value.provider_id);
 const targetOwner = (value: unknown) => isRecord(value) && keys(value, ["provider_id", "installation_generation", "kind"])
   && text(value.provider_id) && text(value.kind) && typeof value.installation_generation === "string";
 

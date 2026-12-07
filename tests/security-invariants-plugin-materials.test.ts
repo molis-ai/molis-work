@@ -267,7 +267,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   const permissions = ["storage:private", "materials:read", "materials:original"];
   const queryAction = {
     capability_id: "materialsqueryprobe.inspect",
-    version: 1,
     operation: "query" as const,
     action: {
       title: "Inspect materials",

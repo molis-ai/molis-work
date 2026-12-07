@@ -8,12 +8,12 @@ import { ActionError, type ActionView, type ExactActionReference } from "@molis-
 import { agentOfferActions, type AgentRunOffer, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" };
-const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
+const WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
 const DELETE: ActionView = { ...WRITE, capability_id: "fixture.notes.delete", action: { ...WRITE.action, title: "Delete every note" } };
-const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:00:00.000Z", title: "保存", summary: "存一条", reference: refOf(WRITE),
   input: { text: "会后发纪要" }, editable: ["text"], action_digest: actionDigest(WRITE) };
 
@@ -67,7 +67,7 @@ test("S-29 (D25) a round of another plugin's session, an offer the round never m
   await assert.rejects(call({ ...input, offer_id: "offer-forged" }, live()), refusedWith("agent.offer_unknown", undefined));
   // Another action the round was given is still not this suggestion's: a card runs what it shows, never a neighbour.
   await assert.rejects(call({ ...input, reference: refOf(DELETE) }, live()), refusedWith("agent.offer_mismatch"));
-  await assert.rejects(call({ ...input, reference: { ...refOf(WRITE), version: 2 } }, live()), refusedWith("agent.offer_mismatch"));
+  await assert.rejects(call({ ...input, reference: { ...refOf(WRITE), provider_id: "other-provider" } }, live()), refusedWith("agent.offer_mismatch"));
   assert.equal(counts.checked + counts.invoked.length, 0);
 
   // A record naming an action outside the round's frozen tools is not run either.

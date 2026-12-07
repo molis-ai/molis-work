@@ -69,8 +69,8 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
   };
   if (!card || typeof card !== "object") throw fail("assistant.invalid", "缺少操作卡");
   const ref = card.reference;
-  if (!ref || typeof ref.capability_id !== "string" || !ref.capability_id || typeof ref.provider_id !== "string" || !ref.provider_id || !Number.isSafeInteger(ref.version)) {
-    throw fail("assistant.invalid", "操作卡要写明准确的能力（capability_id、version、provider_id）");
+  if (!ref || typeof ref.capability_id !== "string" || !ref.capability_id || typeof ref.provider_id !== "string" || !ref.provider_id) {
+    throw fail("assistant.invalid", "操作卡要写明准确的能力（capability_id、provider_id）");
   }
   const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string" && item.length <= 120);
   if (card.editable !== undefined && !strings(card.editable)) throw fail("assistant.invalid", "可调整的字段写法不对");
@@ -91,7 +91,7 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
     throw fail("assistant.invalid", "来源对象写法不对");
   }
   return { ...(card.choices ? { choices: card.choices } : {}), title: text(card.title, "按钮文字", 40), summary: text(card.summary, "说明", 600),
-    reference: { capability_id: ref.capability_id, version: ref.version, provider_id: ref.provider_id }, input: card.input,
+    reference: { capability_id: ref.capability_id, provider_id: ref.provider_id }, input: card.input,
     ...(card.editable ? { editable: [...card.editable] } : {}), ...(missing ? { missing } : {}), ...(materials ? { materials } : {}),
     ...(object ? { source_object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}),
       ...(typeof object.title === "string" && object.title.trim() ? { title: cutHead(object.title.trim(), 200) } : {}) } } : {}) };

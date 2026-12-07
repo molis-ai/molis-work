@@ -13,7 +13,7 @@ export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTML
 /** One request to the Workflows routes; `path` follows `/workflows`. Without a `body` it reads; with one it writes. */
 export type WorkflowsRequest = <T>(path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
-export type ActionRef = { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+export type ActionRef = { readonly capability_id: string; readonly provider_id: string };
 
 /** A station as a described chain carries it: `availability` says whether its plugin can still be read and handed to. */
 export interface Station extends WorkflowStation {

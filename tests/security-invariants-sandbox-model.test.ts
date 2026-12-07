@@ -35,7 +35,7 @@ const freeform = { ...summarize, prompt_id: "freeform" };
 
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
   input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
-const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition => ({ capability_id: `${PLUGIN_ID}.${id}`, version: 1,
+const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition => ({ capability_id: `${PLUGIN_ID}.${id}`, 
   operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}) } }) as ActionDefinition;
 const ASK = define("ask", true, [MODEL_INVOKE]), SERIAL = define("ask-serial", false, [MODEL_INVOKE]), PLAIN = define("ask-plain", true, []);
 

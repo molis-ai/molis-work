@@ -28,7 +28,7 @@ export async function assistantConnectionCard(host: MolisWorkLocalHost, home: st
   const reference = work.project_ref;
   const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
   const client = reference ? host.actionClient(reference) : host.homeActionClient();
-  const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
+  const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
   let status: Awaited<ReturnType<typeof call>>;
   // Cancelling someone else's request is refused as it is (the caller hears why); reading one only falls back to the link.
   if (step === "cancel") status = await call(connectorManagementActions.cancel);

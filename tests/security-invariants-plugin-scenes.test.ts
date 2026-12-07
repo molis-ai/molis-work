@@ -22,7 +22,7 @@ const ID = "3b27a6b4-a678-4dea-bb94-b2de3c12f928", EVENT = `${ID}.written`, PERM
 const scene: ActionSceneDefinition = { scene_id: `${ID}.scene`, version: 1, title: "场景探针", description: "检查场景回调", trigger: "manual",
   scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" },
   event_schema: { type: "object" }, permissions: [PERMISSION], configuration_permissions: [PERMISSION] };
-const judgment: ActionDefinition = { capability_id: "sceneprobe.judge", version: 1, operation: "command", action: {
+const judgment: ActionDefinition = { capability_id: "sceneprobe.judge", operation: "command", action: {
   title: "判断探针", description: "返回固定判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [],
   subject_kinds: [], input_schema: scene.input_schema, output_schema: scene.result_schema,
 } };
@@ -32,7 +32,7 @@ type Nested = "own" | "consumed";
 type NestedOperation = "query" | "command" | "paid";
 type Read = "bindings" | "targets" | "prepare" | "availability" | "configuration";
 const nestedDefinition = (route: Nested, operation: NestedOperation): ActionDefinition<Record<string, never>, number> => ({
-  capability_id: `sceneprobe.${route}.${operation}`, version: 1, operation: operation === "command" ? "command" : "query",
+  capability_id: `sceneprobe.${route}.${operation}`, operation: operation === "command" ? "command" : "query",
   action: { title: `${route} ${operation}`, description: "场景间接调用探针", kind: operation === "command" ? "operation" : "query", effect: operation === "command" ? "local_write" : "read", scope: "project",
     audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" },
     ...(operation === "paid" ? { execution: { cost: "metered" } } : {}) },
@@ -233,7 +233,7 @@ for (const route of ["own", "consumed"] as const) {
     state.nested = { route, operation: "query" }; state.scrubControl = true;
     // W1-f: a grant without a provider admits only platform providers, so each grant names its provider (the probe plugin's own actions name it).
     const references = [{ ...judgment, provider_id: "scene-judgment" }, ...(["query", "command", "paid"] as const).map(operation => ({ ...nestedDefinition("own", operation), provider_id: ID }))];
-    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version, provider_id: value.provider_id })) };
+    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, provider_id: value.provider_id })) };
     assert.equal((await fixture.actions.targets(caller)).length, 1);
     assert.deepEqual(caller.permissions, [PERMISSION]);
     assert.equal(caller.allowed_actions[0]!.capability_id, judgment.capability_id);

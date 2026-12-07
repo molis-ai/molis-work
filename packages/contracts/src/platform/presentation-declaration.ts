@@ -98,14 +98,13 @@ export type OwnedPresentationObject = PresentationObject & { readonly owner: str
 /** The plugin as a whole on the home page and the Shelf: one of its own query actions, defined with `definePresentationOverviewAction`. */
 export interface PresentationOverviewDeclaration {
   readonly capability_id: string;
-  readonly version: number;
   /** A sentence that does not change (Feed's 「同步来的资料不算你接下的工作」), so the action does not return it each time. */
   readonly note?: TextRef;
   /**
    * Where the person may start from, at most 3, each one of this Manifest's own actions with an `intake.start` (contract-design §2.4); the
    * action's `start` only picks among these, and a form to open is that intake's `start.open`.
    */
-  readonly start?: readonly { readonly capability_id: string; readonly version: number }[];
+  readonly start?: readonly { readonly capability_id: string }[];
 }
 
 /** An input form on this Manifest's own stage (`intake.start.open`). The Host checks that the form is bound to the declared start action. */

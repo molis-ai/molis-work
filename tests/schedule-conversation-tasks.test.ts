@@ -418,7 +418,7 @@ test("12-06 §5.1 Schedule has irreversible delete only (zero archive/restore ac
         availability: { available: true },
       }) as unknown as ActionView),
       invoke: (reference, input, caller) => {
-        const handler = handlers.find(item => item.capability_id === reference.capability_id && item.version === reference.version);
+        const handler = handlers.find(item => item.capability_id === reference.capability_id);
         assert.ok(handler, `missing handler for ${reference.capability_id}`);
         return handler.handle({ ...caller, beforeEffect: async () => {} }, input);
       },

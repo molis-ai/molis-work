@@ -2,7 +2,7 @@ import type { ActionReference, ActionView } from "@molis-ai/molis-work-contracts
 import { actionCandidate, ambiguityError, sortedCandidates } from "./action-resolution.js";
 
 export function actionKey(reference: ActionReference): string {
-  return `${reference.capability_id}@${reference.version}`;
+  return `${reference.capability_id}`;
 }
 
 /**

@@ -37,7 +37,7 @@ const run = (): AgentRunView => ({
   turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: "a.ts", byte_length: 10, digest: "d", checkpoint_id: "cp1" }] }],
   retry_wait: { until: "2026-10-25T10:01:00.000Z", reason: "rate-limited", attempt: 2 }, model_switch: { requested: "model-b" },
   offers: [{ offer_id: "o1", title: "加入计划", summary: "Adds one step", offered_at: "2026-10-25T10:00:02.000Z", action_digest: "x",
-    reference: { capability_id: "todo.add", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
+    reference: { capability_id: "todo.add", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
 });
 const session = (latest: AgentRunView | null): AgentSessionView => ({
   owner: { project_id: "project-one", plugin_id: "coding", install_id: "coding", actor_id: "alice" }, session: { session_id: "session-1", runtime_id: "prologue" },
@@ -139,7 +139,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const input = { session: own, directory, role_id: "reader", task: "Read the attached material" };
   const plain = { material_id: "ordinary", title: "Ordinary", text: "An ordinary note" };
   const fixed = { material_id: "fixed", title: "Fixed", text: "An immutable version", source_artifact_id: "actual-fixed", source_version: 7 };
-  assert.deepEqual([agent.startRun.version, agent.readRun.version, agent.readSession.version, agent.waitRun.version], [1, 1, 1, 1]);
+  assert.deepEqual([agent.startRun.capability_id, agent.readRun.capability_id, agent.readSession.capability_id, agent.waitRun.capability_id], ["agent.run.start", "agent.run.read", "agent.session.read", "agent.run.wait"]);
   for (const materials of [[plain], [fixed], [plain, fixed]]) {
     await actions.invoke(agent.startRun, [runtimeId, { ...input, text_materials: materials }]);
     assert.deepEqual(starts.at(-1)!.text_materials, materials, "each legal shape actually reached adapter.start");

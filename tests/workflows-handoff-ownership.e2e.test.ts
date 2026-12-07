@@ -242,7 +242,7 @@ async function replaceA(b: Handoffs, chain: { stations: unknown[]; links: unknow
 
 test("QEA-62 · explicitly retrying a manual action preserves the accepted edit and reaches the real target once more", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
-  const offered = await workflowChoices(cursor => b.web.get<Page<{ ref: { capability_id: string; version: number; provider_id: string }; title: string; group: string }>>(
+  const offered = await workflowChoices(cursor => b.web.get<Page<{ ref: { capability_id: string; provider_id: string }; title: string; group: string }>>(
     `${b.path}/steps/actions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
   ));
   const shelf = offered.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
@@ -295,7 +295,7 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
 test("QEA-63 · a judgment's actual refusal stays on the stopped step without claiming a target write", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
   let allow = false, judged = 0;
-  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", version: 1, operation: "command", action: {
+  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", operation: "command", action: {
     title: "交接判断", description: "实际判断入口的结果夹具", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
     output_schema: { type: "object", properties: { data: { type: "object", properties: { choice: { type: "string", enum: ["pass", "hold"] } } } } },
@@ -304,7 +304,7 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   const remove = b.localHost!.actionRegistry(ref).registerProvider({ provider: { provider_id: "handoff-ownership", kind: "system", title: "交接判断", project_id: b.project }, definitions: [judge.definition], handlers: [judge.handler] });
   t.after(remove);
   const chain = { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [{ kind: "judgment", title_template: "", body_template: "", instructions: "",
-    judgment: { capability_id: judge.definition.capability_id, version: 1, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
+    judgment: { capability_id: judge.definition.capability_id, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
   await replaceA(b, chain);
   await b.frame.evaluate(`(() => { window.__handoffToasts = []; const toast = document.querySelector('[data-wf-toast]'); new MutationObserver(() => window.__handoffToasts.push(toast.textContent)).observe(toast, { childList: true, subtree: true }); })()`);
   await b.frame.click("[data-wf-action=continue]");

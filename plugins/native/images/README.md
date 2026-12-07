@@ -9,16 +9,16 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 
 生成由明确提交的动作启动，费用由所连接的厂商收取。失败、超时或重启不会自动再次调用；「停止等待」仅停止本机请求，不保证厂商不继续生成或计费。重新使用提示词不立即生图。所选账号失效或服务被删除时保留原选择并显示原因，不自动换成其他账号。只用带账号（密钥）的 HTTPS 生图服务：没有经连接卡钉上账号的服务不可用，不再有不需要密钥的本机服务（用户第 98 条）。生成期间授权改变时不保存过期结果。
 
-生图服务按需添加。页面通过 `GET /connections` 分页读取，每页默认 30 项，将 `next_cursor` 传回即可继续。动作 `images.connections.list@1` 接受相同的 `cursor` 和 `page_size`，结果数组名为 `connections`。生图角色 `services.list` 按公共合同用 `{}` 读取全部选择。停用账号会保留已选账号与凭据，再次启用后可以发起新任务。
+生图服务按需添加。页面通过 `GET /connections` 分页读取，每页默认 30 项，将 `next_cursor` 传回即可继续。动作 `images.connections.list` 接受相同的 `cursor` 和 `page_size`，结果数组名为 `connections`。生图角色 `services.list` 按公共合同用 `{}` 读取全部选择。停用账号会保留已选账号与凭据，再次启用后可以发起新任务。
 
 每个启用图片的分区（个人空间或项目）拥有自己的 `<分区>/libraries/<plugin_uuid>.db` 和 `<分区>/plugin-files/<plugin_uuid>/assets/`。本人设置的 `connections` 保存服务名称、地址、协议和模型，随本人同步。账号绑定、密钥和待办的绑定变更留在设备。Web 和 MCP 都由常驻宿主执行动作，按分区去重并限制并发。打开或关闭页面不影响已受理的生成。
 
 各分区的 `saved_images` 集合由本包声明和实现，只传已保存终态的提示词、生成资料、结果与实际图片。运行中记录暂不上传，接收不调用厂商，不继承连接、请求幂等键、input hash 或 runner。图片经过共同 R2 内容通道，长度、编码及 MIME 与实际格式一致后才加入 owner 事务；文件名由目标 owner 生成，不接受网络路径或覆盖唯一本机文件。同步连接不取得生成运行锁、不恢复执行进程，停用的项目仍由 Host 拒绝接收。
-生成动作 `images.jobs.start@1` 通过 Runtime 并发受理，需要 `model:invoke` 和 `images:files:write`，状态查询使用 `images.jobs.get@1`。同步或复制的终态记录可以没有本机 `connection_id`。查看、预览和下载历史均无需另配生图服务。新生成需要有效连接和当前授权。删除任务需要 `images:delete` 和 `images:files:write`。页面、工作流和 MCP 通过同一份动作描述取得版本与权限。
+生成动作 `images.jobs.start` 通过 Runtime 并发受理，需要 `model:invoke` 和 `images:files:write`，状态查询使用 `images.jobs.get`。同步或复制的终态记录可以没有本机 `connection_id`。查看、预览和下载历史均无需另配生图服务。新生成需要有效连接和当前授权。删除任务需要 `images:delete` 和 `images:files:write`。页面、工作流和 MCP 通过同一份动作描述取得版本与权限。
 
-插件声明统一动作：`images.connections.list/save/delete`、`images.jobs.list/start/get/cancel/delete` 和 `images.images.read`。还在等厂商的生成由 `images.background.tasks@1`（`src/background.ts`，只读、要 `images:read`）报到平台的后台任务总表，行上的「停止」就是 `images.jobs.cancel@1`；结束的生成是页面上的记录，不是任务。HTTP 仅转发到同一动作服务；标准 MCP 导出相同合同。本人设置按调用身份授权。任务和图片属于调用者的分区。启动返回持久任务，`request_id` 对相同输入去重；图片读取返回实际 Base64 字节、MIME 和文件名。
+插件声明统一动作：`images.connections.list/save/delete`、`images.jobs.list/start/get/cancel/delete` 和 `images.images.read`。还在等厂商的生成由 `images.background.tasks`（`src/background.ts`，只读、要 `images:read`）报到平台的后台任务总表，行上的「停止」就是 `images.jobs.cancel`；结束的生成是页面上的记录，不是任务。HTTP 仅转发到同一动作服务；标准 MCP 导出相同合同。本人设置按调用身份授权。任务和图片属于调用者的分区。启动返回持久任务，`request_id` 对相同输入去重；图片读取返回实际 Base64 字节、MIME 和文件名。
 
-`images.jobs.list@1` 与 `GET /jobs` 接受 `PageRequest`，返回 `Page<ImageJob>`。第一页默认 30 条，按创建时间、记录 ID 降序排列。下一页原样传回 `next_cursor`，它为 `null` 时已读到末页。页面可以继续查看更早的记录，从搜索打开某条记录时直接按 ID 读取。
+`images.jobs.list` 与 `GET /jobs` 接受 `PageRequest`，返回 `Page<ImageJob>`。第一页默认 30 条，按创建时间、记录 ID 降序排列。下一页原样传回 `next_cursor`，它为 `null` 时已读到末页。页面可以继续查看更早的记录，从搜索打开某条记录时直接按 ID 读取。
 
 每个分区一个实例，拥有该分区的任务与图片；Web、MCP 通过同一个动作服务调用。数据库、文件和生图由宿主注入的有限服务提供，插件不持有分区路径或凭据解析器；文件声明在 Manifest 的 `owner_files`（`IMAGES_OWNER_FILES`：根 `images`，顶层目录 `assets`，读 `images:read`、写 `images:files:write`，根与自己的库同在），动作之内由动作和原调用者的权限决定。启动前由 Runtime 检查安装当前的必需授权（`storage:private` 与 `images:files:write`）。任务在后台保留原调用者的可撤销授权，普通请求断开不取消已受理任务；撤权、停用和项目删除后不写晚到结果或失败记录。停止不写业务状态。
 

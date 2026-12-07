@@ -44,7 +44,7 @@ test("RAC-946 S-94 install means grant: no per-permission switch exists for a pr
       for (const project_id of ["project-one", null]) {
         assert.deepEqual((await actions.discover(caller({ audience, project_id }))).filter(view => view.capability_id === capability_id), [], `${capability_id} is not listed for ${audience}`);
         for (const conversation_ref of doors) {
-          await assert.rejects(actions.invoke(caller({ audience, project_id, user_action: { source: "web", conversation_ref, message_ref: "web:request:1" } }), { capability_id, version: 1 }, input),
+          await assert.rejects(actions.invoke(caller({ audience, project_id, user_action: { source: "web", conversation_ref, message_ref: "web:request:1" } }), { capability_id }, input),
             error => error instanceof ActionError, `${capability_id} cannot be called by ${audience} through ${conversation_ref}`);
         }
       }

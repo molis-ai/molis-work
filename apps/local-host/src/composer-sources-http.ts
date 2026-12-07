@@ -34,16 +34,16 @@ export async function handleComposerSourcesHttp(request: IncomingMessage, respon
     const layer = body.layer === "plain" ? "plain" : "ai";
     const directory = await client.discover(), listed = directory.filter((view) => isSource(view, layer));
     if (url.pathname === "/api/composer/sources") {
-      const sources = await Promise.all(listed.map(async (view) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
+      const sources = await Promise.all(listed.map(async (view) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
         ...await sourceWords(view, running) })));
       sendJson(response, 200, { sources });
       return true;
     }
-    const view = listed.find((one) => one.capability_id === body.capability_id && one.version === body.version && one.provider.provider_id === body.provider_id);
+    const view = listed.find((one) => one.capability_id === body.capability_id && one.provider.provider_id === body.provider_id);
     if (!view) throw composerErrors.source_unavailable("这个来源现在用不了：已停用、卸载或不再授权");
     const near = sourceNear(view, body.near, directory);
     const input: ComposerPickInput = { query: typeof body.query === "string" ? body.query : "", limit: typeof body.limit === "number" ? body.limit : 20, ...(near ? { near } : {}) };
-    const definition = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, operation: view.operation, action: view.action };
+    const definition = { capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action };
     const picked = await client.invoke<ComposerPickInput, ComposerPickOutput>(definition, input);
     if (picked.items.some(item => !sourceOwns(view, item.ref.subject.kind, directory)))
       throw composerErrors.source_unavailable("这个来源返回了不属于自己的资料");
@@ -120,7 +120,7 @@ async function sourceWords(view: ActionView, running: (release: RunningRelease) 
   const pluginId = view.provider.plugin_id;
   const release = view.provider.kind === "plugin" && pluginId ? await running({ plugin_id: pluginId, ...(view.provider.plugin_install_id ? { install_id: view.provider.plugin_install_id } : {}) }) : null;
   const manifest = release?.manifest;
-  const declares = manifest?.actions?.some(definition => definition.capability_id === view.capability_id && definition.version === view.version
+  const declares = manifest?.actions?.some(definition => definition.capability_id === view.capability_id
     && definition.action.composer_source?.title === declared.title && JSON.stringify(definition.action.composer_source.title_text) === JSON.stringify(declared.title_text));
   if (!release || !manifest || !declares) return original;
   const resolve = directoryWordResolver(release.reader), ref = tryOwnedTextRef(declared.title_text, pluginTextOwner(manifest));

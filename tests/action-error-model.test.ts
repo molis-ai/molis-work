@@ -310,7 +310,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
     ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
   ];
-  const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
+  const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
   const failing: PluginDefinition = { manifest: { plugin_uuid: id, name: "failing", kind: "app",
@@ -354,7 +354,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     en: { [own]: "Pick a time later than {when}" },
   };
   const probe = (id: string, prefix: string) => {
-    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, version: 1, operation: "command",
+    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, operation: "command",
       action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
         input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
     const manifest = { plugin_uuid: id, name: prefix, kind: "app" as const,

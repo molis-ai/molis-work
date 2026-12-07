@@ -27,7 +27,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
       && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
-  return registry.descriptors(listed).map(definition => ({ capability_id: definition.capability_id, version: definition.version,
+  return registry.descriptors(listed).map(definition => ({ capability_id: definition.capability_id, 
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
 }
 
@@ -42,7 +42,7 @@ export function registeredOneActionMetadata(
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
     || !actionReachesAudience(descriptor.action, context.audience)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
-  return { capability_id: descriptor.capability_id, version: descriptor.version,
+  return { capability_id: descriptor.capability_id, 
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };
 }
 
@@ -118,7 +118,7 @@ export function sampleRetainedActionDirectory(discover: (observe: ObserveActionR
   const active = new Set<Check>();
   const views = discover((view, assertRegistration) => {
     if (!view.availability.available) return;
-    const exact = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     try {
       assertRegistration();
       const authority = retain([exact]);
@@ -159,7 +159,7 @@ export async function sampleRetainedActionDirectoryAsync(
   const active = new Set<Check>();
   const views = await discover((view, assertRegistration) => {
     if (!view.availability.available) return;
-    const exact = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     try {
       assertRegistration();
       const authority = retain([exact]);

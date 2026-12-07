@@ -80,7 +80,7 @@ function currentManifest(): Record<string, unknown> {
       { route_id: "coding.sessions", method: "GET", path: "/sessions" },
       { route_id: "coding.submit", method: "POST", path: "/sessions/:session_id/submit", permission: "agent:run" },
     ],
-    requires: [{ capability_id: "projects.read.v1", version: 1, reason: "读取当前项目身份" }],
+    requires: [{ capability_id: "projects.read.v1", reason: "读取当前项目身份" }],
     agent: {
       directory_input_port: "project",
       roles: [
@@ -130,7 +130,7 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
 });
 
 test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
-  rejects(m => { m.actions = [{ capability_id: "test.read", version: 1, action: { effect: "read", permissions: 42 } }]; }, "不完整");
+  rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "不完整");
   rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "不完整");
 });
 
@@ -261,12 +261,12 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
   // contract-design §2.5: a plugin says it takes the person's code folder by its take action's intake, not a Manifest `onboarding` list.
   const base = currentManifest();
-  const command = { capability_id: "sample.onboarding.take", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Take", description: "Sample", audiences: ["user"], permissions: [], input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA } };
+  const command = { capability_id: "sample.onboarding.take", operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Take", description: "Sample", audiences: ["user"], permissions: [], input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA } };
   const intake = { intake_id: "onboarding.code-root", item_kind: "sample_session", accepts: [{ kind: "code_root" }] };
   const taking = { ...command, action: { ...command.action, intake } };
   const refuses = (run: () => unknown) => assert.throws(run, (error: { code?: string }) => error.code === "plugin.declaration_invalid");
   assert.equal(parsePluginManifest({ ...base, actions: [taking] }).actions?.[0]?.action.intake?.accepts?.[0]?.kind, "code_root");
-  refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id, version: 1 }] } }));
+  refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id }] } }));
   for (const action of [{ ...taking, action: { ...taking.action, scope: "home" } }, { ...taking, operation: "query", action: { ...taking.action, kind: "query" } },
     { ...taking, action: { ...taking.action, audiences: ["user", "agent"] } }, { ...taking, action: { ...taking.action, audiences: ["workflow"] } },
     { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {} } } },

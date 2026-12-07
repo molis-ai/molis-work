@@ -80,7 +80,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
     const id = testPluginUuid(name);
     owned.add(id);
     const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
-      capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",
+      capability_id: `${name}.${suffix}`, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",
         kind: shape.query ? "query" : "operation", effect: shape.query ? "read" : "local_write", subject_kinds: [], audiences: ["user"], permissions: needed,
         ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" }, output_schema: {} },
     });

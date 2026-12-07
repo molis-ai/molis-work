@@ -207,7 +207,7 @@ const link = { label: "查看项目说明", href_template: "/projects/{project_i
  */
 export const projectGuidanceActions = {
   read: {
-    capability_id: "projects.guidance.read", version: 1, operation: "query",
+    capability_id: "projects.guidance.read", operation: "query",
     action: { title: "读取项目长期说明", description: "读取已生效的长期说明、停用项、完整修订、待本人确认的提议和当前 Runtime Prompt 前缀", kind: "query", scope: "project", effect: "read",
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"],
       input_schema: object({}), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
@@ -215,7 +215,7 @@ export const projectGuidanceActions = {
         proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA }, virtual_document: text, runtime_prompt_prefix: text }) },
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
-    capability_id: "projects.guidance.add", version: 1, operation: "command",
+    capability_id: "projects.guidance.add", operation: "command",
     action: { title: "新增项目长期说明", description: "本人新增一条长期说明，可附上保存原因。同类同文的已有说明直接返回；重试保留相同 idempotency_key",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
@@ -224,7 +224,7 @@ export const projectGuidanceActions = {
       result_view: { summary: "项目长期说明已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
   update: {
-    capability_id: "projects.guidance.update", version: 1, operation: "command",
+    capability_id: "projects.guidance.update", operation: "command",
     action: { title: "修改项目长期说明", description: "本人编辑、停用或恢复一条说明，保留修订历史。edit 必须提供 kind 和 content；重试保留原幂等键",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
@@ -234,7 +234,7 @@ export const projectGuidanceActions = {
       result_view: { summary: "项目长期说明变更已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<UpdateProjectGuidanceInput, UpdateProjectGuidanceResult>,
   propose: {
-    capability_id: "projects.guidance.propose", version: 1, operation: "command",
+    capability_id: "projects.guidance.propose", operation: "command",
     action: { title: "提议修改项目长期说明", description: "提议新增、编辑、停用或恢复一条长期说明。提议不生效，等本人在项目说明页采用或不要；告诉本人去那里看。add 与 edit 要给 kind 和 content，edit、deactivate、restore 要给 guidance_id；重试保留相同 idempotency_key",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["agent", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
@@ -244,17 +244,17 @@ export const projectGuidanceActions = {
       result_view: { summary: "已提议，等本人在项目说明页确认", text_pointer: "/proposal/content", link },
       // Proposing changes nothing in force and is taken back by withdrawing it, so it runs without a review in the conversation: the
       // person's one decision is accepting it on the guidance page.
-      undo: { capability_id: "projects.guidance.withdraw", version: 1, input: { proposal_id: "proposal.proposal_id" } } },
+      undo: { capability_id: "projects.guidance.withdraw", input: { proposal_id: "proposal.proposal_id" } } },
   } as ActionDefinition<ProposeProjectGuidanceInput, ProposeProjectGuidanceResult>,
   withdraw: {
-    capability_id: "projects.guidance.withdraw", version: 1, operation: "command",
+    capability_id: "projects.guidance.withdraw", operation: "command",
     action: { title: "撤回项目长期说明的提议", description: "撤回自己提的、本人还没处理的提议",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["agent", "workflow"], permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: object({ proposal_id: identifier }), output_schema: object({ withdrawn: boolean }) },
   } as ActionDefinition<WithdrawProjectGuidanceProposalInput, { withdrawn: boolean }>,
   decide: {
-    capability_id: "projects.guidance.decide", version: 1, operation: "command",
+    capability_id: "projects.guidance.decide", operation: "command",
     action: { title: "处理项目长期说明的提议", description: "本人采用或不要一条提议。采用即按本人的写入生效",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],

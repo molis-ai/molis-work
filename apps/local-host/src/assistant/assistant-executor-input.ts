@@ -30,7 +30,7 @@ export function executorInputActions(host: MolisWorkLocalHost, project: LocalHos
     }
     return target.provider.plugin_install_id;
   };
-  const exact = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: definition.provider_id! });
+  const exact = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, provider_id: definition.provider_id! });
   return {
     discover: async () => client.discover(await current),
     discoverOne: async reference => client.discoverOne(await current, reference),

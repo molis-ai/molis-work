@@ -56,16 +56,16 @@ const targets = { type: "array", minItems: 1, maxItems: 16, items: object({ key:
 const scope = object({ scope_index: index, operations: { type: "array", minItems: 1, maxItems: 24, items: object({ row_index: index, targets }) } }, ["scope_index"]);
 
 export const AGENT_AUTHORIZATIONS_PROVIDER_ID = "system.agent-authorizations";
-function action<I, O>(name: string, version: number, title: string, operation: "command" | "query", input_schema: ActionSchema): ActionDefinition<I, O> {
-  return { capability_id: name, provider_id: AGENT_AUTHORIZATIONS_PROVIDER_ID, version, operation, action: { title, description: title, scope: "home",
+function action<I, O>(name: string, title: string, operation: "command" | "query", input_schema: ActionSchema): ActionDefinition<I, O> {
+  return { capability_id: name, provider_id: AGENT_AUTHORIZATIONS_PROVIDER_ID, operation, action: { title, description: title, scope: "home",
     audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", kind: operation === "query" ? "query" : "operation",
     effect: operation === "query" ? "read" : "local_write", input_schema, output_schema: { type: "object" } } };
 }
 export const agentAuthorizationActions = {
-  list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", 1, "查看授权", "query",
+  list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", "查看授权", "query",
     object({ project_id: { anyOf: [id, { type: "null" }] }, owners: { type: "array", uniqueItems: true, items: owner }, client_id: id }, [])),
-  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", 1, "查看授权详情", "query", object(key)),
-  change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", 1, "收紧授权", "command",
+  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", "查看授权详情", "query", object(key)),
+  change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", "收紧授权", "command",
     { oneOf: [
       mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: { type: "array", maxItems: 24, items: scope } }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),

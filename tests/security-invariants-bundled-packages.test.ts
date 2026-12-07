@@ -183,7 +183,7 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
   try {
     const client = host.actionClient(reference);
     const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "08-10:install", message_ref: "08-10:confirm" } };
-    const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+    const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const ours = () => homeAgentDefinitions(b.home).methods().filter(item => item.owner_id === PLUGIN_ID).map(item => item.name).sort();
     // Installed in the project the person installs it from (batch 109-3: the package belongs to this partition).
     const projectInstalled = async () => (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; state: string }> })

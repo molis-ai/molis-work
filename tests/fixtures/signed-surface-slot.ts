@@ -52,14 +52,14 @@ export default host => {
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["storage:private"], subject_kinds: [] } as const;
   const reference = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"] };
   const actions: unknown[] = [
-    { capability_id: SLOT_ACTIONS.list, version: 1, operation: "query", action: { ...common, title: "List references", description: "Read the references this plugin keeps.",
+    { capability_id: SLOT_ACTIONS.list, operation: "query", action: { ...common, title: "List references", description: "Read the references this plugin keeps.",
       kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, output_schema: { type: "array", items: reference } } },
-    { capability_id: SLOT_ACTIONS.save, version: 1, operation: "command", action: { ...common, title: "Keep a reference", description: "Keep one original reference.",
+    { capability_id: SLOT_ACTIONS.save, operation: "command", action: { ...common, title: "Keep a reference", description: "Keep one original reference.",
       kind: "operation", effect: "local_write", input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, output_schema: { type: "boolean" } } },
   ];
   if (reader) {
     // A free reader: the shell may draw its title as a fallback in a slot (horizontal/surfaces `isSurfaceFallbackReader`).
-    const context = defineSubjectContextAction(SLOT_ACTIONS.context, 1, kind, "Reference context", [], "project");
+    const context = defineSubjectContextAction(SLOT_ACTIONS.context, kind, "Reference context", [], "project");
     actions.push({ ...context, action: { ...context.action, execution: { cost: "none" } } });
   }
   return codeBundle(publisher, (files, manifest) => {

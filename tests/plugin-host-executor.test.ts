@@ -40,7 +40,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   const host = new MolisWorkLocalHost();
-  const protectedEntry = { capability_id: "io.molis.work.local-host.plugin.development", version: 1, operation: "command" as const,
+  const protectedEntry = { capability_id: "io.molis.work.local-host.plugin.development", operation: "command" as const,
     action: { title: "Development", description: "Removed", kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   const port = host.client({ project_id: DEMO_PROJECT_ID, storage_key: file });
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: pluginActions(store, port.project.project_id),
@@ -258,7 +258,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const directory = mkdtempSync(join(tmpdir(), "memory-owned-action-")), file = join(directory, "project.db");
   seedDemoBoard(file); const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const base = createGithubIntegrationPlugin({ providerFor: () => ({ type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; }, async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; } }) });
-  const ownerAction = { capability_id: "memory.learning.owner-fixture", version: 1, operation: "command" as const,
+  const ownerAction = { capability_id: "memory.learning.owner-fixture", operation: "command" as const,
     action: { title: "Owner", description: "Current owner", kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], scheduling: "concurrent" as const,
       input_schema: { type: "object" }, output_schema: { type: "integer" } } };
   const child = { ...ownerAction, capability_id: "memory.learning.child-fixture" };
@@ -283,7 +283,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   } };
   const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
   const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
-  const reference = { capability_id: ownerAction.capability_id, version: 1, provider_id: installed.plugin_id };
+  const reference = { capability_id: ownerAction.capability_id, provider_id: installed.plugin_id };
   const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
   try {
     await runtime.start(installed.install_id);

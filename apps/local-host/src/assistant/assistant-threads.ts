@@ -18,7 +18,7 @@ interface ThreadPorts {
   caller(project: LocalHostProjectReference): Promise<ActionCallContext>;
   alive(): boolean;
 }
-const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const identity = (input: StartThreadReply["target"]): string => JSON.stringify([input.provider_id, input.subject_kind, input.subject_id, input.thread_id]);
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */

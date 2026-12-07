@@ -18,7 +18,6 @@ import { withProjectAcceptance } from "./acceptance-library.js";
 
 export const ACCEPTANCE_DECIDE_ACTION = {
   capability_id: acceptanceActions.decide.capability_id,
-  version: acceptanceActions.decide.version,
   provider_id: ACCEPTANCE_PROVIDER_ID,
 } as const;
 
@@ -52,7 +51,6 @@ export async function assertAcceptanceObjectReadable(
   const discovered = await client.discover({ ...caller, query_only: true });
   const readable = declared.some(reader => discovered.some(view =>
     view.capability_id === reader.capability_id
-    && view.version === reader.version
     && view.provider.provider_id === subject.provider_id
     && view.availability.available));
   if (!readable) throw new ActionError("actions.forbidden", "没有读取原对象的权限");

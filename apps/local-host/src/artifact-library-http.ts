@@ -149,12 +149,12 @@ async function readReferenceSources(actions: LocalWebActionClient, reference: Ar
   const owners = async (): Promise<ReferenceSource[]> => {
     // This request's registrations already carry the project's running installations and the person's grants.
     // The exact provider can be an installation ID, including when another installation declares the same capability.
-    const sourceKey = (provider: string, capability: string, version: number) => encodeURIComponent(JSON.stringify([provider, capability, version]));
+    const sourceKey = (provider: string, capability: string) => encodeURIComponent(JSON.stringify([provider, capability]));
     try {
       const declared = await actions.declaredMatching((definition, provider) => definition.operation === "query" && isArtifactReferrersAction(definition.action)
-        && (!only || only === "owners" || only === sourceKey(provider.provider_id, definition.capability_id, definition.version)));
+        && (!only || only === "owners" || only === sourceKey(provider.provider_id, definition.capability_id)));
       return (await Promise.all(declared.map(async (view): Promise<ReferenceSource[]> => {
-        const provider = view.provider.provider_id, key = sourceKey(provider, view.capability_id, view.version), title = view.provider.title;
+        const provider = view.provider.provider_id, key = sourceKey(provider, view.capability_id), title = view.provider.title;
         const action = { ...view, provider_id: provider };
         try {
           const result = await actions.invoke(action, { reference }) as ArtifactReferrersResult;

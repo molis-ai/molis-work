@@ -17,7 +17,7 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
-const ref = (definition: { capability_id: string; version: number }) => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
 
 test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones across personal Homes", { timeout: 90_000 }, async t => {
@@ -121,7 +121,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   assert.equal(added.status, 200, await added.clone().text());
   const client = host.actionClient(here.reference);
   const caller: ActionCallContext = person([...RISK_WRITE], here.project_id);
-  const call = <O>(definition: { capability_id: string; version: number }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
+  const call = <O>(definition: { capability_id: string }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
   return { here, call, caller };
 }
 
@@ -291,7 +291,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
 test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and deleted on close", { timeout: 60_000 }, async t => {
   const { call, here } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
-  const as = <O>(definition: { capability_id: string; version: number }, input: unknown) => call<O>(definition, input, scheduler);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
   const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, { title: "供应商延期", statement: "交付可能晚两周", impact: "high", likelihood: "medium" });
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
   assert.deepEqual(await call(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "unavailable", review: null },
@@ -336,7 +336,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
 test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeout: 60_000 }, async t => {
   const { call, here } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
-  const as = <O>(definition: { capability_id: string; version: number }, input: unknown) => call<O>(definition, input, scheduler);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
   const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, { title: "并发", statement: "s", impact: "low", likelihood: "low" });
   const at = new Date(Date.now() + 3_600_000).toISOString();
   const [first, second] = await Promise.all([
@@ -426,7 +426,6 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
 
   const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.createTask | typeof scheduleActions.deleteTask): ActionView => ({
     capability_id: def.capability_id,
-    version: def.version,
     provider_id: "schedule-stub",
     operation: def.operation,
     provider: { provider_id: "schedule-stub", kind: "plugin", title: "Schedule" },
@@ -434,9 +433,8 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     availability: { available: true },
   });
 
-  const makeView = (def: { capability_id: string; version: number; operation: "query" | "command"; action: ActionView["action"] }): ActionView => ({
+  const makeView = (def: { capability_id: string; operation: "query" | "command"; action: ActionView["action"] }): ActionView => ({
     capability_id: def.capability_id,
-    version: def.version,
     provider_id: RISK_PLUGIN_ID,
     operation: def.operation,
     provider: { provider_id: RISK_PLUGIN_ID, kind: "plugin", title: "Risk" },
@@ -497,8 +495,8 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
           makeView(riskReviewActions.cancel),
         ],
         invoke: (reference, input, caller) => {
-          const handler = riskActionsMap.get(`${reference.capability_id}@${reference.version}`);
-          assert.ok(handler, `missing handler for ${reference.capability_id}@${reference.version}`);
+          const handler = riskActionsMap.get(`${reference.capability_id}`);
+          assert.ok(handler, `missing handler for ${reference.capability_id}`);
           const execCaller = {
             ...caller,
             actor_id: "isolated-user",
@@ -532,7 +530,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   } as unknown as PluginStartContext);
 
   assert.equal(started.kind, "app");
-  riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}@${binding.version}`, binding.handle]));
+  riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}`, binding.handle]));
   assert.equal(riskReviewActions.cancel.action.effect, "destructive");
 
   const { risk } = await harness.boundActions.invoke(riskActions.create, {

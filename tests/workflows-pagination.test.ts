@@ -37,7 +37,6 @@ function callerContext(): ActionExecutionContext {
 function viewOf(definition: ActionDefinition, providerId: string, providerTitle: string): ActionView {
   return {
     capability_id: definition.capability_id,
-    version: definition.version,
     provider_id: providerId,
     operation: definition.operation,
     provider: { provider_id: providerId, title: providerTitle, kind: "plugin", project_id: PROJECT },
@@ -50,7 +49,6 @@ function stationStubs(getItems: () => WorkflowStartItem[]): IsolatedActionStub[]
   const providerId = "stub-notes-plugin";
   const make = (role: "list" | "read" | "receive" | "create", operation: "query" | "command"): ActionView => viewOf({
     capability_id: `stub.notes.${role}`,
-    version: 1,
     operation,
     action: {
       title: `Notes ${role}`,
@@ -79,7 +77,6 @@ function stepStub(id: string, title: string, providerId: string, providerTitle: 
   return {
     view: viewOf({
       capability_id: id,
-      version: 1,
       operation: "command",
       action: {
         title,
@@ -102,7 +99,6 @@ function judgmentStub(id: string, title: string, choices: string[]): IsolatedAct
   return {
     view: viewOf({
       capability_id: id,
-      version: 1,
       operation: "command",
       action: {
         title,
@@ -210,7 +206,7 @@ test("workflows.stations.items cursor-paginates deterministically, preserves can
 
   // Unmounted sibling actions stay physically blocked by the isolated harness.
   await assert.rejects(
-    () => harness.actions.invoke(callerContext() as unknown as ActionCallContext, { capability_id: "unmounted.other.list", version: 1 }, {}),
+    () => harness.actions.invoke(callerContext() as unknown as ActionCallContext, { capability_id: "unmounted.other.list" }, {}),
     (error: unknown) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
   );
 });

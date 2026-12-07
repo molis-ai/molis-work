@@ -88,14 +88,14 @@ export class HostAvailability {
     collector?: VerifiedCheckCollector,
   ): Promise<ActionAvailability> {
     if (!view.availability.available) return view.availability;
-    const key = JSON.stringify([view.capability_id, view.version, view.provider.provider_id]);
+    const key = JSON.stringify([view.capability_id, view.provider.provider_id]);
     if (ancestors.has(key)) return { available: false, code: "actions.dependency_cycle", reason: "能力或用途存在循环依赖，请修正配置" };
     const path = new Set(ancestors).add(key);
     const state = await policy?.(caller, view) ?? view.availability;
     if (!state.available) return state;
     if (collector) {
       const descriptor = this.capabilities.descriptor(
-        { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
+        { capability_id: view.capability_id, provider_id: view.provider.provider_id },
         caller.project_id,
       );
       const token = descriptor && this.capabilities.registrationToken(descriptor);
@@ -192,7 +192,7 @@ export class HostAvailability {
         reference: required,
         bindingId: binding.binding_id,
         revision: binding.revision,
-        fn: { capability_id: fn.capability_id, version: fn.version, provider_id: fn.provider.provider_id },
+        fn: { capability_id: fn.capability_id, provider_id: fn.provider.provider_id },
       });
       return fnState;
     }));
@@ -293,7 +293,7 @@ function mergeCollector(target: VerifiedCheckCollector, source: VerifiedCheckCol
 }
 
 /** The identity a dependency names, with its provider when it names one: two providers' same-named actions are two keys. */
-const actionKey = (reference: ActionReference) => JSON.stringify([reference.capability_id, reference.version, reference.provider_id ?? null]);
+const actionKey = (reference: ActionReference) => JSON.stringify([reference.capability_id, reference.provider_id ?? null]);
 
 type RequiredRole = NonNullable<ActionView["action"]["required_roles"]>[number];
 const roleKey = (role: RequiredRole) => JSON.stringify([role.input_type, role.output_type]);

@@ -5,7 +5,7 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
 const view: ActionResultView = { summary: "已保存材料", title_pointer: "/item/name", text_pointer: "/item/body",
   link: { label: "打开材料", href_template: "/projects/{project_id}/?openItem={/item/id}&openTitle={/item/name}" } };
-const definition = (resultView: unknown): ActionDefinition => ({ capability_id: "sample.create", version: 1, operation: "command",
+const definition = (resultView: unknown): ActionDefinition => ({ capability_id: "sample.create", operation: "command",
   action: { title: "新建", description: "新建一份材料", kind: "operation", effect: "local_write", scope: "project", audiences: ["workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, result_view: resultView as ActionResultView } });
 
@@ -70,11 +70,11 @@ test("a declared undo reads its input from the output by dot path, and offers no
   assert.equal(actionDotPathValue({ spark: null }, "spark.id"), undefined);
   assert.equal(actionDotPathValue("text", "length"), undefined);
   type Undo = ActionView["action"]["undo"];
-  const undoing = (undo: Undo, operation: "command" | "query" = "command"): ActionView => ({ capability_id: "sample.create", version: 1, operation,
+  const undoing = (undo: Undo, operation: "command" | "query" = "command"): ActionView => ({ capability_id: "sample.create", operation,
     provider: { provider_id: "sample-provider", title: "Sample", kind: "plugin" }, availability: { available: true }, action: { ...definition(undefined).action, undo } });
-  const undo: Undo = { capability_id: "sample.discard", version: 1, input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
+  const undo: Undo = { capability_id: "sample.discard", input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
   assert.deepEqual(declaredUndo(undoing(undo), { item: { id: "a1", revision: 3 } }),
-    { reference: { capability_id: "sample.discard", version: 1, provider_id: "sample-provider" }, input: { id: "a1", ids: ["a1"], expected_revision: 3 } });
+    { reference: { capability_id: "sample.discard", provider_id: "sample-provider" }, input: { id: "a1", ids: ["a1"], expected_revision: 3 } });
   for (const missing of [{ item: { id: "a1" } }, { item: { id: "", revision: 3 } }, { item: { id: null, revision: 3 } }, null])
     assert.equal(declaredUndo(undoing(undo), missing), null, "an output that does not say what to undo offers no undo");
   assert.equal(declaredUndo(undoing(undefined), { item: { id: "a1" } }), null);

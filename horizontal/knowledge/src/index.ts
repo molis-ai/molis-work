@@ -121,7 +121,7 @@ function visibility(views: readonly ActionView[], projectId: string | null): (ca
     if (!view.availability.available) continue;
     if (isSearchEntriesSource(view.action) && view.action.search_source?.kinds.length) {
       const project_id = view.provider.project_id ?? (view.action.scope === "project" ? projectId : null);
-      listed.set(searchSourceKey({ project_id, provider_id: view.provider.provider_id, capability_id: view.capability_id, version: view.version }),
+      listed.set(searchSourceKey({ project_id, provider_id: view.provider.provider_id, capability_id: view.capability_id }),
         new Set(view.action.search_source.kinds.map(entry => entry.kind)));
     }
     if (isSubjectReader(view.action)) {
@@ -506,13 +506,13 @@ class KnowledgeSourceReader {
    * The piece as its owner has it now for this caller; an owner's refusal keeps its own code. A reader that returns a continuation is
    * read until the final page, all pages from one revision; one that does not gives its first page.
    */
-  async read(access: KnowledgeAccess, subject: ActionSubject, origin: { capability_id: string; version: number }): Promise<ActionSubjectContext> {
+  async read(access: KnowledgeAccess, subject: ActionSubject, origin: { capability_id: string }): Promise<ActionSubjectContext> {
     const project = this.project(access);
     if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return this.workspace.file(access, subject, origin);
     const known = this.stored(project, subject);
     if (known?.excluded) throw knowledgeErrors.excluded("这份资料被设为不让 AI 读取；要用它，请在项目资料里取消这个设置");
     await this.assertActive(access, subject);
-    const caller = retainActionAuthority(knowledgeReader(access), { capability_id: origin.capability_id, version: origin.version, provider_id: KNOWLEDGE_PROVIDER_ID });
+    const caller = retainActionAuthority(knowledgeReader(access), { capability_id: origin.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID });
     try {
       const { context } = await resolveActionSubject(access.client, caller, subject);
       await this.assertActive(access, subject);

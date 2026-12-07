@@ -19,7 +19,7 @@ export interface BriefDirectory {
   check(reference: ActionReference, input: unknown): Promise<void>;
 }
 
-const exact = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 
 /** Runs `work` over `items`, a few at a time, keeping their order. */

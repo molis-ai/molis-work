@@ -31,9 +31,9 @@ const INTENT_TITLES: Readonly<Record<string, string>> = Object.fromEntries(FRAGM
 const INTENT_ORDER: readonly FragmentIntent[] = FRAGMENT_INTENTS.map(intent => intent.id);
 
 /** Fixed identity that fits Jev's 64-character option key; titles and the fragment itself are not identity. */
-export function fragmentCandidateKey(source: { provider_id: string; capability_id: string; version: number }, choice: FragmentOfferChoice): string {
-  return "frag." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id, source.version,
-    choice.offer_id, choice.action.capability_id, choice.action.version])).digest("hex").slice(0, 58);
+export function fragmentCandidateKey(source: { provider_id: string; capability_id: string }, choice: FragmentOfferChoice): string {
+  return "frag." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id,
+    choice.offer_id, choice.action.capability_id])).digest("hex").slice(0, 58);
 }
 
 /** The granularity a declared choice is matched against; page- and object-level focus is served by subject offers. */
@@ -62,16 +62,16 @@ function fits(choice: FragmentOfferChoice, focus: SurfaceFocus): "direct" | "who
 
 /** Derive candidates from one authorized directory snapshot. This neither queries providers nor proves input is ready. */
 export function fragmentCandidates(directory: readonly ActionView[], focus: SurfaceFocus): ContextualCandidate[] {
-  const targets = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id, view.version]), view]));
+  const targets = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id]), view]));
   return directory.filter(view => view.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && view.action.output_type === FRAGMENT_OFFERS_OUTPUT_TYPE
     && (view.action.subject_kinds.includes(focus.object.kind) || view.action.subject_kinds.includes(FRAGMENT_ANY_OBJECT))).flatMap(view => {
-    const source = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const source = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     return (view.action.fragment_offer_choices ?? []).flatMap(choice => {
       const fit = fits(choice, focus);
       return fit ? [{ choice, whole: fit === "whole" }] : [];
     }).map(({ choice, whole }) => {
       const action = { ...choice.action, provider_id: source.provider_id };
-      const target = targets.get(JSON.stringify([source.provider_id, action.capability_id, action.version]));
+      const target = targets.get(JSON.stringify([source.provider_id, action.capability_id]));
       // What the click does must match what the target action does: only a read-only action may show a result or a
       // preview directly; anything that writes goes through the confirmation of `record`; irreversible is never offered.
       const effect: EffectClass = target ? target.action.effect : "read";
@@ -99,15 +99,15 @@ export function contextualCandidates(directory: readonly ActionView[], focus: Su
 
 /** Subject offers declare no intent: they move the object on (推进). What a click does follows the target's effect. */
 function subjectCandidates(directory: readonly ActionView[], kind: string, focus: SurfaceFocus): ContextualCandidate[] {
-  const views = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id, view.version]), view]));
+  const views = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id]), view]));
   return subjectOfferChoices(directory, kind).filter(choice => !choice.places || choice.places.includes(focus.place ?? "main")).map(choice => {
-    const action = { capability_id: choice.action.capability_id, version: choice.action.version, provider_id: choice.action.provider_id! };
-    const target = views.get(JSON.stringify([action.provider_id, action.capability_id, action.version]));
+    const action = { capability_id: choice.action.capability_id, provider_id: choice.action.provider_id! };
+    const target = views.get(JSON.stringify([action.provider_id, action.capability_id]));
     const effect: EffectClass = target ? target.action.effect : "local_write";
     const unavailable = !choice.availability.available ? choice.availability.reason
       : isIrreversible(effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
     return { key: choice.key, offer_id: choice.offer_id, title: choice.title, intent: "advance" as const, apply: effect === "read" ? "result" as const : "record" as const,
-      hint: target?.action.description || choice.title, source: { capability_id: choice.source.capability_id, version: choice.source.version, provider_id: choice.source.provider_id! },
+      hint: target?.action.description || choice.title, source: { capability_id: choice.source.capability_id, provider_id: choice.source.provider_id! },
       action, provider_title: choice.provider_title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}), origin: "subject" as const };
   });
 }

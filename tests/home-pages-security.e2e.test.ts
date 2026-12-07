@@ -188,7 +188,7 @@ test("SCS-11: an installed plugin opens its exact original record from the real 
     const reader = { ...caller, permissions: ["storage:private"] };
     const view = (await client.discover(reader)).find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.capability_id === id);
     assert.ok(view?.availability.available, id + " is offered in the project");
-    return client.invoke(reader, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+    return client.invoke(reader, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
   };
   assert.equal(await call(PACKAGE_ACTIONS.add, { text: "one original signed submission" }), true);
   assert.equal(await call(PACKAGE_ACTIONS.add, { text: "a distinct second record" }), true);

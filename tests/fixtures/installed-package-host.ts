@@ -66,10 +66,10 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "s86:install", message_ref: "s86:confirm" } };
   const install = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);
-    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle }) as { preview_id: string };
-    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
+    const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
+    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
   };
-  const rows = async () => (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
+  const rows = async () => (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id }, {}) as
     { plugins: ProjectPluginInstalledView[] }).plugins;
   const plugins = async () => (await rows()).filter(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   // Taking a plugin off is the project settings door's alone (S-94, BL-915): the fixture sends it through that door's real route, as the 插件 page does.
@@ -84,7 +84,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   });
   /** The row's own `uninstall_target`, as the 插件 page sends it; a row without one (not from a package, or none at all) names one that matches nothing. */
   const targetOf = async (pluginId: string): Promise<PluginUninstallTarget> => {
-    const rows = (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
+    const rows = (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id }, {}) as
       { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target?: PluginUninstallTarget }> }).plugins.filter(item => item.plugin_id === pluginId);
     return rows[0]?.uninstall_target ?? { install_id: rows[0]?.install_id ?? "none", installation_generation: "none", manifest_digest: "none" };
   };
@@ -111,7 +111,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   const operation = async (name: string) => {
     await host.inspectActions(caller, reference);
     const view = (await host.actionClient(reference).discover(caller)).find(item => item.capability_id === `fixture.${name}`);
-    return view && { capability_id: view.capability_id, version: view.version, provider_id: view.provider_id };
+    return view && { capability_id: view.capability_id, provider_id: view.provider_id };
   };
   const data = (installId: string) => host.withProject(reference, () => readPartitionPrivateValues(partitionRoot(home, reference.project_id), installId, home));
   return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,

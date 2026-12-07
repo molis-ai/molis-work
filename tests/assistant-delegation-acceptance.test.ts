@@ -103,7 +103,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   // What the platform kept, read as the person: one delivered version made in the sub-task's own round, a check per reported item.
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_DECIDE_PERMISSION] };
   const subject = { provider_id: "system.assistant.rules", subject: { kind: "assistant_work", id: pricing.work_id } };
-  const asPerson = <T = AcceptanceView>(action: { capability_id: string; version: number }, input: unknown) => local.actionClient(project).invoke(person, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const asPerson = <T = AcceptanceView>(action: { capability_id: string }, input: unknown) => local.actionClient(project).invoke(person, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   const readOf = async (one: typeof subject) => (await asPerson<AcceptanceReadResult>(acceptanceActions.read, { subjects: [one] })).views[0]!;
   const read = () => readOf(subject);
   const afterFirst = await read();
@@ -144,7 +144,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   t.after(() => management.close());
   const dbPath = built.catalog[0]!.database_path;
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: dbPath, project_id: project.project_id, ...input })) as T;
-  const lookup = { action: { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID }, request_id: acceptanceRequestId(subject) };
+  const lookup = { action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, request_id: acceptanceRequestId(subject) };
   const v1Review = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup);
   const v1Decided = await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide", { reference: v1Review.reference, choice_id: "accept:r1", request_key: "accept-r1-v1" });
   await delegation.follow_up(pricing.work_id, "补上年付折扣");

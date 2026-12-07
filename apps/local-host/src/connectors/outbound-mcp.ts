@@ -178,11 +178,11 @@ export function createRegistrationSet() {
 // Unified SQLite storage in `home.db` (`outbound_mcp_state`, zero JSON files)
 // ---------------------------------------------------------------------------
 
-export type OutboundMcpStateKind = "connector_seen" | "external_seen" | "action_versions";
+export type OutboundMcpStateKind = "connector_seen" | "external_seen";
 
 const OUTBOUND_MCP_SCHEMA = `
   CREATE TABLE IF NOT EXISTS outbound_mcp_state (
-    kind TEXT NOT NULL CHECK (kind IN ('connector_seen', 'external_seen', 'action_versions')),
+    kind TEXT NOT NULL CHECK (kind IN ('connector_seen', 'external_seen')),
     scope_key TEXT NOT NULL,
     project_id TEXT,
     payload_json TEXT NOT NULL,
@@ -194,7 +194,7 @@ const OUTBOUND_MCP_SCHEMA = `
     WHERE project_id IS NOT NULL;
 `;
 
-/** Unified outbound MCP discovery cache and action version ledger in `home/home.db` (`SLIM-09`). */
+/** Unified outbound MCP discovery cache in `home/home.db` (`SLIM-09`). */
 export const OUTBOUND_MCP_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
@@ -256,50 +256,6 @@ function deleteOutboundRow(home: string, kind: OutboundMcpStateKind, scopeKey: s
   withHomeTransaction(home, OUTBOUND_MCP_HOME_TABLES, db => {
     db.prepare("DELETE FROM outbound_mcp_state WHERE kind = ? AND scope_key = ?").run(kind, scopeKey);
   });
-}
-
-/**
- * Versions that follow a tool's shape: the same shape keeps its number across restarts, a new one gets the next,
- * so a saved reference never silently runs a tool whose input changed. Backed by `outbound_mcp_state` in `home.db`
- * (or in-memory when `homeDirectory` is omitted).
- */
-export function createOutboundMcpVersionBook(homeDirectory: string | undefined, namespace: "connector" | "external") {
-  const memory = new Map<string, string[]>();
-  return {
-    versionOf(identity: string, shape: string): number {
-      const scopeKey = `${namespace}:${identity}`;
-      if (!homeDirectory) {
-        let list = memory.get(scopeKey);
-        if (!list) memory.set(scopeKey, list = []);
-        let index = list.indexOf(shape);
-        if (index < 0) {
-          list.push(shape);
-          index = list.length - 1;
-        }
-        return index + 1;
-      }
-      ensureOutboundMcpTables();
-      return withHomeTransaction(homeDirectory, OUTBOUND_MCP_HOME_TABLES, db => {
-        const existing = db.prepare("SELECT payload_json FROM outbound_mcp_state WHERE kind = 'action_versions' AND scope_key = ?").get(scopeKey) as { payload_json: string } | undefined;
-        let list: string[];
-        try {
-          const parsed = existing ? JSON.parse(existing.payload_json) as unknown : [];
-          list = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-        } catch {
-          list = [];
-        }
-        let index = list.indexOf(shape);
-        if (index < 0) {
-          list.push(shape);
-          index = list.length - 1;
-          db.prepare(
-            "INSERT OR REPLACE INTO outbound_mcp_state (kind, scope_key, project_id, payload_json, updated_at) VALUES ('action_versions', ?, NULL, ?, ?)",
-          ).run(scopeKey, JSON.stringify(list), new Date().toISOString());
-        }
-        return index + 1;
-      });
-    },
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -393,7 +349,6 @@ export function createConnectorMcpDirectory(options: {
   const stopRevocations = options.permissions?.onRevoked(event => {
     void closeRevokedMcpSessions(options.homeDirectory, event, withdrawSessions);
   });
-  const versions = createOutboundMcpVersionBook(options.homeDirectory, "connector");
   /** Per connection: its registrations (one per tool, so an unchanged tool is never re-registered), and the exact reference of each, for callers that know the tool by name. */
   const registered = new Map<string, {
     set: ReturnType<typeof createRegistrationSet>;
@@ -428,7 +383,6 @@ export function createConnectorMcpDirectory(options: {
       // The version follows the input shape and the effect, so a listing whose annotations changed is a new action version.
       const definition: ActionDefinition = {
         capability_id: connectorMcpCapabilityId(connectionId, tool.name),
-        version: versions.versionOf(JSON.stringify([connectionId, tool.name]), JSON.stringify([shape, effect])),
         operation: "command",
         action: {
           title: tool.name,
@@ -450,7 +404,6 @@ export function createConnectorMcpDirectory(options: {
         definition,
         handler: {
           capability_id: definition.capability_id,
-          version: definition.version,
           availability: () => contract.availability,
           handle: async (caller, input) => {
             const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
@@ -459,7 +412,7 @@ export function createConnectorMcpDirectory(options: {
               return await observeConnectorCall(
                 options.homeDirectory,
                 connectionId,
-                { capability_id: definition.capability_id, version: definition.version, provider_id: providerId },
+                { capability_id: definition.capability_id, provider_id: providerId },
                 caller,
                 dispatched => call(options.homeDirectory, connectionId, tool.name, input as Record<string, unknown>, {
                   signal: caller.signal,
@@ -482,7 +435,6 @@ export function createConnectorMcpDirectory(options: {
     if (resources) {
       const definition: ActionDefinition = {
         capability_id: connectorMcpResourceCapabilityId(connectionId),
-        version: 1,
         operation: "query",
         action: {
           title: "读取 MCP 资源",
@@ -503,14 +455,13 @@ export function createConnectorMcpDirectory(options: {
         definition,
         handler: {
           capability_id: definition.capability_id,
-          version: definition.version,
           handle: async (caller, input) => {
             const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
             try {
               return await observeConnectorCall(
                 options.homeDirectory,
                 connectionId,
-                { capability_id: definition.capability_id, version: definition.version, provider_id: providerId },
+                { capability_id: definition.capability_id, provider_id: providerId },
                 caller,
                 dispatched => read(options.homeDirectory, connectionId, (input as { uri: string }).uri, {
                   signal: caller.signal,
@@ -557,7 +508,7 @@ export function createConnectorMcpDirectory(options: {
       }));
     }
     current.references = new Map(entries.map(({ definition }) =>
-      [definition.capability_id, { capability_id: definition.capability_id, version: definition.version, provider_id: providerId }]));
+      [definition.capability_id, { capability_id: definition.capability_id, provider_id: providerId }]));
     current.tools = toolIdentity;
   }
 
@@ -631,7 +582,7 @@ export function createConnectorMcpDirectory(options: {
       const id = provider.slice(CONNECTOR_MCP_PROVIDER_PREFIX.length);
       const currentTool = () => {
         const row = registered.get(id);
-        return row?.references.get(view.capability_id)?.version === view.version ? row.tools.get(view.capability_id) : undefined;
+        return row?.references.has(view.capability_id) ? row.tools.get(view.capability_id) : undefined;
       };
       const original = currentTool();
       if (!original) return undefined;
@@ -720,7 +671,6 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
   };
   /** Tools last seen per project and plugin: a saved server that disconnects keeps its entries, shown unavailable with the reason. */
   const lastSeen = new Map<string, AgentMcpToolDescriptor[]>();
-  const versions = createOutboundMcpVersionBook(options.homeDirectory, "external");
   const readSeen = (projectId?: string): Record<string, ExternalSeen> => {
     if (!options.homeDirectory) return {};
     const out: Record<string, ExternalSeen> = {};
@@ -778,7 +728,6 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
           contract,
           definition: {
             capability_id: `${EXTERNAL_MCP_CAPABILITY_PREFIX}${mcpIdPart(server)}.${mcpIdPart(tool.tool)}`,
-            version: versions.versionOf(JSON.stringify([pluginId, server, tool.tool]), `${tool.configuration_version}:${tool.version}:${effect}`),
             operation: "command" as const,
             action: {
               title: tool.tool,
@@ -819,7 +768,6 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
             definitions: [definition],
             handlers: [{
               capability_id: definition.capability_id,
-              version: definition.version,
               availability: () => !contract.availability.available
                 ? contract.availability
                 : servers.get(server)?.enabled !== false && servers.get(server)?.version === tool.configuration_version
@@ -840,7 +788,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
                   ? observeConnectionCall(
                       options.homeDirectory,
                       server,
-                      { capability_id: definition.capability_id, version: definition.version, provider_id: projectMcpProviderId(owner, server) },
+                      { capability_id: definition.capability_id, provider_id: projectMcpProviderId(owner, server) },
                       caller,
                       async () => {
                         const current = (await library.list(owner)).find(row => row.id === server);
@@ -946,7 +894,7 @@ const managedCatalog = async (library: AgentMcpLibrary | undefined, caller: Pick
   (await library?.catalog?.() ?? []).filter(({ owner }) => !caller.project_id || owner.project_id === caller.project_id);
 
 /** Coding saves the selected account on the MCP configuration. Report those same records, including disabled ones. */
-export const projectMcpUsages = defineConnectorUsagesAction("connectors.project_mcp.usages", 1,
+export const projectMcpUsages = defineConnectorUsagesAction("connectors.project_mcp.usages", 
   "项目外部工具使用的连接", ["connectors:management:read"], "home");
 
 export function projectMcpUsagesHandler(

@@ -203,7 +203,7 @@ export type FrameUp =
   | { type: "frame-assets-drag"; id: number; value: unknown }
   | { type: "frame-assets-read-block"; id: number; target: UiFrameBlockTarget }
   | { type: "frame-assets-cancel"; id: number }
-  | { type: "project-review-request"; id: number; action: { capability_id: string; version: number; provider_id: string }; request_id: string; draft: Record<string, unknown>; credential?: string }
+  | { type: "project-review-request"; id: number; action: { capability_id: string; provider_id: string }; request_id: string; draft: Record<string, unknown>; credential?: string }
   | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string; credential?: string }
   | { type: "link"; url: string; download: boolean; credential?: string } | { type: "context"; value: string | null; expanded: string | null }
   | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }

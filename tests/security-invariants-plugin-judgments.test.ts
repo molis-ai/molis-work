@@ -23,11 +23,11 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const JR = "judgments:read", JW = "judgments:write", OTHER_PROJECT = "another-project";
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
-const judge = (capability_id: string): ActionDefinition => ({ capability_id, version: 1, operation: "command",
+const judge = (capability_id: string): ActionDefinition => ({ capability_id, operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback", "feed_item"], input_schema: textInput, output_schema: decisionOutput } });
 const judgment = judge("judgments.ledger"), failing = judge("judgments.ledger-failing");
-const judgmentRef: ActionReference = { capability_id: judgment.capability_id, version: 1 };
+const judgmentRef: ActionReference = { capability_id: judgment.capability_id };
 
 type Step = "latest" | "record" | "revoked" | "cancelled" | "borrow";
 type SceneStep = "scene-record" | "scene-no-wait" | "scene-revoked" | "scene-failed" | "scene-rollback" | "scene-late" | "prepare-record";
@@ -42,7 +42,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   const state = { services: undefined as PluginHostServices | undefined, value: undefined as unknown, error: undefined as unknown, hook: () => {}, sceneStep: "scene-record" as SceneStep,
     sceneOutcome: undefined as unknown, late: undefined as unknown, bindings: new Map<string, ActionSceneBinding>() };
   const define = (name: string, operation: "command" | "query", permissions: readonly string[], scheduling?: "concurrent"): ActionDefinition<StepInput, boolean> => ({
-    capability_id: `${id}.${name}`, version: 1, operation,
+    capability_id: `${id}.${name}`, operation,
     action: { scope: "project", audiences: ["user"], permissions: [...permissions], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       ...(scheduling ? { scheduling } : {}),
       input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, kind: { type: "string" }, project: { type: "string" }, subject: { type: "string" }, forged: { type: "string" } } },
@@ -197,7 +197,7 @@ async function inAction(env: Env, item: Probe, input: StepInput, which: "wait" |
 async function runScene(env: Env, item: Probe, step: SceneStep, text: string, fn: ActionDefinition = judgment, who = caller()) {
   item.state.sceneStep = step; item.state.sceneOutcome = undefined; item.state.hook = who.revoke;
   const binding: ActionSceneBinding = { binding_id: `${item.short}-${step}`, scene_id: item.scene.scene_id, scene_version: 1, project_id: DEMO_PROJECT_ID,
-    function: { capability_id: fn.capability_id, version: 1 }, enabled: true, title: "绑定", href: "/x" };
+    function: { capability_id: fn.capability_id }, enabled: true, title: "绑定", href: "/x" };
   await env.client.bind(who.context, binding);
   await env.client.runScene(who.context, item.scene, binding.binding_id, { text }).catch(() => undefined);
   return item.state.sceneOutcome as { code?: string; message?: string; judgment_id?: string } | undefined;

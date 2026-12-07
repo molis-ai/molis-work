@@ -10,7 +10,7 @@ import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./
 // in full on purpose, as in plugin-declaration-rules: a check dropped or reworded fails here, not in a plugin's face.
 
 type Part = Record<string, unknown>;
-const KEY = "example.create@1";
+const KEY = "example.create";
 const intake = (over: Part = {}): Part => ({
   intake_id: "item", item_kind: "example_item", title: "待办", verb: "记成待办", describe: "要做的一件事，有人负责、可以完成。",
   examples: ["周五前把方案发给 Lee"], material_field: "text", ...over,
@@ -20,7 +20,7 @@ const attach = (over: Part = {}): Part => ({
   positions: ["cursor", "selection", "end"], material_field: "text", ...over,
 });
 const writing = (over: Part = {}, top: Part = {}): Part => ({
-  capability_id: "example.create", version: 1, operation: "command",
+  capability_id: "example.create", operation: "command",
   action: { title: "Create", description: "Creates one thing", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: ["example_item"],
     audiences: ["user"], input_schema: { type: "object", properties: { text: { type: "string" }, expected_version: { type: "integer" } } }, ...over },
   ...top,
@@ -30,7 +30,7 @@ const problems = (definition: Part) => inspectActionDeclarations([definition], [
 test("W1-04: a command may declare a creation entry and an append, and a plain action says nothing about either", () => {
   assert.deepEqual(problems(writing({ intake: intake() })), []);
   assert.deepEqual(problems(writing({ attach: attach() })), []);
-  assert.deepEqual(problems(writing({ intake: intake({ effect: "proposes", multiple: true, prepare: { capability_id: "example.prepare", version: 1 }, places: ["main", "side"] }) })), []);
+  assert.deepEqual(problems(writing({ intake: intake({ effect: "proposes", multiple: true, prepare: { capability_id: "example.prepare" }, places: ["main", "side"] }) })), []);
   assert.deepEqual(problems(writing()), []);
   const object = writing({ attach: attach({ positions: undefined, material_field: undefined }) });
   assert.deepEqual(problems(object), [], "an append with no positions lands on the object itself");
@@ -45,7 +45,7 @@ test("W1-04: a creation entry is a stable id, a kind, words with limits and one 
     { intake_id: "Item" }, { intake_id: "1item" }, { intake_id: "" }, { intake_id: "i".repeat(51) }, { item_kind: "" },
     { title: " " }, { title: "t".repeat(41) }, { verb: "" }, { describe: "d".repeat(241) },
     { examples: [] }, { examples: ["a", "b", "c", "d"] }, { examples: ["x".repeat(121)] }, { examples: [""] },
-    { effect: "removes" }, { multiple: "yes" }, { prepare: { capability_id: "example.prepare" } }, { prepare: { capability_id: "example.prepare", version: 1, provider_id: "other" } },
+    { effect: "removes" }, { multiple: "yes" }, { prepare: { capability_id: "" } }, { prepare: { capability_id: "example.prepare", provider_id: "other" } },
     { places: [] }, { places: ["main", "main"] }, { places: ["floating"] },
   ]) assert.deepEqual(problems(writing({ intake: intake(over) })), [wrong], JSON.stringify(over));
   assert.deepEqual(problems(writing({ intake: "todo" })), [notShaped]);
@@ -85,10 +85,10 @@ test("W1-04: an append names its positions, needs a version for the ones that si
 });
 
 test("W1-04: the places an offer applies in are the places that exist, without repeats", () => {
-  const wrong = `能力 example.offers@1 的选项范围 places 无效：只能是左边、右栏、助理面板，不重复`;
-  const offers = (choice: Part, field: string) => ({ capability_id: "example.offers", version: 1, operation: "query", action: {
+  const wrong = `能力 example.offers 的选项范围 places 无效：只能是左边、右栏、助理面板，不重复`;
+  const offers = (choice: Part, field: string) => ({ capability_id: "example.offers", operation: "query", action: {
     title: "Offers", description: "Offers", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: ["example_item"], audiences: ["user"], input_schema: { type: "object" }, [field]: [choice] } });
-  const subject = { offer_id: "a", title: "A", action: { capability_id: "example.act", version: 1 } };
+  const subject = { offer_id: "a", title: "A", action: { capability_id: "example.act" } };
   const fragment = { ...subject, intent: "question", apply: "result", hint: "h" };
   const placed = (places: unknown) => inspectActionDeclarations([offers({ ...subject, places }, "subject_offer_choices")], []).filter(message => message.includes("places"));
   assert.deepEqual(placed(["side"]), []);
@@ -98,26 +98,26 @@ test("W1-04: the places an offer applies in are the places that exist, without r
   assert.deepEqual(fragments, [wrong]);
 });
 
-const reader = defineSubjectContextAction("example.doc.read", 1, "example_doc", "读文档", []);
-const itemReader = defineSubjectContextAction("example.item.read", 1, "example_item", "读事项", []);
-const prepare = defineFragmentOffersAction("example.prepare", 1, ["example_item"], "Prepare", [], [{ offer_id: "item", title: "记成待办", intent: "capture", apply: "record", hint: "h", action: { capability_id: "example.create", version: 1 } }]);
+const reader = defineSubjectContextAction("example.doc.read", "example_doc", "读文档", []);
+const itemReader = defineSubjectContextAction("example.item.read", "example_item", "读事项", []);
+const prepare = defineFragmentOffersAction("example.prepare", ["example_item"], "Prepare", [], [{ offer_id: "item", title: "记成待办", intent: "capture", apply: "record", hint: "h", action: { capability_id: "example.create" } }]);
 const view = (over: Part = {}) => ({ view_id: "cell", slot: "side", title: "Cell", ...over });
 const manifest = (actions: Part[], views: Part[] = []) => declarationManifest({
   actions, ui: { contributions: views.map(entry => `${DECLARATION_PLUGIN_ID}.${String(entry.view_id)}`), views },
 });
 
 test("W1-04: a Manifest's declarations that refer to each other are checked together: ids once, a prepare that exists, kinds it owns", () => {
-  const clean = manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare", version: 1 } }), attach: attach() }), prepare, reader, itemReader]);
+  const clean = manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare" } }), attach: attach() }), prepare, reader, itemReader]);
   assert.equal(manifestProblems(clean), "");
   const twice = manifest([writing({ intake: intake() }), { ...writing({ intake: intake() }), capability_id: "example.create-more" }, writing({ attach: attach() }, { capability_id: "example.append" }),
     writing({ attach: attach() }, { capability_id: "example.append-more" }), reader, itemReader]);
   assert.equal(manifestProblems(twice), "创建入口重复：item；追加声明重复：into-doc");
-  const missing = manifest([writing({ intake: intake({ prepare: { capability_id: "example.nothing", version: 1 } }) }), reader, itemReader]);
-  assert.equal(manifestProblems(missing), `能力 ${KEY} 的创建入口的 prepare example.nothing@1 不是本插件的选区动作查询（defineFragmentOffersAction）`);
-  const notQuery = manifest([writing({ attach: attach({ prepare: { capability_id: "example.create", version: 1 } }) }), reader, itemReader]);
-  assert.equal(manifestProblems(notQuery), `能力 ${KEY} 的追加声明的 prepare example.create@1 不是本插件的选区动作查询（defineFragmentOffersAction）`);
-  const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain", version: 1 } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);
-  assert.match(manifestProblems(plainQuery), /example\.plain@1 不是本插件的选区动作查询/u, "a query that is not a fragment-offers query cannot prepare");
+  const missing = manifest([writing({ intake: intake({ prepare: { capability_id: "example.nothing" } }) }), reader, itemReader]);
+  assert.equal(manifestProblems(missing), `能力 ${KEY} 的创建入口的 prepare example.nothing 不是本插件的选区动作查询（defineFragmentOffersAction）`);
+  const notQuery = manifest([writing({ attach: attach({ prepare: { capability_id: "example.create" } }) }), reader, itemReader]);
+  assert.equal(manifestProblems(notQuery), `能力 ${KEY} 的追加声明的 prepare example.create 不是本插件的选区动作查询（defineFragmentOffersAction）`);
+  const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain" } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);
+  assert.match(manifestProblems(plainQuery), /example\.plain 不是本插件的选区动作查询/u, "a query that is not a fragment-offers query cannot prepare");
   const foreign = manifest([writing({ attach: attach({ item_kind: "other_doc" }) }), reader, itemReader]);
   assert.equal(manifestProblems(foreign), `能力 ${KEY} 的追加对象种类 other_doc 不是本插件拥有的种类：没有它的对象读取器，插件不能写进别的插件的对象`);
   const noReader = manifest([writing({ attach: attach() })]);
@@ -127,8 +127,8 @@ test("W1-04: a Manifest's declarations that refer to each other are checked toge
 
 test("W4-1: an offers query with no choices of its own is allowed only as some entry's prepare, so nothing it prepares goes unseen", () => {
   const bare = { ...prepare, action: { ...(prepare.action as Part), fragment_offer_choices: [] } };
-  assert.equal(manifestProblems(manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare", version: 1 } }) }), bare, itemReader])), "");
-  assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "能力 example.prepare@1 没有片段动作选项，也不是本插件某个创建入口或追加的 prepare");
+  assert.equal(manifestProblems(manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare" } }) }), bare, itemReader])), "");
+  assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "能力 example.prepare 没有片段动作选项，也不是本插件某个创建入口或追加的 prepare");
   assert.deepEqual(inspectActionDeclarations([bare], []).filter(message => message.includes("片段动作选项")), [], "by itself, an empty list is a query that only prepares");
   const broken = { ...prepare, action: { ...(prepare.action as Part), fragment_offer_choices: undefined, input_type: "molis.fragment-offers.input.v1" } };
   assert.ok(inspectActionDeclarations([broken], []).some(message => message.includes("片段动作选项")), "no list at all is still refused");
@@ -147,7 +147,7 @@ test("W1-04: a right-panel cell lists the kinds it shows, each with a reader in 
 });
 
 test("W1-04: entries that are not shaped like actions or views are reported by the shape rules, never thrown at by the cross-declaration checks", () => {
-  const withPrepare = writing({ intake: intake({ prepare: { capability_id: "example.prepare", version: 1 } }), attach: attach() });
+  const withPrepare = writing({ intake: intake({ prepare: { capability_id: "example.prepare" } }), attach: attach() });
   const refused = (input: unknown) => {
     try { parsePluginManifest(input); return null; } catch (error) {
       if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return error.code;
@@ -171,7 +171,7 @@ test("W1-04: entries that are not shaped like actions or views are reported by t
 
 test("W1-04: the new checks come after every older one, so what an author read before does not move", () => {
   const message = manifestProblems(manifest([writing({ intake: intake({ title: "" }) }), reader], [view({ slot: "floating", objects: ["ghost"] })]));
-  const order = ["视图 cell 的 slot 不合法", "能力 example.create@1 的创建入口声明无效", "视图 cell 的 objects 只能用在 side 视图上"].map(part => message.indexOf(part));
+  const order = ["视图 cell 的 slot 不合法", "能力 example.create 的创建入口声明无效", "视图 cell 的 objects 只能用在 side 视图上"].map(part => message.indexOf(part));
   assert.ok(order.every(at => at >= 0), message);
   assert.ok(order[1]! < order[0]!, "the action's own problem comes before the view's, as the older checks always did");
   assert.ok(order[0]! < order[2]!, "and the cross-declaration check closes the list");

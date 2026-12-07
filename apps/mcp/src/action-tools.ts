@@ -6,7 +6,7 @@ import { formatMcpToolError } from "./tool-error.js";
 
 /** Stable public names; neither install identity nor catalog order changes them. */
 export function actionMcpToolName(reference: ActionReference): string {
-  const raw = `${reference.capability_id}__v${reference.version}`;
+  const raw = reference.capability_id;
   if (/^[a-zA-Z0-9_.-]{1,128}$/u.test(raw)) return raw;
   const suffix = createHash("sha256").update(raw).digest("hex").slice(0, 16);
   return `${raw.replace(/[^a-zA-Z0-9_.-]/gu, "_").slice(0, 110)}_${suffix}`;
@@ -15,7 +15,7 @@ export function actionMcpToolName(reference: ActionReference): string {
 /** Every action tool carries this prefix; the platform's own tools (`molis_work_v1_context_*`, `molis_work_v1_project_delete`) do not. */
 export const MOLIS_WORK_ACTION_TOOL_PREFIX = "molis_work_v1_action_";
 
-/** The tool name an MCP client sees for an action: `molis_work_v1_action_<capability_id>__v<version>` (docs/mcp.md). */
+/** The tool name an MCP client sees for an action: `molis_work_v1_action_<capability_id>` (docs/mcp.md). */
 export function molisWorkActionToolName(reference: ActionReference): string {
   return actionMcpToolName({ ...reference, capability_id: `${MOLIS_WORK_ACTION_TOOL_PREFIX}${reference.capability_id}` });
 }
@@ -23,7 +23,7 @@ export function molisWorkActionToolName(reference: ActionReference): string {
 /** The same action named with its provider first (`<provider_id>.<capability_id>`), through the same sanitising and hashing as any name. */
 function providerQualified(reference: ActionReference & { readonly provider?: { readonly provider_id: string } }): ActionReference {
   const providerId = reference.provider_id ?? reference.provider?.provider_id ?? "";
-  return { capability_id: `${providerId}.${reference.capability_id}`, version: reference.version, provider_id: providerId };
+  return { capability_id: `${providerId}.${reference.capability_id}`, provider_id: providerId };
 }
 
 /** One action's tool: its name, and whether that name had to carry its provider because another action or a platform tool has the plain one. */
@@ -60,7 +60,7 @@ function objectSchema(schema: ActionSchema | undefined): boolean { return schema
 /** Nested resource identity preserves local $refs when a scalar/array needs an MCP object envelope. */
 function envelope(schema: ActionSchema, field: string, action: ActionReference): Record<string, unknown> {
   return { ...(schema.$schema ? { $schema: schema.$schema } : {}), type: "object", properties: {
-    [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${action.version}:${field}`, ...structuredClone(schema) },
+    [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${field}`, ...structuredClone(schema) },
   }, required: [field] };
 }
 
@@ -131,7 +131,7 @@ export function createActionMcpPorts(options: {
     const reference = options.known?.(name);
     if (reference?.provider_id && injectiveToolName && options.service.discoverOne
       && (toolName(reference) === name || toolName(providerQualified(reference)) === name)) {
-      const view = await options.service.discoverOne(caller, { capability_id: reference.capability_id, version: reference.version, provider_id: reference.provider_id });
+      const view = await options.service.discoverOne(caller, { capability_id: reference.capability_id, provider_id: reference.provider_id });
       return view?.provider.provider_id === reference.provider_id ? view : undefined;
     }
     return (await catalog(caller)).get(name)?.view;
@@ -152,7 +152,7 @@ export function createActionMcpPorts(options: {
         throw mcpInputFieldError(caller.locale);
       }
       // The listed tool's own provider: a same-named action of another provider is a different tool.
-      const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       const result = await options.service.invoke(caller, reference, wrapped ? arguments_.input : arguments_);
       const structuredContent = objectSchema(view.action.output_schema)
         ? result as Record<string, unknown> : { result: result ?? null };

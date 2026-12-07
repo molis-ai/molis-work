@@ -538,12 +538,12 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   const catalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
     catalog: {
       destinations: Array<{ destination_id: string; configure_at: string; kind: string; when?: string; option_ids?: string[]; availability?: { available: boolean; code?: string } }>;
-      options: Array<{ option_id: string; source: string; effect: string; action_ref?: { capability_id: string; version: number; provider_id: string } }>;
+      options: Array<{ option_id: string; source: string; effect: string; action_ref?: { capability_id: string; provider_id: string } }>;
     };
   };
   assert.deepEqual(catalog.catalog.destinations.map(row => row.destination_id), ["agent.mcp"], "global authoring lists actual registered scenes only");
   assert.ok(catalog.catalog.options.some(row => row.action_ref?.capability_id === "functions.invoke"));
-  assert.ok(catalog.catalog.options.every(row => row.action_ref?.provider_id && row.action_ref.version > 0));
+  assert.ok(catalog.catalog.options.every(row => row.action_ref?.provider_id && row.action_ref.capability_id));
   assert.equal(catalog.catalog.options.some(row => row.option_id === "molis_work_v1_form_create" || row.option_id === "feed.save"), false,
     "global authoring must not invent unavailable project actions or legacy MCP aliases");
   const created = await fetch(`${origin}/api/functions`, {

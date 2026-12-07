@@ -188,7 +188,7 @@ function checkInstallation(value: unknown, at: string, expectedScope?: SurfaceIn
 function checkedCardAction(value: unknown, at: string) {
   const action = closed(value, at, ["ref", "provider_id", "primary", "consequence"]);
   const identity = actionIdentity(action, at);
-  if (!identity.provider || !/^[^@\s]+@[1-9]\d*$/u.test(identity.ref)) throw malformed(at);
+  if (!identity.provider || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(identity.ref)) throw malformed(at);
   if (action.consequence !== undefined && (!Array.isArray(action.consequence)
     || new Set(action.consequence).size !== action.consequence.length
     || action.consequence.some(value => !SURFACE_CONSEQUENCES.some(kind => kind === value)))) throw malformed(`${at}.consequence`);

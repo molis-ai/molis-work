@@ -28,21 +28,20 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     try { await client.connect(transport); } catch (error) { throw new Error(`${String(error)}\n${errors}`); }
     return client;
   };
-  const tool = (name: string, version = 1) => molisWorkActionToolName({ capability_id: name, version });
-  const call = async (client: Client, name: string, args: Record<string, unknown>, version = 1) => {
-    const result = await client.callTool({ name: tool(name, version), arguments: args });
+  const tool = (name: string) => molisWorkActionToolName({ capability_id: name });
+  const call = async (client: Client, name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: tool(name), arguments: args });
     assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;
   };
   try {
     const a = await connect("a"), b = await connect("b"), reader = await connect("a", "read");
     const available = (await a.listTools()).tools.map(row => row.name);
     for (const name of ["list", "get", "update", "delete", "templates", "folders.create", "folders.update", "folders.delete", "import.preview", "import", "ai", "extract", "promote", "documents.import", "generations.list", "generations.get", "generate"]) assert.ok(available.includes(tool(`pages.${name}`)));
-    // W4-2-12 N26: the strict output is current at version 1; retired version 2 has no alias.
-    assert.ok(available.includes(tool("pages.create", 1)));
-    assert.equal(available.includes(tool("pages.create", 2)), false);
-    assert.equal((await a.callTool({ name: tool("pages.create", 2), arguments: { title: "Old binding" } })).isError, true);
+    assert.ok(available.includes(tool("pages.create")));
+    assert.equal(available.includes(`${tool("pages.create")}__v2`), false);
+    assert.equal((await a.callTool({ name: `${tool("pages.create")}__v2`, arguments: { title: "Old binding" } })).isError, true);
     // A project named in the arguments is dropped before the handler (W1-b): the document is made in A, the connection's own project, never in B.
-    const { document } = await call(a, "pages.create", { title: "External", project_id: "b", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } }, 1);
+    const { document } = await call(a, "pages.create", { title: "External", project_id: "b", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } });
     assert.deepEqual((await call(reader, "pages.get", { id: document.id })).document.body, document.body);
     assert.deepEqual((await call(b, "pages.list", {})).items, []);
     assert.equal((await b.callTool({ name: tool("pages.get"), arguments: { id: document.id } })).isError, true);

@@ -43,8 +43,8 @@ const kinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
 const canonical = (value: unknown) => JSON.stringify(value);
 
 test("file source declarations pass the manifest check only in the protocol's exact shape", () => {
-  const entries = defineFileEntriesAction("memos.files.entries", 1, kinds, "备忘", ["memos:read"]);
-  const content = defineFileContentAction("memos.files.content", 1, kinds, "备忘", ["memos:read"]);
+  const entries = defineFileEntriesAction("memos.files.entries", kinds, "备忘", ["memos:read"]);
+  const content = defineFileContentAction("memos.files.content", kinds, "备忘", ["memos:read"]);
   assert.deepEqual(inspectActionDeclarations([entries, content]), []);
   assert.equal(entries.action.file_source?.role, "entries");
   assert.deepEqual(entries.action.audiences, ["user"], "a side panel source is for the person unless its owner widens it");
@@ -158,8 +158,8 @@ test("real Host: the file tab lists and previews plugin files through the action
   await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"]) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
-  const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
+  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
+  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
@@ -249,7 +249,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   // Three sources as test fixtures, run in the project's partition (batch 109-3).
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
-    const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
+    const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
     const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },

@@ -22,7 +22,7 @@ const NEWER = { permission: "grants:newer", reason: "只有新构建声明的能
 const CALLER_PERMISSIONS = [CORE.permission, EXTRA.permission, NEWER.permission];
 
 const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
-  capability_id: "grants.use-extra", version: 1, operation: "query",
+  capability_id: "grants.use-extra", operation: "query",
   action: { title: "用那项权限", description: "安装持有那项权限才可用", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [EXTRA.permission],
     subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } },
 };

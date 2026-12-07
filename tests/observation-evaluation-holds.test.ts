@@ -234,7 +234,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   // Meta-call answered by `system.evaluation` must be skipped by `observed` (OCL-17)
   fx.layer.observed(
     person(),
-    { capability_id: "evaluation.runs.execute", version: 1, provider_id: EVALUATION_PROVIDER_ID, operation: "command" },
+    { capability_id: "evaluation.runs.execute", provider_id: EVALUATION_PROVIDER_ID, operation: "command" },
     {
       invocation_id: "inv-eval-1",
       started_at: Date.parse("2026-11-15T12:00:00.000Z"),
@@ -249,7 +249,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   fx.layer.flush();
 
   const recordsBefore = readRecords(fx.db());
-  assert.equal(recordsBefore.some(r => r.detail.action === "evaluation.runs.execute@1"), false, "system.evaluation meta-call not recorded as real work");
+  assert.equal(recordsBefore.some(r => r.detail.action === "evaluation.runs.execute"), false, "system.evaluation meta-call not recorded as real work");
   const noteRec = recordsBefore.find(r => r.fact === "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c.saved")!;
   const p2Rec = recordsBefore.find(r => r.project_id === "p2")!;
   assert.ok(noteRec && p2Rec);

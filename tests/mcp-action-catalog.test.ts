@@ -17,7 +17,7 @@ import test from "node:test";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
-const reference = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const reference = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const functionViews: ActionView[] = Object.values(functionsActions).map(action => ({ ...action,
   provider: { provider_id: "system.functions", title: "Functions", kind: "system" }, availability: { available: true },
 }));
@@ -36,7 +36,7 @@ async function grantActions(home: string, connection: MolisWorkRuntimeConnection
     for (const pluginId of plugins) await addProjectPlugin(served.web, projectId, pluginId);
     const offered = (await readMcpActionAccess(served.web, { clientId, projectId })).actions;
     const views = actions.map(action => {
-      const view = offered.find(row => row.capability_id === action.capability_id && row.version === action.version);
+      const view = offered.find(row => row.capability_id === action.capability_id);
       assert.ok(view, `${action.capability_id} is offered to ${clientId} in the project`);
       return view;
     });
@@ -104,9 +104,9 @@ test("assembleMcpCatalog lists exactly the granted actions that are available no
   assert.equal(names(offline).includes(molisWorkActionToolName(invoke)), false, "an unavailable action is not listed even when granted");
   assert.ok(offline.known_names.has(molisWorkActionToolName(invoke)));
   assert.equal(offline.entries.filter(entry => entry.source === "action").length, 1, "W3-09-2-01: an exact grant retains the unavailable action for named dispatch");
-  for (const wrong of [{ ...reference(invoke), provider_id: "other-provider" }, { ...reference(invoke), version: invoke.version + 1 }]) {
+  for (const wrong of [{ ...reference(invoke), provider_id: "other-provider" }]) {
     const denied = assembleMcpCatalog({ audience: "runtime", actions: [invoke], authorized_actions: [wrong] });
-    assert.equal(denied.entries.filter(entry => entry.source === "action").length, 0, "a different provider or version confers no named-call authority");
+    assert.equal(denied.entries.filter(entry => entry.source === "action").length, 0, "a different provider confers no named-call authority");
   }
 });
 
@@ -116,7 +116,7 @@ test("W1-f: a name two providers share is listed under each provider, the platfo
   const actions = [...functionViews, twin];
   const catalog = assembleMcpCatalog({ audience: "runtime", actions, actionToolName: molisWorkActionToolName, locale: "zh-CN",
     authorized_actions: actions.map(reference) });
-  const qualified = (view: ActionView) => molisWorkActionToolName({ capability_id: `${view.provider.provider_id}.${view.capability_id}`, version: view.version });
+  const qualified = (view: ActionView) => molisWorkActionToolName({ capability_id: `${view.provider.provider_id}.${view.capability_id}` });
   for (const tool of RUNTIME_MCP_TOOLS) assert.ok(names(catalog).includes(tool.name), `platform tool ${tool.name} is still listed`);
   assert.ok(names(catalog).includes(qualified(invoke)) && names(catalog).includes(qualified(twin)));
   assert.equal(names(catalog).includes(molisWorkActionToolName(invoke)), false, "the shared plain name goes to neither");

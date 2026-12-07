@@ -154,7 +154,7 @@ test("S-git-plugin-command-scope ① an installed package may declare vcs; a cal
     const running = (permissions: string[]) => runInPluginAction({ install_id: "i", installation_generation: "1", caller: { actor_id: "web-user", project_id: "p1", permissions, audience: "user",
       principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext,
       definition: createActionDefinition("probe.read", "query", { title: "read", description: "read", scope: "project", audiences: ["user"], permissions, subject_kinds: [],
-        input_schema: { type: "object" }, output_schema: { type: "object" } }, 1) }, () => own.client.run(status));
+        input_schema: { type: "object" }, output_schema: { type: "object" } }) }, () => own.client.run(status));
     await refused(f, async () => running(["workspace:read"]), "vcs.not_given", "an action that does not name vcs:run");
     // The person took the allow back: the next run is refused before any process (user decision 130, C-09).
     allow.allowed = false;

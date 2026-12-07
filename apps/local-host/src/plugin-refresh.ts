@@ -13,7 +13,7 @@ export function refreshCapability(manifest: PluginManifest, capability: string):
 export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
   if (!action.plugin || !observation.outcome.ok || observation.aborted) return;
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
-  const definition = live?.manifest.actions?.find(item => item.capability_id === action.capability_id && item.version === action.version);
+  const definition = live?.manifest.actions?.find(item => item.capability_id === action.capability_id);
   if (!live || !definition) return;
   const origin = commandFromPluginPage(caller, action.plugin.uuid)?.origin_page;
   if (refreshCapability(live.manifest, action.capability_id)) {

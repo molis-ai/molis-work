@@ -95,7 +95,7 @@ test("B103-01 an idle project is put to sleep only when nothing of it runs; a ca
 // opening project, so the failed open's actions are not listed or callable, and the next open registers the same providers again.
 test("HOST-CLOSE-03 a project open that fails after some providers registered leaves none of them registered", async () => {
   const empty = { type: "object", properties: {} };
-  const read: ActionDefinition = { capability_id: "fixture.platform.read", version: 1, operation: "query", action: {
+  const read: ActionDefinition = { capability_id: "fixture.platform.read", operation: "query", action: {
     title: "Read", description: "Read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: empty } };
   let fail = true;
   const host: LocalHost<{ id: string }> = new LocalHost<{ id: string }>({

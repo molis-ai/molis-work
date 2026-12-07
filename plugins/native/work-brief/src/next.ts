@@ -59,7 +59,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const views = await directory.discover();
         card = await runActionCard(start, { revision: start.revision, values: {} }, { store: memoryCards(), now: () => new Date(ports.now()),
           authority: async () => ({ discover: async () => views, invoke: (reference, input) => directory.invoke(reference, input),
-            check: (view, input) => directory.check({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input) }),
+            check: (view, input) => directory.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input) }),
           readSubject: async subject => { const now = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return now?.state === "ok" ? now.context : now?.state === "gone" ? "missing" : null; },
           refuse: (reason, message) => reason === "conflict" ? workBriefErrors.conflict(message) : workBriefErrors.option_stale(message, { option_id, reason }) });
       } catch (error) {

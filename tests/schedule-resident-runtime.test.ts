@@ -16,7 +16,7 @@ import { openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 const automaticSchedule: ActionDefinition<{ text: string; at: string }, { reminderId: string }> = {
-  capability_id: "fixture.periodic.register", version: 1, operation: "command", action: {
+  capability_id: "fixture.periodic.register", operation: "command", action: {
     title: "Register reminder", description: "The plugin consumes the public Schedule action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text", "at"] },

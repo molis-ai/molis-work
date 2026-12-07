@@ -14,9 +14,9 @@ export function goalActor(caller: ActionCallContext) {
  * The one action whose delegated call Goals takes as the person's for a source (BL-803): Feed's own promotion, as the dispatcher pinned it.
  * A source names its owner's exact action, so any other Feed action handing in, another version or another provider is not the person.
  */
-const PERSON_SOURCE_ACTIONS: Readonly<Record<string, { readonly capability_id: string; readonly version: number; readonly provider_id: string }>> = {
-  feed: { capability_id: "feed.items.promote", version: 1, provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
-  feed_item: { capability_id: "feed.items.promote", version: 1, provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
+const PERSON_SOURCE_ACTIONS: Readonly<Record<string, { readonly capability_id: string; readonly provider_id: string }>> = {
+  feed: { capability_id: "feed.items.promote", provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
+  feed_item: { capability_id: "feed.items.promote", provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
 };
 
 /**
@@ -32,7 +32,7 @@ export function personAsked(caller: ActionCallContext, source?: string): boolean
   const expected = source === undefined ? undefined : PERSON_SOURCE_ACTIONS[source], ran = caller.delegated_action;
   return expected !== undefined && ran !== undefined && caller.audience === "workflow" && caller.delegated_by === expected.provider_id
     && caller.delegated_audience === "user" && caller.scene_binding === undefined && ran.direct_person_entry === true
-    && ran.capability_id === expected.capability_id && ran.version === expected.version && ran.provider_id === expected.provider_id;
+    && ran.capability_id === expected.capability_id && ran.provider_id === expected.provider_id;
 }
 
 export const ATTENTION_WRITE_PERMISSION = "attention:write";

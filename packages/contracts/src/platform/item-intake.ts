@@ -41,7 +41,7 @@ interface DestinationDeclaration {
    * computes this action's whole input from the selected text and its source, without a model. Today's “记成待办” offers
    * become the `prepare` of the matching `intake`.
    */
-  readonly prepare?: Pick<ActionReference, "capability_id" | "version">;
+  readonly prepare?: Pick<ActionReference, "capability_id">;
   /** Narrows where the person must be holding something for this to be offered; omitted, anywhere. */
   readonly places?: readonly SurfacePlace[];
 }
@@ -92,7 +92,7 @@ export type PersonMaterial =
  */
 export type DeliveredMaterial =
   | { readonly kind: "handoff" } | { readonly kind: "notification" } | { readonly kind: "code_root" } | { readonly kind: "documents" }
-  | { readonly kind: "drafts"; readonly get: Pick<ActionReference, "capability_id" | "version">; readonly keep: Pick<ActionReference, "capability_id" | "version"> };
+  | { readonly kind: "drafts"; readonly get: Pick<ActionReference, "capability_id">; readonly keep: Pick<ActionReference, "capability_id"> };
 
 /** What a declaration takes (contract-design §2.1). Omitted, it is `[{ kind: "text" }]`: what the person has selected. */
 export type ItemMaterial = PersonMaterial | DeliveredMaterial;

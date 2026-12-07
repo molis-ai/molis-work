@@ -27,8 +27,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { isActionCommandRecord } from "./unknown-and-funnel.js";
 
-function obsRef(action: { readonly capability_id: string; readonly version: number }): ActionReference {
-  return { capability_id: action.capability_id, version: action.version, provider_id: OBSERVATION_PROVIDER_ID };
+function obsRef(action: { readonly capability_id: string }): ActionReference {
+  return { capability_id: action.capability_id, provider_id: OBSERVATION_PROVIDER_ID };
 }
 
 export function effectiveQueryForSample(
@@ -132,10 +132,10 @@ export async function readRetryReceipts(clientFor: (caller: ActionCallContext) =
   for (const record of commands) {
     if (record.outcome !== "succeeded" || !record.provider_id || !failures.some(failed => failed.project_id === record.project_id
       && failed.work.call_id === record.work.call_id && failed.detail.action === record.detail.action && failed.provider_id === record.provider_id)) continue;
-    const action = typeof record.detail.action === "string" && /^(.+)@(\d+)$/u.exec(record.detail.action);
+    const action = typeof record.detail.action === "string" ? record.detail.action.trim() : "";
     if (!action) continue;
     const scoped = { ...caller, project_id: record.project_id };
-    const reference = { capability_id: action[1]!, version: Number(action[2]), provider_id: record.provider_id };
+    const reference = { capability_id: action, provider_id: record.provider_id };
     const view = await clientFor(scoped).discoverOne(scoped, reference);
     if (!view?.action.result_subject) continue;
     const items = evidenceByRecord.get(record.record_id) ?? [];

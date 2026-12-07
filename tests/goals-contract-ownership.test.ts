@@ -80,20 +80,20 @@ const CONTRACT_RUNTIME_EXPORTS = ["GOALS_TREE_INTAKE", "GOALS_TREE_SUBMIT_RESULT
   "reason", "recordedDecisionMethod", "recordedReviewStatus", "scope", "text", "treeCheckInputSchema", "treeCheckResultSchema",
   "treeDecideInputSchema", "treeDecisionResultSchema", "treeItemDecisionSchema", "treeItemInputSchema", "treeNarrativeSchema", "treeProposalSchema",
   "treeReadInputSchema", "treeReadResultSchema", "treeSubmitInputSchema", "treeSubmitResultSchema"];
-const PLUGIN_ACTIONS = { list: ["goals.list", 1, "query"], contract: ["goals.contract.read", 1, "query"], state: ["goals.state.read", 1, "query"],
-  progress: ["goals.progress.record", 1, "command"], receipt: ["goals.progress.receipt", 1, "query"] };
-const ENTRY_ACTIONS = { initialize: ["goals.board.initialize", 1, "command"], treeSubmit: ["goals.tree.submit", 1, "command"], treeRead: ["goals.tree.read", 1, "query"],
-  treeCheck: ["goals.tree.check", 1, "command"], treeDecide: ["goals.tree.decide", 1, "command"], treeReview: ["goals.tree.review", 1, "query"],
-  active: ["goals.active.set", 1, "command"], snapshot: ["goals.snapshot.read", 1, "query"], decide: ["goals.decisions.record", 1, "command"],
-  eventReview: ["goals.decisions.review", 1, "query"],
-  create: ["goals.create", 1, "command"], directoryItem: ["goals.directory.read", 1, "query"],
-  inputsReviewSource: ["goals.inputs.review_source", 1, "query"], inputsReviewChange: ["goals.inputs.review_change", 1, "command"],
-  inputsConfirm: ["goals.inputs.confirm", 1, "command"] };
+const PLUGIN_ACTIONS = { list: ["goals.list", "query"], contract: ["goals.contract.read", "query"], state: ["goals.state.read", "query"],
+  progress: ["goals.progress.record", "command"], receipt: ["goals.progress.receipt", "query"] };
+const ENTRY_ACTIONS = { initialize: ["goals.board.initialize", "command"], treeSubmit: ["goals.tree.submit", "command"], treeRead: ["goals.tree.read", "query"],
+  treeCheck: ["goals.tree.check", "command"], treeDecide: ["goals.tree.decide", "command"], treeReview: ["goals.tree.review", "query"],
+  active: ["goals.active.set", "command"], snapshot: ["goals.snapshot.read", "query"], decide: ["goals.decisions.record", "command"],
+  eventReview: ["goals.decisions.review", "query"],
+  create: ["goals.create", "command"], directoryItem: ["goals.directory.read", "query"],
+  inputsReviewSource: ["goals.inputs.review_source", "query"], inputsReviewChange: ["goals.inputs.review_change", "command"],
+  inputsConfirm: ["goals.inputs.confirm", "command"] };
 
 test("RAC-1770: the Goals plugin's ./contract exports the contract with its old values, and the platform contracts' three Goals subpaths are gone", async () => {
   assert.deepEqual(Object.keys(contract).sort(), CONTRACT_RUNTIME_EXPORTS);
-  const idOf = (table: Record<string, { capability_id: string; version: number; operation: string }>) =>
-    Object.fromEntries(Object.entries(table).map(([name, entry]) => [name, [entry.capability_id, entry.version, entry.operation]]));
+  const idOf = (table: Record<string, { capability_id: string; operation: string }>) =>
+    Object.fromEntries(Object.entries(table).map(([name, entry]) => [name, [entry.capability_id, entry.operation]]));
   assert.deepEqual(idOf(contract.goalPluginActions), PLUGIN_ACTIONS);
   assert.deepEqual(idOf(contract.goalEntryActions), ENTRY_ACTIONS);
   assert.deepEqual([contract.goalEventWorkStatuses, contract.goalIntentSourceKinds, contract.goalRelationTypes], [["open", "completed", "cancelled"],
@@ -121,9 +121,9 @@ test("RAC-1771: no source outside Goals names the moved contract's old paths, an
 });
 
 // RAC-1773: what the entries, Coding and Feed call is what Goals registers, and the MCP tools say what the action directory says.
-/** `const <name> = { key: { capability_id, version } | call("id", version, "operation") }` read from a source file. */
-function referencesIn(file: string, name: string): Record<string, [string, number, string?]> {
-  const found: Record<string, [string, number, string?]> = {};
+/** `const <name> = { key: { capability_id } | call("id", "operation") }` read from a source file. */
+function referencesIn(file: string, name: string): Record<string, [string, string?]> {
+  const found: Record<string, [string, string?]> = {};
   const sourceFile = ts.createSourceFile(file, source(file), ts.ScriptTarget.Latest, true);
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
@@ -135,11 +135,11 @@ function referencesIn(file: string, name: string): Record<string, [string, numbe
         const value = member.initializer;
         if (ts.isObjectLiteralExpression(value)) {
           const field = (key: string) => (value.properties.find(item => ts.isPropertyAssignment(item) && ts.isIdentifier(item.name) && item.name.text === key) as ts.PropertyAssignment).initializer;
-          found[member.name.text] = [(field("capability_id") as ts.StringLiteral).text, Number((field("version") as ts.NumericLiteral).text)];
+          found[member.name.text] = [(field("capability_id") as ts.StringLiteral).text];
         } else {
           assert.ok(ts.isCallExpression(value), `${name}.${member.name.text}`);
-          const [id, version, operation] = value.arguments;
-          found[member.name.text] = [(id as ts.StringLiteral).text, Number((version as ts.NumericLiteral).text), (operation as ts.StringLiteral).text];
+          const [id, operation] = value.arguments;
+          found[member.name.text] = [(id as ts.StringLiteral).text, (operation as ts.StringLiteral).text];
         }
       }
     }
@@ -149,7 +149,7 @@ function referencesIn(file: string, name: string): Record<string, [string, numbe
   assert.ok(Object.keys(found).length > 0, `${file} declares ${name}`);
   return found;
 }
-interface RegisteredAction { capability_id: string; version: number; operation: string;
+interface RegisteredAction { capability_id: string; operation: string;
   action: { kind: string; effect?: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
 const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as Record<string, RegisteredAction>)[key]!;
 
@@ -170,9 +170,9 @@ test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions an
   const coding = referencesIn("plugins/native/coding/src/goals-actions.ts", "GOALS_ACTIONS");
   assert.deepEqual(Object.keys(coding).sort(), Object.keys(PLUGIN_ACTIONS).sort());
   // The handle names a query, or a command by its effect (W1-d): the same shape Goals registers.
-  for (const [name, [id, version, shape]] of Object.entries(coding)) {
+  for (const [name, [id, shape]] of Object.entries(coding)) {
     const real = registered("goalPluginActions", name);
-    assert.deepEqual([id, version, shape], [real.capability_id, real.version, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
+    assert.deepEqual([id, shape], [real.capability_id, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
     assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [shape === "query" ? "query" : "operation", "project", [shape === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
   }
   // The management tools: the names and order of the platform tools and the business fields of the review operations.

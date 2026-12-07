@@ -6,7 +6,7 @@ import type { EffectClass } from "../platform/effect-class.js";
 export interface AssistantPreparedCard {
   title: string;
   summary: string;
-  reference: { capability_id: string; version: number; provider_id: string };
+  reference: { capability_id: string; provider_id: string };
   input: unknown;
   editable?: string[];
   missing?: Array<{ field: string; question: string }>;

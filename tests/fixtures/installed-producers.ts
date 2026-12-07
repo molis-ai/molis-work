@@ -12,11 +12,11 @@ export interface TestProducer { plugin_id: string; artifact_types?: readonly str
  */
 export function installProducers(db: object, ...producers: readonly TestProducer[]): () => void {
   const manifests = producers.map((producer): PluginManifest => {
-    const types = producer.artifact_types ?? [], previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "预览", []));
+    const types = producer.artifact_types ?? [], previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, "预览", []));
     return { plugin_uuid: producer.plugin_id, name: producer.plugin_id, kind: "app",
       publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
-      artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [] },
+      artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview` } })), consumes: [] },
       ...producer.process_types?.length ? { process_items: { produces: producer.process_types.map(type => ({ artifact_type_id: type, schema_version: 1 })), consumes: [] } } : {} };
   });
   return bindProjectArtifacts(db, { alive: () => true, effectiveManifests: () => manifests, knownPluginIds: () => manifests.map(manifest => manifest.plugin_uuid) });

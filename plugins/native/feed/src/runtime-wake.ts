@@ -21,7 +21,7 @@ export function feedWakeAction(tick: ActionDefinition): ActionDefinition<Schedul
     input_schema: { type: "object", properties: { job_id: text, plugin_id: text, capability_id: text, object_ref: text, due_at: text },
       required: ["job_id", "plugin_id", "capability_id", "object_ref", "due_at"] },
     output_schema: { type: "object", properties: { status: { enum: ["ok", "failed", "plugin_unavailable"] }, detail: { type: "string" } } },
-  }, 1);
+  });
 }
 
 /**

@@ -350,7 +350,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
   const reply = answeringEndingReviews(text => respond(undefined, text), async () => {
     if (asked[round]) return respond();
     asked[round] = true;
-    return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, version: 1,
+    return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, 
       provider_id: OVERVIEW_PROVIDER_ID, input: { kinds: ["task"] } } });
   });
   const modelEndpoint = await loopbackModel(t, async (url: RequestInfo | URL, init?: RequestInit) => {

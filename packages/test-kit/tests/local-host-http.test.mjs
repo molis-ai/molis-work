@@ -36,7 +36,7 @@ async function fakeHost(reply) {
 }
 
 const view = (id, { scope = "project", needs = [], scene, provider = "provider-a", version = 1 } = {}) => ({
-  capability_id: id, version, operation: "command", provider: { provider_id: provider, title: provider, kind: "plugin" }, availability: { available: true },
+  capability_id: id, operation: "command", provider: { provider_id: provider, title: provider, kind: "plugin" }, availability: { available: true },
   action: { scope, ...(needs.length ? { required_actions: needs } : {}), ...(scene ? { required_scene: scene } : {}) },
 });
 const ids = views => views.map(row => row.capability_id);
@@ -104,15 +104,15 @@ test("a refusal becomes a LocalHostHttpError (an Error that isLocalHostHttpError
 });
 
 test("orderGrantViews puts a dependency before its dependent, matching on the provider only when the reference names one", () => {
-  const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read", version: 1 }] });
+  const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read" }] });
   assert.deepEqual(ids(orderGrantViews([a, b])), ["b.read", "a.write"]);
   assert.deepEqual(ids(orderGrantViews([b, a])), ["b.read", "a.write"], "an order that is already right stays");
-  const chain = view("c.top", { needs: [{ capability_id: "a.write", version: 1 }] });
+  const chain = view("c.top", { needs: [{ capability_id: "a.write" }] });
   assert.deepEqual(ids(orderGrantViews([chain, a, b])), ["b.read", "a.write", "c.top"]);
   // A dependency outside the set orders nothing; the Host decides whether it was granted.
   assert.deepEqual(ids(orderGrantViews([a])), ["a.write"]);
   // A reference that pins a provider is satisfied by that provider only.
-  const pinned = view("p.use", { needs: [{ capability_id: "x.dep", version: 1, provider_id: "provider-z" }] });
+  const pinned = view("p.use", { needs: [{ capability_id: "x.dep", provider_id: "provider-z" }] });
   const other = view("x.dep", { provider: "provider-y" }), wanted = view("x.dep", { provider: "provider-z" });
   const labels = rows => rows.map(row => `${row.capability_id}@${row.provider.provider_id}`);
   assert.deepEqual(labels(orderGrantViews([pinned, wanted, other])), ["x.dep@provider-z", "p.use@provider-a", "x.dep@provider-y"], "the other provider's x.dep is not what p.use waits for");
@@ -123,37 +123,37 @@ test("orderGrantViews puts a view that needs a scene binding after the views tha
   const evaluate = view("home.judgment.evaluate", { scene }), pick = view("functions.pick"), other = view("other.read");
   assert.deepEqual(ids(orderGrantViews([evaluate, pick, other])), ["functions.pick", "other.read", "home.judgment.evaluate"]);
   // The scene view is not held back past a dependent of its own: a dependency wins over the preference.
-  const user = view("scene.user", { needs: [{ capability_id: "home.judgment.evaluate", version: 1 }] });
+  const user = view("scene.user", { needs: [{ capability_id: "home.judgment.evaluate" }] });
   assert.deepEqual(ids(orderGrantViews([user, evaluate, pick])), ["functions.pick", "home.judgment.evaluate", "scene.user"]);
 });
 
 test("orderGrantViews takes a view that appears twice once: a repeat is not a cycle", () => {
-  const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read", version: 1 }] });
+  const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read" }] });
   assert.deepEqual(ids(orderGrantViews([a, a])), ["a.write"]);
   assert.deepEqual(ids(orderGrantViews([a, b, a, b])), ["b.read", "a.write"], "the first place a view stands decides where it is granted");
   assert.deepEqual(ids(orderGrantViews([b, b])), ["b.read"]);
   // A repeated view that is part of a real cycle is still a cycle.
-  const x = view("x", { needs: [{ capability_id: "y", version: 1 }] }), y = view("y", { needs: [{ capability_id: "x", version: 1 }] });
+  const x = view("x", { needs: [{ capability_id: "y" }] }), y = view("y", { needs: [{ capability_id: "x" }] });
   assert.throws(() => orderGrantViews([x, y, x]), /cycle.*\bx\b.*\by\b/is);
 });
 
 test("orderGrantViews refuses a cycle before anything is sent", () => {
-  const a = view("a", { needs: [{ capability_id: "b", version: 1 }] }), b = view("b", { needs: [{ capability_id: "a", version: 1 }] });
+  const a = view("a", { needs: [{ capability_id: "b" }] }), b = view("b", { needs: [{ capability_id: "a" }] });
   assert.throws(() => orderGrantViews([a, b]), /cycle.*\ba\b.*\bb\b/is);
-  assert.throws(() => orderGrantViews([view("self", { needs: [{ capability_id: "self", version: 1 }] })]), /cycle/i);
+  assert.throws(() => orderGrantViews([view("self", { needs: [{ capability_id: "self" }] })]), /cycle/i);
 });
 
 test("grantMcpAction turns the outside client's switch on in the space, then posts the action the settings page posts; revokeMcpAction posts the same action as disabled", async () => {
   const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
-    const action = { capability_id: "goals.list", version: 2, provider_id: "goals" };
+    const action = { capability_id: "goals.list", provider_id: "goals" };
     const saved = await grantMcpAction(client, { clientId: "runtime:codex", projectId: "p1", action });
     assert.equal(saved.enabled, true);
-    await grantMcpAction(client, { clientId: "runtime:codex", projectId: null, action, with: [{ capability_id: "goals.read", version: 1, provider_id: "goals" }] });
+    await grantMcpAction(client, { clientId: "runtime:codex", projectId: null, action, with: [{ capability_id: "goals.read", provider_id: "goals" }] });
     await revokeMcpAction(client, { clientId: "runtime:codex", projectId: "p1", action });
     await grantMcpAction(client, { clientId: "agent:prologue", projectId: "p1", action });
     assert.deepEqual(seen.map(request => [request.method, request.url]), Array(6).fill(["POST", "/api/settings/mcp/actions"]));
-    const row = (clientId, projectId, capability_id, version, enabled) => ({ client_id: clientId, project_id: projectId, capability_id, version, provider_id: "goals", enabled });
+    const row = (clientId, projectId, capability_id, version, enabled) => ({ client_id: clientId, project_id: projectId, capability_id, provider_id: "goals", enabled });
     assert.deepEqual(seen.map(request => request.body), [
       { client_id: "runtime:codex", project_id: "p1", client_switch: true },
       row("runtime:codex", "p1", "goals.list", 2, true),
@@ -179,7 +179,7 @@ test("grantMcpActions turns the switch on, then grants in dependency order, one 
   const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
     const scene = { scene_id: "home.judgment", version: 1 };
-    const views = [view("home.judgment.evaluate", { scene, scope: "home" }), view("project.use", { needs: [{ capability_id: "home.dep", version: 1 }] }),
+    const views = [view("home.judgment.evaluate", { scene, scope: "home" }), view("project.use", { needs: [{ capability_id: "home.dep" }] }),
       view("home.dep", { scope: "home" })];
     const saved = await grantMcpActions(client, { clientId: "runtime:codex", projectId: "p1", actions: views });
     assert.equal(seen.filter(request => request.method === "GET").length, 0, "nothing is read first");
@@ -195,7 +195,7 @@ test("grantMcpActions turns the switch on, then grants in dependency order, one 
 test("grantMcpActions sends one request for a view the set names twice", async () => {
   const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
-    const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read", version: 1 }] });
+    const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read" }] });
     const saved = await grantMcpActions(client, { clientId: "runtime:codex", projectId: "p1", actions: [a, a, b] });
     assert.deepEqual(seen.filter(request => request.body.capability_id).map(request => request.body.capability_id), ["b.read", "a.write"]);
     assert.deepEqual(saved.map(row => row.capability_id), ["b.read", "a.write"]);
@@ -215,7 +215,7 @@ test("grantMcpActions stops at the first refusal and names the capability the Ho
     assert.deepEqual(seen.filter(request => request.body.capability_id).map(request => request.body.capability_id), ["a.first", "b.second"], "nothing after the refusal was sent");
     // A cycle never reaches the Host with an action.
     const before = seen.filter(request => request.body.capability_id).length;
-    await assert.rejects(grantMcpActions(client, { clientId: "c", projectId: "p", actions: [view("a", { needs: [{ capability_id: "b", version: 1 }] }), view("b", { needs: [{ capability_id: "a", version: 1 }] })] }), /cycle/i);
+    await assert.rejects(grantMcpActions(client, { clientId: "c", projectId: "p", actions: [view("a", { needs: [{ capability_id: "b" }] }), view("b", { needs: [{ capability_id: "a" }] })] }), /cycle/i);
     assert.equal(seen.filter(request => request.body.capability_id).length, before);
   } finally { await stop(); }
 });

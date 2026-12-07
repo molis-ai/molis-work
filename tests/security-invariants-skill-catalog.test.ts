@@ -10,7 +10,7 @@ import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 
-const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
+const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
 
 test("SKC-06 SKC-09: missing grants and changed declared resource bytes refuse Skill reads", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();

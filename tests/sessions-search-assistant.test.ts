@@ -365,7 +365,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
           card: {
             title: "保存卡片",
             summary: "测试",
-            reference: { capability_id: "search.query", version: 1, provider_id: SEARCH_PROVIDER_ID },
+            reference: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID },
             input: { query: "test" },
           },
         },

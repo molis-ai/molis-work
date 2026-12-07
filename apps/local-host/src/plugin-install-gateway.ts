@@ -11,7 +11,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
 
-const ref = (action: { capability_id: string; version: number }): ActionReference => ({ capability_id: action.capability_id, version: action.version });
+const ref = (action: { capability_id: string }): ActionReference => ({ capability_id: action.capability_id });
 
 /**
  * The command line's way to install a package: the person's own act at this computer, made to the resident Host (the one process

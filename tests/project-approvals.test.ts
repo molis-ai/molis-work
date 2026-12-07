@@ -166,15 +166,15 @@ test("APR-19: project rules keep history and revision, cannot be weakened by an 
 test("APR-17/18: the action gateway only spends the original proof once and rechecks it at the actual write", async t => {
   const db = projectLibrary(t), service = new ActionService();
   db.exec("CREATE TABLE fixture_notes (title TEXT)");
-  const action = { capability_id: "example.notes.accept", version: 1, provider_id: "notes-provider" } satisfies ExactActionReference;
+  const action = { capability_id: "example.notes.accept", provider_id: "notes-provider" } satisfies ExactActionReference;
   const caller: ActionCallContext = { actor_id: person.actor_id, project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [], user_action: person.source.entry };
   const seen = () => db.prepare("SELECT title FROM fixture_notes").all();
   let active = true, entered = 0;
   let afterEnter = () => {};
-  const declared = defineAction({ capability_id: action.capability_id, version: action.version, operation: "command",
+  const declared = defineAction({ capability_id: action.capability_id, operation: "command",
     action: { title: "Accept note", description: "Save the exact reviewed note", kind: "operation", effect: "local_write", scope: "project",
-      requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review", version: 1 },
+      requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review" },
       audiences: ["user", "agent"], permissions: [], subject_kinds: ["note"],
       input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
   }, async (ctx, input: { title: string }) => {
@@ -186,7 +186,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
     db.prepare("INSERT INTO fixture_notes VALUES (?)").run(input.title);
     return { saved: true };
   });
-  const reader = defineAction({ capability_id: "example.notes.review", version: 1, operation: "query",
+  const reader = defineAction({ capability_id: "example.notes.review", operation: "query",
     action: { title: "Read note", description: "Read the original note", kind: "query", effect: "read", scope: "project", audiences: ["user"],
       permissions: [], subject_kinds: ["note"], input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } }, () => null);
   service.registerProvider({ provider: { provider_id: action.provider_id, title: "Notes", kind: "plugin" },
@@ -1582,7 +1582,7 @@ test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors 
   const heard: PermissionRevokedEvent[] = [];
   t.after(service.onRevoked(event => heard.push(event)));
 
-  const actionKey = JSON.stringify(["todo.items.create", 1, "todo-provider"]);
+  const actionKey = JSON.stringify(["todo.items.create", "todo-provider"]);
   const confirmCap = `assistant:confirm:${actionKey}`;
   const disabledCap = `assistant:disabled:${actionKey}`;
   // Force SQLite write failure on `assistant:confirm:*` so a 2-field `change()` fails mid-transaction.

@@ -88,7 +88,7 @@ export async function offerProjectAutomation(home: string, subject: Subject, rep
   const card: AssistantPreparedCard = {
     title: uiText.text("workbench.automation-adoption.turn-on"),
     summary: uiText.text("workbench.automation-adoption.card-summary", { count: chosen.length }),
-    reference: { capability_id: automationAdoptionActions.adopt.capability_id, version: automationAdoptionActions.adopt.version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
+    reference: { capability_id: automationAdoptionActions.adopt.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
     input: { adopt: chosen.map(row => row.id), never: [], skill_state: "auto" },
     editable: ["adopt", "never", "skill_state"],
     choices: { adopt: choices, never: choices },

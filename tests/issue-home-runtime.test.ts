@@ -226,7 +226,7 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   const before = await served.mcp(clientId, project.project_id);
   assert.equal((await before.client.discover(before.caller)).filter(view => view.capability_id.startsWith("issues.")).length, 0);
   const granted = Object.values(issuesActions).filter(action => action.action.audiences.includes("mcp"));
-  await served.grant(clientId, project.project_id, granted.map(action => ({ capability_id: action.capability_id, version: action.version })));
+  await served.grant(clientId, project.project_id, granted.map(action => ({ capability_id: action.capability_id })));
   const { client: mcp, caller } = await served.mcp(clientId, project.project_id);
   const created = await mcp.invoke(caller, issuesActions.create, { ...input, title: "MCP 录入", images:[image] }) as Issue;
   const mcpIssue = await host.actionClient(project.reference).invoke(user(project.project_id), issuesActions.read, { id: created.id }) as Issue;
@@ -237,7 +237,7 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   assert.equal(after.title, "MCP 修改"); assert.deepEqual(after.images,[image]);
   assert.equal((await request(`${base}/update`, { id: saved.id, expected_version: 1, title: "过期页面" })).status, 409);
   await mcp.invoke(caller, issuesActions.delete, { id: mcpIssue.id, expected_version: 1 });
-  await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id, version: issuesActions.create.version }]);
+  await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id }]);
   await assert.rejects(mcp.invoke(caller, issuesActions.create, input));
   const remaining = await request(`${base}/list`);
   assert.equal((await remaining.json()).items.length, 1);

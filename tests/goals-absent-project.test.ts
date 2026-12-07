@@ -76,14 +76,14 @@ test("RAC-400 the management entry refuses an unregistered Goals tool as missing
   const before = goalFacts();
   assert.equal(before.boards?.length ?? 0, 0);
   assert.equal(before.goals?.length ?? 0, 0);
-  const post = async (capability: { capability_id: string; version: number }, input: unknown) => {
+  const post = async (capability: { capability_id: string }, input: unknown) => {
     const response = await fetch(env.origin + "/api/internal/action-service", { method: "POST", headers: { origin: env.origin, "content-type": "application/json",
       "x-molis-work-control-token": env.controlToken, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "management.invoke" },
     body: JSON.stringify({ operation: "management.invoke", home_id: createHash("sha256").update(realpathSync(env.home)).digest("hex"), database_path: env.project.database_path,
       project_id: env.project.project_id, call_id: randomUUID(), capability, input }) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
-  const refused = await post({ capability_id: "goals.board.initialize", version: 1 }, { idempotency_key: randomUUID() });
+  const refused = await post({ capability_id: "goals.board.initialize" }, { idempotency_key: randomUUID() });
   // No plugin declares management actions since 44B (only the platform's review operations are served), so a Goals tool is refused
   // as an action the entry does not have, before any project is opened.
   assert.equal(refused.body.code, "actions.missing", JSON.stringify(refused.body));

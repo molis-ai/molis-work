@@ -70,8 +70,8 @@ async function environmentOf(work: StoredWork, ports: SurroundingsPorts, setup: 
   } catch (error) { return { scope, executor: { workspace: null, problem: why(error) } }; }
 }
 
-const available = (views: readonly ActionView[], reference: { capability_id: string; version: number }, provider?: string) =>
-  views.find(view => view.capability_id === reference.capability_id && view.version === reference.version && (!provider || view.provider.provider_id === provider) && view.availability.available);
+const available = (views: readonly ActionView[], reference: { capability_id: string }, provider?: string) =>
+  views.find(view => view.capability_id === reference.capability_id && (!provider || view.provider.provider_id === provider) && view.availability.available);
 
 const connectionState = (connection: ManagedConnectorView): AssistantWorkConnection["state"] => {
   const { configuration, connectivity, authorization } = connection.status;
@@ -86,7 +86,7 @@ async function connectionsOf(ports: SurroundingsPorts): Promise<Pick<AssistantWo
   try {
     const actions = await ports.homeActions(), view = available(await actions.discover(), connectorManagementActions.list, "system.connectors");
     if (!view) return { connections: [] };
-    const result = await actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {}) as { connections: ManagedConnectorView[] };
+    const result = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {}) as { connections: ManagedConnectorView[] };
     return { connections: result.connections.map(connection => ({ connection_id: connection.connection_id, title: connection.display_name, account: "account_label" in connection ? connection.account_label ?? null : null,
       state: connectionState(connection), tools: connection.status.capabilities.state })) };
   } catch (error) { return { connections: [], connections_problem: why(error) }; }

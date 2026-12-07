@@ -17,12 +17,12 @@ const chrome = sharedGoalChrome();
 
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Permission browser project", ["todo"]);
-  const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; version: number; provider_id: string; expected: string }> }>(
+  const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(
     `/projects/${project.project_id}/api/assistant/capabilities`);
-  const { capability_id, version, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
+  const { capability_id, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
   // Todo runs in each space it is enabled in (batch 108), so its action is allowed for that project, not across the Home: one grant of the
   // permission service, the one row the manager lists for this client.
-  await f.web.post("/api/settings/mcp/actions", { capability_id, version, provider_id, client_id: "runtime:browser-authorization",
+  await f.web.post("/api/settings/mcp/actions", { capability_id, provider_id, client_id: "runtime:browser-authorization",
     project_id: project.project_id, enabled: true });
   const { agentHost } = ensureSystemAgentService(f.host, f.home);
   await ensureSystemAgentService(f.host, f.home).mcpLibrary();
@@ -122,7 +122,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   await go(`/locale?lang=zh&next=${encodeURIComponent(projectPath)}`);
   const workId = await seedWork(browser, "按有限权限整理项目文档");
   await openWork(browser, workId);
-  const action = { capability_id: pagesActions.update.capability_id, version: pagesActions.update.version, provider_id: PAGES_PLUGIN_ID };
+  const action = { capability_id: pagesActions.update.capability_id, provider_id: PAGES_PLUGIN_ID };
   const send = async (text: string, fields: Record<string, unknown>) => {
     model.change(action, { id: document.id, ...fields });
     await putInput(browser, text);

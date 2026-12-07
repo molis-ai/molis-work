@@ -6,7 +6,7 @@ import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-ca
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }
 
-const readDefinition: ActionDefinition<ActionUsagesInput, ActionUsagesResult> = { capability_id: "actions.usages.read", version: 1, operation: "query", action: {
+const readDefinition: ActionDefinition<ActionUsagesInput, ActionUsagesResult> = { capability_id: "actions.usages.read", operation: "query", action: {
   title: "能力的使用位置", description: "汇总各插件保存的、引用这个能力的位置（流程步骤、角色范围、对外授权等）；只读，不调用该能力。", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
   audiences: ["user", "agent", "mcp"], space: "home", permissions: [], subject_kinds: [], input_schema: ACTION_USAGES_INPUT_SCHEMA,
   output_schema: { type: "object", properties: { usages: { type: "array", items: { ...ACTION_USAGE_SCHEMA, properties: { ...ACTION_USAGE_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, reporter: { type: "string" } },
@@ -19,7 +19,7 @@ const readDefinition: ActionDefinition<ActionUsagesInput, ActionUsagesResult> = 
  */
 export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => ActionClient, permissions?: () => UnifiedPermissionService | undefined): ActionProviderRegistration {
   const read = readDefinition;
-  const grants = defineActionUsagesAction("mcp.grants.usages", 1, "对外接入的授权", [], "home");
+  const grants = defineActionUsagesAction("mcp.grants.usages", "对外接入的授权", [], "home");
   // Which clients may call what is the owner's own configuration; other clients never read it.
   const grantReporter: ActionDefinition<ActionUsagesInput, { usages: ActionUsage[] }> = { ...grants, action: { ...grants.action, audiences: ["user"] } };
   const handlers: ActionHandlerBinding[] = [{ ...read, handle: async (caller, value) => {
@@ -30,7 +30,7 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
     const usages: ReportedActionUsage[] = [], issues: string[] = [];
     for (const reporter of reporters) {
       if (!reporter.availability.available) { issues.push(`${reporter.provider.title}：${reporter.availability.reason}`); continue; }
-      const source = { capability_id: reporter.capability_id, version: reporter.version, provider_id: reporter.provider.provider_id };
+      const source = { capability_id: reporter.capability_id, provider_id: reporter.provider.provider_id };
       try {
         const result = await client.invoke(caller, source, { action: input.action }) as { usages: ActionUsage[] };
         const ids = new Set<string>();

@@ -7,7 +7,6 @@ import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-wor
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isId } from "./action-declarations.js";
 import { isBlueprintContentType } from "./blueprints.js";
-import { validVersion } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
 import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
@@ -15,7 +14,7 @@ import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 const schemaFailure: JsonSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
 const entryFields = ["type", "title", "schema", "adopt", "read", "revert"];
-const refFields = ["capability_id", "version"];
+const refFields = ["capability_id"];
 
 /** The caller supplies the declaring owner's actions only, never the merged directory. */
 export function validateAdoptsDeclaration(manifest: {
@@ -75,15 +74,15 @@ function endpointProblems(entry: Record<string, unknown>, path: string, body: Js
 
 function inspectEndpoint(ref: unknown, definitions: readonly Record<string, unknown>[], endpoint: Endpoint, path: string,
   input: ActionSchema, output: ActionSchema, problems: PluginDeclarationProblem[]): "home" | "project" | undefined {
-  if (!isJsonObject(ref) || !isId(ref.capability_id) || !validVersion(ref.version)) {
-    problems.push({ path, reason: "动作引用需要有效的 capability_id 与 version" });
+  if (!isJsonObject(ref) || !isId(ref.capability_id)) {
+    problems.push({ path, reason: "动作引用需要有效的 capability_id" });
     return;
   }
   problems.push(...extraFields(ref, refFields, path));
-  const matches = definitions.filter(action => action.capability_id === ref.capability_id && action.version === ref.version);
+  const matches = definitions.filter(action => action.capability_id === ref.capability_id);
   const action = matches[0]?.action;
   if (matches.length !== 1 || !isJsonObject(action)) {
-    problems.push({ path, reason: "必须引用本主人唯一声明的动作及版本" });
+    problems.push({ path, reason: "必须引用本主人唯一声明的动作" });
     return;
   }
   problems.push(...metadataProblems(matches[0]?.operation, action, endpoint, path));

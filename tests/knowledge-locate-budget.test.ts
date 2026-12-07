@@ -90,7 +90,7 @@ test("SLIM-20-L1j knowledge.locate reads every named tree and returns every sele
 });
 
 test("RAC-2499 knowledge.locate@1 answers with omitted, and its output schema refuses an answer without it", async () => {
-  assert.equal(knowledgeActions.locate.version, 1, "N26: the reset keeps the current output contract at version 1");
+  assert.equal(knowledgeActions.locate.capability_id, "knowledge.locate");
   const schema = knowledgeActions.locate.action.output_schema!;
   const { found } = await locate([tree("p1", 2, index => `节 ${index + 1}`, () => "一句摘要")]);
   assert.doesNotThrow(() => assertActionInput(schema, found));
@@ -142,7 +142,7 @@ test("BL-981: knowledge.grep names a piece its owner refused with the owner's re
   t.after(() => cards.close());
   const knowledge = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards });
   // An owner whose reader refuses with a long reason: 199 x's plus 🙂.
-  const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["pages:read"]);
+  const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["pages:read"]);
   f.actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "Notes", kind: "plugin", project_id: "a" }, definitions: [reader],
     handlers: [{ ...reader, handle: () => { throw new ActionError("notes.locked", OVER_BY_HALF); } }] });
   const caller = { ...person("a"), audience: "agent" as const, actor_id: "agent:assistant" };

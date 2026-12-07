@@ -72,7 +72,7 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
     const input = given as ScheduledOperationInput, pluginId = context.plugin_install_id ? services.installations!.get(context.plugin_install_id)?.plugin_id ?? "" : "";
     const target = owners.operations(pluginId).get(input.operation);
     if (!target || owners.current(pluginId)?.install_id !== context.plugin_install_id) throw new ActionError("actions.forbidden", "定时操作必须属于调用的插件安装");
-    await services.actions!.dependencies!.check({ capability_id: target.capability_id, version: target.version, provider_id: target.provider.provider_id }, input.input ?? {});
+    await services.actions!.dependencies!.check({ capability_id: target.capability_id, provider_id: target.provider.provider_id }, input.input ?? {});
     await caller.beforeEffect();
     return original(context, input);
   };

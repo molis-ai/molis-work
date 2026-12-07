@@ -136,7 +136,7 @@ export class AssistantService {
       // As the work itself: its own authority (an action the person switched off for the Assistant is refused here too) and its session.
       acceptance: async (work, signal) => {
         const actions = await (await ports.authority(work)).actions?.(RUNTIME);
-        return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
+        return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
       },
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       // A start the Host writes happens once per key: a repeated settle finds it claimed.

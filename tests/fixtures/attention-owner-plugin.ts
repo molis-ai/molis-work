@@ -21,7 +21,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
   const permissions = ["storage:private", read, write, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION];
   const object = (properties: Record<string, unknown> = {}, required: string[] = []): ActionSchema => ({ type: "object", required, properties });
   const action = <Input, Output>(suffix: string, required: string[], operation: "query" | "command", input: ActionSchema, concurrent = false): ActionDefinition<Input, Output> =>
-    ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "注意事项所有者夹具的动作", scope: "project", permissions: required,
+    ({ capability_id: `${name}.${suffix}`, operation, action: { title: suffix, description: "注意事项所有者夹具的动作", scope: "project", permissions: required,
       kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user"], subject_kinds: [], input_schema: input,
       ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
   type Raised = { entry: { entry_id: string; revision: number }; created: boolean };

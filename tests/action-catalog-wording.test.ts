@@ -19,7 +19,7 @@ test("the Assistant's directory: every action has its own title and a descriptio
   try {
     for (const [project, reference] of [["a", ref], [null, undefined]] as const) {
       for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference)) {
-        found.set(`${view.capability_id}@${view.version}`, { title: view.action.title, description: view.action.description ?? "" });
+        found.set(`${view.capability_id}`, { title: view.action.title, description: view.action.description ?? "" });
       }
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -33,7 +33,7 @@ test("the Assistant's directory: every action has its own title and a descriptio
   const duplicated = Object.fromEntries([...byTitle].filter(([, ids]) => ids.length > 1));
   assert.deepEqual(duplicated, {}, "two actions with one title cannot be told apart in a search result");
   // The two readers of one kind of object are named by what they do.
-  assert.equal(found.get("pages.search.entries@1")?.title, "列出可搜索的文档");
-  assert.equal(found.get("pages.subject.read@1")?.title, "读取文档的正文与关联");
-  assert.equal(found.get("feed.search.entries@1")?.title, "列出可搜索的 Feed 材料与来源");
+  assert.equal(found.get("pages.search.entries")?.title, "列出可搜索的文档");
+  assert.equal(found.get("pages.subject.read")?.title, "读取文档的正文与关联");
+  assert.equal(found.get("feed.search.entries")?.title, "列出可搜索的 Feed 材料与来源");
 });

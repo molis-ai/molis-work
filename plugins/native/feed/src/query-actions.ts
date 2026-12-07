@@ -15,11 +15,11 @@ import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform
 const empty = { type: "object", properties: {} };
 const item = { type: "object", required: ["item_id", "revision", "materials", "title"] };
 const rows = (required: string[]) => ({ type: "array", items: { type: "object", required } });
-function define<I, O>(id: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = ["feed:read"]): ActionDefinition<I, O> {
+function define<I, O>(id: string, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = ["feed:read"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(id, "query", { title, description,
     // This is the existing local panel projection, including source configuration and receipt metadata.
     // Shared content consumers use feed.content.list/read, which expose their narrower content contract.
-    audiences: ["user"], permissions: [...permissions], subject_kinds: ["feed_item"], input_schema: input, output_schema: output }, version);
+    audiences: ["user"], permissions: [...permissions], subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
 }
 
 /** `run_cursors`: where each listed source's earlier runs continue (`null` once its history is all shown). */
@@ -45,7 +45,7 @@ export interface FeedReaderData {
   readonly promote_available: boolean;
 }
 // Inbox is pinned by its plugin_uuid: another plugin registering inbox.list@1 must neither take this read nor make it ambiguous.
-export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", version: 1, provider_id: INBOX_PLUGIN_ID } as const;
+export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", provider_id: INBOX_PLUGIN_ID } as const;
 const snapshotSchema = { type: "object", properties: { sources: rows(["source_id"]), items: { type: "array", items: item },
   facets: rows(["source_id", "label", "count"]), next_cursor: cursorSchema, runs: rows(["run_id"]), run_cursors: { type: "object", additionalProperties: cursorSchema },
   out_rules: rows(["rule_id"]) }, required: ["sources", "items", "runs", "run_cursors", "out_rules", "next_cursor", "facets"] };
@@ -55,13 +55,13 @@ const connectionsSchema = { type: "object", properties: {
   others: { type: "array", maxItems: 64, items: { type: "object", properties: { service_id: { type: "string" }, title: { type: "string" }, bound: { type: "boolean" } }, required: ["service_id", "title", "bound"] } } },
   required: ["github", "gmail"] };
 
-const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", 1, "读取 Goal 关联材料",
+const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", "读取 Goal 关联材料",
   "只读取 Context Ledger 中仍与指定 Goal 关联的 Feed 原文；不能通过材料 ID 注入未关联内容",
   { ...empty, properties: { goal_id: { type: "string", minLength: 1 }, item_id: { type: "string", minLength: 1 } }, required: ["goal_id"] },
   { anyOf: [{ type: "object", properties: { source_context: { type: "string" } }, required: ["source_context"] }, { type: "null" }] });
 
 export const feedQueryActions = {
-  stage: define<StageRequest, FeedStageData>("feed.stage.read", 1, "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", { type: "object", properties: { ...feedPageSchema.properties, ...stagePageFields, runs: { type: "string", maxLength: 2000 } } },
+  stage: define<StageRequest, FeedStageData>("feed.stage.read", "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", { type: "object", properties: { ...feedPageSchema.properties, ...stagePageFields, runs: { type: "string", maxLength: 2000 } } },
     { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name", "feed_url", "category", "category_label", "limitations"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" },
       rule_authoring_here: { type: "boolean" } },
@@ -69,22 +69,22 @@ export const feedQueryActions = {
     // The stage only reads: whether an account is connected and the public-feed vocabulary are pure reads of the platform, asked as reads
     // (总规范 §5.9 统筹口径二十四), so it names no pull permission and opens even while the person has pulling turned off.
     ["feed:read", "inbox:read", "evidence:read"]),
-  reader: define<StageRequest & { object_id: string }, FeedReaderData>("feed.items.reader", 1, "读取 Feed 阅读器", "读取一条消息的正文、材料页、有效捕捉建议及当前可用的处置",
+  reader: define<StageRequest & { object_id: string }, FeedReaderData>("feed.items.reader", "读取 Feed 阅读器", "读取一条消息的正文、材料页、有效捕捉建议及当前可用的处置",
     { ...empty, properties: { ...stagePageFields, object_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["object_id"] },
     { type: "object", properties: { materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
       item: { type: "object", required: ["item_id", "revision", "title"] }, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" } },
       required: ["item", "inbox_active", "promote_available", "materials"] }, ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"],
-    required_actions: [{ capability_id: "goals.contract.read", version: 1, provider_id: GOALS_PLUGIN_ID }] } },
-  snapshot: define<FeedPageRequest, FeedDirectorySnapshot>("feed.snapshot", 1, "读取 Feed 面板",
+    required_actions: [{ capability_id: "goals.contract.read", provider_id: GOALS_PLUGIN_ID }] } },
+  snapshot: define<FeedPageRequest, FeedDirectorySnapshot>("feed.snapshot", "读取 Feed 面板",
     "分页读取当前项目的消息元数据；正文与材料经单项读取，Inbox 事项由 Inbox 自己授权读取",
     feedPageSchema,
     snapshotSchema),
-  item: define<{ item_id: string }, { item: FeedItemRecord }>("feed.items.get", 1, "读取 Feed 消息",
+  item: define<{ item_id: string }, { item: FeedItemRecord }>("feed.items.get", "读取 Feed 消息",
     "读取一条消息的当前内容，包含仍可读取的原始材料正文",
     { ...empty, properties: { item_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["item_id"] },
     { type: "object", properties: { item }, required: ["item"] }),
-  connections: define<Record<string, never>, ConnectorAuthStatus>("feed.connections.status", 1, "Feed 连接状态",
+  connections: define<Record<string, never>, ConnectorAuthStatus>("feed.connections.status", "Feed 连接状态",
     "读取本机是否已连上 GitHub、Gmail 账号，不包含令牌", empty,
     connectionsSchema),
 } as const;

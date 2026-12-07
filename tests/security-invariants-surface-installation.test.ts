@@ -21,8 +21,8 @@ interface SurfaceOptions { pluginId?: string; dependency?: string; scope?: "home
 function presentNotes(files: PackageFiles, manifest: PluginManifest, options: SurfaceOptions): void {
   const prefix = options.prefix ?? "fixture.notes";
   const [list, add] = manifest.actions!;
-  const values = definePresentationValuesAction(prefix + ".values", 1, ["note"], "Read note values", []);
-  const context = defineSubjectContextAction(prefix + ".context", 1, "note", "Read note", []);
+  const values = definePresentationValuesAction(prefix + ".values", ["note"], "Read note values", []);
+  const context = defineSubjectContextAction(prefix + ".context", "note", "Read note", []);
   manifest.actions = [{ ...list!, capability_id: prefix + ".list" }, { ...add!, capability_id: prefix + ".add" }, values, context] as typeof manifest.actions;
   manifest.presentation = { objects: [{ kind: "note", fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } },
     actions: options.dependency ? [{ ref: options.dependency }] : [] }] };
@@ -112,8 +112,8 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
 });
 
 test("S-surface-composition SCS-16 following the same host edition to repair required grants must recheck its references", () => {
-  const dependency = { capability_id: "surface.retained-source", version: 1 };
-  const manifest = { ...surfaceManifest({ dependency: dependency.capability_id + "@1" }), publisher: { publisher_id: "build" } };
+  const dependency = { capability_id: "surface.retained-source" };
+  const manifest = { ...surfaceManifest({ dependency: dependency.capability_id }), publisher: { publisher_id: "build" } };
   const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
@@ -153,14 +153,14 @@ test("QEA-82 SCS-16 an unreadable package installation only refuses its actual r
   const candidate = surfacePackage(packageAuthor(), { scope: "project" });
   await confirm(client, caller, await previewOf(client, caller, candidate));
   assert.equal(recordOf(PACKAGE_PLUGIN_ID)?.state, "running", "unrelated self-contained presentation is valid");
-  const reference = "missing.notes.list@1";
+  const reference = "missing.notes.list";
   const deniedOwner = packageAuthor(), deniedId = "b608e1c2-3a1d-476a-a137-41ac79e07ebf";
   const denied = surfacePackage(deniedOwner, { pluginId: deniedId, dependency: reference, scope: "project", prefix: "denied.notes" });
   await assert.rejects(previewOf(client, caller, denied), { code: "plugin.declaration_invalid" });
   assertAbsent(h.home, deniedId, () => recordOf(deniedId));
   assert.deepEqual(platform.runtime.get(retained.install_id), retained, "validation does not rewrite the retained installation");
 
-  const pendingAction: ActionDefinition = { capability_id: reference.slice(0, -2), version: 1, operation: "query", action: {
+  const pendingAction: ActionDefinition = { capability_id: reference, operation: "query", action: {
     title: "Read restored notes", description: "The next pending edition", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" },
   } };

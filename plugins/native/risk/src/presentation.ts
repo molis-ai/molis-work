@@ -7,8 +7,8 @@ import { RISK_KIND } from "./identity.js";
 import { riskSeverity, type RiskRecord } from "./model.js";
 import type { RiskStore } from "./store.js";
 
-const values = definePresentationValuesAction("risk.presentation.values", 1, [RISK_KIND], "风险显示字段", [...RISK_READ]);
-const overview = definePresentationOverviewAction("risk.presentation.overview", 1, "风险首页概况", [...RISK_READ]);
+const values = definePresentationValuesAction("risk.presentation.values", [RISK_KIND], "风险显示字段", [...RISK_READ]);
+const overview = definePresentationOverviewAction("risk.presentation.overview", "风险首页概况", [...RISK_READ]);
 export const riskPresentationActions = [values, overview];
 
 /** How a risk shows in rows, cards and the home page (batch 15 presentation): its status on the state ring, its seriousness in words. */
@@ -22,7 +22,7 @@ export const riskPresentation = {
       card: { fields: ["title", "status", "severity", "statement", "updated_at"] }, peek: { fields: ["title", "status", "severity", "statement", "updated_at"] } },
     text: { lines: ["title", "status", "severity", "statement", "updated_at"] },
   }],
-  overview: { capability_id: overview.capability_id, version: overview.version },
+  overview: { capability_id: overview.capability_id },
 } as const satisfies PresentationDeclaration;
 
 /** Which open risks to look at first: the most serious, then the most recently changed. */

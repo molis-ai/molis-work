@@ -111,7 +111,7 @@ export function createSchedulePlugin(): PluginDefinition {
               }
             }
             const bindings = await scheduleRuntimeActions(projectId, services, runtime, caller, definition.capability_id);
-            return bindings.find(binding => binding.capability_id === definition.capability_id && binding.version === definition.version)!.handle(caller, input);
+            return bindings.find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);
           },
         })),
         routes: scheduleManifest.routes!.map(({ route_id }) => ({

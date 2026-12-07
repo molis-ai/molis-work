@@ -12,7 +12,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: ["data:write"] };
-const definition: ActionDefinition = { capability_id: "fixture.sync", version: 1, operation: "command",
+const definition: ActionDefinition = { capability_id: "fixture.sync", operation: "command",
   action: { title: "事务内写入", description: "同步保存数据", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"],
     permissions: ["data:write"], subject_kinds: [], input_schema: { type: "integer", minimum: 1 }, output_schema: { type: "integer", minimum: 1 } } };
 const provider = { provider_id: "data", kind: "system" as const, title: "Data", project_id: "project" };

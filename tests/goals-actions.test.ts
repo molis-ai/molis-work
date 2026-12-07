@@ -312,7 +312,7 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     assert.equal((await invokePlanning(goalsActions.policyResolve, { goal_id: input.goal_id })).policy.human_approval, true);
     const beforeForged = await host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
     const tools = (await sdk.listTools()).tools;
-    for (const [definition, payload] of [[goalsActions.relationAdd, relationInput], [goalsActions.relationDeactivate, { relation_id: relation.relation_id, reason: "Forge", idempotency_key: "forge" }], [{ capability_id: "project.approvals.rules.change", version: 1 }, { kind: "set", expected_revision: revision }]] as const) {
+    for (const [definition, payload] of [[goalsActions.relationAdd, relationInput], [goalsActions.relationDeactivate, { relation_id: relation.relation_id, reason: "Forge", idempotency_key: "forge" }], [{ capability_id: "project.approvals.rules.change" }, { kind: "set", expected_revision: revision }]] as const) {
       const protectedName = molisWorkActionToolName(definition);
       assert.equal(tools.some(tool => tool.name === protectedName), false);
       assert.equal((await sdk.callTool({ name: protectedName, arguments: { ...payload, user_action: user.user_action, actor_kind: "user", user_confirmed: true } })).isError, true);
@@ -379,18 +379,18 @@ test("official MCP launcher: work records and tree proposals retain provenance a
     const treeInput = { summary: "MCP structure proposal", idempotency_key: "mcp-tree", items: [{ item_id: "mcp-tree-child",
       kind: "goal" as const, operation: "create" as const, payload: { goal_id: "MCP-TREE-CHILD", title: "Needs user approval" },
       source_refs: ["mcp-session"], reason: "Proposed work", confidence: 1 }] };
-    const proposedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit__v1", arguments: treeInput });
+    const proposedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit", arguments: treeInput });
     assert.equal(proposedWire.isError, false, JSON.stringify(proposedWire));
     const proposed = parseText(proposedWire);
     assert.equal(proposed.proposal.submitted_by, sessionActor);
     assert.equal(proposed.proposal.submitted_session_id, "goals-actions-session", "the shared gateway preserves trusted session provenance");
-    assert.equal(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit__v1", arguments: treeInput })).replayed, true);
+    assert.equal(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit", arguments: treeInput })).replayed, true);
     const treeQuery = { proposal_id: proposed.proposal.proposal_id };
     const treeCheck = { ...treeQuery, idempotency_key: "mcp-tree-check" };
-    const checkedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.check__v1", arguments: treeCheck });
+    const checkedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.check", arguments: treeCheck });
     assert.equal(checkedWire.isError, false, JSON.stringify(checkedWire));
     assert.deepEqual(parseText(checkedWire).conflict_item_ids, []);
-    assert.deepEqual(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.read__v1", arguments: treeQuery })), await invokePlanning(goalsActions.treeRead, treeQuery));
+    assert.deepEqual(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.read", arguments: treeQuery })), await invokePlanning(goalsActions.treeRead, treeQuery));
     await invokePlanning(goalsActions.treeCheck, { ...treeQuery, idempotency_key: "public-tree-check" });
     const publicProposal = await invokePlanning(goalsActions.treeSubmit, { ...treeInput, idempotency_key: "public-tree", items: [{ ...treeInput.items[0]!,
       item_id: "public-tree", payload: { goal_id: "PUBLIC-TREE-CHILD", title: "Another pending proposal" } }] });

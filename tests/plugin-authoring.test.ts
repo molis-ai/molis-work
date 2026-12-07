@@ -71,7 +71,7 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   try {
     const file = join(directory, "manifest.json"), out = join(directory, "bundle.json");
     const authored = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], actions: [{
-      capability_id: "notes.save", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project",
+      capability_id: "notes.save", operation: "command", action: { kind: "operation", effect: "local_write", scope: "project",
         title: "Save", description: "Save a note", subject_kinds: [], audiences: ["user"], permissions: [], input_schema: { type: "object" },
         invalidates: ["unlisted"] },
     }] };

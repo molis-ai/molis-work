@@ -99,12 +99,12 @@ type WrittenFields = Fields & { markdown?: string };
 export const PAGES_READABLE_EXTENSIONS = [".md", ".markdown", ".txt", ".html", ".htm", ".csv", ".docx", ".zip"];
 export const PAGES_READABLE_FILE = new RegExp(`(?:${PAGES_READABLE_EXTENSIONS.map(extension => extension.replace(".", "\\.")).join("|")})$`, "iu");
 const afterCommit = { invalidates: [] } as const;
-function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"], scheduling?: ActionDefinition["action"]["scheduling"]): ActionDefinition<I, O> {
+function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"], scheduling?: ActionDefinition["action"]["scheduling"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`pages.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     audiences: ["user", "workflow", "agent", "mcp"],
     ...(operation === "query" ? {} : afterCommit), permissions, subject_kinds: [PAGES_SUBJECT_KIND], input_schema: input, output_schema: output,
     ...(operation !== "query" && (output as { properties?: Record<string, unknown> }).properties?.document ? { result_subject: { id: "document.id", revision: "document.version" } } : {}),
-    ...(scheduling ? { scheduling } : {}) }, version);
+    ...(scheduling ? { scheduling } : {}) });
 }
 const withAction = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<ActionDefinition["action"]>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...extra } });
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
@@ -118,93 +118,93 @@ const readOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
  */
 const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", material_field: "markdown",
   describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
-  examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers", version: 1 },
+  examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.
   start: { title: "写一份文档", hint: "把思路写下来，逐步整理成作品。", icon: "file", title_text: { key: "pages.directory.start-title" }, hint_text: { key: "pages.directory.start-hint" } } } as const;
 export const pagesActions = {
   presentation: pagesPresentationValues,
   /** One document's current text, version and links, by the shared subject protocol (the Assistant, Home, references). */
-  subject: withAction(defineSubjectContextAction("pages.subject.read", 1, PAGES_SUBJECT_KIND, "文档", read), { execution: { cost: "none" } }),
-  folderSubject: withAction(defineSubjectContextAction("pages.folders.get", 1, PAGES_FOLDER_KIND, "文件夹", read), { execution: { cost: "none" } }),
-  generationSubject: withAction(defineSubjectContextAction("pages.generations.subject", 1, PAGES_GENERATION_KIND, "文稿生成记录", read), { execution: { cost: "none" } }),
+  subject: withAction(defineSubjectContextAction("pages.subject.read", PAGES_SUBJECT_KIND, "文档", read), { execution: { cost: "none" } }),
+  folderSubject: withAction(defineSubjectContextAction("pages.folders.get", PAGES_FOLDER_KIND, "文件夹", read), { execution: { cost: "none" } }),
+  generationSubject: withAction(defineSubjectContextAction("pages.generations.subject", PAGES_GENERATION_KIND, "文稿生成记录", read), { execution: { cost: "none" } }),
   /** What can be done with part of a document; preparing reads and writes nothing (specs/archive/contextual-interaction §5.1). */
-  fragmentOffers: defineFragmentOffersAction("pages.fragment.offers", 1, [PAGES_SUBJECT_KIND], "文档片段可以做的事", read, PAGES_FRAGMENT_CHOICES),
+  fragmentOffers: defineFragmentOffersAction("pages.fragment.offers", [PAGES_SUBJECT_KIND], "文档片段可以做的事", read, PAGES_FRAGMENT_CHOICES),
   /** The input of 「存为文档」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `create`. */
-  intakeOffers: defineFragmentOffersAction("pages.intake.offers", 1, [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
+  intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
-  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", 1, [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages", glyph: "note" }], "文档", read)),
+  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages", glyph: "note" }], "文档", read)),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
-  fileEntries: defineFileEntriesAction("pages.files.entries", 1, [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
+  fileEntries: defineFileEntriesAction("pages.files.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
   /** The document as Markdown, the same conversion Pages uses when it hands a page to another plugin. */
-  fileContent: defineFileContentAction("pages.files.content", 1, [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
+  fileContent: defineFileContentAction("pages.files.content", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
   /** A pinned version of a document as Markdown (artifact-positioning A4), for the 成果库 and the side panel. */
-  artifactPreview: defineArtifactPreviewAction("pages.artifacts.preview", 1, "文档", read),
+  artifactPreview: defineArtifactPreviewAction("pages.artifacts.preview", "文档", read),
   /** Pins a document's current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
-  artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", 1, PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { ...afterCommit, scheduling: "concurrent", delegation: "confirmation-only" }),
+  artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { ...afterCommit, scheduling: "concurrent", delegation: "confirmation-only" }),
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
-  artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", 1, "文档", [...read]),
+  artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", "文档", [...read]),
   artifactDiff: define<InferActionInput<typeof artifactDiffInput>, PagesVersionDiffResult>("artifacts.diff",
-    1, "对比文档固定版本", "逐段读取同一篇文档的两个固定版本，查看改动前后的文字",
+    "对比文档固定版本", "逐段读取同一篇文档的两个固定版本，查看改动前后的文字",
     "query", artifactDiffInput, artifactDiffOutput, [...read, "artifact:read"]),
   /** 「从这一版继续」 (A4b): a new document from a version of a document, or from an imported text file Pages can read. */
   // Continuing from an imported file parses it, which is a material read inside the action itself.
-  artifactContinue: withAction(defineArtifactContinueAction("pages.artifacts.continue", 1, "文档", [...read, ...write, MATERIALS_READ], { item_kind: PAGES_SUBJECT_KIND,
+  artifactContinue: withAction(defineArtifactContinueAction("pages.artifacts.continue", "文档", [...read, ...write, MATERIALS_READ], { item_kind: PAGES_SUBJECT_KIND,
     // Its own documents, and the imported files it can read (artifact-positioning A3, A4b; PG-079).
     artifact_types: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION }, ...IMPORTED_DOCUMENT_READ_TYPES],
     file: { extensions: PAGES_READABLE_EXTENSIONS, stored_text: true } }), { ...afterCommit, scheduling: "concurrent" }),
   /** 「被谁引用」 (artifact-positioning 五.1): documents whose text links to a version in the 成果库. */
-  artifactReferrers: defineArtifactReferrersAction("pages.artifacts.referrers", 1, "文档", read),
+  artifactReferrers: defineArtifactReferrersAction("pages.artifacts.referrers", "文档", read),
   /**
    * Where a document lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a document across
    * with these three parts. A move keeps its id; a copy is an independent document.
    */
-  placementExport: defineObjectExportAction("pages.placement.export", 1, [PAGES_SUBJECT_KIND], "文档", read),
-  placementPut: withAction(defineObjectPutAction("pages.placement.put", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
-  placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
-  list: define<InferActionInput<typeof pageInput>, Page<PagesRecord>>("list", 1, "文档列表", "按游标分页读取当前项目的文档，含正文、所在文件夹与版本", "query", pageInput, pageOutput(page), read),
-  folders: withAction(define<InferActionInput<typeof pageInput>, Page<PagesFolder>>("folders.list", 1, "文件夹列表", "按名称分页读取当前项目的文档文件夹，不含其中的文档", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  templates: define<InferActionInput<typeof pageInput>, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", 1, "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
-  versions: define<InferActionInput<typeof versionsInput>, Page<number>>("versions.list", 1, "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", versionsInput, pageOutput(fixedVersion), [...read, "artifact:read"]),
-  get: withAction(define<{ id: string }, { document: PagesRecord }>("get", 1, "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
+  placementExport: defineObjectExportAction("pages.placement.export", [PAGES_SUBJECT_KIND], "文档", read),
+  placementPut: withAction(defineObjectPutAction("pages.placement.put", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
+  placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
+  list: define<InferActionInput<typeof pageInput>, Page<PagesRecord>>("list", "文档列表", "按游标分页读取当前项目的文档，含正文、所在文件夹与版本", "query", pageInput, pageOutput(page), read),
+  folders: withAction(define<InferActionInput<typeof pageInput>, Page<PagesFolder>>("folders.list", "文件夹列表", "按名称分页读取当前项目的文档文件夹，不含其中的文档", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  templates: define<InferActionInput<typeof pageInput>, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
+  versions: define<InferActionInput<typeof versionsInput>, Page<number>>("versions.list", "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", versionsInput, pageOutput(fixedVersion), [...read, "artifact:read"]),
+  get: withAction(define<{ id: string }, { document: PagesRecord }>("get", "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
   // A new document can be taken back while no one has changed it, so the Assistant may create one when asked without a confirmation.
   // Only the call that made it can take it back: a retry under the same request id returns the document as it is now (maybe edited
   // since) and carries no `created_version`, so the undo, which reads it, is not offered there.
-  create: withAction(define<WrittenFields & { template_id?: string; request_id?: string }, CreatedPagesDocument>("create", 1, "新建文档", "在当前项目创建正文或使用内置模板；正文可用 markdown 给出，由 Pages 转换；带同一 request_id 重试同样的内容时返回第一次创建的那篇（这时没有 created_version，也就没有可撤销的新建），同一 request_id 换了内容会被拒绝", "local_write",
+  create: withAction(define<WrittenFields & { template_id?: string; request_id?: string }, CreatedPagesDocument>("create", "新建文档", "在当前项目创建正文或使用内置模板；正文可用 markdown 给出，由 Pages 转换；带同一 request_id 重试同样的内容时返回第一次创建的那篇（这时没有 created_version，也就没有可撤销的新建），同一 request_id 换了内容会被拒绝", "local_write",
     object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []), object({ document: page, created_version: version }, ["document"]), write),
-    { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", version: 1, input: { id: "document.id", expected_version: "created_version" } } }),
+    { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", expected_version: "created_version" } } }),
   // Taking a document back removes only what this call created, while nobody has changed it: an ordinary write (user ruling, 113 W1-d).
-  discard: withAction(define<{ id: string; expected_version: number }, { ok: true }>("discard", 1, "撤销新建文档", "撤回刚新建的文档：只在它新建后没被改过时删除；改过就不删并说明", "local_write", object({ id, expected_version: version }), object({ ok: { const: true } }), write),
+  discard: withAction(define<{ id: string; expected_version: number }, { ok: true }>("discard", "撤销新建文档", "撤回刚新建的文档：只在它新建后没被改过时删除；改过就不删并说明", "local_write", object({ id, expected_version: version }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
-  update: withAction(define<WrittenFields & { id: string; read_version?: number; edited_blocks?: string[] }, { document: PagesRecord; change_id?: string | null }>("update", 1, "修改文档", "修改文档，落在文档此刻的内容上；助理或流程的修改可用 pages.revert 撤回；正文可用 markdown 给出，由 Pages 转换。改正文时带上读取时的 version（read_version），并在 edited_blocks 列出你改过或新加的顶层段落的 attrs.id：读过之后别处也改了正文时按段落合并，只一边改的段落取那一边，别处新加的段落留下；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那一段（attrs.copy_of 标出它复制自哪一段）。不带 edited_blocks 时凡和此刻不同的段落都算你改的。不带 read_version 视为有意整篇替换，照写不合并。标题照给出的写", "local_write", object({ id, ...writeFields, read_version: version, edited_blocks: { type: "array", items: { type: "string", minLength: 1, maxLength: 80 }, maxItems: 20_000 } }, ["id"]), { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
-    { delegation: pagesDelegations.update, input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", version: 1, input: { change_id: "change_id" } } }),
-  revert: withAction(define<{ change_id: string }, { document: PagesRecord }>("revert", 1, "撤销对文档的修改", "把一次由助理或流程做的修改撤回到修改前；之后又被改过就不撤并说明", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
-  delete: withAction(define<{ id: string }, { ok: true }>("delete", 1, "删除文档", "永久删除当前项目的一篇文档，不能撤销；已存为固定版本的成果不会随之删除", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
-  createFolder: withAction(define<{ title?: string }, { folder: PagesFolder }>("folders.create", 1, "新建文件夹", "在当前项目创建一个文档文件夹（可带名称）并返回它；文件夹只用来整理文档，不改动任何文档内容", "local_write", object({ title: { type: "string", maxLength: 40 } }, []), object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
-  updateFolder: withAction(define<{ id: string; title?: string }, { folder: PagesFolder }>("folders.update", 1, "修改文件夹", "修改当前项目里一个文档文件夹的名称；只改名称，不移动或改动里面的文档", "local_write", object({ id, title: { type: "string", maxLength: 40 } }, ["id"]), object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  deleteFolder: withAction(define<{ id: string }, { ok: true }>("folders.delete", 1, "删除文件夹", "删除文件夹并将文档移回根目录，保留文档", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  previewImport: define<{ files: PagesImportFile[] }, PreparedPagesImport>("import.preview", 1, "预览导入", "解析上传的文档，不写入文档库", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
-  import: define<{ files: PagesImportFile[]; selected_keys: string[]; request_id: string; folder_id?: string }, { documents: PagesRecord[]; warnings: string[] }>("import", 1, "导入文档", "提交预览选中的文档；同一请求标识可重试，保留已经导入后的编辑", "local_write",
+  update: withAction(define<WrittenFields & { id: string; read_version?: number; edited_blocks?: string[] }, { document: PagesRecord; change_id?: string | null }>("update", "修改文档", "修改文档，落在文档此刻的内容上；助理或流程的修改可用 pages.revert 撤回；正文可用 markdown 给出，由 Pages 转换。改正文时带上读取时的 version（read_version），并在 edited_blocks 列出你改过或新加的顶层段落的 attrs.id：读过之后别处也改了正文时按段落合并，只一边改的段落取那一边，别处新加的段落留下；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那一段（attrs.copy_of 标出它复制自哪一段）。不带 edited_blocks 时凡和此刻不同的段落都算你改的。不带 read_version 视为有意整篇替换，照写不合并。标题照给出的写", "local_write", object({ id, ...writeFields, read_version: version, edited_blocks: { type: "array", items: { type: "string", minLength: 1, maxLength: 80 }, maxItems: 20_000 } }, ["id"]), { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
+    { delegation: pagesDelegations.update, input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } }),
+  revert: withAction(define<{ change_id: string }, { document: PagesRecord }>("revert", "撤销对文档的修改", "把一次由助理或流程做的修改撤回到修改前；之后又被改过就不撤并说明", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
+  delete: withAction(define<{ id: string }, { ok: true }>("delete", "删除文档", "永久删除当前项目的一篇文档，不能撤销；已存为固定版本的成果不会随之删除", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
+  createFolder: withAction(define<{ title?: string }, { folder: PagesFolder }>("folders.create", "新建文件夹", "在当前项目创建一个文档文件夹（可带名称）并返回它；文件夹只用来整理文档，不改动任何文档内容", "local_write", object({ title: { type: "string", maxLength: 40 } }, []), object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
+  updateFolder: withAction(define<{ id: string; title?: string }, { folder: PagesFolder }>("folders.update", "修改文件夹", "修改当前项目里一个文档文件夹的名称；只改名称，不移动或改动里面的文档", "local_write", object({ id, title: { type: "string", maxLength: 40 } }, ["id"]), object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  deleteFolder: withAction(define<{ id: string }, { ok: true }>("folders.delete", "删除文件夹", "删除文件夹并将文档移回根目录，保留文档", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  previewImport: define<{ files: PagesImportFile[] }, PreparedPagesImport>("import.preview", "预览导入", "解析上传的文档，不写入文档库", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
+  import: define<{ files: PagesImportFile[]; selected_keys: string[]; request_id: string; folder_id?: string }, { documents: PagesRecord[]; warnings: string[] }>("import", "导入文档", "提交预览选中的文档；同一请求标识可重试，保留已经导入后的编辑", "local_write",
     object({ files, selected_keys: { ...array(id), minItems: 1, maxItems: 100, uniqueItems: true }, request_id: { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, folder_id: text }, ["files", "selected_keys", "request_id"]), object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
-  importDocuments: define<{ request_id: string; request_hash: string; documents: { title: string; body: PagesBody }[]; folder_id?: string }, { documents: PagesRecord[] }>("documents.import", 1, "保存材料文档", "批量保存已解析的文档；调用方提供已确认意图的稳定请求标识与摘要，重试返回原文档且不覆盖后续编辑", "local_write",
+  importDocuments: define<{ request_id: string; request_hash: string; documents: { title: string; body: PagesBody }[]; folder_id?: string }, { documents: PagesRecord[] }>("documents.import", "保存材料文档", "批量保存已解析的文档；调用方提供已确认意图的稳定请求标识与摘要，重试返回原文档且不覆盖后续编辑", "local_write",
     object({ ...requestIdentity, documents: { ...array(object({ title: fields.title, body })), minItems: 1, maxItems: 1000 }, folder_id: text }, ["request_id", "request_hash", "documents"]), object({ documents: array(page) }), write),
   /**
    * Markdown as a Pages body, and nothing else: no document is read or written. The person's first-run flow converts the text it
    * adopts with it, so it needs none of Pages' internals; it is offered to the person only (not to workflows, agents or MCP). The
    * result never passes one document's limit: a text that converts to more gets `pages.body_too_large`, not a cut or a huge body.
    */
-  bodyFromMarkdown: withAction(define<{ markdown: string }, { body: PagesBody }>("documents.body_from_markdown", 1, "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
+  bodyFromMarkdown: withAction(define<{ markdown: string }, { body: PagesBody }>("documents.body_from_markdown", "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
     object({ markdown: { type: "string", minLength: 1, maxLength: 1_000_000 } }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
-  generations: withAction(define<InferActionInput<typeof pageInput>, Page<PagesGenerationRecord>>("generations.list", 1, "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
-  generation: withAction(define<{ request_id: string }, { record: PagesGenerationRecord | null }>("generations.get", 1, "读取文稿生成任务", "读取一个稳定请求对应的生成记录；不存在时返回空", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
-  generate: withAction(define<{ request_id: string; request_hash: string; inputs: PagesInputSnapshot[]; title: string; instructions: string }, { document: PagesRecord; replayed: boolean }>("generate", 1, "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
+  generations: withAction(define<InferActionInput<typeof pageInput>, Page<PagesGenerationRecord>>("generations.list", "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
+  generation: withAction(define<{ request_id: string }, { record: PagesGenerationRecord | null }>("generations.get", "读取文稿生成任务", "读取一个稳定请求对应的生成记录；不存在时返回空", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
+  generate: withAction(define<{ request_id: string; request_hash: string; inputs: PagesInputSnapshot[]; title: string; instructions: string }, { document: PagesRecord; replayed: boolean }>("generate", "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
     object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: { ...fields.title, minLength: 1, pattern: "\\S" }, instructions: { type: "string", minLength: 1, maxLength: 4000, pattern: "\\S" } }), object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
-  ai: readOnly(define<PagesAiRequest & { id: string }, PagesAiResult>("ai", 1, "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
+  ai: readOnly(define<PagesAiRequest & { id: string }, PagesAiResult>("ai", "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
     object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, maxLength: 180000, pattern: "\\S" }, style: { enum: ["concise", "expand", "formal", "casual"] } }, ["id", "command", "text"]),
     object({ text, command: text, style: text, not_shorter: { type: "boolean" } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
-  promote: withAction(define<{ id: string; goal_id?: string }, { document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "发布文档成果", "将文档此刻的内容固定为一个成果版本", "local_write", object({ id, goal_id: fields.goal_id }, ["id"]), object({ document: page, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
-  extract: define<{ id: string }, { document: PagesRecord; cards: number; created: PagesRecord[] }>("extract", 1, "提取任务与知识", "从文档提取任务卡和知识页，一次事务保存全部结果", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
+  promote: withAction(define<{ id: string; goal_id?: string }, { document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", "发布文档成果", "将文档此刻的内容固定为一个成果版本", "local_write", object({ id, goal_id: fields.goal_id }, ["id"]), object({ document: page, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
+  extract: define<{ id: string }, { document: PagesRecord; cards: number; created: PagesRecord[] }>("extract", "提取任务与知识", "从文档提取任务卡和知识页，一次事务保存全部结果", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
 function bodyFromMarkdown(markdown: string): PagesBody {
@@ -260,7 +260,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     return caller.project_id;
   };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => handle(input as I, retainActionAuthority(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)), ...(availability ? { availability } : {}),
+    capability_id: definition.capability_id, handle: (caller, input) => handle(input as I, retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)), ...(availability ? { availability } : {}),
   });
   const promote = (id: string, caller: ActionExecutionContext, goalId?: string) => {
     project(caller);

@@ -60,7 +60,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
     }
     for (const role of requiredFor(views)) if (!roles[role]) throw workflowsErrors.unavailable(msg("workflows.content-client.missing-role", `这个站点缺少已授权的 ${role} 能力`, { role: roleLabel(role) }));
     return { provider_id: views[0]!.provider.provider_id,
-      actions: Object.fromEntries(Object.entries(roles).map(([role, view]) => [role, { capability_id: view.capability_id, version: view.version }])) };
+      actions: Object.fromEntries(Object.entries(roles).map(([role, view]) => [role, { capability_id: view.capability_id }])) };
   };
   const resolve = async (plugin: string, saved?: WorkflowContentBinding): Promise<WorkflowContentBinding> => {
     const views = await directory();
@@ -69,8 +69,8 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
       for (const role of requiredFor(station)) if (!saved.actions[role]) throw workflowsErrors.unavailable(msg("workflows.content-client.saved-missing-role", `保存的站点缺少 ${role} 能力引用`, { role: roleLabel(role) }));
       for (const [role, ref] of Object.entries(saved.actions)) {
         const view = views.find(view => view.provider.provider_id === saved.provider_id && view.capability_id === ref.capability_id
-          && view.version === ref.version && view.action.workflow_content!.id === plugin && view.action.workflow_content!.role === role);
-        if (!view) throw workflowsErrors.unavailable(msg("workflows.content-client.saved-role-unavailable", `已保存的${ROLE_FALLBACKS[role as WorkflowContentRole]}能力 v${ref.version} 不可用；原引用已保留，请检查插件或重新配置该站点`, { role: roleLabel(role as WorkflowContentRole), version: ref.version }));
+          && view.action.workflow_content!.id === plugin && view.action.workflow_content!.role === role);
+        if (!view) throw workflowsErrors.unavailable(msg("workflows.content-client.saved-role-unavailable", `已保存的${ROLE_FALLBACKS[role as WorkflowContentRole]}能力不可用；原引用已保留，请检查插件或重新配置该站点`, { role: roleLabel(role as WorkflowContentRole) }));
         // Optional blank creation does not disable existing content handoffs.
         if (role !== "create" && !view.availability.available) throw workflowsErrors.unavailable(view.availability.reason);
       }
@@ -89,7 +89,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
       ? msg("workflows.content-client.first-only", "这个站点只能作为第一站，不接收交过来的内容")
       : msg("workflows.content-client.no-blank-start", "这个站点不能从空白开始"));
     const view = (await directory()).find(view => view.provider.provider_id === saved.provider_id
-      && view.capability_id === ref.capability_id && view.version === ref.version);
+      && view.capability_id === ref.capability_id);
     if (!view) throw workflowsErrors.unavailable(msg("workflows.content-client.capability-expired", `能力 ${ref.capability_id} 已失效；原引用已保留`, { capability: ref.capability_id }));
     const result = await actions.invoke(definition(view), input);
     if (role === "create" || role === "receive") {

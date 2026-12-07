@@ -46,9 +46,9 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const create = offered.find(view => view.capability_id === subject.create.capability_id), remove = offered.find(view => view.capability_id === subject.delete.capability_id);
   assert.ok(create); assert.ok(remove);
   const calls = [
-    { name: "change-capability", input: { capability_id: create.capability_id, version: create.version, provider_id: create.provider.provider_id, input } },
+    { name: "change-capability", input: { capability_id: create.capability_id, provider_id: create.provider.provider_id, input } },
     undefined,
-    { name: "change-capability", input: { capability_id: remove.capability_id, version: remove.version, provider_id: remove.provider.provider_id, input: { task_id: "missing" } } },
+    { name: "change-capability", input: { capability_id: remove.capability_id, provider_id: remove.provider.provider_id, input: { task_id: "missing" } } },
     undefined,
   ];
   const network: unknown[] = [];
@@ -114,7 +114,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array); const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); requests.push(body);
     assert.ok(requests.length <= 2, "the model receives the refusal and ends the actual round");
-    return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, version: create.version, provider_id: create.provider.provider_id,
+    return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, provider_id: create.provider.provider_id,
       input: failure === "invalid" ? { ...subject.input("x", "23:00"), title: "x".repeat(201) } : subject.input("不可写的定时", "23:00") } }) : reply(undefined, "没有执行，原内容保留。");
   }));
   const roundId = newCallId(), sent = await withCallId(roundId, () => service.send({ text: "创建定时", request_id: randomUUID() }, { project_ref: project.reference }));

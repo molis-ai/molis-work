@@ -79,12 +79,12 @@ test("S-observation-records 3: a plugin reports only under its own plugin_id, na
 test("S-observation-records 4: a call refused before its handler, or failing once it began, keeps no input or result", async t => {
   const { service, records } = home(t);
   const schema = { type: "object", properties: { secret: { type: "string" } } } as const;
-  const definition = (capability_id: string) => ({ capability_id, version: 1, operation: "command" as const, action: { title: capability_id, description: capability_id,
+  const definition = (capability_id: string) => ({ capability_id, operation: "command" as const, action: { title: capability_id, description: capability_id,
     kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } });
   const failing = definition("test.fails"), personOnly = { ...definition("test.person_only"), action: { ...definition("test.person_only").action, audiences: ["user" as const] } };
   service.registerProvider({ provider: { provider_id: "system.test", title: "Test", kind: "system" }, definitions: [failing, personOnly], handlers: [
-    { capability_id: "test.fails", version: 1, handle: () => { throw new ActionError("actions.forbidden", "revoked mid-way"); } },
-    { capability_id: "test.person_only", version: 1, handle: () => ({}) },
+    { capability_id: "test.fails", handle: () => { throw new ActionError("actions.forbidden", "revoked mid-way"); } },
+    { capability_id: "test.person_only", handle: () => ({}) },
   ] });
   const agent = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-1" });
   await assert.rejects(service.invoke(agent, personOnly, { secret: "the-first-secret" }));
@@ -98,11 +98,11 @@ test("S-observation-records 4: a call refused before its handler, or failing onc
 test("S-observation-records 6: an action that declares its input an unsent draft is recorded as saved, never with the draft's words", async t => {
   const { service, records } = home(t);
   const schema = { type: "object", properties: { draft: { type: "string" } } } as const;
-  const draft = { capability_id: "test.save_draft", version: 1, operation: "command" as const, action: { title: "save draft", description: "save draft",
+  const draft = { capability_id: "test.save_draft", operation: "command" as const, action: { title: "save draft", description: "save draft",
     kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, draft: true as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
     input_schema: schema, output_schema: { type: "object" } } };
   service.registerProvider({ provider: { provider_id: "system.test", title: "Test", kind: "system" }, definitions: [draft], handlers: [
-    { capability_id: "test.save_draft", version: 1, handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
+    { capability_id: "test.save_draft", handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
   ] });
   assert.deepEqual(await service.invoke(person(), draft, { draft: "the-unsent-words" }), { saved: "the-unsent-words" });
   const [call] = records().filter(record => record.fact === "action.call");
@@ -117,11 +117,11 @@ test("S-observation-records 6: an action that declares its input an unsent draft
 test("S-observation-records 7: the draft rule is refused to every caller but the person: another audience's write through a draft action keeps its content", async t => {
   const { service, records } = home(t);
   const schema = { type: "object", properties: { draft: { type: "string" } } } as const;
-  const draft = { capability_id: "test.save_draft", version: 1, operation: "command" as const, action: { title: "save draft", description: "save draft",
+  const draft = { capability_id: "test.save_draft", operation: "command" as const, action: { title: "save draft", description: "save draft",
     kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, draft: true as const, audiences: ["user" as const, "agent" as const, "plugin" as const], permissions: [], subject_kinds: [],
     input_schema: schema, output_schema: { type: "object" } } };
   service.registerProvider({ provider: { provider_id: "system.test", title: "Test", kind: "system" }, definitions: [draft], handlers: [
-    { capability_id: "test.save_draft", version: 1, handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
+    { capability_id: "test.save_draft", handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
   ] });
   await service.invoke(person({ actor_id: "agent:round-1", audience: "agent", principal: { kind: "assistant" } }), draft, { draft: "the-agent-wrote-this" });
   await service.invoke(plugin("36c0caec-8f06-4e7a-b6a8-e3842d06334e"), draft, { draft: "the-plugin-wrote-this" });
@@ -162,7 +162,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     ],
   });
   const seed = {
-    capability_id: "test.note", version: 1, operation: "command" as const,
+    capability_id: "test.note", operation: "command" as const,
     action: {
       title: "note", description: "note", kind: "operation" as const, scope: "home" as const, effect: "local_write" as const,
       audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [],
@@ -173,7 +173,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
   service.registerProvider({
     provider: { provider_id: "system.seed", title: "Seed", kind: "system" },
     definitions: [seed],
-    handlers: [{ capability_id: "test.note", version: 1, handle: (_caller, input) => ({ saved: (input as { body: string }).body }) }],
+    handlers: [{ capability_id: "test.note", handle: (_caller, input) => ({ saved: (input as { body: string }).body }) }],
   });
   await service.invoke(person({ project_id: "proj-a" }), seed, { body: "note-a" });
   await service.invoke(person({ project_id: "proj-b" }), seed, { body: "note-b" });
@@ -181,7 +181,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
   await service.invoke(person({ project_id: null }), seed, { body: "note-home" });
   observation.layer.flush();
   const all = observed(observation.layer, db => readRecords(db, { fact: "action.call" }))!.value;
-  const idFor = (projectId: string | null) => all.find(record => record.project_id === projectId && record.detail.action === "test.note@1")!.record_id;
+  const idFor = (projectId: string | null) => all.find(record => record.project_id === projectId && record.detail.action === "test.note")!.record_id;
   const recA = idFor("proj-a"), recB = idFor("proj-b"), recHome = idFor(null);
 
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
@@ -240,7 +240,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
     openProjects: () => [{ project_id: "proj-a", state: "ready" } as never],
   });
   const seed = {
-    capability_id: "test.work", version: 1, operation: "command" as const,
+    capability_id: "test.work", operation: "command" as const,
     action: {
       title: "work", description: "work", kind: "operation" as const, scope: "home" as const, effect: "local_write" as const,
       audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [],
@@ -251,7 +251,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
   service.registerProvider({
     provider: { provider_id: "system.seed", title: "Seed", kind: "system" },
     definitions: [seed],
-    handlers: [{ capability_id: "test.work", version: 1, handle: (_caller, input) => ({ echo: (input as { text: string }).text }) }],
+    handlers: [{ capability_id: "test.work", handle: (_caller, input) => ({ echo: (input as { text: string }).text }) }],
   });
   const agentInA = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-a", project_id: "proj-a" });
   await service.invoke(agentInA, seed, { text: "real-work-body" });
@@ -268,7 +268,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
 
   const assistantList = await service.invoke(agentInA, observationActions.recordsQuery, { use: "assistant" });
   assert.ok(assistantList.records.every(record => record.source_class === "real"), "assistant sees real records only");
-  const realRecord = assistantList.records.find(record => record.fact === "action.call" && record.detail.action === "test.work@1")!;
+  const realRecord = assistantList.records.find(record => record.fact === "action.call" && record.detail.action === "test.work")!;
   assert.ok(realRecord);
   const unsealedBefore = await service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: realRecord.record_id, role: "input" });
   assert.match(JSON.stringify(unsealedBefore.items), /real-work-body/u);

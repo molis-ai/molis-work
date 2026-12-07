@@ -539,10 +539,10 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
 type AskInput = { kind: string; operation_id: string };
 function askerActions(name: string, executed: string[], workspaceId: string): ProvidedActions & { ask: ActionDefinition<AskInput, { review_id: string }>; list: ActionDefinition<Record<string, never>, readonly { review_id: string; kind: string }[]> } {
   const permission = `${name}:ask`;
-  const ask: ActionDefinition<AskInput, { review_id: string }> = { capability_id: `${name}.ask`, version: 1, operation: "command",
+  const ask: ActionDefinition<AskInput, { review_id: string }> = { capability_id: `${name}.ask`, operation: "command",
     action: { title: "发起审查", description: "为自己的一种操作发起人审查", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
       input_schema: { type: "object", required: ["kind", "operation_id"], properties: { kind: { type: "string" }, operation_id: { type: "string" } } } } };
-  const list: ActionDefinition<Record<string, never>, readonly { review_id: string; kind: string }[]> = { capability_id: `${name}.list`, version: 1, operation: "query",
+  const list: ActionDefinition<Record<string, never>, readonly { review_id: string; kind: string }[]> = { capability_id: `${name}.list`, operation: "query",
     action: { title: "读取审查", description: "读取自己发起的审查", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
       input_schema: { type: "object" } } };
   return { ask, list, definitions: [ask, list], handlers: context => [

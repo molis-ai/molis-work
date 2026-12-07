@@ -82,7 +82,7 @@ function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecut
 test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up's control, refuses a deleted request after the final beforeEffect await", async () => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const actions = new ActionService(undefined, { beforeEffect: async () => { entered.resolve(); await release.promise; } });
-  const definition: ActionDefinition = { capability_id: "fixture.agent.start", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "fixture.agent.start", operation: "command", action: {
     title: "Start", description: "Start a round", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
     subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   let current = true, writes = 0;
@@ -93,12 +93,12 @@ test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up
     assert_authority_current: (reference, permissions) => { seen.push({ reference, permissions }); } };
   // The control the Assistant hands its executor for a follow-up's round, joined to the person's checks the way the Host's client joins it.
   const live = () => { if (!current) throw new Error("Follow-up removed"); };
-  const reference = { capability_id: definition.capability_id, version: 1, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
+  const reference = { capability_id: definition.capability_id, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
   const pending = bindActionClient(actions, () => caller).invoke({ ...definition, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" }, {}, { beforeEffect: async () => live(), assert_authority_current: live });
   try { await entered.promise; current = false; release.resolve(); await assert.rejects(pending, /Follow-up removed/); }
   finally { release.resolve(); }
   assert.equal(writes, 0);
-  const identity = (value: unknown) => { const { capability_id, version, provider_id } = value as ActionDefinition; return JSON.stringify({ capability_id, version, provider_id }); };
+  const identity = (value: unknown) => { const { capability_id, provider_id } = value as ActionDefinition; return JSON.stringify({ capability_id, provider_id }); };
   assert.ok(seen.some(row => identity(row.reference) === JSON.stringify(reference) && JSON.stringify(row.permissions) === '["fixture:write"]'),
     "the original synchronous authority receives both the exact reference and declared required permissions");
 });
@@ -339,8 +339,8 @@ test("handing a work to a plugin carries what its documents say now, read from t
   const exec = fakeExecutor();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
-  const reader = defineSubjectContextAction("pages.subject.read", 1, "pages_document", "Pages", ["pages:read"]);
-  const view: ActionView = { capability_id: reader.capability_id, version: reader.version, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
+  const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
+  const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };
   const pages = { discover: async () => [view], invoke: async (_reference: unknown, input: unknown) => {
     assert.deepEqual(input, { subject_id: "doc-1" });
@@ -365,8 +365,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
 
 test("MEM-35 executor supplements bind personal provenance to the installed generic action's exact version; absent installation and revoked grants refuse it", { timeout: 60_000 }, async t => {
   const exec = fakeExecutor(), permission = "fixture-executor:write";
-  const definitions = roleDefinitions(PLUGIN, KIND, [permission]).map(definition => ({ ...definition,
-    version: roleOfCapability(PLUGIN, definition.capability_id) === "run.control" ? 13 : definition.version }));
+  const definitions = roleDefinitions(PLUGIN, KIND, [permission]);
   const originals: Array<HostOfferedOriginalInput | undefined> = [];
   const handlers = definitions.map(definition => ({ ...definition, async handle(context: ActionCallContext, input: unknown) {
     if (roleOfCapability(PLUGIN, definition.capability_id) === "run.control") originals.push(context.original_input);
@@ -400,7 +399,7 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
     const provider = (await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission] }, project.reference))
       .find(view => view.capability_id === action.capability_id)!.provider;
     assert.deepEqual(originals, [{ ...accepted.original, use: "supplement", install_id: installed.install_id,
-      action: { capability_id: action.capability_id, version: 13, provider_id: provider.provider_id } }]);
+      action: { capability_id: action.capability_id, provider_id: provider.provider_id } }]);
     assert.equal(exec.controls().at(-1)!.input.original, undefined);
     const before = exec.controls().length;
     const record = runtime.get(installed.install_id); repository.save({ ...record, grants: [] });

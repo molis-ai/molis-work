@@ -106,14 +106,14 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
 });
 
 test("S-49 a project's panels call only read-only project queries: a provider that writes, calls a model or costs money is not one", () => {
-  const tasks = defineBackgroundTasksAction("example.tasks", 1, ["example_task"], "示例", ["example:read"]);
+  const tasks = defineBackgroundTasksAction("example.tasks", ["example_task"], "示例", ["example:read"]);
   assert.ok(isProjectReadQuery(tasks));
   assert.ok(!isProjectReadQuery({ ...tasks, operation: "command" }));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, effect: "local_write" } }));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, permissions: ["model:invoke"] } }));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, execution: { cost: "metered" } } } as never));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, scope: "home" } }));
-  const runs = defineRunsOverviewAction("example.runs.overview", 1, "示例", [], "project");
+  const runs = defineRunsOverviewAction("example.runs.overview", "示例", [], "project");
   assert.deepEqual(inspectActionDeclarations([runs], undefined), []);
   assert.ok(inspectActionDeclarations([{ ...runs, action: { ...runs.action, effect: "local_write" } }], undefined).some(problem => problem.includes("运行概况")),
     "a project runs list that writes fails the Manifest check");

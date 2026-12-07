@@ -47,7 +47,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     const store = new LocalProjectDatabase(f.project.database_path);
     const saved = createLocalFeedApplication(store.db);
     const source = createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" }).source;
-    const judgment = { capability_id: "functions.rule.system_admit_inbox", version: 1, provider_id: "system.functions" };
+    const judgment = { capability_id: "functions.rule.system_admit_inbox", provider_id: "system.functions" };
     const original = saved.outRules.create(f.project.project_id, { name: "原捕捉规则", match: { source_id: source.source_id }, admission: "inbox", judgment });
     withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox",
       subject: { kind: "feed_item", id: "old-item", project_id: f.project.project_id }, scene_id: "feed.capture", outcome: "ok", suggested_behavior_ids: ["feed.open"], error_code: null }), f.functions);
@@ -90,7 +90,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
     const feed = createLocalFeedApplication(runtime.store.db);
     const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "capture" }).source;
-    const definition: ActionDefinition = { capability_id: `fixture.capture.${f.project.project_id}`, version: 1, operation: "command", action: {
+    const definition: ActionDefinition = { capability_id: `fixture.capture.${f.project.project_id}`, operation: "command", action: {
       title: "陌生判断", description: "Plugin-owned decision", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
       input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
     let started!: () => void, release!: () => void;
@@ -103,8 +103,8 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       { name: "无权自动入箱", match: { source_id: source.source_id }, admission: "inbox" }), { code: "actions.forbidden" });
     assert.ok(!feed.outRules.list(runtime.project_id).some(rule => rule.name === "无权自动入箱"));
     let rule = (await actions.invoke(feedRuleActions.create, { name: "陌生能力规则", match: { source_id: source.source_id }, admission: "inbox",
-      judgment: { capability_id: definition.capability_id, version: 1, provider_id: provider } })).rule;
-    assert.deepEqual(rule.judgment, { capability_id: definition.capability_id, version: 1, provider_id: provider });
+      judgment: { capability_id: definition.capability_id, provider_id: provider } })).rule;
+    assert.deepEqual(rule.judgment, { capability_id: definition.capability_id, provider_id: provider });
     const item = feed.ingestItem({ source, externalId: "item", title: "需要处理", summary: "原文", occurredAt: new Date().toISOString(), attention: false }).item;
     const run = (caller = f.caller) => scenes.runScene(caller, feedCaptureScene, feedSceneBindingId(rule.rule_id), { rule_id: rule.rule_id, item_id: item.item_id });
     await run();
@@ -178,7 +178,7 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
   const item = await host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).ingestItem({
     source, externalId: "n49-preview", title: "Launch note", summary: "Original text", occurredAt: new Date().toISOString(), attention: false,
   }).item);
-  const definition: ActionDefinition = { capability_id: "fixture.n49.stale_judgment", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "fixture.n49.stale_judgment", operation: "command", action: {
     title: "Original judgment", description: "Judges a Feed item", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [],
     subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type,
   } };
@@ -242,8 +242,8 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
     };
     const original = await createRule("feed_deleted_rule", "将被删掉的规则");
     const replacement = await createRule("feed_replacement_rule", "改用的替代规则");
-    const originalRef = { capability_id: `functions.rule.${original.function_key}`, version: 1, provider_id: "system.functions" };
-    const replacementRef = { capability_id: `functions.rule.${replacement.function_key}`, version: 1, provider_id: "system.functions" };
+    const originalRef = { capability_id: `functions.rule.${original.function_key}`, provider_id: "system.functions" };
+    const replacementRef = { capability_id: `functions.rule.${replacement.function_key}`, provider_id: "system.functions" };
     const saved = (await actions.invoke(feedRuleActions.create, {
       name: "待重选的捕捉规则",
       match: { source_id: source.source_id },
@@ -306,7 +306,7 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
     const response = await f.request(`/projects/${projectId}/api/host/plugin-page-actions`, {
       method: "POST",
       headers: { "x-molis-plugin-page": pageId },
-      body: { reference: { capability_id, version: 1, provider_id: "system.functions" }, input },
+      body: { reference: { capability_id, provider_id: "system.functions" }, input },
     });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
@@ -399,7 +399,7 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
       name: "Optional Functions rule",
       source_id: source.source_id,
       admission: "inbox",
-      judgment: { capability_id: `functions.rule.${draft.function_key}`, version: 1, provider_id: "system.functions" },
+      judgment: { capability_id: `functions.rule.${draft.function_key}`, provider_id: "system.functions" },
     },
   );
   assert.equal(savedRule.rule.name, "Optional Functions rule");
@@ -453,7 +453,7 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
     name: "删规则后待重选的捕捉规则",
     match: { source_id: source.source_id },
     admission: "inbox",
-    judgment: { capability_id: `functions.rule.${deletedRule.function_key}`, version: 1, provider_id: "system.functions" },
+    judgment: { capability_id: `functions.rule.${deletedRule.function_key}`, provider_id: "system.functions" },
   })).rule;
 
   await actions.invoke(functionAuthoringActions.delete, { id: deletedRule.id });
@@ -476,10 +476,10 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
 
   const reattached = (await actions.invoke(feedRuleActions.update, {
     rule_id: saved.rule_id,
-    patch: { judgment: { capability_id: `functions.rule.${replacementRule.function_key}`, version: 1, provider_id: "system.functions" } },
+    patch: { judgment: { capability_id: `functions.rule.${replacementRule.function_key}`, provider_id: "system.functions" } },
   })).rule;
   assert.equal(reattached.enabled, true);
-  assert.deepEqual(reattached.judgment, { capability_id: `functions.rule.${replacementRule.function_key}`, version: 1, provider_id: "system.functions" });
+  assert.deepEqual(reattached.judgment, { capability_id: `functions.rule.${replacementRule.function_key}`, provider_id: "system.functions" });
 
   const catalogAfterReattach = await home.web.get<FeedJudgmentCatalog>(api + "/out-rules/judgments");
   assert.equal(catalogAfterReattach.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id))?.availability.available, true);

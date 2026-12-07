@@ -42,7 +42,7 @@ export function installEvents(page: PptPage): void {
     });
   }, { signal });
   document.addEventListener("molis-work:model-ready", () => {
-    void host.actionAvailability({ capability_id: "ppt.outline_ai", version: 1 }).then(ai => {
+    void host.actionAvailability({ capability_id: "ppt.outline_ai" }).then(ai => {
       if (signal.aborted) return;
       s.aiAvailable = ai.available;
       s.aiUnavailableReason = ai.available ? "" : ai.reason;

@@ -50,7 +50,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       ...(manifest.summary ? { summary: manifest.summary } : {}), ...(state.official ? { official: true } : {}),
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
-      const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;
+      const definition = manifest.actions!.find(d => d.capability_id === h.capability_id)!;
       // The Plugin's services ask which action is running; the Host answers, the Plugin does not say. The call's own `beforeEffect`
       // returning is one way it passes its last authority check (`PluginActionScope.checked`).
       return { ...h, handle: (called, input) => {
@@ -111,7 +111,7 @@ export function registerPluginOffHere(registry: ActionRegistryPort, manifest: Pl
   return registry.registerProvider({
     provider: { ...provider, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
     definitions: actions,
-    handlers: actions.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: refuse, availability: () => OFF_HERE })),
+    handlers: actions.map(definition => ({ capability_id: definition.capability_id, handle: refuse, availability: () => OFF_HERE })),
     availability: () => OFF_HERE,
   });
 }
@@ -124,7 +124,7 @@ export function registerPluginOffHere(registry: ActionRegistryPort, manifest: Pl
  */
 function entrySource(context: ActionExecutionContext, definition: ActionDefinition, providerId: string) {
   const ran = context.current_action;
-  if (!ran || ran.capability_id !== definition.capability_id || ran.version !== definition.version || ran.provider_id !== providerId) return undefined;
+  if (!ran || ran.capability_id !== definition.capability_id || ran.provider_id !== providerId) return undefined;
   const person = context.audience === "user" && context.delegated_by === undefined && context.scene_binding === undefined && currentPluginInvocation() === undefined;
-  return Object.freeze({ capability_id: ran.capability_id, version: ran.version, provider_id: ran.provider_id, ...(person ? { direct_person_entry: true as const } : {}) });
+  return Object.freeze({ capability_id: ran.capability_id, provider_id: ran.provider_id, ...(person ? { direct_person_entry: true as const } : {}) });
 }

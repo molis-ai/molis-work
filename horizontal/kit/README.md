@@ -2,11 +2,11 @@
 
 把这个范围里的能力包（插件包、Molis Work 自带、你的角色）现算出来：经调用方自己的动作目录找到各主人的上报动作，各调一次，按登记与安装记录给每条盖上来源和所属的包，再从包里的条目读出每个包的状态。它什么也不存，每次都重新汇总。
 
-包名：`@molis-ai/molis-work-service-kit`。工作区内部包，由 Host 装配成 `kit.catalog.list@1`。
+包名：`@molis-ai/molis-work-service-kit`。工作区内部包，由 Host 装配成 `kit.catalog.list`。
 
 ## 一次典型调用
 
-本人打开「能力包」：Host 的 `kit.catalog.list@1`（`system.kit`）把调用方和它自己的客户端交给 `gatherKit`。汇总处按两个合同类型（`KIT_REPORT_INPUT_TYPE`、`KIT_REPORT_OUTPUT_TYPE`）只列上报动作（宿主客户端给 `discoverMatching` 时只投影这些行，不列整个目录；别的客户端退回 `discover` 一次再挑），每次都现读谁在、谁可用，所以停用插件或收回授权在下一次汇总立刻看得到（C-09；汇总结果不缓存，因为条目里的用量与技能文件没有变化信号），并行各调一次（每个限 `KIT_REPORT_TIMEOUT_MS`）。插件安装服务给包头；技能、提示词与角色、Agent 工具、Characters、项目 MCP、连接 MCP、对外接入各报自己的条目；插件自己的上报者只报它安装里的提示词、角色与 MCP。汇总处盖章、拼包（角色下挂提示词，没有归属角色的挂在「个人助理」一行下；工具按包里角色的 `host_tools` 算），读出每个包是在用、要处理、停用、已卸载还是读不到。
+本人打开「能力包」：Host 的 `kit.catalog.list`（`system.kit`）把调用方和它自己的客户端交给 `gatherKit`。汇总处按两个合同类型（`KIT_REPORT_INPUT_TYPE`、`KIT_REPORT_OUTPUT_TYPE`）只列上报动作（宿主客户端给 `discoverMatching` 时只投影这些行，不列整个目录；别的客户端退回 `discover` 一次再挑），每次都现读谁在、谁可用，所以停用插件或收回授权在下一次汇总立刻看得到（C-09；汇总结果不缓存，因为条目里的用量与技能文件没有变化信号），并行各调一次（每个限 `KIT_REPORT_TIMEOUT_MS`）。插件安装服务给包头；技能、提示词与角色、Agent 工具、Characters、项目 MCP、连接 MCP、对外接入各报自己的条目；插件自己的上报者只报它安装里的提示词、角色与 MCP。汇总处盖章、拼包（角色下挂提示词，没有归属角色的挂在「个人助理」一行下；工具按包里角色的 `host_tools` 算），读出每个包是在用、要处理、停用、已卸载还是读不到。
 
 ## 从哪里读代码
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | [src/index.ts](src/index.ts) | `gatherKit`、`KIT_SYSTEM_REPORTERS`（谁能替别人说来源和包）、盖章、拼包与包状态 |
 
-合同在 `@molis-ai/molis-work-contracts/platform/kit-report`（上报协议与条目形状）和 `@molis-ai/molis-work-contracts/services/kit`（`kit.catalog.list@1`、包与导出文件）。Host 装配与宿主自己的上报者在 [apps/local-host/src/kit-actions.ts](../../apps/local-host/src/kit-actions.ts)、[apps/local-host/src/kit-mcp-reports.ts](../../apps/local-host/src/kit-mcp-reports.ts)、[apps/local-host/src/agent-definitions/kit-report.ts](../../apps/local-host/src/agent-definitions/kit-report.ts)。
+合同在 `@molis-ai/molis-work-contracts/platform/kit-report`（上报协议与条目形状）和 `@molis-ai/molis-work-contracts/services/kit`（`kit.catalog.list`、包与导出文件）。Host 装配与宿主自己的上报者在 [apps/local-host/src/kit-actions.ts](../../apps/local-host/src/kit-actions.ts)、[apps/local-host/src/kit-mcp-reports.ts](../../apps/local-host/src/kit-mcp-reports.ts)、[apps/local-host/src/agent-definitions/kit-report.ts](../../apps/local-host/src/agent-definitions/kit-report.ts)。
 
 Each reporter owns its list of entries, roles, tools, places and descriptions. The catalog carries the complete declaration and checks that sources and management links belong to the reporting authority.
 

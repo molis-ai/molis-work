@@ -52,7 +52,7 @@ async function attachReviewReference(host: MolisWorkLocalHost, project: LocalHos
 async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
   const requestId = acceptanceRequestId(input.subject);
   if (input.returns.length === 0 && input.accepts.length > 0) {
-    const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, version: acceptanceActions.read.version, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
+    const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
     if (current && current.version === input.version.trim() && input.accepts.every(selected => current.requirements.some(item => item.id === selected.id && item.version === selected.version))) {
       const standing = await readProjectReview(host, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
       const choiceId = input.accepts.length === 1 ? `accept:${input.accepts[0]!.id}` : "accept_all";
@@ -61,7 +61,7 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
       if (match) {
         const decided = await decideProjectReview(host, project, { reference: standing.reference, choice_id: match.id, request_key: requestKey }, entry);
         const result = "result" in decided && decided.result ? decided.result as AcceptanceView
-          : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, version: acceptanceActions.read.version, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
+          : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
         return attachReviewReference(host, project, result, entry);
       }
     }
@@ -73,7 +73,7 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
   }, entry);
   const decided = await decideProjectReview(host, project, { reference: prepared.reference, choice_id: "apply", request_key: requestKey }, entry);
   const result = "result" in decided && decided.result ? decided.result as AcceptanceView
-    : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, version: acceptanceActions.read.version, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
+    : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
   return attachReviewReference(host, project, result, entry);
 }
 

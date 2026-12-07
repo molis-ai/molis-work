@@ -22,7 +22,7 @@ import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 /** A step target of the fixture provider: `permissions` are what a caller needs to see it, and the audiences let a workflow, an MCP client and an Agent reach it. */
 function desk(name: string, permissions: string[]): ActionDefinition {
-  return { capability_id: `fixture.desk.${name}`, version: 1, operation: "command", action: { title: `台面 ${name}`, description: "A workflow step target", kind: "operation", effect: "local_write",
+  return { capability_id: `fixture.desk.${name}`, operation: "command", action: { title: `台面 ${name}`, description: "A workflow step target", kind: "operation", effect: "local_write",
     scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions, subject_kinds: [],
     input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
     output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
@@ -45,7 +45,7 @@ const STOPS_AT_SEND = "这一步会把内容发到本机以外，现在不能在
  * would give the person nothing, so the page could not reach NOTE or SETTINGS for a reason this file does not test.
  */
 const PROVIDER = "platform";
-const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id, version: definition.version });
+const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id });
 const stepRef = (definition: ActionDefinition) => ({ ...ref(definition), provider_id: PROVIDER });
 // A station's content actions define delegated reads. Its platform-only demo initializer is not a workflow station.
 const FEED_PERMISSIONS = feedManifest.actions!.filter(definition => definition.action.workflow_content?.id === "feed").flatMap(definition => definition.action.permissions);

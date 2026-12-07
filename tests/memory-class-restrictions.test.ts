@@ -43,7 +43,7 @@ test("current profiles require nine fields and prefs actions retain the current 
   assert.equal(isCompleteMemoryPrefs(old), false);
   assert.equal(isCompleteMemoryPrefs({ ...prefs, class_restrictions: [restriction(), restriction()] }), false);
   assert.equal(isCompleteMemoryPrefs({ ...prefs, extra: true }), false);
-  assert.equal(memoryActions.prefs.version, 1); assert.equal(memoryActions.savePrefs.version, 1);
+  assert.equal(memoryActions.prefs.capability_id, "memory.prefs.read"); assert.equal(memoryActions.savePrefs.capability_id, "memory.prefs.write");
 });
 
 // MEM-CLASS-01 / MEM-24: independent controls, including resident and explicit reads.

@@ -30,7 +30,7 @@ export interface MainlineItemPorts {
 /** A declaration with its owner: the plugin id people see, and the provider its actions run under in the directory. */
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const asTarget = (itemId: string): ActionSubject => ({ kind: WORK_ITEM_KIND, id: itemId });
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
@@ -55,7 +55,7 @@ async function itemSources(caller: ActionCallContext, client: ActionClient, port
     const parts: ItemSource["parts"] = {};
     for (const part of ["create", "related", "next"] as const) {
       const ref = parseItemPartReference(object.item![part]);
-      const view = ref && views.find(candidate => candidate.capability_id === ref.capability_id && candidate.version === ref.version
+      const view = ref && views.find(candidate => candidate.capability_id === ref.capability_id
         && candidate.provider.provider_id === object.provider_id && candidate.availability.available);
       if (view && isItemPartAction(view, part, object.kind)) parts[part] = referenceOf(view);
     }

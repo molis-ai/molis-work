@@ -62,7 +62,7 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];
       if (version === undefined) throw new Error(`unknown action ${capability}`);
-      try { return await host.invokeAction<O>({ capability_id: capability, version }, input); }
+      try { return await host.invokeAction<O>({ capability_id: capability }, input); }
       catch (error) {
         const failure = failureOf(error);
         const answer = failure.body as { details?: Record<string, unknown> } | undefined;

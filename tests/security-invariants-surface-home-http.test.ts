@@ -70,10 +70,10 @@ async function fixture(t: TestContext) {
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
-  const overview = definePresentationOverviewAction("surface-dual.overview", 1, "Project overview", [dual.read]);
-  const start = { capability_id: dual.actions.project.capability_id, version: dual.actions.project.version };
+  const overview = definePresentationOverviewAction("surface-dual.overview", "Project overview", [dual.read]);
+  const start = { capability_id: dual.actions.project.capability_id };
   dual.manifest.actions = [...dual.manifest.actions ?? [], overview];
-  dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, version: overview.version,
+  dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, 
     note: { key: `${dual.id}.note` }, start: [start] } };
   let reads = 0, starts = 0, modelCalls = 0;
   let wait: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
@@ -204,7 +204,7 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   assert.deepEqual(rest, {}, "removal gives no stage or summary");
   assert.ok(enable?.kind === "project_membership");
   assert.equal(enable.expected_revision, (await members(f)).revision, "the restore card carries the revision of this same Catalog read");
-  assert.deepEqual(enable.action, { ref: projectPluginActions.set.capability_id + "@" + projectPluginActions.set.version, provider_id: PROJECT_WORKSPACE_PROVIDER_ID, primary: true });
+  assert.deepEqual(enable.action, { ref: projectPluginActions.set.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID, primary: true });
   assert.equal(findCard(next, "e09bb1cc-e709-492a-a1f8-b27ed89514c8"), undefined);
   assert.equal(findCard(next, f.crashing.id)?.state, "unreadable");
   assert.equal(findCard(next, "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), undefined);

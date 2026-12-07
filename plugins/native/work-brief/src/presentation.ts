@@ -9,11 +9,11 @@ import { BRIEF_KIND, WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
 import { briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
 import type { BriefStore } from "./store.js";
 
-const values = definePresentationValuesAction("work-brief.presentation.values", 1, [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
-const overview = definePresentationOverviewAction("work-brief.presentation.overview", 1, "简报首页概况", [...WORK_BRIEF_READ]);
-const subjectReader = defineSubjectContextAction("work-brief.subject.read", 1, BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
+const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
+const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);
+const subjectReader = defineSubjectContextAction("work-brief.subject.read", BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
 const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PROJECT_PLUGIN_ID }];
-const listed = defineSearchEntriesAction("work-brief.search.entries", 1, searchKinds, "简报", [...WORK_BRIEF_READ]);
+const listed = defineSearchEntriesAction("work-brief.search.entries", searchKinds, "简报", [...WORK_BRIEF_READ]);
 // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
 const entries = { ...listed, action: { ...listed.action, search_source: { kinds: searchKinds, refresh: {} } } };
 export const WORK_BRIEF_SEARCH_ENTRIES = entries.capability_id;
@@ -30,7 +30,7 @@ export const workBriefPresentation = {
       peek: { fields: ["title", "state", "waiting", "updated_at"] } },
     text: { lines: ["title", "state", "waiting", "updated_at"] },
   }],
-  overview: { capability_id: overview.capability_id, version: overview.version },
+  overview: { capability_id: overview.capability_id },
 } as const satisfies PresentationDeclaration;
 
 const count = (name: string, number: number) => [{ name, kind: "number" as const, number }];

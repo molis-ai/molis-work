@@ -31,7 +31,7 @@ const consumer = (name: string, write: "required" | "optional" | "undeclared", e
  */
 function relaying(name: string) {
   const base = consumer(name, "required"), { note } = probeActions("project"), nested: Promise<unknown>[] = [];
-  const relay: ActionDefinition<{ text: string }, string> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
+  const relay: ActionDefinition<{ text: string }, string> = { capability_id: `${base.id}.relay`, operation: "command",
     action: { title: "转记", description: "经探针记下一段内容", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay] }, async start(context) {
@@ -53,7 +53,7 @@ function relaying(name: string) {
 function selfRelaying(name: string) {
   const base = consumer(name, "required"), nested: Promise<unknown>[] = [];
   const state = { stored: null as string | null, refusals: [] as unknown[], hold: undefined as { reached(): void; release: Promise<void> } | undefined };
-  const own = (verb: string, title: string, permission: string): ActionDefinition<{ text: string }, string> => ({ capability_id: `${base.id}.${verb}`, version: 1, operation: "command",
+  const own = (verb: string, title: string, permission: string): ActionDefinition<{ text: string }, string> => ({ capability_id: `${base.id}.${verb}`, operation: "command",
     action: { title, description: title + "一段内容", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } });
   const relay = own("relay", "转存", READ), keep = own("keep", "存下", WRITE);
@@ -465,10 +465,10 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
   const scene: ActionSceneDefinition = { scene_id: `${receiver.id}.scene`, version: 1, title: "身份场景", description: "检查各回调的身份视图", trigger: "manual",
     scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
     permissions: [READ], configuration_permissions: [READ] };
-  const judge: ActionDefinition = { capability_id: "callers.identity.judge", version: 1, operation: "command", action: { ...peek.action,
+  const judge: ActionDefinition = { capability_id: "callers.identity.judge", operation: "command", action: { ...peek.action,
     title: "身份判断", kind: "judgment", effect: "local_write", input_schema: scene.input_schema, output_schema: scene.result_schema } };
   const binding: ActionSceneBinding = { binding_id: "identity", scene_id: scene.scene_id, scene_version: 1, project_id: null,
-    function: { capability_id: judge.capability_id, version: 1, provider_id: "identity-judgment" }, enabled: true, title: "Identity", revision: "1" };
+    function: { capability_id: judge.capability_id, provider_id: "identity-judgment" }, enabled: true, title: "Identity", revision: "1" };
   const runtimeMemory: NonNullable<ActionCallContext["runtime_memory"]> = { plugin_id: sender.id, current_scene: "common",
     class_restrictions: { policy_version: 1, taxonomy_version: 1, personal: [],
       project: [{ selector: { consumer: "agent", current_scene: "common", kind: "convention" }, read: "off", form: "off" }] } };
@@ -556,7 +556,7 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
 
 test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Host, never by the call: a person's call carrying one is not told", async t => {
   const receiver = consumer("whoreceiver", "required"), sender = callerPlugin("whosender", {});
-  const who: ActionDefinition<Record<string, never>, string | null> = { capability_id: `${receiver.id}.who`, version: 1, operation: "query",
+  const who: ActionDefinition<Record<string, never>, string | null> = { capability_id: `${receiver.id}.who`, operation: "query",
     action: { title: "谁在调用", description: "回答调用它的插件", kind: "query", effect: "read", scope: "project", audiences: ["plugin", "user"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object" } } };
   const base = receiver.definition;
@@ -579,7 +579,7 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
   const named = (id: string) => {
     const sibling = views.find(row => row.capability_id === id) ?? views.find(row => row.capability_id.split(".")[0] === id.split(".")[0]);
     assert.ok(sibling, `${id}'s provider is in the person's directory`);
-    return { capability_id: id, version: 1, provider_id: sibling.provider.provider_id };
+    return { capability_id: id, provider_id: sibling.provider.provider_id };
   };
   const offered = new Set((await client.discover(callAs(issued, []))).filter(row => row.availability.available).map(row => row.capability_id));
   // Each would change or read what the person set up for themself: the Assistant's rules and timed rounds, the judgment rules, and plugin
@@ -622,7 +622,7 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);
     assert.ok(view, `${id} is in the person's directory`);
-    return { capability_id: id, version: view.version, provider_id: view.provider.provider_id };
+    return { capability_id: id, provider_id: view.provider.provider_id };
   };
   // A real source the person set up, offline (an RSS address is kept, not fetched, until a sync).
   const { source } = await client.invoke(asPerson, named("feed.sources.register"), { kind: "custom_rss", feed_url: "https://feed.example.test/rss" }) as { source: { source_id: string } };
@@ -681,7 +681,7 @@ test("113 P3 C-06 C-11 S-15 a plugin reaches Git's actions that run git or gh on
   for (const [id, input] of calls) {
     assert.equal(offeredBare.has(id), false, `${id} is not usable without vcs:run`);
     // Refused at the action layer, before Git's handler, so no git or gh process starts.
-    await assert.rejects(client.invoke(callAs(issued, claimed), { capability_id: id, version: 1, provider_id }, input),
+    await assert.rejects(client.invoke(callAs(issued, claimed), { capability_id: id, provider_id }, input),
       (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", `${id}: ${String(error.code)}`); return true; });
   }
   const offeredHolder = await usable(holder);
@@ -696,7 +696,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
   const issued = await issuedCaller(probe, plugin, space.project_id);
   const draft = (await client.discover(callAs(issued, []))).find(row => row.capability_id === "agent.draft-text");
   assert.ok(draft, "agent.draft-text is in the plugin's directory");
-  const reference = { capability_id: draft.capability_id, version: draft.version, provider_id: draft.provider.provider_id };
+  const reference = { capability_id: draft.capability_id, provider_id: draft.provider.provider_id };
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
   // Refused at the action layer: the Host's handler, which would answer `agent_definitions.not_found` before any model, never runs.
@@ -711,7 +711,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
 function relayPlugin(name: string, extra: readonly string[], act: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>,
   manifest: Partial<PluginDefinition["manifest"]> = {}, metadata: Partial<ActionDefinition["action"]> = {}) {
   const base = consumer(name, "required", extra);
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: "command",
     action: { title: "转交", description: "在自己的动作里再调别的提供方", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"],
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...metadata } };
   const definition: PluginDefinition = { ...base.definition, manifest: { ...base.definition.manifest, ...manifest, actions: [relay] }, async start(context) {
@@ -732,7 +732,7 @@ test("113 P3 C-11 C-06 S-15 a plugin's dynamic dependencies do not lend its vcs:
   const { space, client, probe } = await homeSetup(t, [relayer, bare, holder], ["git"]);
   const view = (await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ]))).find(row => row.capability_id === relayer.relay.capability_id);
   assert.ok(view, "the relay is in the directory");
-  const reference = { capability_id: relayer.relay.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: relayer.relay.capability_id, provider_id: view.provider.provider_id };
   await assert.rejects(client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {}), plugin_permission);
   assert.equal(ran, 1, "the relay ran: its dependency call to Git is what was refused, before Git ran");
   assert.notEqual(await reached(client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {})), "actions.plugin_permission",
@@ -753,7 +753,7 @@ test("113 P3 C-11 C-06 S-15 a job a plugin keeps in another plugin's call answer
   const { space, client, probe } = await homeSetup(t, [relayer, bare, holder], ["git"]);
   const view = (await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ]))).find(row => row.capability_id === relayer.relay.capability_id);
   assert.ok(view, "the relay is in the directory");
-  const reference = { capability_id: relayer.relay.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: relayer.relay.capability_id, provider_id: view.provider.provider_id };
   await client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {});
   assert.deepEqual(outcomes, ["actions.plugin_permission"], "the job kept in A's call is refused at Git, nothing run");
   await client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {});
@@ -769,13 +769,13 @@ test("113 P3 C-09 C-11 S-15 a call a plugin hands on through its action director
   const relayer = relayPlugin("callerdelegate", ["actions:delegate"], async context => {
     const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === thinker.relay.capability_id);
     if (!view) throw new ActionError("actions.dependency_missing", "the thinker is not in the directory");
-    return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {});
+    return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {});
   });
   const { host, space, client } = await homeSetup(t, [thinker, relayer]);
   const asPerson = person([READ, "model:invoke"], space.project_id);
   const view = (await client.discover(asPerson)).find(row => row.capability_id === relayer.relay.capability_id);
   assert.ok(view, "the relay is in the person's directory");
-  const reference = { capability_id: relayer.relay.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: relayer.relay.capability_id, provider_id: view.provider.provider_id };
   await client.invoke(asPerson, reference, {});
   assert.equal(thought, 1, "left on, the call B hands on reaches C");
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
@@ -796,7 +796,7 @@ test("113 P3 C-11 C-06 S-15 three plugins deep the first is still asked: A calls
   const ref = (plugin: { relay: { capability_id: string } }) => {
     const view = views.find(row => row.capability_id === plugin.relay.capability_id);
     assert.ok(view, `${plugin.relay.capability_id} is in the directory`);
-    return { capability_id: view.capability_id, version: 1, provider_id: view.provider.provider_id };
+    return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   };
   await assert.rejects(client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), ref(b), {}), plugin_permission);
   assert.equal(gitReached, 1, "C ran: its call to Git is what was refused, asked of A three plugins up");
@@ -809,7 +809,7 @@ test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's ca
   // action reading Git as B is still asked of A.
   const base = consumer("callerownrelay", "required", ["vcs:run"]);
   let reads = 0;
-  const reader: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.reader`, version: 1, operation: "command",
+  const reader: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.reader`, operation: "command",
     action: { title: "读仓库", description: "以自己的身份读 Git", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"],
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
   const relay: ActionDefinition<Record<string, never>, unknown> = { ...reader, capability_id: `${base.id}.relay`, action: { ...reader.action, audiences: ["user", "plugin"] } };
@@ -824,7 +824,7 @@ test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's ca
   const { space, client, probe } = await homeSetup(t, [b, bare, holder], ["git"]);
   const view = (await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ]))).find(row => row.capability_id === relay.capability_id);
   assert.ok(view, "the relay is in the directory");
-  const reference = { capability_id: relay.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: relay.capability_id, provider_id: view.provider.provider_id };
   await assert.rejects(client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {}), plugin_permission);
   assert.equal(reads, 1, "B's own reader ran: its read of Git, asked of A too, is what was refused");
   assert.notEqual(await reached(client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {})), "actions.plugin_permission",
@@ -841,12 +841,12 @@ function sceneGitReader(name: string) {
   const scene: ActionSceneDefinition = { scene_id: `${base.id}.scene`, version: 1, title: "读仓库场景", description: "判断以后读 Git", trigger: "manual",
     scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
     permissions: [READ], configuration_permissions: [READ] };
-  const judge: ActionDefinition = { capability_id: `${base.id}.judge`, version: 1, operation: "command", action: { title: "场景判断", description: "总是答是",
+  const judge: ActionDefinition = { capability_id: `${base.id}.judge`, operation: "command", action: { title: "场景判断", description: "总是答是",
     kind: "judgment", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow", "plugin"], permissions: [READ], subject_kinds: [],
     input_schema: scene.input_schema, output_schema: scene.result_schema } };
   const binding: ActionSceneBinding = { binding_id: "git-read", scene_id: scene.scene_id, scene_version: 1, project_id: null,
-    function: { capability_id: judge.capability_id, version: 1, provider_id: `${base.id}-judgment` }, enabled: true, title: "Git read", revision: "1" };
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
+    function: { capability_id: judge.capability_id, provider_id: `${base.id}-judgment` }, enabled: true, title: "Git read", revision: "1" };
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: "command",
     action: { title: "经场景读仓库", description: "运行自己的场景", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow", "plugin"],
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
   const definition = { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay], action_scenes: [scene] }, async start(context: PluginStartContext) {
@@ -868,7 +868,7 @@ function sceneGitReader(name: string) {
 const handingOn = (name: string, extra: readonly string[], target: () => string) => relayPlugin(name, ["actions:delegate", ...extra], async context => {
   const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === target());
   if (!view) throw new ActionError("actions.dependency_missing", "the target is not in the directory");
-  return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {});
+  return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {});
 });
 
 const turnOff = (host: MolisWorkLocalHost, project_id: string, pluginId: string, service: string) => host.permissions!.service.patchToggle(
@@ -884,7 +884,7 @@ test("113 P3 C-11 C-06 S-15 a call handed on into a plugin's own scene keeps the
   const asPerson = person([READ], space.project_id);
   const view = (await client.discover(asPerson)).find(row => row.capability_id === a.relay.capability_id);
   assert.ok(view, "A's relay is in the person's directory");
-  const reference = { capability_id: view.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   await client.invoke(asPerson, reference, {});
   assert.notEqual(b.outcomes[0], "actions.plugin_permission", "left on for A, B's read of Git in its scene reaches Git");
   await turnOff(host, space.project_id, a.id, "vcs:run");
@@ -900,7 +900,7 @@ test("113 P3 C-11 C-06 S-15 a plugin calling as itself into another plugin's sce
   b.serve(host, space);
   const view = (await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ]))).find(row => row.capability_id === b.relay.capability_id);
   assert.ok(view, "B's relay is in the directory");
-  const reference = { capability_id: view.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   await client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {});
   assert.deepEqual(b.outcomes, ["actions.plugin_permission"], "A without vcs:run: B's read of Git in its scene is refused before Git runs");
   await client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {});
@@ -915,7 +915,7 @@ test("113 P3 C-11 S-15 a person's call a plugin only hands on asks that plugin o
   const asPerson = person([READ, "artifact:read", "storage:private", "vcs:run"], space.project_id);
   const view = (await client.discover(asPerson)).find(row => row.capability_id === a.relay.capability_id);
   assert.ok(view, "A's relay is in the person's directory");
-  const reference = { capability_id: view.capability_id, version: 1, provider_id: view.provider.provider_id };
+  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   assert.notEqual(await reached(client.invoke(asPerson, reference, {})), "actions.plugin_permission", "A holding no vcs:run hands the person's read on to Git");
   await turnOff(host, space.project_id, a.id, "vcs:run");
   await assert.rejects(client.invoke(asPerson, reference, {}), (error: { code?: string }) => ["actions.plugin_permission", "actions.dependency_missing"].includes(error.code ?? ""),
@@ -941,7 +941,7 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
   // 统筹 12-05 security review (not the user's words): B holds vcs:run and offers an action that does not name it, whose handler calls Git's
   // repository read as B. A plugin calling that action without vcs:run of its own is refused when B's call reaches Git; one holding it passes.
   const relayer = consumer("callervcsrelay", "required", ["vcs:run"]), bare = consumer("callervcsbare", "required"), holder = consumer("callervcsholder", "required", ["vcs:run"]);
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, version: 1, operation: "command",
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, operation: "command",
     action: { title: "转读仓库", description: "以自己的身份读 Git 仓库状态", kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: {} } };
   let reached = 0;
@@ -953,7 +953,7 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
   const views = await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ, "vcs:run"]));
   const relayView = views.find(row => row.capability_id === relay.capability_id);
   assert.ok(relayView, "the relay is in the directory");
-  const reference = { capability_id: relay.capability_id, version: 1, provider_id: relayView.provider.provider_id };
+  const reference = { capability_id: relay.capability_id, provider_id: relayView.provider.provider_id };
   await assert.rejects(client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {}),
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
   assert.equal(reached, 1, "the relay itself ran: B's call to Git is what was refused, before Git ran anything");
@@ -970,7 +970,7 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);
     assert.ok(view, `${id} is in the plugin's directory`);
-    return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   };
   // The gateway lets it through (it would refuse with `actions.forbidden`): Images' own availability answers instead, as no service is connected
   // in this Home. Past that, the image service asks the action to declare `images:generate` and the installation to hold it, not the caller (P3).

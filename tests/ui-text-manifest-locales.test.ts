@@ -16,8 +16,8 @@ const LOCALES = { default: "zh", available: ["zh"], text_prefix: PREFIX };
 const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小写和连字符照这样写）";
 
 test("AC-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
-  const original = defineArtifactPreviewAction("notes.preview", 1, "Preview", []);
-  const other = defineArtifactPreviewAction("notes.read", 1, "Read", []);
+  const original = defineArtifactPreviewAction("notes.preview", "Preview", []);
+  const other = defineArtifactPreviewAction("notes.read", "Read", []);
   const actions = localizeManifestActions([other, original], {
     "notes.preview": ["notes.catalog.preview-title", "notes.catalog.preview-description"],
   });
@@ -124,9 +124,9 @@ test("FSS-52 long platform text owners share the same text contract", () => {
 
 test("FSS-35 FSS-38 a produced Artifact type may name one short word from its own declared locales", () => {
   const reference = { key: "declaration-rules.artifacts.type-title" };
-  const action = defineArtifactPreviewAction("declaration-rules.artifacts.preview", 1, "Preview", []);
+  const action = defineArtifactPreviewAction("declaration-rules.artifacts.preview", "Preview", []);
   const type = { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original label",
-    preview: { capability_id: action.capability_id, version: action.version } };
+    preview: { capability_id: action.capability_id } };
   const withTitle = (title_text: unknown, title: unknown = type.title) =>
     ({ actions: [action], artifacts: { produces: [{ ...type, title, title_text }], consumes: [] } });
   assert.deepEqual(parsePluginManifest(withLocales(LOCALES, {}, withTitle(reference))).artifacts.produces,
@@ -151,7 +151,6 @@ test("FSS-35 FSS-38 a produced Artifact type may name one short word from its ow
 test("localized declaration TextRefs on permissions, read_groups and actions parse and refuse malformed shapes", () => {
   const query = {
     capability_id: "declaration-rules.items.list",
-    version: 1,
     operation: "query" as const,
     action: {
       title: "列出条目",

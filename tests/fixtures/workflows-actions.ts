@@ -22,7 +22,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
     content: caller => createWorkflowContentPorts(bindActionClient(service, () => asWorkflow(caller))),
     actions: caller => ({ discover: async () => service.discover(asWorkflow(caller)), invoke: (reference, input) => service.invoke(asWorkflow(caller), reference, input),
       check: async (reference, input) => {
-        const view = (await service.discover(asWorkflow(caller))).find(row => row.capability_id === reference.capability_id && row.version === reference.version);
+        const view = (await service.discover(asWorkflow(caller))).find(row => row.capability_id === reference.capability_id);
         if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用");
         assertActionInput(view.action.input_schema, input);
       } }),

@@ -42,7 +42,7 @@ function ingest(feed: Feed, externalId: string, extra: Record<string, unknown> =
 
 const caller = (audience: string, signal?: AbortSignal) => ({
   audience, project_id: DEMO_PROJECT_ID, ...signal ? { signal } : {},
-  current_action: { capability_id: feedInboxActions.admit.capability_id, version: 1, provider_id: FEED_PLUGIN_ID },
+  current_action: { capability_id: feedInboxActions.admit.capability_id, provider_id: FEED_PLUGIN_ID },
 }) as never;
 
 function handlers(feed: Feed, ports: Partial<FeedInboxActionPorts> = {}) {

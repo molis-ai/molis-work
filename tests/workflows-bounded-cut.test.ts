@@ -13,8 +13,8 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const PROJECT = "project-bounded-cut";
 const STATIONS = [{ plugin: "feed" }, { plugin: "pages" }];
-const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
-const TICKET = { capability_id: "fixture.tickets.create", version: 1, provider_id: "prov-tickets" };
+const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "prov-functions", title: "要不要处理" };
+const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
 const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
 const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
 const JUDGED = { kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: RULE, pass: ["handle"] };
@@ -101,14 +101,14 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
   const content = {
     stations: async () => ["feed", "pages"].map(plugin => ({ plugin, label: plugin, icon: "x", supported: true, can_start_blank: false, receives: true })),
     resolveStation: async (station: { plugin: string }) => ({ ...station, content: { provider_id: `prov-${station.plugin}`, actions: {
-      list: { capability_id: `${station.plugin}.l`, version: 1 }, read: { capability_id: `${station.plugin}.r`, version: 1 }, receive: { capability_id: `${station.plugin}.v`, version: 1 } } } }),
+      list: { capability_id: `${station.plugin}.l` }, read: { capability_id: `${station.plugin}.r` }, receive: { capability_id: `${station.plugin}.v` } } } }),
     listStartItems: async () => [],
     createBlank: async () => { throw new Error("no blank starts here"); },
     read: async (item: { item_id: string }) => ({ title: state.title || `T ${item.item_id}`, body: state.body || `body of ${item.item_id}`, source: null, url: null }),
     receive: async (plugin: string, payload: { title: string }) => ({ plugin, item_id: `${plugin}-1`, title: payload.title }),
   };
-  const judgment = { capability_id: RULE.capability_id, version: RULE.version, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
-  const ticket = { capability_id: TICKET.capability_id, version: TICKET.version, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
+  const judgment = { capability_id: RULE.capability_id, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
+  const ticket = { capability_id: TICKET.capability_id, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: options.properties ?? { title: { type: "string" }, note: { type: "string" } }, required: options.properties ? [] : ["title"] } } };
   const ports: WorkflowsActionPorts = {

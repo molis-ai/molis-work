@@ -73,7 +73,7 @@ test("W5-01-IMGPORT-02: an asynchronous final authority check is refused before 
 
 test("W5-01-IMGPORT-02: actual plugin actions refuse serial and undeclared image dispatch", async t => {
   const make = (name: string, permissions: string[], concurrent: boolean): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `images.port.${name}`, version: 1, operation: "command", action: { title: name, description: "Image port refusal probe", scope: "home",
+    capability_id: `images.port.${name}`, operation: "command", action: { title: name, description: "Image port refusal probe", scope: "home",
       kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [], permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}),
       input_schema: { type: "object" } },
   });

@@ -28,8 +28,8 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
 const kinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
 
 export const computerRecordActions = {
-  entries: defineFileEntriesAction("computer.records.entries", 1, kinds, "电脑操作记录", [], "home"),
-  content: defineFileContentAction("computer.records.content", 1, kinds, "电脑操作记录", [], "home"),
+  entries: defineFileEntriesAction("computer.records.entries", kinds, "电脑操作记录", [], "home"),
+  content: defineFileContentAction("computer.records.content", kinds, "电脑操作记录", [], "home"),
 } as const;
 
 const STEP_LABEL: Record<string, string> = { look: "workbench.computer-record.look", act: "workbench.computer-record.act", asked: "workbench.computer-record.ask", allowed: "workbench.computer-record.allowed", declined: "workbench.computer-record.declined", refused: "workbench.computer-record.refused", failed: "workbench.computer-record.failed", note: "workbench.computer-record.note" };
@@ -90,7 +90,7 @@ export function computerRecordFileSource(homeDirectory: string): { definitions: 
   }));
   const handlers: ActionHandlerBinding[] = [
     bindFileEntriesHandler(computerRecordActions.entries, entries),
-    { capability_id: computerRecordActions.content.capability_id, version: computerRecordActions.content.version, handle: async (caller, input) => {
+    { capability_id: computerRecordActions.content.capability_id, handle: async (caller, input) => {
       const subject = (input as FileContentInput).subject;
       const record = records.get(subject.id);
       if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found(uiText.text("workbench.computer-record.not-found"));

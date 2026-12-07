@@ -53,7 +53,7 @@ export function prepareActionDelegation(proposal: WorkActionProposal, control: R
   const originalCheck = control.assertCurrent.bind(control), before = control.beforeEffect.bind(control);
   const assertCurrent = () => { requireSynchronous(originalCheck()); };
   const beforeEffect = async () => { assertCurrent(); await before(); assertCurrent(); };
-  const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const owners = Object.fromEntries(ownerEntries);
   const inputVersion = reviewProposalVersion(input);
   return { beforeEffect, decide(permission: WorkDelegationPermission) {

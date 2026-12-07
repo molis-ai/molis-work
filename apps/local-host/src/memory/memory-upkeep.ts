@@ -94,7 +94,7 @@ export async function objectTitles(localHost: MolisWorkLocalHost, reference: Loc
   for (const object of unique) {
     const reader = findSubjectReader(views, object.kind, { plugin_id: object.plugin_id });
     if (reader.found !== "one") continue;
-    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id },
+    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id },
       { subject_id: object.id })).catch(() => null) as { title?: unknown } | null;
     if (read && typeof read.title === "string" && read.title.trim()) out[memoryObjectKey(object)] = { title: read.title.trim().slice(0, 80), owner: reader.view.provider.title };
   }
@@ -115,7 +115,7 @@ async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; i
   let allMissing = true;
   for (const view of candidates) {
     try {
-      await client.invoke(context, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, { subject_id: ref.id });
+      await client.invoke(context, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.id });
       return "ok";
     } catch (error) {
       if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;

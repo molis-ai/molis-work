@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError, type RetainedActionAuthority, type ActionAudience, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
-const action: ActionDefinition = { capability_id: "fixture.deferred", version: 1, operation: "command", action: {
+const action: ActionDefinition = { capability_id: "fixture.deferred", operation: "command", action: {
   title: "Deferred", description: "Retained registration", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, execution: { cost: "none", timeout_ms: 1000 },
 } };

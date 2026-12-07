@@ -158,7 +158,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
 
   // A call from a plugin is refused whatever the permission it holds, and nothing was kept.
   const asPerson = bindActionClient(client, () => person);
-  const call = (action: { capability_id: string; version: number }, input: unknown) => client.invoke(plugin, { capability_id: action.capability_id, version: action.version, provider_id: MEMORY_PROVIDER_ID }, input);
+  const call = (action: { capability_id: string }, input: unknown) => client.invoke(plugin, { capability_id: action.capability_id, provider_id: MEMORY_PROVIDER_ID }, input);
   const forbidden = { code: "actions.forbidden" };
   await assert.rejects(call(memoryActions.write, { scope: "personal", text: "表格默认按日期倒序" }), forbidden);
   await assert.rejects(call(memoryActions.recall, { query: "表格 日期 排序" }), forbidden);

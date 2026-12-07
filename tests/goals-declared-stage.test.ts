@@ -63,7 +63,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.deepEqual(stage.presentation_states.map(row => row.goal_id).sort(), before.goals.map(row => row.goal.goal_id).sort());
   assert.ok(stage.collection.goals.every(row => !Object.hasOwn(row, "presentation_status")));
   const { items: values } = await actions.invoke<{ subjects: typeof subjects; fields: string[] }, PresentationValues>(
-    { capability_id: "goals.presentation.values", version: 1 }, { subjects, fields: ["status"] });
+    { capability_id: "goals.presentation.values" }, { subjects, fields: ["status"] });
   const states = new Map(stage.presentation_states.map(row => [row.goal_id, row.status]));
   assert.deepEqual(subjects.map(subject => states.get(subject.id)), ["pending_decision", "pending_acceptance"]);
   assert.deepEqual(values.map(item => item.values?.status), subjects.map(subject => states.get(subject.id)));

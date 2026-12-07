@@ -5,7 +5,7 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 const ref = { project_id: "a", storage_key: "memory:a" };
 const gate = () => { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; };
-const define = (id: string, scope: "home" | "project", concurrent: boolean): ActionDefinition => ({ capability_id: id, version: 1, operation: "command", action: {
+const define = (id: string, scope: "home" | "project", concurrent: boolean): ActionDefinition => ({ capability_id: id, operation: "command", action: {
   title: id, description: "Explicit owner-managed transactions", kind: "operation", effect: "local_write", scope, ...(concurrent ? { scheduling: "concurrent" as const } : {}), audiences: ["user"], permissions: ["edit"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" },
 } });
 for (const scope of ["home", "project"] as const) for (const fails of [false, true]) test(`${scope} concurrent action allows edits and close waits for ${fails ? "failure" : "success"}`, { timeout: 5000 }, async () => {

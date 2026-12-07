@@ -253,10 +253,10 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   tokenEndpoint(t, () => json({ error: "invalid_grant" }, 400));
   const { options } = await asana(t, ["stale-access"]);
   const port = createPluginConnectionsPort(home, options), [account] = listConnectorConnectionViews(home, "asana");
-  const definition = { capability_id: "example.refresh.sync", version: 1, operation: "command", action: { title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write",
+  const definition = { capability_id: "example.refresh.sync", operation: "command", action: { title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write",
     subject_kinds: [], audiences: ["user"], permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } } as ActionDefinition;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], beforeEffect: async () => {},
-    current_action: { capability_id: definition.capability_id, version: 1, provider_id: target.plugin_id } } as ActionExecutionContext;
+    current_action: { capability_id: definition.capability_id, provider_id: target.plugin_id } } as ActionExecutionContext;
   const send = () => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition, caller }, () => port.request(target, dispatch()));
   const notices = () => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);

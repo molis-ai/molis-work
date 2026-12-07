@@ -12,11 +12,10 @@ export function createActionDefinition<Input = unknown, Output = unknown>(
   capability_id: string,
   shape: ActionShape,
   metadata: Omit<ActionMetadata, "kind" | "scope" | "effect"> & Partial<Pick<ActionMetadata, "kind" | "scope">>,
-  version: number,
 ): ActionDefinition<Input, Output> {
   const operation = shape === "query" ? "query" : "command";
   return {
-    capability_id, version, operation,
+    capability_id, operation,
     action: { ...metadata, scope: metadata.scope ?? "project", kind: metadata.kind ?? (operation === "query" ? "query" : "operation"), effect: shape === "query" ? "read" : shape },
   };
 }

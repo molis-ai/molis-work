@@ -10,9 +10,9 @@ import { person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-const holdAction = { capability_id: "fixture.signed_form_wait", version: 1 };
-const unconsumed = { capability_id: "fixture.signed_form_unconsumed", version: 1 };
-const add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
+const holdAction = { capability_id: "fixture.signed_form_wait" };
+const unconsumed = { capability_id: "fixture.signed_form_unconsumed" };
+const add = { capability_id: PACKAGE_ACTIONS.add }, list = { capability_id: PACKAGE_ACTIONS.list };
 
 /** The fixture's notes, whose `add` first calls a dependency the test holds, so a refusal can land between the call and its write. */
 const HOLDING_CODE = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON.stringify(PACKAGE_ACTIONS.add)};

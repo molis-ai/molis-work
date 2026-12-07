@@ -19,10 +19,10 @@ function searchActions(host: MolisWorkLocalHost) {
   const client = host.homeActionClient();
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["web_search:query", "web_search:manage", "connections:use"] };
   return {
-    settings: () => client.invoke(person, { capability_id: "connectors.web_search.sources", version: 1 }, {}) as Promise<WebSearchSettingsView>,
-    choose: (source_id: string) => client.invoke(person, { capability_id: "connectors.web_search.default.set", version: 1 }, { source_id }) as Promise<WebSearchSettingsView>,
+    settings: () => client.invoke(person, { capability_id: "connectors.web_search.sources" }, {}) as Promise<WebSearchSettingsView>,
+    choose: (source_id: string) => client.invoke(person, { capability_id: "connectors.web_search.default.set" }, { source_id }) as Promise<WebSearchSettingsView>,
     query: (input: { query: string; count?: number }, audience: ActionAudience = "agent", assert_authority_current?: () => void, signal?: AbortSignal) =>
-      client.invoke({ ...person, audience, assert_authority_current, ...(signal ? { signal } : {}) }, { capability_id: "connectors.web_search.query", version: 1 }, input) as Promise<WebSearchQueryResponse>,
+      client.invoke({ ...person, audience, assert_authority_current, ...(signal ? { signal } : {}) }, { capability_id: "connectors.web_search.query" }, input) as Promise<WebSearchQueryResponse>,
   };
 }
 

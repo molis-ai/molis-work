@@ -29,7 +29,7 @@ const RUNTIME = "probe";
 /** The grant's client id: what the Host calls the Runtime. Constant across rounds and sessions; the session is a separate fact. */
 const CLIENT = `agent:${RUNTIME}`;
 
-const note: ActionDefinition = { capability_id: "fixture.agent.note", version: 1, operation: "command", action: { title: "Note", description: "Records who called it",
+const note: ActionDefinition = { capability_id: "fixture.agent.note", operation: "command", action: { title: "Note", description: "Records who called it",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
 /** An item id is unique across the project's proposals, so the same idempotency key in another session carries an item of its own. */
@@ -128,7 +128,7 @@ async function world(t: TestContext) {
   const reference = (capability_id: string): ExactActionReference => {
     const row = grants.find(item => item.capability_id === capability_id);
     assert.ok(row, `${capability_id} was granted to ${CLIENT}`);
-    return { capability_id, version: row.version, provider_id: row.provider_id };
+    return { capability_id, provider_id: row.provider_id };
   };
   /** `agent.run.start` as the plugin's page sends it, in the given session of that plugin; `extra` is whatever else a body could carry. */
   const start = (sessionId: string, tools: readonly string[], extra: Record<string, unknown> = {}) => actions.invoke(agentHostCapabilities.startRun, [RUNTIME, {
@@ -144,7 +144,7 @@ async function world(t: TestContext) {
   const suggest = async (offer_id: string, capability_id: string) => {
     const round = held[held.length - 1]!, ref = reference(capability_id);
     const view = (await actions.invoke(agentHostCapabilities.listActions, [RUNTIME], control)).find(row =>
-      row.capability_id === ref.capability_id && row.version === ref.version && row.provider.provider_id === ref.provider_id);
+      row.capability_id === ref.capability_id && row.provider.provider_id === ref.provider_id);
     assert.ok(view, `${capability_id} is offered to the round`);
     round.offers.push({ offer_id, offered_at: "2026-10-20T08:00:00.000Z", title: view.action.title, summary: view.action.description, reference: ref, input: {}, action_digest: actionDigest(view) });
     return { run: round.ref, offer_id, reference: ref };

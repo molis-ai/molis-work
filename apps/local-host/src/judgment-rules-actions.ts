@@ -41,7 +41,7 @@ export class SystemFunctionsActions {
         if (!references.length) return;
         const directory = await context(caller).actions.discover(caller);
         for (const reference of references) {
-          const action = directory.find(view => view.capability_id === reference.capability_id && view.version === reference.version && view.provider.provider_id === reference.provider_id);
+          const action = directory.find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
           if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "原推荐能力或版本不可访问，映射已保留");
           if (!action.availability.available) throw new ActionError(action.availability.code, action.availability.reason);
           if (record.subject_kinds.length && action.action.subject_kinds.length && !record.subject_kinds.some(kind => action.action.subject_kinds.includes(kind))) {
@@ -119,7 +119,7 @@ export class SystemFunctionsActions {
           const [directory, consumers] = await Promise.all([actions.discover(nested), scenes.discoverScenes(nested)]);
           const targets = await Promise.all(consumers.filter(scene => scene.definition.configuration_permissions).map(async scene => {
             const query = sceneConfigurationActions(scene.definition).targets;
-            const view = directory.find(view => view.capability_id === query.capability_id && view.version === query.version && view.provider.provider_id === scene.provider.provider_id);
+            const view = directory.find(view => view.capability_id === query.capability_id && view.provider.provider_id === scene.provider.provider_id);
             if (!view?.availability.available) return [];
             const result = await actions.invoke(nested, { ...query, provider_id: scene.provider.provider_id },
               { judgment: ruleFunctionReference(record) }) as { targets: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneTarget[] };

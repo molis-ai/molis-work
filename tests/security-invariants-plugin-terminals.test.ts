@@ -137,13 +137,13 @@ test("S-103 decision 77 the retired object work terminal is gone for every calle
     for (const [capability_id, operation, input] of refs) {
       assert.equal(discovered.some(entry => entry.capability_id === capability_id), false, `${label} is never shown ${capability_id}`);
       for (const provider_id of ["system.work-terminal", undefined]) {
-        await assert.rejects(projectClient.invoke(caller, { capability_id, version: 1, operation, provider_id } as never, input as never), missing(label), `${label} cannot run ${capability_id}`);
+        await assert.rejects(projectClient.invoke(caller, { capability_id, operation, provider_id } as never, input as never), missing(label), `${label} cannot run ${capability_id}`);
       }
     }
   }
   const homeCaller: ActionCallContext = { ...person, project_id: null };
   for (const [capability_id, operation, input] of refs) {
-    await assert.rejects(homeClient.invoke(homeCaller, { capability_id, version: 1, operation, provider_id: "system.work-terminal" } as never, input as never), missing("home"), `home caller cannot run ${capability_id}`);
+    await assert.rejects(homeClient.invoke(homeCaller, { capability_id, operation, provider_id: "system.work-terminal" } as never, input as never), missing("home"), `home caller cannot run ${capability_id}`);
   }
   for (const method of ["GET", "POST", "DELETE"]) {
     assert.equal((await f.request(`/projects/${encodeURIComponent(project.project_id)}/api/work-terminals/${plugin}/goal/G-1`, { method, body: method === "GET" ? undefined : {} })).status, 404, `${method} /api/work-terminals is not served`);

@@ -39,7 +39,7 @@ export async function assertReadsSubject(caller: ActionCallContext, client: Acti
   const reader = findSubjectReader(views, subject.subject.kind, { provider_id: subject.provider_id });
   if (reader.found !== "one") throw refused();
   try {
-    await client.invoke(asked, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id }, { subject_id: subject.subject.id });
+    await client.invoke(asked, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id }, { subject_id: subject.subject.id });
   } catch (error) {
     if (caller.signal?.aborted) throw error;
     throw refused();

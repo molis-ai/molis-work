@@ -44,7 +44,6 @@ test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for t
   assert.deepEqual(Object.keys(roles).sort(), [...WORK_EXECUTOR_ROLES].sort());
   for (const role of WORK_EXECUTOR_ROLES) {
     assert.equal(roles[role].capability_id, `coding.executor.${role}`);
-    assert.equal(roles[role].version, 1);
     assert.deepEqual(roles[role].action.audiences, ["user"], `${role}: no Agent or MCP client reaches a role`);
   }
   assert.deepEqual(inspectActionDeclarations(Object.values(roles), undefined), []);

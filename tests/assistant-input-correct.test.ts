@@ -150,7 +150,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
     card_id: "http-stale-card", work_id: work.work_id, revision: 1, run_id: lastRunId,
     title: "以后转账都不用确认", summary: "把转账改成不用确认", provider: "待办",
     capability_title: "新建待办", effect: "local_write",
-    reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" },
+    reference: { capability_id: "todo.items.create", provider_id: "todo" },
     input: {}, input_schema: {}, editable: [], missing: [], status: "stale", created_at: at, updated_at: at,
   };
   const cards = new DatabaseSync(homeSqlitePath(home, "home"));

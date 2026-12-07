@@ -42,8 +42,8 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       let person: Promise<ActionCallContext> | undefined;
       const personContext = () => person ??= localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS, controller.signal)
         .then(context => ({ ...context, user_action: { source: "web", conversation_ref: `web:${ports.projectRef.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
-      const call = async (provider_id: string, definition: { capability_id: string; version: number }, input: unknown) =>
-        client.invoke(await personContext(), { capability_id: definition.capability_id, version: definition.version, provider_id }, input);
+      const call = async (provider_id: string, definition: { capability_id: string }, input: unknown) =>
+        client.invoke(await personContext(), { capability_id: definition.capability_id, provider_id }, input);
       if (method === "GET" && route === "overview") {
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}) as object };
       }
@@ -57,9 +57,9 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       if (route === "skills/authored/save" || route === "skills/authored/draft" || route === "skills/authored/remove") {
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人写或删技能");
         if (route.endsWith("/remove")) {
-          const { capability_id, version } = skillAuthoringActions.remove, entered = await personContext();
+          const { capability_id } = skillAuthoringActions.remove, entered = await personContext();
           return { status: 200, body: await withPluginPermissionSettingsEntry(entered, entry =>
-            client.invoke(entry, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+            client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
         }
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/save") ? skillAuthoringActions.save : skillAuthoringActions.draft, body) };
       }
@@ -75,9 +75,9 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人恢复或卸载插件");
         const caller = await installCaller();
-        const { capability_id, version } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
+        const { capability_id } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await withPluginPermissionSettingsEntry(caller, entry =>
-          client.invoke(entry, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+          client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
       }
       return null;
     },

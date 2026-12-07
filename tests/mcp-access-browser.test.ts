@@ -116,12 +116,12 @@ test("MCP access UI turns a client on per space and single actions off and on, d
 
   // A previously unknown provider enters the same production registry, with no UI/Host whitelist.
   const id = `fixture.${randomUUID()}`; let online = true;
-  const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: id, operation: "command", action: {
     title: '研究服务 <script>unsafe()</script>', description: "按项目整理研究材料，能力由插件自行注册。", scope: "project", kind: "operation", effect: "local_write", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "integer" },
   } };
   const stop = localHost.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "研究服务", kind: "plugin" }, definitions: [definition],
-    handlers: [{ capability_id: id, version: 1, handle: () => 1, availability: () => online ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
+    handlers: [{ capability_id: id, handle: () => 1, availability: () => online ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
   t.after(() => stop());
   await search(id); assert.equal(await status(id), "public");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row(id))}).querySelector('script')`), null);
@@ -143,7 +143,7 @@ test("MCP access UI turns a client on per space and single actions off and on, d
   assert.equal(await status("functions.list"), "public");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row("functions.list"))}).querySelectorAll('button').length`), 0);
   assert.equal(await evaluate("document.querySelector('[data-mcp-client-switch]')"), null, "the Home-wide view has no switch");
-  const queryName = molisWorkActionToolName({ capability_id: "functions.list", version: 1 });
+  const queryName = molisWorkActionToolName({ capability_id: "functions.list" });
   assert.equal((await alpha.listTools()).tools.some(tool => tool.name === queryName), true);
   assert.equal((await beta.listTools()).tools.some(tool => tool.name === queryName), true);
   assert.equal((await alpha.callTool({ name: queryName, arguments: {} })).isError, false);

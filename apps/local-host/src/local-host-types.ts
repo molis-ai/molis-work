@@ -64,7 +64,7 @@ export interface LocalHostOptions<Runtime> {
   assertProjectAvailable?(projectId: string): void;
   instanceId?: string;
   /** Identities the platform's own providers register later (a project's platform, when it opens): plugins are refused them from the start (`CapabilityRegistry.reserve`). */
-  reservedSystemActions?: Iterable<{ readonly capability_id: string; readonly version: number }>;
+  reservedSystemActions?: Iterable<{ readonly capability_id: string }>;
   /** Scene identities the platform's own providers register later: a plugin is refused a scene of one of them from the start (`ActionService.reserveScenes`). */
   reservedSystemScenes?: Iterable<{ readonly scene_id: string; readonly version: number }>;
   sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;

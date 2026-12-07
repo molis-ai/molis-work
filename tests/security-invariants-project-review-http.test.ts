@@ -29,8 +29,8 @@ function notePlugin() {
   let mapOffer: ((offer: TrustedReviewOffer) => TrustedReviewOffer) | undefined;
   const libraries = new Map<string, NonNullable<NonNullable<Parameters<PluginDefinition["start"]>[0]["services"]>["database"]>>();
   const ports = (projectId: string | null | undefined) => libraries.get(projectId ?? "") ?? assert.fail("project instance was never started");
-  const read = { capability_id: "approval-notes.review", version: 1 };
-  const apply = defineAction({ capability_id: "approval-notes.save", version: 1, operation: "command",
+  const read = { capability_id: "approval-notes.review" };
+  const apply = defineAction({ capability_id: "approval-notes.save", operation: "command",
     action: { title: "Save note", description: "Save the reviewed version of one note.", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       audiences: ["user", "agent"], permissions: [permission], subject_kinds: ["note"], requires_trusted_decision: true, trusted_decision_request: read,
       input_schema: { type: "object", properties: { id: { type: "string" }, version: { type: "number" }, text: { type: "string" } },
@@ -87,7 +87,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   // Per-partition plugins register BL-088 `actions.plugin_disabled` stubs when turned off; none may be available.
   assert.equal((await env.host.inspectActions(activate, ref)).some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"
     && view.provider.project_id === pid && view.availability.available), false);
-  const action = { capability_id: fixture.apply.definition.capability_id, version: 1, provider_id: owner.provider_id };
+  const action = { capability_id: fixture.apply.definition.capability_id, provider_id: owner.provider_id };
   const noteDbPath = partitionPluginScope(env.home, pid, fixture.pluginId, fixture.pluginId).libraryPath();
   const withNoteDb = <T>(use: (db: DatabaseSync) => T): T => {
     const db = new DatabaseSync(noteDbPath);
@@ -275,7 +275,7 @@ const offer = { target: { subject: { kind: "note", id: "a" }, version: "1" },
 
 /** The installed code package: a review reader and the command its trusted decision commits, over its own tables in the project's library. */
 function signedNotesReview() {
-  const review = { capability_id: "fixture.notes.review", version: 1 } as const;
+  const review = { capability_id: "fixture.notes.review" } as const;
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["storage:private"], subject_kinds: ["note"] } as const;
   return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
@@ -300,7 +300,7 @@ function signedNotesReview() {
       actions: [
         { ...review, operation: "query", action: { ...common, title: "Read review", description: "Read the original pending note.", kind: "query", effect: "read",
           input_schema: { ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, required: ["request_id"] } } },
-        { capability_id: "fixture.notes.accept", version: 1, operation: "command", action: { ...common, title: "Accept note", description: "Accept the reviewed note.",
+        { capability_id: "fixture.notes.accept", operation: "command", action: { ...common, title: "Accept note", description: "Accept the reviewed note.",
           kind: "operation", effect: "local_write", requires_trusted_decision: true, trusted_decision_request: review,
           trusted_decision_row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" },
           input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, accepted: { type: "string" } }, required: ["id", "revision", "accepted"] } } },
@@ -349,7 +349,7 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   // The installed project library uses the existing U4 storage grant; this operation still requires its trusted decision.
   assert.deepEqual(row.action.permissions, ["storage:private"]);
   assert.equal(row.action.requires_trusted_decision, true);
-  const action = { capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id };
+  const action = { capability_id: row.capability_id, provider_id: row.provider.provider_id };
   const pkgDbPath = partitionPluginScope(env.home, pid, PACKAGE_PLUGIN_ID, PACKAGE_PLUGIN_ID).libraryPath();
   const seedPkgDb = new DatabaseSync(pkgDbPath);
   try {

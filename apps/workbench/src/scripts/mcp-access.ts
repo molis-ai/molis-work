@@ -68,12 +68,12 @@ export const MCP_ACCESS_CLIENT_SCRIPT = `
     }
     const button = event.target.closest('[data-mcp-grant]');
     if (!button || busy || scopeDirty) return;
-    const [capability_id,version,provider_id] = JSON.parse(button.dataset.mcpGrant);
+    const [capability_id,provider_id] = JSON.parse(button.dataset.mcpGrant);
     const enabled = button.dataset.grantEnabled === 'true';
     const rowKey = button.dataset.mcpGrant;
     setBusy(true); message(globalThis.t.text("workbench.mcp-access.saving"));
     try {
-      await molisWorkRequest('/api/settings/mcp/actions', {body:{client_id:root.dataset.clientId,project_id:root.dataset.projectId || null,capability_id,version,provider_id,enabled},fallback:globalThis.t.text("workbench.mcp-access.could-not-save-access")});
+      await molisWorkRequest('/api/settings/mcp/actions', {body:{client_id:root.dataset.clientId,project_id:root.dataset.projectId || null,capability_id,provider_id,enabled},fallback:globalThis.t.text("workbench.mcp-access.could-not-save-access")});
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
       if (!root.isConnected) return;
       await update(); message(globalThis.t.text(enabled ? "workbench.mcp-access.access-saved" : "workbench.mcp-access.access-revoked"));

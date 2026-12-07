@@ -37,7 +37,7 @@ function validateRule(value: unknown, ruleId: string): Row {
   if (row.judgment_json !== null) {
     let judgment: Row;
     try { judgment = object(JSON.parse(String(row.judgment_json))); } catch { return invalid(); }
-    if (Object.keys(judgment).some(key => !["capability_id", "version", "provider_id"].includes(key)) ||
+    if (Object.keys(judgment).some(key => !["capability_id", "provider_id"].includes(key)) ||
       typeof judgment.capability_id !== "string" || !judgment.capability_id || judgment.capability_id.length > 200 ||
       !Number.isSafeInteger(judgment.version) || Number(judgment.version) < 1 ||
       (judgment.provider_id !== undefined && (typeof judgment.provider_id !== "string" || !judgment.provider_id))) invalid();

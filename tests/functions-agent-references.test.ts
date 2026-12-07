@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFunctionsService, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
 
-const reference = { capability_id: "unknown.notes.save", version: 3, provider_id: "original-provider" };
+const reference = { capability_id: "unknown.notes.save", provider_id: "original-provider" };
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
 
 test("Choice returns only the selected precise recommendation and original history survives store reopening", async () => {
@@ -40,7 +40,7 @@ test("Agent maps retain unavailable identities, reject incomplete references, an
     const draft = service.create({ primitive: "choice" });
     service.update(draft.id, { scene_id: "agent.mcp", criteria, action_map: { save: reference } });
     assert.deepEqual(service.update(draft.id, { name: "Changed title" }).action_map, { save: reference });
-    for (const bad of [{ capability_id: reference.capability_id, version: 1 }, { ...reference, version: 0 }, { ...reference, provider_id: "bad provider" }]) {
+    for (const bad of [{ capability_id: reference.capability_id }, { ...reference, capability_id: "" }, { ...reference, provider_id: "bad provider" }]) {
       assert.throws(() => service.update(draft.id, { action_map: { save: bad } as never }), { code: "functions.invalid" });
     }
     assert.deepEqual(service.get(draft.id).action_map, { save: reference });

@@ -11,7 +11,7 @@
 内置插件的共同目录是 `apps/workbench/src/builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG`，由 `node scripts/generate-plugin-registry.mjs` 从各包的 `src/registration.ts` 按包名顺序生成，不手改；同一批登记另生成宿主那份 `apps/local-host/src/plugin-registry.generated.ts`，平台事实（启动名单、连带、项目显示哪些插件）只在 `apps/local-host/src/plugin-registry.ts` 由它派生，工作台读宿主写在页面上的 `shown_plugins` 与目录标记，不另算（W5-02 B1）。宿主加载时自检（`plugin-registry.ts` 的 `catalogProblems`）：重复的 id、Manifest `dependencies` 里指向构建外插件的 `enable_with` 都让它起不来。每个条目绑定包导出的 Manifest、目录信息、Agent 正文及可选 `workbench` 资源。构建期装配第 44B 批起已没有（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空，插件创作台是平台能力）；Runtime 装配的插件在同一目录里也有条目，目录会随之增长。目录、Workbench UI 注册/样式/客户端从同一份 `registration` 派生；`workbench.order` 只控制原静态资源顺序，不覆盖导航声明。能力直接注册公共 actions。业务实现、真实 I/O 端口装配与权限仍由原 owner 负责，声明和可发现都不等于已授权。
 
 
-自动记忆形成的来源主人协议是 `memory.learning.enqueue/run/form@1`（定义经 contracts 的 services/memory 导出）。它仅面向 plugin，JSON 只传引用，不开放模型工具或 MCP。当前 Host executor 通过真实 session.context.services.actions.invoke 重新进入当前安装；不直调 handler，不自动 enable。owner 在尚未返回的嵌套 form 内提供 `assert_memory_sources_current` 同步收紧检查，Memory 选定实际来源并集后绑定。旧、新检查求交，Promise/thenable 拒绝；不把它放入 payload、后台作业或插件 callback view。原 beforeEffect、grant、issued 身份和最终 Storage/ledger 围栏仍全部成立。queued 重启用当前正常装配，running 未知结果不自动重放。
+自动记忆形成的来源主人协议是 `memory.learning.enqueue/run/form`（定义经 contracts 的 services/memory 导出）。它仅面向 plugin，JSON 只传引用，不开放模型工具或 MCP。当前 Host executor 通过真实 session.context.services.actions.invoke 重新进入当前安装；不直调 handler，不自动 enable。owner 在尚未返回的嵌套 form 内提供 `assert_memory_sources_current` 同步收紧检查，Memory 选定实际来源并集后绑定。旧、新检查求交，Promise/thenable 拒绝；不把它放入 payload、后台作业或插件 callback view。原 beforeEffect、grant、issued 身份和最终 Storage/ledger 围栏仍全部成立。queued 重启用当前正常装配，running 未知结果不自动重放。
 
 ## 安装 Skill
 
@@ -171,7 +171,7 @@ Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/
 
 ## 插件安装表、分区运行与插件 SQLite
 
-第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，插件包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read@1`，见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)）。
+第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，插件包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read`，见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)）。
 
 Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`：安装、替换、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用（用户 2026-11-28）。安装即授权（用户 2026-11-28）：装上就是允许 Manifest 申报的全部权限，之后没有逐项开关；权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
 
@@ -269,9 +269,9 @@ The person’s project page can collect a full `source_context` from each visibl
 
 **跨项目总览（第 108 批 V17）。** 首页的「后台任务」和菜单栏的「运行」要把各项目的工作列在一处，但不能为此唤醒睡着的项目，所以宿主不再逐项目调查询，只读插件自己写下的摘要行。插件在 Manifest 的 `overview_projection.kinds` 声明要写的种类（`background_task`、`scheduled_run` 等，取值见 `OVERVIEW_KINDS`），在写业务数据的**同一事务**里同步写摘要：数据在分区主库的插件用 `services.overview.join(tx, rows => rows.upsert(kind, row) / remove / removePrefix)`，平台盖上安装编号、只收声明的种类、保留哪些行由插件决定、安装停了就拒；数据在分区独立库的插件写自己库里的 `molis_overview_rows`。行只放平台词表里的值（标题、状态环取值、是否等你、到期时间等），不放命令、回答动作、提案原文。SDK 的 `checkOverviewRow` 在写入和读回两处校验。宿主以本人身份分批只读这些行，只取在该分区启用的安装；本宿主启动前留下、仍写着进行中的行显示成中断，所以进程内的工作重启后要么续上、要么把行改掉。项目里的面板仍按下面的项目查询问你。验收见 `tests/security-invariants-home-overview.test.ts`（S-49）。
 
-项目页的后台任务面板（第 32 批起从助理对话框右上角的图标打开；对话框收起时在输入框上方回应的右边；线本身只放事件）和线上「进行中、等你」的事件都读这份总表，不需要宿主为某个插件写分支：插件用 SDK（`@molis-ai/molis-work-plugin-sdk`）的 `defineBackgroundTasksAction(能力 id, 版本, 对象种类, 标题, 权限)` 声明查询，回答 `{ source: { surface, title, icon }, tasks: [{ subject, title, state, step, details, waiting, updated_at, executor, serves, scope, commands, decisions, open }] }`（合同在 `packages/contracts/src/platform/background-tasks.ts`，第 32 批起：`subject` 是任务本身，种类要在声明的对象种类里；`state` 取状态环的取值；`step` 是当前这一步或等待的原因，`details` 是卡片上再列的几句，每句是 `{ text }`，在插件这一次回答的语言上下文里用 `t(...)` 写好；`executor` 写谁在办；`serves` 是它为哪些事件办，空就是不属于事件；`open` 是工作台上打开它的位置；`commands` 是人可以对它做的事——停止、暂停、继续——每条是提供方自己的一个动作引用加输入，不再是插件自己的路由；`decisions` 是它停下来要人定的事，没有就给空数组，每项写 `id`（你自己给这个问题这一版的编号）、`ask`（要定什么）、可选的 `why`、`changes`（同意后会改动的地方，一处一行 `label`／`value`）和 `answers`——`approve`、`revise`、`reject` 各最多一条，也是你自己的动作引用加输入；人点「改一下」时平台把他写的话作为 `note` 加进那条输入。给不出回答动作就让 `answers` 为空，人到 `open` 的位置去定）。项目页的面板在这个项目里按 `isProjectReadQuery`（项目范围、只读、不调模型、不计费）问一遍，检查后摊平；命令只认回答方自己的动作，写了别的提供方的不给出；决定请求的回答同样只认回答方自己的动作，写了别家的、同一种回答写两条的、编号重复的，这一行整行不列；回答经 `background.tasks.decide@1`，平台先再问你一遍，这个问题还在、还给这种回答才调用，所以问题换了版本就给新的 `id`；页面只按行里的字段画。任务为哪个事件办由插件自己记：要让人和助理能把任务挂到事件、移开或登记成新事件，用 `defineTaskServesAction` 声明关联 `serves` 的四步（`list`、`bind`、`release`、`create`），平台的 `mainline.place@1` 按声明找到它们；不声明的任务只在行的 `serves` 里给出，不能改挂。
+项目页的后台任务面板（第 32 批起从助理对话框右上角的图标打开；对话框收起时在输入框上方回应的右边；线本身只放事件）和线上「进行中、等你」的事件都读这份总表，不需要宿主为某个插件写分支：插件用 SDK（`@molis-ai/molis-work-plugin-sdk`）的 `defineBackgroundTasksAction(能力 id, 版本, 对象种类, 标题, 权限)` 声明查询，回答 `{ source: { surface, title, icon }, tasks: [{ subject, title, state, step, details, waiting, updated_at, executor, serves, scope, commands, decisions, open }] }`（合同在 `packages/contracts/src/platform/background-tasks.ts`，第 32 批起：`subject` 是任务本身，种类要在声明的对象种类里；`state` 取状态环的取值；`step` 是当前这一步或等待的原因，`details` 是卡片上再列的几句，每句是 `{ text }`，在插件这一次回答的语言上下文里用 `t(...)` 写好；`executor` 写谁在办；`serves` 是它为哪些事件办，空就是不属于事件；`open` 是工作台上打开它的位置；`commands` 是人可以对它做的事——停止、暂停、继续——每条是提供方自己的一个动作引用加输入，不再是插件自己的路由；`decisions` 是它停下来要人定的事，没有就给空数组，每项写 `id`（你自己给这个问题这一版的编号）、`ask`（要定什么）、可选的 `why`、`changes`（同意后会改动的地方，一处一行 `label`／`value`）和 `answers`——`approve`、`revise`、`reject` 各最多一条，也是你自己的动作引用加输入；人点「改一下」时平台把他写的话作为 `note` 加进那条输入。给不出回答动作就让 `answers` 为空，人到 `open` 的位置去定）。项目页的面板在这个项目里按 `isProjectReadQuery`（项目范围、只读、不调模型、不计费）问一遍，检查后摊平；命令只认回答方自己的动作，写了别的提供方的不给出；决定请求的回答同样只认回答方自己的动作，写了别家的、同一种回答写两条的、编号重复的，这一行整行不列；回答经 `background.tasks.decide`，平台先再问你一遍，这个问题还在、还给这种回答才调用，所以问题换了版本就给新的 `id`；页面只按行里的字段画。任务为哪个事件办由插件自己记：要让人和助理能把任务挂到事件、移开或登记成新事件，用 `defineTaskServesAction` 声明关联 `serves` 的四步（`list`、`bind`、`release`、`create`），平台的 `mainline.place` 按声明找到它们；不声明的任务只在行的 `serves` 里给出，不能改挂。
 
-会话等 Agent 审批时，可以在任务行加 `held_reviews: { session_id, ids }`。`session_id` 是任务绑定的 Agent 会话，`ids` 由插件调用 `agent.reviews.pending-ids@1`，按安装和项目批量读取。平台核对这条队列记录确属任务提供方及该 Agent 会话，才用原记录画卡。用户在事件卡按显示版本同意或拒绝，仍由平台入口交给原审批队列。
+会话等 Agent 审批时，可以在任务行加 `held_reviews: { session_id, ids }`。`session_id` 是任务绑定的 Agent 会话，`ids` 由插件调用 `agent.reviews.pending-ids`，按安装和项目批量读取。平台核对这条队列记录确属任务提供方及该 Agent 会话，才用原记录画卡。用户在事件卡按显示版本同意或拒绝，仍由平台入口交给原审批队列。
 
 **把事件放到事项线上。** 底部的线、项目首页和简报读同一份事件登记：插件用 `defineWorkEventsAction(能力 id, 版本, 对象种类, 标题, 权限)` 声明一个项目范围的只读查询，回答 `{ source: { surface, title, icon }, events }`（合同在 `packages/contracts/src/platform/work-events.ts`）。每个事件带自己的对象、名字和一句现状、发生于 `occurred_at`、排在 `scheduled_at`（可选）、放在哪（`placement`：已发生、进行中、今天）、状态环取值 `state`（可选）、是否等你、怎样打开。宿主按输入输出两个类型发现登记方，没有另一份名单；事件 id 重复或对象种类不在声明里，这一次的回答整份作废。正在办的工作不写在事件里：它是任务总表里的一行，`serves` 指向这个事件的对象，线就会把事件显示成进行中或等你，任务结束后回到事件自己的状态（Coding 的 `plugins/native/coding/src/work-events.ts` 与 `home-background.ts` 是一对样例）。例子是 Coding 的 `plugins/native/coding/src/home-background.ts`，验收见 `tests/coding-background-tasks.test.ts`。
 
@@ -303,7 +303,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 ## 状态与状态机
 
-手写插件在 Manifest 申报 `state_machines`；主人的代码通过 SDK 的 `/state-machine` 声明业务转换。校验只读静态声明，输出申报的机器、状态和家族。现行 Manifest 格式允许省略此字段。状态的家族从 UI 合同取，落库仍走普通写动作的授权与 CAS。例子见[状态机 Skill](../../skills/molis-plugin-dev/state-machine.md)，平台能力的现行取值见[平台词表](STATE-VOCABULARY.md)。代码在 `start` 的返回值里用 `state_machines: [machine.describe()]` 交出自己运行的状态机时，平台在启动前把它和 Manifest 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动并指出是哪一台；随宿主发布的插件必须交出，本地开发的插件交出才核对，模板已带这一行。已申报的状态机可用 `state_machines.list@1`、`state_machines.get@1` 查询，插件停用或没启动也读得到。
+手写插件在 Manifest 申报 `state_machines`；主人的代码通过 SDK 的 `/state-machine` 声明业务转换。校验只读静态声明，输出申报的机器、状态和家族。现行 Manifest 格式允许省略此字段。状态的家族从 UI 合同取，落库仍走普通写动作的授权与 CAS。例子见[状态机 Skill](../../skills/molis-plugin-dev/state-machine.md)，平台能力的现行取值见[平台词表](STATE-VOCABULARY.md)。代码在 `start` 的返回值里用 `state_machines: [machine.describe()]` 交出自己运行的状态机时，平台在启动前把它和 Manifest 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动并指出是哪一台；随宿主发布的插件必须交出，本地开发的插件交出才核对，模板已带这一行。已申报的状态机可用 `state_machines.list`、`state_machines.get` 查询，插件停用或没启动也读得到。
 
 <a id="插件版本升级"></a>
 
@@ -422,7 +422,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 正文：内置插件与按源码装的插件放在 `PluginDefinition.methods`（`AgentSkillDefinition[]`），标识、版本与 Manifest 一致，插件启动时登记、停用和卸载时收回、替换内容后登记新内容（`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，用例 `tests/plugin-methods-runtime.test.ts`）。插件包（沙箱包、内容包）的正文是包里的 `skills/<skill_id>/SKILL.md`，由 SDK 的 `readPackagedSkills` 读。声明了却没有正文的不登记，开发者诊断里会说明；主人是平台自己登记的（助理、插件创作台）时，定义被拒绝启动。
 - 只做技能、不带代码的，打成只有声明的插件的内容包：目录里放 `pack-content.json` 与 `skills/`，再 `"$molis_cli" plugin pack <目录>`（见[插件包格式与安装](#插件包格式与安装)与 [CLI 文档](../../tooling/plugin-cli/README.md#打包与安装)），frontmatter 的读法是 SDK 的 `skillDeclarationFromFrontmatter`。
 - 与 `agent.skills` 的区别：`agent.skills` 是插件自己的 Agent 用的方法；`methods` 给别的 Agent 用。
-- 装上以后进这个范围的技能目录（`system.skills`：`skills.catalog.list@1`、`skills.body.read@1`、`skills.settings.set@1` 等），每项带精确引用 `SkillRef`。默认关，本人在「设置 › 能力包」里选自动（助理、Coding 按适用条件自己选用，只把名称和说明放进每轮）或仅手动（只有本人点名那一轮用：助理里 `/`，Coding 里「选择方法」）。开轮时宿主按 `SkillRef` 冻结这一版正文；升级、停用、卸载后要重选，不自动换新版本。助理交活给 Coding 时，这一轮点名的技能随委派带过去。
+- 装上以后进这个范围的技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.settings.set` 等），每项带精确引用 `SkillRef`。默认关，本人在「设置 › 能力包」里选自动（助理、Coding 按适用条件自己选用，只把名称和说明放进每轮）或仅手动（只有本人点名那一轮用：助理里 `/`，Coding 里「选择方法」）。开轮时宿主按 `SkillRef` 冻结这一版正文；升级、停用、卸载后要重选，不自动换新版本。助理交活给 Coding 时，这一轮点名的技能随委派带过去。
 - 技能 `scripts/` 里的脚本今天不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）。
 - 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由用户确认。
 
@@ -430,7 +430,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 「设置 › 能力包」把做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。合同是[能力包设计稿](../../specs/capability-pack/contract-design.md)第 4 节；作者的说明在 [`skills-and-kits.md`](../../skills/molis-plugin-dev/skills-and-kits.md#kits-how-your-plugin-appears)。
 
-- 插件就是包，Manifest 不加键。条目由各自的事实主人上报（`defineKitReportAction`，`@molis-ai/molis-work-contracts/platform/kit-report`），`horizontal/kit` 只汇总、拼包（`kit.catalog.list@1`，只给本人）。插件一般不写上报；自己另存了提示词、角色或 MCP 的才写，只能报这三类，来源与所属的包由汇总处按安装盖（设计稿第 4.6 节）。
+- 插件就是包，Manifest 不加键。条目由各自的事实主人上报（`defineKitReportAction`，`@molis-ai/molis-work-contracts/platform/kit-report`），`horizontal/kit` 只汇总、拼包（`kit.catalog.list`，只给本人）。插件一般不写上报；自己另存了提示词、角色或 MCP 的才写，只能报这三类，来源与所属的包由汇总处按安装盖（设计稿第 4.6 节）。
 - 直接调模型的指令可选写 `role_id`（`defineInstructionPrompt`），必须是同一主人声明的角色，否则登记被拒（`agent_definitions.instruction_role_unknown`）；不写归个人助理。
 - 导出成 `molis.kit-pack` 文件时，导出原样保存已确认的内容包，提示词改写是本人的数据另成一部分（`molis.prompt-overrides`），导回逐条确认、版本对得上才套用；装包本身从不改任何提示词。
 
@@ -438,19 +438,19 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 ## 对外 MCP
 
-Molis Work 对外只有一个 MCP 进程：`molis-work-mcp`。插件的 MCP 能力就是它在 Manifest 里声明的 `actions`：每个动作在共同目录里登记一次，对外就是动作工具 `molis_work_v1_action_<动作>__v<版本>`，由用户在「能力 → 对外接入」按客户端与范围逐项授权。插件不另外登记 MCP 工具、不开自己的 MCP 端口，也不新开 MCP 包；没有按名称的开关。
+Molis Work 对外只有一个 MCP 进程：`molis-work-mcp`。插件的 MCP 能力就是它在 Manifest 里声明的 `actions`：每个动作在共同目录里登记一次，对外就是动作工具 `molis_work_v1_action_<动作>`，由用户在「能力 → 对外接入」按客户端与范围逐项授权。插件不另外登记 MCP 工具、不开自己的 MCP 端口，也不新开 MCP 包；没有按名称的开关。
 
 `agent.mcp` 是反过来的：插件里的 Agent 能不能去调外面的 MCP。不要拿它当对外贡献开关。
 
-个人同步的并发分支可能修订数字相同而内容不同。修改已有对象需核对读取内容的版本令牌；Cognia 的 `cognia.material.get@1` 返回 `etag`，`cognia.material.update@1` 必传它并在 owner 事务内验证。网页自动携带，MCP 使用 `cognia.material.get__v1`、`cognia.material.update__v1`；固定 v1 的调用须按现行形状补充版本令牌；版本号本身不拒绝旧输入。旧编辑被拒绝后先重读、再由用户决定，不能自动带新令牌重试旧正文。
+个人同步的并发分支可能修订数字相同而内容不同。修改已有对象需核对读取内容的版本令牌；Cognia 的 `cognia.material.get` 返回 `etag`，`cognia.material.update` 必传它并在 owner 事务内验证。网页自动携带，MCP 使用 `cognia.material.get`、`cognia.material.update`；固定 v1 的调用须按现行形状补充版本令牌；版本号本身不拒绝旧输入。旧编辑被拒绝后先重读、再由用户决定，不能自动带新令牌重试旧正文。
 
-Shelf 的 `shelf.items.edit@1` 必传读取动作 `shelf.items.read@1` 的完整字节 `content_hash` 作为 `expected_content_hash`，同一同步提交前验证；网页使用同次原文件响应的 ETag。Home 和项目的插件二进制响应由宿主对实际发送的所有字节计算 SHA-256，以双引号包住小写十六进制摘要作为强 ETag，响应头由宿主设置。冲突保留输入和旧前提，不能临保存时重取。原件 `origin_hash` 不代表当前内容。对应 MCP 名 `shelf.items.edit__v1`，版本固定 @1；现行输入须带所读内容指纹，缺失时拒绝，不保留 @2 名称。
+Shelf 的 `shelf.items.edit` 必传读取动作 `shelf.items.read` 的完整字节 `content_hash` 作为 `expected_content_hash`，同一同步提交前验证；网页使用同次原文件响应的 ETag。Home 和项目的插件二进制响应由宿主对实际发送的所有字节计算 SHA-256，以双引号包住小写十六进制摘要作为强 ETag，响应头由宿主设置。冲突保留输入和旧前提，不能临保存时重取。原件 `origin_hash` 不代表当前内容。对应 MCP 名为 `molis_work_v1_action_shelf.items.edit`（无版本后缀）；现行输入须带所读内容指纹，缺失时拒绝。
 
 JSON 文件或私有 KV owner 的同步可用 SDK `createSyncDocument`，将业务文档和队列、冻结上传、回执、冲突放进单次原子 CAS。owner 定义稳定键、完整内容令牌、格式校验及恢复；保存期间 CAS 失败不自动重跑回调，异步业务操作先等待后复查授权再进入同步提交。冻结内容须自足，不用可被编辑/删除的本机路径充当附件。该工具只提供本机原子存储技术，不负责自动注册、空间授权或安装生命周期。
 
 用户对比同步冲突后，确认必须携带 `inspectConflict` 的 `revision` 与 `state`。共同 `createSyncConflictState` 绑定远端事件、双方内容和本机编辑世代，owner 在同事务核对；即使云端修订未变，后来本机编辑也拒绝旧确认。Host 不接受缺失 state，不临提交时重取。低层可信 owner 主动协调的可选前提不是用户入口；该指纹不授予权限。
 
-对应修改 MCP 工具为 __v1，调用方须补充上述并发校验字段。
+对应 MCP 工具无版本后缀（`molis_work_v1_action_<capability_id>`），调用方须补充上述并发校验字段。
 
 ### 作者要做的
 
@@ -514,7 +514,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 `parsePluginPackageManifest` 按 `parsePluginManifest` 校验 `manifest.json`，保留包内声明以核对清单副本；宿主不替包派生角色、提示词或方法。
 
-安装预览在 `skills` 里列出每个方法的名字及正文前 200 个 Unicode 码点。替换时按 `skill_id` 全文比较，标明新增、正文已变化、移除，摘要相同也显示尾部变化。确认使用本次预览的包；取消不安装或登记。方法进技能目录，与别的技能一样按 `SkillRef` 用 `skills.body.read@1` 读或开轮冻结（见[给 Agent 用的技能](#给-agent-用的技能methods)），正文及包内元数据都以固定不可信说明后的 JSON 数据进入上下文，不加入 system/role prompt；方法不增加编辑账。技能按插件 UUID 与技能 ID 识别。读取前核对本次选择的安装与技能仍在目录里（技能只留最新一版，按当时的内容读），已移除的选择需重选。**外装包暂时带不了角色**（第 113 批 X-2a）：代码包里的旧角色正文写法已删，角色由后续 PR 接回：代码包在 `agent` 声明里写提示词、正文是包内文件，和自带插件同一机制；在那之前安装确认单不显示角色预览。真实模型质量须另验。
+安装预览在 `skills` 里列出每个方法的名字及正文前 200 个 Unicode 码点。替换时按 `skill_id` 全文比较，标明新增、正文已变化、移除，摘要相同也显示尾部变化。确认使用本次预览的包；取消不安装或登记。方法进技能目录，与别的技能一样按 `SkillRef` 用 `skills.body.read` 读或开轮冻结（见[给 Agent 用的技能](#给-agent-用的技能methods)），正文及包内元数据都以固定不可信说明后的 JSON 数据进入上下文，不加入 system/role prompt；方法不增加编辑账。技能按插件 UUID 与技能 ID 识别。读取前核对本次选择的安装与技能仍在目录里（技能只留最新一版，按当时的内容读），已移除的选择需重选。**外装包暂时带不了角色**（第 113 批 X-2a）：代码包里的旧角色正文写法已删，角色由后续 PR 接回：代码包在 `agent` 声明里写提示词、正文是包内文件，和自带插件同一机制；在那之前安装确认单不显示角色预览。真实模型质量须另验。
 
 **集成包**（BL-530）：给 Feed 当来源的外部集成也是代码包，`payload.files` 只有 `manifest.json`、`index.mjs` 与声明的语言文件，没有页面。清单是 Integration Plugin 的：`kind: "integration"`，权限只有 `storage:private`，运行范围写 `runtime: { scope: "home" }`（集成的来源是 Home 的），没有路由和视图，作者另外写自己的一个连接服务和它的一个集成（`connection_services`、`integrations` 各一项，现在只收 `kind: "source"`）。平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务不写 `origins`，没有的必须写：一到八个正好是 `https://主机[:端口]` 的公开域名。`index.mjs` 与自带集成同一写法：默认导出 `definePollingIntegrationPlugin({ manifest, createProvider, … })` 的结果；游标是插件自己的文字，Feed 存着、下次原样交回。**现状（第 113 批 X-2a 起）**：撤下沙箱时，拉取时由宿主按这次调用给来源账号的那条路一并删掉，装好的集成包现在拉取用不了来源的账号，包自己声明的服务也发不出请求（S-95）；按调用给连接与包写来源的发送由 C7 驱动加载 PR 重建。装的时候走与别的插件包同一条预览、确认：预览列出包写的来源，并拿包的插件 ID、服务 ID、集成 ID 对 Home 的集成登记查一遍，撞了内置或已装的就拒（`plugin.integration_declaration_conflict`，点名撞的 id 和占着它的插件），确认时再查一次。装上后代码在 ExtensionHost 里跑，它运行时登记才有它的来源；停用、卸载时它的 id 放掉，用它的 Feed 来源拉取得 `plugin.integration_unavailable`，人的连接记录和 Feed 来源都留着，再启用就接着拉。集成包不出动作、不进个人插件名单。设置页的服务卡片、粘贴凭据的新建连接读这个 Home 的集成登记，所以包声明的服务有它的卡片、能新建连接，卸载后卡片随之消失（人建好的连接记录留着）。
 
@@ -524,7 +524,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定
 
 部署客户端只给 Host 原始构建的同一插件 UUID、完整方法与原默认资源。已激活连接保存稳定来源 pin；pending、held 与单次请求另固定真实安装世代，任何等待后及 staged→final 凭据和连接提交前都核对原快照，最终同步检查到写入之间没有 await。held 释放核本次实际提交的 completion。同源重启的新操作可用，旧在途及 Agent 缓存不能借 disable/enable 复活；缺来源 pin 的旧远程 MCP 连接须重新新增，不自动猜测或迁移。飞书/Lark stdio、Figma 本机例外留 BL-791；Figma 显式 HTTPS 保持原地址、oauth/manual 与无产品客户端自动选择条件。详见 [Integration 开发说明](../../skills/molis-plugin-dev/integrations.md)。
 
-安装管理当前合同为 `plugins.install.preview@1`、`plugins.installed.list@1`：范围/来源与当前权限是各自输出的一部分。两者只给本人，没有 MCP 工具；确认安装仍为 `plugins.install.confirm@1`。
+安装管理当前合同为 `plugins.install.preview`、`plugins.installed.list`：范围/来源与当前权限是各自输出的一部分。两者只给本人，没有 MCP 工具；确认安装仍为 `plugins.install.confirm`。
 
 运行 `molis-work plugin install <源码目录或 package.json> [<project-id>]`，由本人的常驻 Host 一步装好（命令本身就是本人的意图，不再另加确认；不写项目装进个人空间）。给源码目录时先按 `pack` 的规则在内存里打包。界面使用相同的 `plugins.install.preview` 和 `plugins.install.confirm`。相同 UUID 和内容已安装时直接返回现有安装。
 
@@ -562,7 +562,7 @@ Coding 固定计划 `coding.plan.v1` 保存原任务、计划与会话/轮次引
 
 项目 section 的 `beforeClear` 在目标事务内、删行之前检查同一次读取的本机事实；替换和墓碑都经过，拒绝不留下可复用捕获。Coding 用它保护活动执行，恢复仅合并本机已有 Runtime 绑定，不继承源设备权限。`journalColumns` 只允许本 section 已声明的列，用于避免本机执行缓存更新反复入同步队列。Coding 会话元数据、计划及未发送输入共同占一个项目一致性单元（在 Coding 自己的分区库里，经 `services.database`），本机编辑高水位不上传且删除后保留；库版本以当前 owner 声明为准，不匹配的库只拒绝，Runtime 对话以只读历史保存，不恢复执行授权。
 
-Coding 的未发送文本及待答草稿由 `CodingSessionStore.inputs` 单一 SQL owner 维护。正常 `coding.sessions.read` 返回 `input_revision`；`coding.sessions.update@1` 在写入任一草稿字段时要求原 `expected_input_revision`，缺失或过期返回冲突，不能同时写入请求内其他偏好。页面保留原编辑基线（包括刷新后的窗口缓存），后台新版本不替旧编辑补权；冲突通过标准对比对话框明确采用或按所见版本保存。已接受 Run 只清除启动前捕获的同版本、同正文草稿，不清除后来的输入或待答内容。现行动作固定 v1，既有调用须补充原编辑版本；该修改动作仍仅本人 LOCAL 使用，不新增 MCP 工具。
+Coding 的未发送文本及待答草稿由 `CodingSessionStore.inputs` 单一 SQL owner 维护。正常 `coding.sessions.read` 返回 `input_revision`；`coding.sessions.update` 在写入任一草稿字段时要求原 `expected_input_revision`，缺失或过期返回冲突，不能同时写入请求内其他偏好。页面保留原编辑基线（包括刷新后的窗口缓存），后台新版本不替旧编辑补权；冲突通过标准对比对话框明确采用或按所见版本保存。已接受 Run 只清除启动前捕获的同版本、同正文草稿，不清除后来的输入或待答内容。现行动作固定 v1，既有调用须补充原编辑版本；该修改动作仍仅本人 LOCAL 使用，不新增 MCP 工具。
 
 
 Runtime 插件用 `context.services.materials` 读取材料（第 113 批 P3：同空间已启用的插件都拿得到这项服务，每次调用问权限服务；`materials:read`、`materials:original` 是读，按同空间默认放行，`materials:fetch` 外发、`materials:fetch_local` 读本机页面，只认本人安装、启用时记下的长期允许；调用所在的动作仍要在自己的 `permissions` 里写对应许可）：`materials:read` 下有 `extract({ file_name, bytes }, options)` 与按上传文件批量读文档的 `readDocuments([{ file_name, data_base64 }], options)`（文本、Markdown、HTML、CSV、Word 等文档文件，返回名字、格式、内容、覆盖情况和警告，格式或体积不合格直接以 `material.*` 码拒绝），`materials:fetch` 下有 `readSource(url, options)`。插件主动调用时只许公网地址。本人在工作台粘贴的确切网址可在当前安装的本次直接动作中读取内网文档，回环服务必须有明确的回环主机名或字面地址。插件自调按公网规则处理。`readSource(url, { allowedDomains })` 可以把整次读取限在最多 20 个精确的小写域名内：首个请求、每次重定向、来源的接口、字幕与图片请求都只许这些主机，别的主机在查找和连接之前就以 `material.source.domain_not_allowed` 拒绝，列表不合格以 `plugin.materials_domains_invalid` 拒绝；不给就是所有公网主机。同在 `materials:read` 下还有 `imageTextAvailable()`，只回答本机能不能识别图片文字。`materials:fetch_local` 下有 `readLocalPage(url)`，读本机 HTTP 页面：地址只是 `127.0.0.1`、`[::1]`、`localhost`，不带账号密码，宿主自己的端口不在内，重定向每一跳再查；没有本人同意的长期允许，本机地址仍然读不了。`materials:original` 下有 `claimOriginal(recordKey)`、`readOriginal(recordKey, { maxBytes })`、`releaseOriginal(recordKey)`：用户导入文件时，宿主入口把那个文件的路径交给这一次路由请求，插件在导入的动作里用自己的记录键 `claimOriginal` 把它登记下来（插件拿不到路径，也给不出路径；不是宿主入口交来的导入调用一律 `plugin.materials_original_not_offered`），之后 `readOriginal` 只读这份登记，读之前宿主重新解析真实路径，与登记值不同（文件被换成符号链接、移走、变成目录）就拒，上限 32 MiB，不列目录、不写。登记按插件、安装和记录键存，同一个安装重装后仍在。升级预检没有这项服务；沙箱执行的包经 broker 的 `sdk.materials` 用同一份（第 113 批 X-2a 起代码包在 ExtensionHost 里拿到同一份宿主客户端，同意 `materials:fetch` 即可读任何公开网页，S-93）；调用必须位于自己安装、声明对应权限的并发动作。上传解析用 SDK `decodeMaterialUpload`（安全文件名、支持格式、规范 Base64、非空且最多 25 MiB），不再复制检查。公共材料提取遵守 `contracts/services/materials`：Host 负责 UTF-8/HTML、PDF worker 与原生 OCR（识别语言为简体中文、繁体中文、英文、日文）；音视频不转写（第 112 批），上传会以 `material.unsupported` 拒绝；插件持有原件身份和业务引用。检查覆盖信息与容量截断，传递取消，在等待后复查执行权限。灵光和 onboarding 已共用提取口；生成摘要继续走 Prologue。
@@ -651,9 +651,9 @@ Integration 的 `health()` 可返回非敏感的 `account: { login, account_id? 
 "connections": { "slots": [{ "slot_id": "github", "service_id": "github", "reason": "读取本人的 GitHub 通知" }] }
 ```
 
-`service_id` 只能是平台登记了的服务（`CONNECTOR_REQUEST_SERVICES`：GitHub、Gmail，目录里发到固定地址的服务，如 Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com；一项可以有几个来源，如 Cloudflare 的 API 与控制台；还有按租户分地址的 Salesforce、Jira、Confluence，地址是人连接时的那个租户站点，绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不在里面）；没有权限的槽、未登记的服务、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind@1`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
+`service_id` 只能是平台登记了的服务（`CONNECTOR_REQUEST_SERVICES`：GitHub、Gmail，目录里发到固定地址的服务，如 Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com；一项可以有几个来源，如 Cloudflare 的 API 与控制台；还有按租户分地址的 Salesforce、Jira、Confluence，地址是人连接时的那个租户站点，绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不在里面）；没有权限的槽、未登记的服务、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
 
-一条记录一个账号（例如每个订阅来源各用一个账号）时，槽写 `"binding": "per_record"`：人在某个项目里为插件的一条记录选账号（`connectors.plugin_slot.record.bind@1`，只对 `user`，项目取调用上下文），插件发请求时写 `record_key`（至多 128 个字符，不含 `/`、`:` 和控制字符），只在本项目的调用里有效；`describe(slot_id, record_key)` 读有没有绑、账号显示名和状态，看不到是哪条连接；插件删记录时用 `release(slot_id, record_key)` 解除，之后这条记录的请求不带凭据。插件不能绑账号。不写 `binding` 就是按安装（`installation`）：一个安装一个账号，各项目共用。绑了 OAuth 账号的请求得到 401 时，宿主刷新一次令牌、把同一个请求重发一次；第二次还是 401 就原样交回，插件看到的只有 `status`，看不到令牌。
+一条记录一个账号（例如每个订阅来源各用一个账号）时，槽写 `"binding": "per_record"`：人在某个项目里为插件的一条记录选账号（`connectors.plugin_slot.record.bind`，只对 `user`，项目取调用上下文），插件发请求时写 `record_key`（至多 128 个字符，不含 `/`、`:` 和控制字符），只在本项目的调用里有效；`describe(slot_id, record_key)` 读有没有绑、账号显示名和状态，看不到是哪条连接；插件删记录时用 `release(slot_id, record_key)` 解除，之后这条记录的请求不带凭据。插件不能绑账号。不写 `binding` 就是按安装（`installation`）：一个安装一个账号，各项目共用。绑了 OAuth 账号的请求得到 401 时，宿主刷新一次令牌、把同一个请求重发一次；第二次还是 401 就原样交回，插件看到的只有 `status`，看不到令牌。
 
 在本插件自己声明了 `connections:use` 的并发动作（`scheduling: "concurrent"`）里调：
 

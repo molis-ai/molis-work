@@ -50,7 +50,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
     supervisors.push(platform.supervisor);
     platforms.push(platform);
     let services: PluginHostServices, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
-    const command: ActionDefinition = { capability_id: name + ".deliver", version: 1, operation: "command", action: {
+    const command: ActionDefinition = { capability_id: name + ".deliver", operation: "command", action: {
       title: "Deliver", description: "Deliver a notification with a business record", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"],
       permissions: declare ? ["notifications:write"] : [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
     const query: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };

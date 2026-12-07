@@ -19,7 +19,7 @@ const data = {
 } as const;
 const transitions = {
   begin: { from: ["idle"], to: "active" },
-  finish: { from: ["active"], to: "closed", trigger: { capability_id: "state-probe.finish", version: 1 } },
+  finish: { from: ["active"], to: "closed", trigger: { capability_id: "state-probe.finish" } },
 } as const;
 const manifest: PluginManifest = {
   plugin_uuid: pluginId, name: "State probe", kind: "app",
@@ -65,7 +65,7 @@ test("SMP-03 SMP-05 SMP-15 definitions check edges and permit a trigger referenc
   assert.notEqual(machine.definition.transitions.finish.trigger, transitions.finish.trigger);
   assert.ok(Object.isFrozen(machine.definition.transitions.finish.trigger));
   assert.ok(Object.isFrozen(machine.definition.transitions.finish.from));
-  const trigger = { capability_id: "7Connector:Probe", version: 1 };
+  const trigger = { capability_id: "7Connector:Probe" };
   assert.deepEqual(defineStateMachine({ ...data, transitions: { ...transitions, finish: { ...transitions.finish, trigger } } }).definition.transitions.finish.trigger, trigger);
   assert.deepEqual(KNOWLEDGE_CARD_STATES, Object.keys(STATE_VOCABULARIES.knowledgeCard.states));
   assert.equal(machine.family("active"), "running");

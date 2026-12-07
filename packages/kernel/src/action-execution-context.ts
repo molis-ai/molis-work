@@ -10,7 +10,7 @@ export function captureActionRegistration(registry: CapabilityRegistry<ActionCal
   const definition = resolve(source);
   if (!definition?.action || !definition.action_provider || !visibleAction(definition as ActionDefinition, definition.action_provider, context)
     || source.provider_id && definition.action_provider.provider_id !== source.provider_id) throw new ActionError("actions.forbidden", "不能保留未获授权的能力");
-  const reference = { capability_id: source.capability_id, version: source.version, provider_id: definition.action_provider.provider_id };
+  const reference = { capability_id: source.capability_id, provider_id: definition.action_provider.provider_id };
   const token = registry.registrationToken(definition), permissions = [...new Set([...definition.action.permissions, ...additionalPermissions])];
   const assertCurrent = () => {
     if (!token || registry.registrationToken(definition) !== token || resolve(reference) !== definition) throw new ActionError("actions.provider_changed", "原能力已停用或重新加载，旧回复不能继续写入");
@@ -26,12 +26,12 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
   registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
   assertEnvironment?: (context: ActionCallContext, reference: ActionReference) => void, delegatingPluginId?: string): ActionExecutionContext {
   const entry = context.stage_scene_metadata?.entry;
-  if (entry && (entry.capability_id !== reference.capability_id || entry.version !== reference.version || entry.provider_id !== reference.provider_id)) {
+  if (entry && (entry.capability_id !== reference.capability_id || entry.provider_id !== reference.provider_id)) {
     context = { ...context }; Reflect.deleteProperty(context, "stage_scene_metadata");
   }
   // A reference to the running action that names no provider is this registration's own, not whichever provider the directory finds first.
   const ownProvider = (source: ActionReference): ActionReference => !source.provider_id && source.capability_id === reference.capability_id
-    && source.version === reference.version ? { ...source, provider_id: reference.provider_id } : { ...source };
+    ? { ...source, provider_id: reference.provider_id } : { ...source };
   const retain = (references: readonly ActionReference[], background = false, additionalPermissions: readonly string[] = [], audience?: "workflow"): RetainedActionAuthority => {
     assertCurrent();
     const required = Object.freeze([...new Set(additionalPermissions)]);
@@ -82,7 +82,7 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
     return Object.assign(guard, { assertCurrent: check });
   };
   const parent = runningHandlerContext()?.current_action;
-  return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, version: reference.version, provider_id: reference.provider_id }),
+  return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
     ...(parent ? { parent_action: parent } : {}),
     ...effectGuard(context, reference, permissions, assertCurrent, effect),
     retainAuthority: (references, options) => retain(references, false, [], options?.audience), retainBackgroundAuthority: additionalPermissions => retain([reference], true, additionalPermissions) };
@@ -118,7 +118,7 @@ const frozenAllowedLists = new WeakMap<readonly ActionReference[], AllowedIndexS
  * Immutable (frozen) allow-lists reuse their pure membership index across passes; mutable lists scope the index to the active pass.
  */
 function allowedAction(list: readonly ActionReference[], d: ActionDefinition, provider: ActionProvider): boolean {
-  const key = `${d.capability_id}@${d.version}`, system = provider.kind === "system";
+  const key = `${d.capability_id}`, system = provider.kind === "system";
   let cached = frozenAllowedLists.get(list);
   if (cached === undefined && Object.isFrozen(list)) {
     cached = list.every(ref => Object.isFrozen(ref)) ? { first: key, provider: provider.provider_id, index: undefined } : null;
@@ -126,12 +126,12 @@ function allowedAction(list: readonly ActionReference[], d: ActionDefinition, pr
   }
   const asked: AllowedIndexState = cached ?? rememberInDirectoryPass(list, allowedAction, () => ({ first: key, provider: provider.provider_id, index: undefined }));
   if (!asked.index && asked.first === key && asked.provider === provider.provider_id) {
-    return list.some(ref => ref.capability_id === d.capability_id && ref.version === d.version && (ref.provider_id ? ref.provider_id === provider.provider_id : system));
+    return list.some(ref => ref.capability_id === d.capability_id && (ref.provider_id ? ref.provider_id === provider.provider_id : system));
   }
   if (!asked.index) {
     asked.index = new Map();
     for (const ref of list) {
-      const refKey = `${ref.capability_id}@${ref.version}`;
+      const refKey = `${ref.capability_id}`;
       const entry = asked.index.get(refKey) ?? asked.index.set(refKey, { any: false, providers: new Set() }).get(refKey)!;
       if (ref.provider_id) entry.providers.add(ref.provider_id); else entry.any = true;
     }

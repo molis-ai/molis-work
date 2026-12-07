@@ -13,7 +13,7 @@ import { pluginOnDemandStylesheet, pluginSearchRows, pluginRecordRows } from '..
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 
-const action: ActionDefinition = { capability_id: 'fixture.future.read', version: 1, operation: 'query',
+const action: ActionDefinition = { capability_id: 'fixture.future.read', operation: 'query',
   action: { title: 'Read', description: 'Read a fixture value', kind: 'query', effect: "read", scope: 'project', audiences: ['mcp'], permissions: ['fixture:read'], subject_kinds: [],
     input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
     output_schema: { type: 'string' } } };

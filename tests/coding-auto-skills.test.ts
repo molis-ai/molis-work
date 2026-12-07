@@ -22,7 +22,7 @@ import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
+const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
 const READ_LABEL = "技能 · 读取 · 读取技能正文";
 
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
@@ -68,7 +68,7 @@ const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 const skillRef = (id: string): SkillSelection => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
   install_id: "notes-install", skill_id: id });
-const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.body.read", version: 1, operation: "query",
+const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.body.read", operation: "query",
   provider: { provider_id: "system.skills", title: "技能", kind: "system" }, availability: { available: true },
   action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [], input_schema: { type: "object" } } });
 const entry = (ref: SkillSelection): SkillCatalogEntry => ({ ref, name: ref.skill_id, description: "d", applies_to: "coding", user_invocable: true, tools: [], resources: [],
@@ -99,7 +99,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
     actions: async (_runtime, _validate, _session, skillRound) => { seen.push(skillRound); return { discover: async () => [viewUnderTest], invoke: async () => ({ results: [] }) }; } };
   const request: AgentStartRequest = { session: { session_id: "session-1", runtime_id: "probe" }, project_id: "project", plugin_id: CODING, install_id: "install-1",
     actor_id: "tester", task: "读一下", role_id: "reader", directory: { canonical_path: DIRECTORY, realpath_verified: true }, skills: [named],
-    action_tools: [{ capability_id: "skills.body.read", version: 1, provider_id: "system.skills" }] };
+    action_tools: [{ capability_id: "skills.body.read", provider_id: "system.skills" }] };
   await host.start("probe", request, authority);
   const round = seen[0]?.round;
   assert.match(round ?? "", /^[0-9a-f-]{36}$/u, "SKL-02: the round carries its own number, which the catalog counts its automatic picks under");
@@ -172,11 +172,11 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   assert.match(english, /Skills available automatically/u);
   assert.match(english, /自动纪要/u, "a Skill author’s own name stays as authored");
   assert.doesNotMatch(english, /可自动使用的技能|技能 · 读取 · 读取技能正文/u, "English catalog instructions carry no Chinese label leak");
-  assert.match(english, /\[system\.skills \/ skills\.body\.read@1\]/u, "English catalog references the stable action tag");
+  assert.match(english, /\[system\.skills \/ skills\.body\.read\]/u, "English catalog references the stable action tag");
   const englishTools = roundTools(englishRequest!);
   const actionToolsOf = (list: Array<{ name: string; description: string }>) =>
     list.filter(tool => tool.name.startsWith("molis-action-")).map(tool => [tool.name, tool.description]);
-  assert.ok(englishTools.some(tool => tool.description.includes("[system.skills / skills.body.read@1]")),
+  assert.ok(englishTools.some(tool => tool.description.includes("[system.skills / skills.body.read]")),
     "action tool description carries the stable action reference tag");
   assert.deepEqual(actionToolsOf(englishTools), actionToolsOf(firstTools),
     "Decision 67 #5: Coding action tool names and descriptions stay identical across zh and en rounds so toolsFingerprint and KV-Cache hold");

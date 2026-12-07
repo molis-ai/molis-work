@@ -147,7 +147,7 @@ for (const phase of ["dispatch", "response"] as const) {
       const result = await actions.invoke(feedInformationPlanAction, { prompt: "整理" });
       assert.equal(result.action, null); assert.equal(result.context.project_id, reference.project_id);
       // RAC-1182: the plan is Feed's (BL-b44-information-plan-to-feed), so its one dependency is Inbox's list, pinned to Inbox (W1-f: an entry without a provider admits only system providers).
-      assert.deepEqual(feedInformationPlanAction.action.required_actions, [{ capability_id: inboxActions.list.capability_id, version: 1, provider_id: INBOX_PLUGIN_ID }]);
+      assert.deepEqual(feedInformationPlanAction.action.required_actions, [{ capability_id: inboxActions.list.capability_id, provider_id: INBOX_PLUGIN_ID }]);
       assert.equal(dispatched, phase === "dispatch" ? 1 : 2);
       const runtime = await host.withProject(reference, r => r);
       assert.equal(createLocalFeedApplication(runtime.store.db).snapshot(DEMO_PROJECT_ID).feed_items.length, 0);
@@ -166,7 +166,7 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 // Since batch 109-3 a plugin runs once in each partition, so the selected owner is its partition instance (the Home-half case left with dual instances).
 for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
   const id = testPluginUuid(`com.example.stage-${selected}`), contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
-  const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, version: 1, operation: "query", action: {
+  const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, operation: "query", action: {
     title: suffix, description: "Owned read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: object ? { object_id: { type: "string", minLength: 1 } } : {}, required: object ? ["object_id"] : [] }, output_schema: {} } });
   const stage = action("stage"), object = action("object", true), other = action("other");
@@ -263,7 +263,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
 });
 
 test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
-  const rule: ActionDefinition = { capability_id: "metadata-fixture.inbox.judge", version: 1, operation: "command", action: {
+  const rule: ActionDefinition = { capability_id: "metadata-fixture.inbox.judge", operation: "command", action: {
     title: "已保存的外部判断", description: "A separately installed judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["metadata-fixture:judge"],
     subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
   let executions = 0;
@@ -291,7 +291,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   });
   await host.actionClient(one.reference).invoke(caller, inboxActions.readJudgment, {});
   await host.sceneClient(one.reference).bind(caller, { binding_id: inboxSceneBindingId(one.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-    project_id: one.project_id, enabled: true, function: { capability_id: rule.capability_id, version: 1 }, title: "Inbox 下一步", href: base });
+    project_id: one.project_id, enabled: true, function: { capability_id: rule.capability_id }, title: "Inbox 下一步", href: base });
   for (const path of [base, `${base}/api/stage/inbox`]) {
     const response = await request(path); assert.equal(response.status, 200, await response.clone().text());
     assert.match(await response.text(), /已保存的外部判断/); assert.equal(executions, 0, "rendering reads declarations and never evaluates the judgment");

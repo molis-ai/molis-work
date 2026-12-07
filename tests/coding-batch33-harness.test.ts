@@ -250,7 +250,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
 });
 
 test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
-  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id, version: 1 };
+  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
   const pinnedMap = pinnedMaterialRevisions([
     { material_id: "m1", title: "spec.md", text: "body", source_artifact_id: "art-1", source_version: 1, read_revision: "rev-initial" },
   ]);
@@ -475,8 +475,8 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   assert.match(cont.task, /「用户跳过步」（step-3）：已取消/, "continuation preserves skipped step cancellation notice so model does not redo it");
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
-  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id, version: 1 };
-  const materialsReadRef = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id, version: 1 };
+  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
+  const materialsReadRef = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id };
   const recordedPinned = pinnedMaterialRevisions([
     { material_id: "page:doc-inline@rev-inline", title: "inline.md", text: "body", read_revision: "rev-inline" },
     {

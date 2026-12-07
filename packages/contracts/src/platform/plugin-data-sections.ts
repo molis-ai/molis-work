@@ -117,7 +117,7 @@ const sectionSnapshotSchema = {
 
 export const pluginDataActions = {
   sections: {
-    capability_id: "plugins.data.sections", version: 1, operation: "query",
+    capability_id: "plugins.data.sections", operation: "query",
     action: {
       kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
       title: "列出插件数据分段声明",
@@ -133,7 +133,7 @@ export const pluginDataActions = {
     },
   } as ActionDefinition<{ plugin_id?: string; project_id?: string }, { sections: PluginDataSectionDeclaration[] }>,
   export: {
-    capability_id: "plugins.data.export", version: 1, operation: "query",
+    capability_id: "plugins.data.export", operation: "query",
     action: {
       kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
       title: "导出插件业务数据",

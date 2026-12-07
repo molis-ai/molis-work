@@ -51,16 +51,16 @@ const read = ["schedule:read"], write = ["schedule:write"];
 const taskSubject = { result_subject: { id: "task.task_id", revision: "task.updated_at" } } as const;
 const taskChanged = { invalidates: ["self", "search", "overview"], ...taskSubject } as const;
 const jobChanged = { invalidates: ["self", "overview"] } as const;
-function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema,
+function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema,
   output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject"> & { plugin?: false } = {}): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`schedule.${name}`, operation, { title, description,
     audiences: ["user", "workflow", "agent", "mcp"],
-    permissions, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options }, version);
+    permissions, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options });
 }
 
 /** `define` with the input type read from its schema (`as const` literals), as specs/action-input-contracts §5.4 asks of new actions. */
-const inferred = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape, input: S,
-  output: ActionSchema, permissions: readonly string[], options?: Parameters<typeof define>[8]) => define<InferActionInput<S>, O>(name, version, title, description, operation, input, output, permissions, options);
+const inferred = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
+  output: ActionSchema, permissions: readonly string[], options?: Parameters<typeof define>[7]) => define<InferActionInput<S>, O>(name, title, description, operation, input, output, permissions, options);
 
 /** A reminder of this project, without the operations other plugins scheduled or their input (`schedule.reminders.list`). */
 export interface ScheduleReminderItem { job_id: string; text: string; plugin_id: string; plugin_title: string; next_due_at: string; enabled: boolean; skipped: boolean }
@@ -77,40 +77,40 @@ export interface ScheduleListPage {
 }
 const nextCursor = { type: ["string", "null"] };
 export const scheduleActions = {
-  list: define<{ subject?: ScheduleTaskSubject } & SchedulePageRequest, ScheduleListPage>("tasks.list", 1, "定时任务列表",
+  list: define<{ subject?: ScheduleTaskSubject } & SchedulePageRequest, ScheduleListPage>("tasks.list", "定时任务列表",
     "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页）",
     "query", object({ subject, ...pageFields }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
       next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
-  reminders: define<SchedulePageRequest, { reminders: ScheduleReminderItem[]; next_cursor: string | null }>("reminders.list", 1, "提醒列表",
+  reminders: define<SchedulePageRequest, { reminders: ScheduleReminderItem[]; next_cursor: string | null }>("reminders.list", "提醒列表",
     "按页只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作。next_cursor 不为 null 时，把它作为 cursor 再读下一页", "query", object(pageFields, []),
     object({ reminders: { type: "array", items: reminderItem }, next_cursor: nextCursor }), read),
-  readiness: define<Record<string, never>, ScheduleTaskReadiness>("tasks.readiness", 1, "定时任务就绪情况",
+  readiness: define<Record<string, never>, ScheduleTaskReadiness>("tasks.readiness", "定时任务就绪情况",
     "读取对话任务到点执行需要的条件：已配置的文字模型、项目绑定的工作区；缺任何一项都仍可创建任务，到点时才会叫醒失败", "query", object({}),
     object({ model: { type: "boolean" }, workspace: { type: "boolean" } }), read),
-  createTask: define<ScheduleTaskInput, { task: ScheduleConversationTaskView }>("tasks.create", 1, "新建定时任务",
+  createTask: define<ScheduleTaskInput, { task: ScheduleConversationTaskView }>("tasks.create", "新建定时任务",
     "新建每天定时运行的对话任务并登记下一次唤醒；到点后由项目 Agent 按说明执行", "local_write",
     object(fields, ["title", "instructions"]), object({ task }), write, taskChanged),
-  updateTask: define<ScheduleTaskInput & { task_id: string }, { task: ScheduleConversationTaskView }>("tasks.update", 1, "修改定时任务",
+  updateTask: define<ScheduleTaskInput & { task_id: string }, { task: ScheduleConversationTaskView }>("tasks.update", "修改定时任务",
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
-  deleteTask: inferred<{ deleted: true }>()("tasks.delete", 1, "删除定时任务",
+  deleteTask: inferred<{ deleted: true }>()("tasks.delete", "删除定时任务",
     "永久删除这条定时任务和它的全部对话记录，并取消尚未到点的唤醒；删除后无法恢复", "destructive",
     object({ task_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, { invalidates: taskChanged.invalidates }),
-  setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", 1, "暂停或恢复定时任务",
+  setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", "暂停或恢复定时任务",
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
-  openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
+  openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", "标记定时任务已读",
     "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write, { invalidates: ["self", "search"], ...taskSubject }),
-  setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复提醒",
+  setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", "暂停或恢复提醒",
     "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write, jobChanged),
-  rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
+  rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", "重新定时已跳过的提醒",
     "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
     object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, jobChanged),
-  deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
+  deleteReminder: inferred<{ deleted: true }>()("reminders.delete", "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
     object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, jobChanged),
   // C-08 / C-11: an unknown-outcome operation requires the person to decide retry or skip.
-  recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
+  recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", "核对并恢复定时操作",
     "核对结果未知的定时操作，保留排期和历史。可选择重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次。确认本身不会执行插件代码", "local_write",
     object({ operation_id: id, decision: { enum: ["retry", "skip"] }, occurrence_due_at: text }, ["operation_id", "decision"]),
     object({ operation: operationView }), write, { plugin: false, ...jobChanged }),
@@ -188,7 +188,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致");
   };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version,
+    capability_id: definition.capability_id, 
     // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
     handle: async (caller, input) => { try {
       project(caller);

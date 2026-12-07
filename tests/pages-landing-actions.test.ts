@@ -14,7 +14,7 @@ import { initializeBoard } from "./fixtures/goals-board.js";
 // specs/context-program §21.8 step 4 (W3-B1): Pages' three 「放进左边」 writes at the landing the page reported.
 const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 const doc = (...texts: string[]) => ({ type: "doc" as const, content: texts.map(paragraph) });
-const landing = (mode: "insert" | "replace" | "quote"): ActionReference => ({ capability_id: `pages.landing.${mode}`, version: 1 });
+const landing = (mode: "insert" | "replace" | "quote"): ActionReference => ({ capability_id: `pages.landing.${mode}` });
 type Block = { type: string; text?: string; content?: Block[] };
 const inline = (node: Block): string => node.text ?? (node.content ?? []).map(inline).join("");
 /** Each top-level block as its text; a quote as "> " and its paragraphs joined by " | ". */
@@ -42,7 +42,7 @@ test("Pages declares three attaches on its own documents, each taken back by pag
       ["pages.landing.quote", "quote", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.replace", "replace", ["selection"], "pages_document", "pages.revert"],
     ]);
-    assert.deepEqual(inspectActionDeclarations(pages.map(({ capability_id, version, operation, action }) => ({ capability_id, version, operation, action })), undefined), []);
+    assert.deepEqual(inspectActionDeclarations(pages.map(({ capability_id, operation, action }) => ({ capability_id, operation, action })), undefined), []);
   });
 });
 

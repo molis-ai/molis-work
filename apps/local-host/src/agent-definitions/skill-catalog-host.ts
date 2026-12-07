@@ -82,8 +82,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       let availability: SkillAvailability = { available: true };
       if (recoveryCode) availability = { available: false, reason: "resource_invalid" };
       else if (!enabled) availability = { available: false, reason: "plugin_disabled" };
-      const missing = manifest.requires?.find(required => !required.optional && !directory.some(action => action.capability_id === required.capability_id
-        && action.version === required.version && action.availability.available));
+      const missing = manifest.requires?.find(required => !required.optional && !directory.some(action => action.capability_id === required.capability_id && action.availability.available));
       if (availability.available && missing) availability = { available: false, reason: "requires_unmet", detail: missing.reason };
       const registered = definitions.installation(record.plugin_id, record.install_id);
       let bodies = registered?.methods ?? [];

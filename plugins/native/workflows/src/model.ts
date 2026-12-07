@@ -27,7 +27,7 @@ export interface WorkflowLink {
   /** AI: what the next step needs from this one. */
   readonly instructions: string;
   /** Judgment: the exact published Choice rule that checks this step, and the results that let the content through. */
-  readonly judgment?: { readonly capability_id: string; readonly version: number; readonly provider_id: string; readonly title?: string };
+  readonly judgment?: { readonly capability_id: string; readonly provider_id: string; readonly title?: string };
   readonly pass?: readonly string[];
 }
 
@@ -48,7 +48,7 @@ export type WorkflowPayloadField = "title" | "body" | "source" | "url" | "date";
 export const WORKFLOW_PAYLOAD_FIELDS: readonly WorkflowPayloadField[] = ["title", "body", "source", "url", "date"];
 
 export interface WorkflowActionStep {
-  readonly ref: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly ref: { readonly capability_id: string; readonly provider_id: string };
   readonly title: string;
   /** Provider label for the visual group; identity is `ref`. */
   readonly group?: string;
@@ -314,8 +314,8 @@ function parseStation(value: unknown): WorkflowStation {
     }
     for (const [role, ref] of Object.entries(content.actions)) {
       if (!["list", "read", "receive", "create"].includes(role) || !ref || typeof ref.capability_id !== "string"
-        || !ref.capability_id.trim() || !Number.isInteger(ref.version) || ref.version < 1) {
-        throw workflowsErrors.invalid("站点能力版本无效");
+        || !ref.capability_id.trim()) {
+        throw workflowsErrors.invalid("站点能力无效");
       }
     }
     return { station_id: stationId, plugin, content };
@@ -326,7 +326,7 @@ function parseStation(value: unknown): WorkflowStation {
 function parseActionStep(value: unknown): WorkflowActionStep {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const ref = (raw.ref && typeof raw.ref === "object" ? raw.ref : {}) as Record<string, unknown>;
-  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id) || !Number.isInteger(ref.version) || Number(ref.version) < 1
+  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id)
     || typeof ref.provider_id !== "string" || !ref.provider_id.trim() || ref.provider_id.length > 300) throw workflowsErrors.invalid("动作步骤引用无效");
   const mappingRaw = (raw.mapping && typeof raw.mapping === "object" && !Array.isArray(raw.mapping) ? raw.mapping : {}) as Record<string, unknown>;
   const entries = Object.entries(mappingRaw);
@@ -343,7 +343,7 @@ function parseActionStep(value: unknown): WorkflowActionStep {
       mapping[name] = { value: entry.value as string | number | boolean };
     } else throw workflowsErrors.invalid(`字段 ${name} 的映射无效`);
   }
-  return { ref: { capability_id: ref.capability_id, version: Number(ref.version), provider_id: ref.provider_id },
+  return { ref: { capability_id: ref.capability_id, provider_id: ref.provider_id },
     title: typeof raw.title === "string" && raw.title.trim() ? cutCharacters(raw.title.trim(), 200) : ref.capability_id,
     ...(typeof raw.group === "string" && raw.group.trim() ? { group: cutCharacters(raw.group.trim(), 120) } : {}), mapping };
 }
@@ -369,10 +369,10 @@ function parseJudgmentRef(value: unknown): WorkflowLink["judgment"] | undefined 
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   if (typeof raw.capability_id !== "string" || !/^functions\.rule\.[a-z0-9][a-z0-9_.-]{0,120}$/.test(raw.capability_id)
-    || !Number.isInteger(raw.version) || Number(raw.version) < 1 || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
+    || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
     throw workflowsErrors.invalid("判断规则引用无效");
   }
-  return { capability_id: raw.capability_id, version: Number(raw.version), provider_id: raw.provider_id,
+  return { capability_id: raw.capability_id, provider_id: raw.provider_id,
     ...(typeof raw.title === "string" ? { title: cutCharacters(raw.title, 200) } : {}) };
 }
 

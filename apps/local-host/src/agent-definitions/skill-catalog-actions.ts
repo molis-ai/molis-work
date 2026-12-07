@@ -5,7 +5,7 @@ import { SkillCatalog, type SkillCatalogPorts } from "./skill-catalog.js";
 import type { SkillWorkshop } from "./skill-workshop.js";
 
 /** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
-const skillsKitReport = defineKitReportAction("skills.kit.report", 1, "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
+const skillsKitReport = defineKitReportAction("skills.kit.report", "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
 
 export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillWorkshop): ActionProviderRegistration {
   const catalog = new SkillCatalog(workshop ? { ...ports, decorate: (caller, skills, entries) => workshop.decorate(caller, skills, entries) } : ports);

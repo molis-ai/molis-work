@@ -14,8 +14,8 @@ async function fixture(t: TestContext, scope: "project" | "home") {
   const project = await home.createProject("Search cancellation");
   const reference = scope === "project" ? project.reference : undefined;
   const prefix = reference ? `/projects/${project.project_id}` : "";
-  const entries = defineSearchEntriesAction("fixture.cancel.entries", 1, [{ kind: "cancel_note", title: "Note", surface: "fixture" }], "Notes", [], scope);
-  const reader = defineSubjectContextAction("fixture.cancel.reader", 1, "cancel_note", "Read note", [], scope);
+  const entries = defineSearchEntriesAction("fixture.cancel.entries", [{ kind: "cancel_note", title: "Note", surface: "fixture" }], "Notes", [], scope);
+  const reader = defineSubjectContextAction("fixture.cancel.reader", "cancel_note", "Read note", [], scope);
   const state = { lists: 0, listInvocations: 0, reads: 0, hold: false, caller: undefined as ActionExecutionContext | undefined };
   const open = SearchService.prototype.open;
   t.mock.method(SearchService.prototype, "open", function (this: SearchService, access: SearchAccess, input: Parameters<typeof open>[1]) {

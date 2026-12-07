@@ -94,8 +94,8 @@ const CONTEXT_BATCH = 25;
 const SYNC_RESTARTS = 2;
 const RETRY_MS = 10_000;
 
-const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 const isReader = (view: ActionView) => view.action.input_type === SUBJECT_REFERENCE_TYPE && view.action.output_type === SUBJECT_CONTEXT_TYPE;
 const entryKey = (kind: string, id: string) => `${kind}\u0000${id}`;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
@@ -160,7 +160,7 @@ function searchHits(matches: readonly SearchIndexMatch[], sources: readonly Sour
     const source = byKey.get(match.source_key);
     if (!source) return [];
     return [{ hit_id: encodeSearchHitId({ project_id: source.project_id, provider_id: source.reference.provider_id, capability_id: source.reference.capability_id,
-      version: source.reference.version, kind: match.kind, id: match.object_id }), subject: { kind: match.kind, id: match.object_id }, project_id: source.project_id,
+      kind: match.kind, id: match.object_id }), subject: { kind: match.kind, id: match.object_id }, project_id: source.project_id,
       plugin_id: source.view.provider.plugin_id ?? source.reference.provider_id, plugin_title: source.view.provider.title, source: source.reference,
       title: match.title, snippet: match.snippet, highlights: match.highlights, revision: match.revision, updated_at: match.updated_at,
       open: match.open ?? defaultOpen(source, match.kind, match.object_id), locator: match.locator }];
@@ -180,16 +180,16 @@ async function findEntry(client: ActionClient, caller: ActionCallContext, source
 }
 
 /** hit_id carries only public identity: scope, provider, source version, kind and object id. */
-export function encodeSearchHitId(input: { project_id: string | null; provider_id: string; capability_id: string; version: number; kind: string; id: string }): string {
-  return JSON.stringify(["search-hit-v1", input.project_id ?? "", input.provider_id, input.capability_id, input.version, input.kind, input.id]);
+export function encodeSearchHitId(input: { project_id: string | null; provider_id: string; capability_id: string; kind: string; id: string }): string {
+  return JSON.stringify(["search-hit-v1", input.project_id ?? "", input.provider_id, input.capability_id, input.kind, input.id]);
 }
 export function decodeSearchHitId(value: string) {
   try {
     const parsed = JSON.parse(value) as unknown[];
-    if (!Array.isArray(parsed) || parsed.length !== 7 || parsed[0] !== "search-hit-v1" || !parsed.slice(1).every((part, index) => index === 3 ? Number.isSafeInteger(part) : typeof part === "string")) throw new Error();
-    const [, project, provider_id, capability_id, version, kind, id] = parsed as [string, string, string, string, number, string, string];
+    if (!Array.isArray(parsed) || parsed.length !== 6 || parsed[0] !== "search-hit-v1" || !parsed.slice(1).every(part => typeof part === "string")) throw new Error();
+    const [, project, provider_id, capability_id, kind, id] = parsed as [string, string, string, string, string, string];
     if (!provider_id || !capability_id || !kind || !id) throw new Error();
-    return { project_id: project || null, provider_id, capability_id, version, kind, id };
+    return { project_id: project || null, provider_id, capability_id, kind, id };
   } catch { throw new ActionError("actions.input_invalid", "搜索结果标识无效，请重新搜索"); }
 }
 
@@ -752,7 +752,7 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
   const index = options.index;
   const previous = index.source(source.key);
   const base: SearchIndexSourceRecord = previous ?? { source_key: source.key, project_id: source.project_id, provider_id: source.reference.provider_id,
-    capability_id: source.reference.capability_id, version: source.reference.version, plugin_id: source.view.provider.plugin_id ?? source.reference.provider_id,
+    capability_id: source.reference.capability_id, plugin_id: source.view.provider.plugin_id ?? source.reference.provider_id,
     title: source.view.provider.title, collection_revision: null, state: "indexing", error: null, synced_at: null, checked_at: null };
   const startedAt = clock();
   const beganSeq = state.changeSeq();

@@ -37,8 +37,8 @@ async function rig(t: Parameters<typeof backgroundRig>[0]) {
   const served = await serveTestHost(t, { home: built.home, host: built.host });
   const a = built.project("A"), b = built.project("B"), client = built.host.actionClient(a);
   SUBJECT.provider_id = (await client.discover(agent(a.project_id))).find(view => view.capability_id === "homebg.task.read")!.provider.provider_id;
-  const call = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
-    client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const call = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown) =>
+    client.invoke(caller, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   const read = async () => (await call<AcceptanceReadResult>(person(a.project_id), acceptanceActions.read, { subjects: [SUBJECT] })).views[0]!;
   return { ...built, served, a, b, client, call, read };
 }
@@ -70,7 +70,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   const dbPath = catalog.find(row => row.project_id === a.project_id)!.database_path;
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: dbPath, project_id: a.project_id, ...input })) as T;
   const prepared = await mcp<ReviewRequest>("molis_work_v1_review_request", {
-    action: { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID },
+    action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID },
     request_id: acceptanceRequestId(SUBJECT),
     draft: { version: "v1", accepts: selection.accepts, returns: selection.returns },
   });
@@ -87,7 +87,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   // object's own side cannot, only the person (the module's own test, acceptance.requirements_fixed).
   await assert.rejects(call(agent(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: [{ ...REQUIREMENTS[0]!, statement: "随便" }, REQUIREMENTS[1]!] }), code("acceptance.subject_unknown"));
   // The record is the project's: the same object read in another project has nothing, and a call outside a project is refused.
-  const elsewhere = (await host.actionClient(b).invoke(person(b.project_id), { capability_id: acceptanceActions.read.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID }, { subjects: [SUBJECT] }) as AcceptanceReadResult).views[0]!;
+  const elsewhere = (await host.actionClient(b).invoke(person(b.project_id), { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, { subjects: [SUBJECT] }) as AcceptanceReadResult).views[0]!;
   assert.deepEqual([elsewhere.requirements.length, elsewhere.version], [0, null]);
   await assert.rejects(call(person(a.project_id, { permissions: [] }), acceptanceActions.read, { subjects: [SUBJECT] }), code("actions.forbidden"));
 });
@@ -135,10 +135,10 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
     env.host, env.origin, async () => undefined);
   t.after(() => management.close());
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: project.database_path, project_id: pid, ...input })) as T;
-  const decideAction = { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID };
+  const decideAction = { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID };
   const agentCaller = agent(pid);
-  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
-    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown) =>
+    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   const approvalsPrefix = `/projects/${encodeURIComponent(pid)}/api/project-approvals`;
   const acceptancePrefix = `/projects/${encodeURIComponent(pid)}/api/acceptance`;
   const mainlinePrefix = `/projects/${encodeURIComponent(pid)}/api/mainline`;
@@ -181,7 +181,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   await assert.rejects(
     env.host.actionClient(ref).invoke(
       { ...personCtx, audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
-      { capability_id: "assistant.background.decide", version: 1, provider_id: "system.assistant.rules" },
+      { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" },
       { work_id: workId, review_id: `acceptance:${workId}`, version: webReview.reference.version, decision: "approve" },
     ),
     code("actions.forbidden"),
@@ -320,15 +320,15 @@ test("S-acceptance-person-decides concurrent same-request_key decide commits one
   const preparedMetadata = await env.host.inspectPreparedActionMetadata(todoPerson, ref) as ReadonlyArray<{ provider: { plugin_id?: string; provider_id: string } }>;
   const providerId = preparedMetadata.find(view => view.provider.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8")!.provider.provider_id;
   const subject = { provider_id: providerId, subject: { kind: "todo_item", id: "todo-concurrent-1" } };
-  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string; version: number }, input: unknown) =>
-    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
+  const invoke = <T = AcceptanceView>(caller: ActionCallContext, action: { capability_id: string }, input: unknown) =>
+    env.host.actionClient(ref).invoke(caller, { capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input) as Promise<T>;
   await invoke(todoPerson, acceptanceActions.set, { subject, requirements: [{ id: "r1", statement: "并发不写幽灵行", requires_person: true }] });
   await invoke(todoPerson, acceptanceActions.deliver, { subject, version: "v1" });
 
   const approvalsPrefix = `/projects/${encodeURIComponent(pid)}/api/project-approvals`;
   const acceptancePrefix = `/projects/${encodeURIComponent(pid)}/api/acceptance`;
   const prepared = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, {
-    action: { capability_id: acceptanceActions.decide.capability_id, version: 1, provider_id: ACCEPTANCE_PROVIDER_ID },
+    action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID },
     request_id: acceptanceRequestId(subject),
   });
   const payload = { reference: prepared.reference, choice_id: "accept:r1", request_key: "concurrent-same-key-race" };
@@ -434,7 +434,7 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
   });
   assert.deepEqual([unreadableArt.requirements[1]!.check?.tier, unreadableArt.requirements[1]!.check?.gap, unreadableArt.requirements[1]!.verified], ["self_reported", "evidence_unreadable", false]);
 
-  const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read", version: 1 }, { reference: { artifact_id: "art-evd", version: 1 } }) as { selected: unknown };
+  const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read" }, { reference: { artifact_id: "art-evd", version: 1 } }) as { selected: unknown };
   assert.ok(artCheck.selected, "reviewer can read the registered artifact");
   const peerOk = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,

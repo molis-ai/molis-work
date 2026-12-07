@@ -119,7 +119,7 @@ test("an external MCP client searches through the same action with only what it 
     const clientId = "runtime:search-client";
     const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, permissions: [] };
     const views = await host.inspectActions(caller, reference);
-    const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id && item.version === definition.version)!;
+    const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id)!;
     const searchTool = molisWorkActionToolName({ ...searchActions.query, provider_id: view(searchActions.query).provider.provider_id });
     changeMcpClientCredential(home, clientId, "connect");
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === searchTool), false, "search is not offered before the person grants it");
@@ -162,7 +162,7 @@ test("the Assistant finds content through search.query and reads the hit through
     const find = async (capability: string) => (await directory()).find(view => view.capability_id === capability && view.availability.available);
     const query = await find(searchActions.query.capability_id);
     assert.ok(query, "search is one of the Assistant's read capabilities in its work's scope");
-    const ref = (view: NonNullable<typeof query>) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+    const ref = (view: NonNullable<typeof query>) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     const result = await gateway.invoke(ref(query), { query: "账号准备" }) as SearchQueryResponse;
     assert.deepEqual(result.hits.map(hit => hit.title), ["新员工入职问卷"]);
     // The hit names the object; the Assistant reads its current text through the same reader the Workbench opens by.

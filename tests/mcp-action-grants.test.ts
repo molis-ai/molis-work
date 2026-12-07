@@ -9,8 +9,8 @@ import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clien
 
 import { hostOwnCall } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };
-function view(scope: "home" | "project" = "project", version = 1, provider = "unknown-plugin"): ActionView {
-  return { capability_id: `unknown.${scope}.write`, version, operation: "command", provider: { provider_id: provider, title: "Unknown", kind: "plugin" },
+function view(scope: "home" | "project" = "project", _version = 1, provider = "unknown-plugin"): ActionView {
+  return { capability_id: `unknown.${scope}.write`, operation: "command", provider: { provider_id: provider, title: "Unknown", kind: "plugin" },
     availability: { available: false, code: "actions.forbidden", reason: "Not authorized" },
     action: { title: "Write", description: "Write a value", kind: "operation", effect: "local_write", scope, audiences: ["mcp"], permissions: ["unknown:write"], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "integer" } } };
@@ -40,7 +40,7 @@ const refusalOf = (work: () => void): unknown => { try { work(); } catch (error)
 
 test("B-03 C-09 the permission service is asked at every check: a switch or an action turned off is seen by the next check, and turning it back on recovers", async t => {
   const { service, ...person } = permissions(t);
-  const row = view(), reference = { capability_id: row.capability_id, version: 1, provider_id: row.provider.provider_id };
+  const row = view(), reference = { capability_id: row.capability_id, provider_id: row.provider.provider_id };
   assert.throws(() => assertMcpActionAuthority(caller, [row], service, reference), { code: "mcp.action_revoked" }, "a switch never set is off");
   await person.switch(caller.actor_id, "a", true);
   assertMcpActionAuthority(caller, [row], service, reference);
@@ -60,7 +60,7 @@ test("B-03 C-09 the permission service is asked at every check: a switch or an a
 test("RAC-2490 an MCP client's call to an action it was not granted is refused with mcp.action_revoked of kind forbidden, also across the gateway hop", async t => {
   const { service } = permissions(t);
   const project = view();
-  const reference = { capability_id: project.capability_id, version: project.version, provider_id: project.provider.provider_id };
+  const reference = { capability_id: project.capability_id, provider_id: project.provider.provider_id };
   const refusal = refusalOf(() => assertMcpActionAuthority(caller, [project], service, reference));
   assert.ok(refusal instanceof ActionError);
   assert.deepEqual([refusal.code, refusal.kind], ["mcp.action_revoked", "forbidden"]);
@@ -73,7 +73,7 @@ test("RAC-2490 an MCP client's call to an action it was not granted is refused w
 test("RAC-2492 the tool result an MCP client reads for that refusal is unchanged: the same code and message, no kind and no status", async t => {
   const { service } = permissions(t);
   const project = view();
-  const reference = { capability_id: project.capability_id, version: project.version, provider_id: project.provider.provider_id };
+  const reference = { capability_id: project.capability_id, provider_id: project.provider.provider_id };
   const refusal = refusalOf(() => assertMcpActionAuthority(caller, [project], service, reference));
   assert.ok(refusal instanceof ActionError);
   const before = new ActionError("mcp.action_revoked", refusal.message);
@@ -88,8 +88,8 @@ test("MCP access is exact for client and space: a switch in one space opens noth
   await person.switch(caller.actor_id, "a", true);
   const resolve = (context = caller, actions: readonly ActionView[] = [project, home]) => resolveMcpActionContext(context, actions, service);
   assert.deepEqual(resolve().allowed_actions, [
-    { capability_id: project.capability_id, version: 1, provider_id: project.provider.provider_id },
-    { capability_id: home.capability_id, version: 1, provider_id: home.provider.provider_id },
+    { capability_id: project.capability_id, provider_id: project.provider.provider_id },
+    { capability_id: home.capability_id, provider_id: home.provider.provider_id },
   ], "a Home-wide action uses the switch of the space the call comes from");
   assert.deepEqual(resolve().permissions, ["unknown:write"]);
   assert.deepEqual(resolve({ ...caller, project_id: "b" }).permissions, [], "another space has its own switch");
@@ -111,20 +111,20 @@ test("Host inspection exposes metadata without execution rights; exact scope and
   const { service, ...person } = permissions(t);
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   t.after(() => host.close());
-  const action = view(), newer = view("project", 2), reference = { project_id: "a", storage_key: "memory:a" };
+  const action = view(), other = { ...view("project"), capability_id: "unknown.project.other" }, reference = { project_id: "a", storage_key: "memory:a" };
   let writes = 0;
-  const dispose = host.actionRegistry(reference).registerProvider({ provider: action.provider, definitions: [action, newer],
-    handlers: [action, newer].map(def => ({ capability_id: def.capability_id, version: def.version, handle: () => ++writes })) });
+  const dispose = host.actionRegistry(reference).registerProvider({ provider: action.provider, definitions: [action, other],
+    handlers: [action, other].map(def => ({ capability_id: def.capability_id, handle: () => ++writes })) });
   const client = host.actionClient(reference);
   assert.equal((await host.inspectActions(caller, reference)).length, 2);
   assert.deepEqual(await client.discover(caller), []);
   await assert.rejects(client.invoke(caller, action, {}), { code: "actions.forbidden" });
   await assert.rejects(host.inspectActions({ ...caller, project_id: "b" }, reference), { code: "actions.scope_mismatch" });
   await person.switch(caller.actor_id, "a", true);
-  const authorized = resolveMcpActionContext(caller, [action, newer], service);
-  await assert.rejects(client.invoke({ ...authorized, allowed_actions: [{ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id }] }, newer, {}), { code: "actions.forbidden" });
+  const authorized = resolveMcpActionContext(caller, [action, other], service);
+  await assert.rejects(client.invoke({ ...authorized, allowed_actions: [{ capability_id: action.capability_id, provider_id: action.provider.provider_id }] }, other, {}), { code: "actions.forbidden" });
   // A Host action of the same project holds its queue, so each MCP call below waits behind it while the person revokes.
-  const blocking: ActionDefinition<Record<string, never>, null> = { capability_id: "fixture.block", version: 1, operation: "command",
+  const blocking: ActionDefinition<Record<string, never>, null> = { capability_id: "fixture.block", operation: "command",
     action: { title: "Block", description: "Hold the project's queue", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "null" } } };
   let entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -142,7 +142,7 @@ test("Host inspection exposes metadata without execution rights; exact scope and
     const queued = client.invoke({ ...mutable, ...validate }, action, {});
     const rejected = assert.rejects(queued, { code: "mcp.action_revoked" }, what);
     await revoke();
-    mutable.allowed_actions.push({ ...newer, provider_id: action.provider.provider_id });
+    mutable.allowed_actions.push({ ...other, provider_id: action.provider.provider_id });
     release.resolve(); await first; await rejected; assert.equal(writes, 0, `${what}: the handler never ran`);
     await restore();
   }
@@ -154,7 +154,7 @@ test("Host inspection exposes metadata without execution rights; exact scope and
 test("a provider replaced while authority is being checked cannot receive the original dispatch", async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const action = view("home"); let calls = 0;
-  const registration = { provider: action.provider, definitions: [action], handlers: [{ capability_id: action.capability_id, version: action.version, handle: () => ++calls }] };
+  const registration = { provider: action.provider, definitions: [action], handlers: [{ capability_id: action.capability_id, handle: () => ++calls }] };
   const stop = host.actionRegistry().registerProvider(registration);
   const checking = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   try {
@@ -212,7 +212,7 @@ test("S-irreversible-callers a permission-free system deletion or send is not op
     assert.equal(openByDefault(system(effect)), false, effect);
     for (const who of [client, agent]) {
       assert.deepEqual(resolveMcpActionContext(who, [system(effect)], service).allowed_actions, [], `${effect} for ${who.actor_id}`);
-      assert.throws(() => assertMcpActionAuthority(who, [system(effect)], service, { capability_id: "characters.state", version: 1, provider_id: "system.characters" }), { code: "mcp.action_revoked" });
+      assert.throws(() => assertMcpActionAuthority(who, [system(effect)], service, { capability_id: "characters.state", provider_id: "system.characters" }), { code: "mcp.action_revoked" });
     }
   }
   assert.equal(openByDefault(system("local_write")), true, "a change that can be taken back stays open as before");

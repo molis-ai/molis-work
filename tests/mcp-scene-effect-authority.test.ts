@@ -15,7 +15,7 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its independent scene permission is revoked", { timeout: 90_000 }, async t => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let returned = false, scenePermissionsChecked = false, held = true, models = 0;
-  const call: ActionDefinition = { capability_id: "fixture.home.consume", version: 1, operation: "command", action: {
+  const call: ActionDefinition = { capability_id: "fixture.home.consume", operation: "command", action: {
     title: "Consume the configured Home judgment", description: "Call the real scene with an originating function permission", kind: "operation", effect: "local_write",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["functions:invoke"], subject_kinds: [],
     required_scene: { scene_id: "home.dock", version: 1 }, input_schema: { type: "object" },

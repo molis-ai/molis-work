@@ -37,7 +37,7 @@ const hostileSteps: PluginInteractionNextSteps = { questions: [hostileQuestion],
   follow_ups: [{ id: `"><script>x</script>`, label: `<img src=x onerror=steal()>`, source: HOSTILE }] };
 const MARKUP = [`<script>alert`, `<script>x`, `<img src=x`, `<svg onload`, `<iframe src`, `<h1>t`, `<b>bold`, `<i>label`, `<u>done`, `onclick="steal`, `onfocus="steal`, "javascript:"];
 
-const draw: ActionDefinition<Record<string, never>, { card: string; question: string; next: string }> = { capability_id: "interaction-probe.draw", version: 1, operation: "query",
+const draw: ActionDefinition<Record<string, never>, { card: string; question: string; next: string }> = { capability_id: "interaction-probe.draw", operation: "query",
   action: { title: "画交互件", description: "用平台的交互渲染画一张操作卡、一个问题和下一步行", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" } } };
 
@@ -74,9 +74,9 @@ async function withProbe(run: (rig: { interaction: PluginInteractionClient; draw
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
     assert.ok(plugin.given.interaction, "an activation that declared no permission is given the drawings");
     const caller = { actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-    const view = (await actions.client.discover(caller)).find(value => value.capability_id === draw.capability_id && value.version === draw.version);
+    const view = (await actions.client.discover(caller)).find(value => value.capability_id === draw.capability_id);
     assert.ok(view, "the running plugin publishes its drawing action in the directory");
-    const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     await run({ interaction: plugin.given.interaction,
       drawIn: async locale => await actions.client.invoke({ ...caller, locale }, reference, {}) as { card: string; question: string; next: string },
       cursor: () => store.eventCursor(DEMO_PROJECT_ID) });

@@ -50,7 +50,7 @@ Specification and contracts: `specs/archive/system-search/spec.md`; protocol typ
 
 ## Object Pickers (`search.references`)
 
-When an Agent asks the person to pick an object (e.g., "Which Goal should this attach to?"), candidates come from system action `search.references@1`. It searches the caller's project by object kind, re-reads every candidate through its owner's reader under the caller's permissions, and never accepts model-invented candidates. After the person submits a selection, the Host re-reads the object before passing it to the run; if the reader throws `<plugin>.not_found` or the caller lost read access, the answer is rejected with `reference-unavailable`.
+When an Agent asks the person to pick an object (e.g., "Which Goal should this attach to?"), candidates come from system action `search.references`. It searches the caller's project by object kind, re-reads every candidate through its owner's reader under the caller's permissions, and never accepts model-invented candidates. After the person submits a selection, the Host re-reads the object before passing it to the run; if the reader throws `<plugin>.not_found` or the caller lost read access, the answer is rejected with `reference-unavailable`.
 
 You need no extra code for this: declaring a search source and having an honest object reader is sufficient. Never relax "still exists" checks in your reader—that read is the security verification.
 

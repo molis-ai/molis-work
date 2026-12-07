@@ -3,8 +3,8 @@ import type { PluginPermissionDeclaration, StateMachineDeclaration } from "@moli
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The 成果 type the sample pins, and the name and preview action every pinned type must declare (specs/artifact-positioning A1/A7). */
-export function sampleArtifactType(pluginId: string): { artifact_type_id: string; schema_version: number; title: string; preview: { capability_id: string; version: number } } {
-  return { artifact_type_id: `${pluginId}.result`, schema_version: 1, title: "Sample result", preview: { capability_id: `${pluginId}.results.preview`, version: 1 } };
+export function sampleArtifactType(pluginId: string): { artifact_type_id: string; schema_version: number; title: string; preview: { capability_id: string } } {
+  return { artifact_type_id: `${pluginId}.result`, schema_version: 1, title: "Sample result", preview: { capability_id: `${pluginId}.results.preview` } };
 }
 
 /** Permissions declared by the generated local sample, each with a localized `reason_text` key. */
@@ -23,13 +23,13 @@ export function samplePluginActions(pluginId: string): ActionDefinition[] {
     payload: { type: "object", properties: { title: { type: "string" }, sequence: { type: "integer", minimum: 1 } }, required: ["title", "sequence"] } },
     required: ["artifact_id", "version", "payload"] };
   const define = (name: string, title: string, description: string, permissions: string[], output_schema: Record<string, unknown>, command = false, external = false, result_view?: ActionDefinition["action"]["result_view"]): ActionDefinition => ({
-    capability_id: `${pluginId}.${name}`, version: 1, operation: command ? "command" : "query", action: {
+    capability_id: `${pluginId}.${name}`, operation: command ? "command" : "query", action: {
       title, description, kind: command ? "operation" : "query", effect: command ? "local_write" : "read", scope: "project", audiences: external ? ["user", "workflow", "mcp"] : ["user"],
       permissions, subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema, ...(result_view ? { result_view } : {}),
     },
   });
   const selfCalled = (definition: ActionDefinition): ActionDefinition => ({ ...definition, action: { ...definition.action, audiences: [...definition.action.audiences, "plugin"] } });
-  const preview = defineArtifactPreviewAction(`${pluginId}.results.preview`, 1, "sample result", ["artifact:read"]);
+  const preview = defineArtifactPreviewAction(`${pluginId}.results.preview`, "sample result", ["artifact:read"]);
   return [
     define("health", "Sample health", "Read the sample connector's health without accessing private results.", [], {
       type: "object", properties: { ok: { type: "boolean" }, status: { enum: ["connected"] }, message: { type: "string" } }, required: ["ok", "status", "message"],

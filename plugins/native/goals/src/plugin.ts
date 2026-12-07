@@ -27,10 +27,10 @@ import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
 import { acceptanceReading } from "./acceptance-summary.js";
 import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
 
-const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1 } as const;
+const READ_ARTIFACT = { capability_id: "artifacts.read" } as const;
 /** The platform's materials service: a reference read back (head), and what fixed versions stand for. */
-const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, version: materialsActions.read.version, provider_id: MATERIALS_PROVIDER_ID } as const;
-const READ_PINNED = { capability_id: materialsActions.pinned.capability_id, version: materialsActions.pinned.version } as const;
+const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, provider_id: MATERIALS_PROVIDER_ID } as const;
+const READ_PINNED = { capability_id: materialsActions.pinned.capability_id } as const;
 /** Their own windows: the artifact and the object's owner are asked outside any database window, and the rows written after. */
 const SELF_WINDOWED = new Set<string>(["goals.deliverables.add", "goals.deliverables.remove", "goals.deliverables.list", "goals.deliverables.pin", "goals.deliverables.candidates",
   "goals.artifact_inputs.add", "goals.artifact_inputs.remove", "goals.artifact_inputs.list", "goals.artifact_inputs.pin", "goals.inputs.bind", "goals.inputs.list", goalEntryActions.inputsReviewSource.capability_id, goalEntryActions.inputsReviewChange.capability_id]);
@@ -64,7 +64,7 @@ function projectGovernance(sqlite: PluginSqlite, projectId: string, journal: Ret
 function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<string, (caller: ActionExecutionContext, input: unknown) => Promise<unknown>>, ready: Promise<void>, assertReviewCurrent: () => void) {
   return (binding: ActionHandlerBinding): ActionHandlerBinding => {
     if (SELF_WINDOWED.has(binding.capability_id)) return { ...binding, handle: async (caller, input) => { await ready; return binding.handle(caller, input); } };
-    const definition = goalsManifest.actions!.find(entry => entry.capability_id === binding.capability_id && entry.version === binding.version);
+    const definition = goalsManifest.actions!.find(entry => entry.capability_id === binding.capability_id);
     if (!definition) throw new ActionError("actions.unredeemed", `${binding.capability_id} 不在 Goals 的 Manifest 里`);
     // Only a call with something prepared before its window gets a third argument; every other handler is called as the platform calls it.
     const handle = (caller: ActionExecutionContext, input: unknown, prepared: unknown) => prepared === undefined

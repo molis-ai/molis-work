@@ -32,7 +32,7 @@ export interface GoalsStageData {
   artifact_context?: GoalsStageArtifactContext;
 }
 
-const stageRead = goalAction<GoalsStageInput, GoalsStageData>("goals.stage.read", 1, "读取目标舞台",
+const stageRead = goalAction<GoalsStageInput, GoalsStageData>("goals.stage.read", "读取目标舞台",
   "读取当前项目的目标集合及所选目标正文、关系和规则；不启动工作或改变目标", "query",
   object({
     goal_id: { type: "string" },

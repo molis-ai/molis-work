@@ -34,7 +34,7 @@ test("where a capability is used comes from each owner of saved references: work
   const client = host.actionClient(ref), actions = bindActionClient(client, () => owner);
   try {
     const status = (await client.discover(owner)).find(row => row.capability_id === inboxActions.setStatus.capability_id)!;
-    const target = { capability_id: status.capability_id, version: status.version, provider_id: status.provider.provider_id };
+    const target = { capability_id: status.capability_id, provider_id: status.provider.provider_id };
     const usagesOf = async (action = target, caller = owner) => await client.invoke(caller, actionUsageActions.read, { action }) as ActionUsagesResult;
     assert.deepEqual((await usagesOf()).usages, [], "nothing saved yet");
 
@@ -62,8 +62,6 @@ test("where a capability is used comes from each owner of saved references: work
     assert.ok(usages.some(usage => usage.title === "内置 AI（Prologue）" && usage.enabled), "the built-in Agent's grant is a saved reference too");
     assert.ok(usages.every(usage => usage.source.provider_id && usage.usage_id));
 
-    // Another version is not the same saved Workflow/Character reference; BLIND-14 client grants (`mcp.grants.usages`) are versionless by capability_id.
-    assert.deepEqual((await usagesOf({ ...target, version: 2 })).usages.filter(usage => usage.source.capability_id !== "mcp.grants.usages"), []);
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages, []);
     // Owners the caller may not read stay out of its answer; an owner that is there but refuses this caller is named.
     const limited = await usagesOf(target, { ...owner, permissions: owner.permissions.filter(permission => permission !== "workflows:read") });

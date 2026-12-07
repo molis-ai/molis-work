@@ -12,7 +12,7 @@ const START = Date.parse("2026-10-24T08:00:00Z"), DAY = 86_400_000;
 test("HTTP renewal keeps the original decision after a lost response, rejects injected authority and does not enable disabled memory", { timeout: 30_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
-  assert.equal(memoryActions.change.version, 1);
+  assert.equal(memoryActions.change.capability_id, "memory.change");
   const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "The original HTTP expiry decision", kind: "convention",
     expires_at: new Date(START + 1000).toISOString() })).memory!;
   const disabled = (await client.invoke(memoryActions.change, { memory_id: saved.memory_id, expected_version: saved.version, action: "disable" })).memory!;

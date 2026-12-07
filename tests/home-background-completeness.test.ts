@@ -21,7 +21,7 @@ const answer = (project: string) => ({ source, tasks: [{ subject: { kind: "homeb
  */
 function hostTaskSource(home: TestHome, projects: readonly TestProject[]) {
   const state = { answer: answer as (project: string) => unknown, calls: [] as Array<{ project: string | null; query_only: boolean }> };
-  const query = defineBackgroundTasksAction("homebg.tasks", 1, ["homebg_task"], "示例后台任务", []);
+  const query = defineBackgroundTasksAction("homebg.tasks", ["homebg_task"], "示例后台任务", []);
   const declared = { ...query, action: { ...query.action, output_schema: { type: "object" as const } } };
   for (const project of projects) home.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "homebg", title: "Example", kind: "system" },
     definitions: [declared], handlers: [{ ...declared, async handle(caller: ActionExecutionContext) {

@@ -40,7 +40,7 @@ async function chosenAttach(actions: Actions, focus: SurfaceFocus, landing: Surf
   if (!landing) throw contextualErrors.stale("左边没有可以放进去的位置，请先在左边打开要放进去的内容");
   const views = await actions.discover();
   const candidate = chosenCandidate(views, focus, landing, key);
-  const view = views.find(item => item.capability_id === candidate.action.capability_id && item.version === candidate.action.version && item.provider.provider_id === candidate.action.provider_id);
+  const view = views.find(item => item.capability_id === candidate.action.capability_id && item.provider.provider_id === candidate.action.provider_id);
   if (candidate.origin !== "attach" || !view) throw contextualErrors.not_offered("这个去处不是放进左边的内容");
   return { candidate, at: landing.object, input: attachInput(view, focus, landing) };
 }

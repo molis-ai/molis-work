@@ -29,7 +29,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 // D-16: a rule has no versions of its own, so its action version is the action contract's and the reference is the key alone.
 test("FI-1 RAC-482 rule references keep their owner and key without a full definition", () => {
   const reference = ruleFunctionReference({ function_key: "next_step_v7" });
-  assert.deepEqual(reference, { capability_id: "functions.rule.next_step_v7", version: 1, provider_id: "system.functions" });
+  assert.deepEqual(reference, { capability_id: "functions.rule.next_step_v7", provider_id: "system.functions" });
   assert.equal(ruleFunctionKey(reference), "next_step_v7");
 });
 
@@ -171,25 +171,25 @@ test("system module offers a saved rule from the existing rule store, tried or n
   });
 });
 
-const catalogAction = (id: string, version = 1, provider = "example.notes"): ActionView => ({
-  capability_id: id, version, operation: "query", provider: { provider_id: provider, kind: "system", title: "Notes" }, availability: { available: true },
+const catalogAction = (id: string, provider = "example.notes"): ActionView => ({
+  capability_id: id, operation: "query", provider: { provider_id: provider, kind: "system", title: "Notes" }, availability: { available: true },
   action: { title: "Read note", description: "Read original note", kind: "query", effect: "read", scope: "home", audiences: ["agent", "user"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } },
 });
 
 test("authoring derives exact Agent capabilities from the supplied directory without static aliases or guessed scenes", () => {
   const first = catalogAction("unknown.notes");
-  const second = catalogAction("unknown.notes", 2);
+  const second = catalogAction("unknown.notes", "example.other-notes");
   const unavailable = { ...catalogAction("unknown.write"), availability: { available: false as const, code: "notes.offline", reason: "Offline" } };
   const userOnly = { ...catalogAction("private.user"), action: { ...first.action, audiences: ["user" as const] } };
   const catalog = liveHostJudgmentRuleAuthoringCatalog([first, second, unavailable, userOnly]);
   assert.deepEqual(catalog.destinations.map(row => row.destination_id), ["agent.mcp"]);
   assert.equal(catalog.options.length, 3);
-  assert.deepEqual(catalog.options.map(row => row.action_ref), [first, second, unavailable].map(row => ({ capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id })));
+  assert.deepEqual(catalog.options.map(row => row.action_ref), [first, second, unavailable].map(row => ({ capability_id: row.capability_id, provider_id: row.provider.provider_id })));
   assert.equal(new Set(catalog.options.map(row => row.option_id)).size, 3);
   assert.equal(catalog.options[2]?.availability?.available, false);
   assert.deepEqual(liveHostJudgmentRuleAuthoringCatalog().options, [], "an empty directory cannot expose builtins or legacy aliases");
-  assert.equal(liveHostJudgmentRuleAuthoringCatalog([catalogAction("unknown.notes", 1, "replacement")]).options[0]?.option_id === catalog.options[0]?.option_id, false);
+  assert.equal(liveHostJudgmentRuleAuthoringCatalog([catalogAction("unknown.notes", "replacement")]).options[0]?.option_id === catalog.options[0]?.option_id, false);
 });
 
 test("authoring names the owning plugin by its plugin id, never by the installation that registered it", () => {
@@ -200,9 +200,9 @@ test("authoring names the owning plugin by its plugin id, never by the installat
   const read: ActionView = { ...catalogAction("notes.read"), provider: notes };
   const finishAction = { ...read.action, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const], subject_kinds: ["note"] };
   const finish: ActionView = { ...read, capability_id: "notes.finish", operation: "command", action: finishAction };
-  const offerDefinition = defineSubjectOffersAction("notes.offers", 1, ["note"], "Offer next steps", [],
-    [{ offer_id: "notes.finish", title: "Finish note", action: { capability_id: "notes.finish", version: 1 } }]);
-  const offers: ActionView = { capability_id: offerDefinition.capability_id, version: offerDefinition.version, operation: "query", provider: notes,
+  const offerDefinition = defineSubjectOffersAction("notes.offers", ["note"], "Offer next steps", [],
+    [{ offer_id: "notes.finish", title: "Finish note", action: { capability_id: "notes.finish" } }]);
+  const offers: ActionView = { capability_id: offerDefinition.capability_id, operation: "query", provider: notes,
     availability: { available: true }, action: { ...offerDefinition.action, audiences: ["user"] } };
   const system: ActionView = catalogAction("system.read", 1, "system-host");
   const scene = (provider: ActionProvider, definition: Partial<ActionSceneView["definition"]>): ActionSceneView => ({
@@ -458,7 +458,7 @@ test("home dock HTTP binds a published function at the scene without executing w
   const now = new Date();
   const eventResult = await localHost.actionClient(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })).invoke(
     { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LOCAL_OWNER_PERMISSIONS },
-    { capability_id: "home.events.read", version: 1 }, {
+    { capability_id: "home.events.read" }, {
       from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString(),
     }) as { events: Array<{ suggested_behavior_ids: string[] }> };
   assert.ok(eventResult.events.every(event => event.suggested_behavior_ids.length === 0), "Home has no judgment suggestions before a rule is bound");
@@ -518,6 +518,5 @@ test("all builtin action declarations feed the Agent palette without maintaining
   const expected = directory.filter(row => row.action.audiences.some(audience => audience === "agent" || audience === "mcp"));
   assert.ok(expected.length > 0);
   assert.equal(actual.options.length, expected.length);
-  for (const action of expected) assert.ok(actual.options.some(row => row.action_ref?.capability_id === action.capability_id
-    && row.action_ref.version === action.version && row.action_ref.provider_id === action.provider.provider_id), action.capability_id);
+  for (const action of expected) assert.ok(actual.options.some(row => row.action_ref?.capability_id === action.capability_id && row.action_ref.provider_id === action.provider.provider_id), action.capability_id);
 });

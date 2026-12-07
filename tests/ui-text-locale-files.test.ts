@@ -37,9 +37,9 @@ const codes = (manifest: PluginManifest, files: Record<string, string>) => inspe
 
 test("FSS-35 FSS-38 Artifact title words require a default short line and use the default when another language lacks it", () => {
   const key = "notes.artifacts.type-title";
-  const action = defineArtifactPreviewAction("notes.artifacts.preview", 1, "Preview", []);
+  const action = defineArtifactPreviewAction("notes.artifacts.preview", "Preview", []);
   const manifest = parsePluginManifest(manifestOf({ actions: [action], artifacts: { produces: [
-    { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id, version: action.version } },
+    { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id } },
   ], consumes: [] } }));
   assert.throws(() => validateAuthorLocales(manifest, reader(GOOD)), {
     code: "plugin.package_invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*默认语言不能缺词/u,
@@ -323,7 +323,6 @@ test("FSS-53 a package with no ui.locales is what it always was: no language fil
 test("plugin validate and assertPluginLocales enforce default-locale single-line limits for permission, read-group and action *_text", withProject(async (directory) => {
   const query = {
     capability_id: "notes.items.list",
-    version: 1,
     operation: "query" as const,
     action: {
       title: "列出笔记",

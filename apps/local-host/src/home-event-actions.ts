@@ -12,26 +12,26 @@ export interface HomeEventOpenInput { window: WorkEventWindow; source: ActionRef
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, permissions: ["home:read"], subject_kinds: [] };
 const eventSchema = { ...WORK_EVENT_SCHEMA, properties: { ...WORK_EVENT_SCHEMA.properties, id: { type: "string" }, source: ACTION_REFERENCE_SCHEMA, origin: WORK_EVENT_SOURCE_SCHEMA, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: [...WORK_EVENT_SCHEMA.required, "id", "source", "origin", "suggested_behavior_ids"] };
 export const homeEventActions = {
-  events: { capability_id: "home.events.read", version: 1, operation: "query", action: { ...metadata, title: "首页事项", description: "从已授权插件查询当前窗口的事项，保留各自对象与提供方身份。", kind: "query", effect: "read", input_schema: WORK_EVENT_WINDOW_SCHEMA,
+  events: { capability_id: "home.events.read", operation: "query", action: { ...metadata, title: "首页事项", description: "从已授权插件查询当前窗口的事项，保留各自对象与提供方身份。", kind: "query", effect: "read", input_schema: WORK_EVENT_WINDOW_SCHEMA,
     output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"] } } } as ActionDefinition<WorkEventWindow, HomeEventsResult>,
-  openEvent: { capability_id: "home.events.open", version: 1, operation: "query", action: { ...metadata, title: "打开首页事项", description: "重新读取原提供方并核对显示的目标，返回可由界面打开的当前对象或分组；不修改业务数据。", kind: "query", effect: "read",
+  openEvent: { capability_id: "home.events.open", operation: "query", action: { ...metadata, title: "打开首页事项", description: "重新读取原提供方并核对显示的目标，返回可由界面打开的当前对象或分组；不修改业务数据。", kind: "query", effect: "read",
     input_schema: { type: "object", properties: { window: WORK_EVENT_WINDOW_SCHEMA, source: ACTION_REFERENCE_SCHEMA, event_id: { type: "string", minLength: 1 }, target: OPEN_TARGET_SCHEMA }, required: ["window", "source", "event_id", "target"] },
     output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"] } } } as ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>,
 };
-const same = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+const same = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 /** `projectPlugins` asks whether the project reaches a provider's plugin: absent (old callers and tests) keeps the previous rule, turning off only `plugin_disabled`. */
 export function createHomeEventHandlers(client: HostActionClient, recommendations: ActionReference, projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>): ActionHandlerBinding[] {
   const isSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
   const collect = async (caller: ActionCallContext, window: WorkEventWindow, pinned?: ActionReference): Promise<HomeEventsResult> => {
     assertWorkEventWindow(window);
     const directory = await matchingActions(client, caller, definition => isSource(definition)
-      || !pinned && definition.capability_id === recommendations.capability_id && definition.version === recommendations.version);
+      || !pinned && definition.capability_id === recommendations.capability_id);
     const sources = directory.filter(view => isSource(view)
       && (!pinned || same(pinned, { ...view, provider_id: view.provider.provider_id })));
     if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "原事项提供方已不可访问，请重新读取首页");
     const events: WorkEventView[] = [], issues: string[] = [];
     // A source that failed while reading is not reported again as withdrawn: the same reference is one line, by its exact identity.
-    const reported = new Set<string>(), sourceKey = (source: ActionView) => JSON.stringify([source.provider.provider_id, source.capability_id, source.version]);
+    const reported = new Set<string>(), sourceKey = (source: ActionView) => JSON.stringify([source.provider.provider_id, source.capability_id]);
     // The exposure judgement is only needed for a source that cannot answer; when it is needed and the read fails, the person sees
     // that code (not a plugin silently turned off). A read with no such source never asks for it.
     let reaches: ((pluginId: string) => boolean | undefined) | undefined, judgedFailed = false;
@@ -66,19 +66,19 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
         reported.add(sourceKey(source));
       } else events.push(...(said ?? []).map(event => ({ ...event, suggested_behavior_ids: [] })));
     }
-    if (!pinned && directory.some(view => view.capability_id === recommendations.capability_id && view.version === recommendations.version && view.availability.available)) {
+    if (!pinned && directory.some(view => view.capability_id === recommendations.capability_id && view.availability.available)) {
       try {
         const result = await client.invoke(caller, recommendations, {}) as { judgments: Array<{ subject: { kind: string; id: string }; suggested_behavior_ids: string[] }> };
         const bySubject = new Map(result.judgments.map(record => [JSON.stringify([record.subject.kind, record.subject.id]), record.suggested_behavior_ids]));
         for (const event of events) event.suggested_behavior_ids = bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
       } catch (error) {
         // Recommendations are optional: a failed judgment never hides the original event. It leaves its code, not its content.
-        hostLog.warn("home", "recommendations_failed", error, { capability: `${recommendations.capability_id}@${recommendations.version}` });
+        hostLog.warn("home", "recommendations_failed", error, { capability: `${recommendations.capability_id}` });
       }
     }
     const current = await matchingActions(client, caller, isSource);
     // Only sources that were read can have been withdrawn during the read; ones unavailable from the start were handled above.
-    const withdrawn = sources.filter(source => source.availability.available && !current.some(view => view.capability_id === source.capability_id && view.version === source.version && view.provider.provider_id === source.provider.provider_id && view.availability.available));
+    const withdrawn = sources.filter(source => source.availability.available && !current.some(view => view.capability_id === source.capability_id && view.provider.provider_id === source.provider.provider_id && view.availability.available));
     if (pinned && withdrawn.length) throw new ActionError("actions.event_source_changed", "事项提供方在读取期间已失效");
     for (const source of withdrawn) if (!reported.has(sourceKey(source))) {
       issues.push(source.action.title + uiText.text("common.punctuation.label-separator") + uiText.text("workbench.home-event-actions.source-unavailable"));

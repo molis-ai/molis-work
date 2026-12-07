@@ -13,7 +13,7 @@ const draft = { source: "draft" } as const;
 const pack = { source: "package", owner: pluginTextOwner({ plugin_uuid: "fb449477-ade9-4b56-8de1-4e04587b3059", ui: { locales: { text_prefix: "weekly" } } }) } as const;
 const draftRole: RoleTemplate = { title: { literal: "Draft role" }, instructions: "" };
 const packageRole: RoleTemplate = { title: { key: "weekly.role.editor" }, instructions: "" };
-const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
+const action = { capability_id: "notes.list", provider_id: "system.connectors#mcp:notes" };
 const skill = { pack: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", skill_id: "draft-summary" };
 
 function assertProblem(value: unknown, path: string, reason: RegExp, options: RoleTemplateInspectionOptions = draft): void {
@@ -88,7 +88,7 @@ test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", (
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [...actions, { ...action, version: 101 }] }, draft), []);
   assertProblem({ ...draftRole, action_tools: [action, action] }, "$.action_tools", /Duplicate/u);
   for (const reference of [
-    { capability_id: action.capability_id, version: action.version },
+    { capability_id: action.capability_id },
     { ...action, capability_id: "bad capability" },
     { ...action, version: Number.MAX_SAFE_INTEGER + 1 },
     { ...action, provider_id: `${maxProvider}x` },

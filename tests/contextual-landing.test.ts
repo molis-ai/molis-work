@@ -94,12 +94,12 @@ test("W1-03 S-13: what the page names in the landing is folded into its own line
 });
 
 const pages = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
-const choice = (offer_id: string): FragmentOfferChoice => ({ offer_id, title: offer_id, intent: "question", apply: "result", hint: offer_id, granularities: ["block"], action: { capability_id: "pages.ai", version: 1 } });
+const choice = (offer_id: string): FragmentOfferChoice => ({ offer_id, title: offer_id, intent: "question", apply: "result", hint: offer_id, granularities: ["block"], action: { capability_id: "pages.ai" } });
 const catalog = (): ActionView[] => [
-  { capability_id: "shelf.fragment.offers", version: 1, provider_id: pages.provider_id, operation: "query", provider: pages, availability: { available: true },
+  { capability_id: "shelf.fragment.offers", provider_id: pages.provider_id, operation: "query", provider: pages, availability: { available: true },
     action: { title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["shelf_item"], input_schema: { type: "object" },
-      ...defineFragmentOffersAction("shelf.fragment.offers", 1, ["shelf_item"], "t", [], [choice("explain")]).action } } as ActionView,
-  { capability_id: "pages.ai", version: 1, provider_id: pages.provider_id, operation: "command", provider: pages, availability: { available: true },
+      ...defineFragmentOffersAction("shelf.fragment.offers", ["shelf_item"], "t", [], [choice("explain")]).action } } as ActionView,
+  { capability_id: "pages.ai", provider_id: pages.provider_id, operation: "command", provider: pages, availability: { available: true },
     action: { title: "ai", description: "ai", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["shelf_item"], input_schema: { type: "object" } } } as ActionView,
 ];
 

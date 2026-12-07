@@ -1,5 +1,4 @@
 import { draftReferenceActions } from "./draft-references.js";
-import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -71,7 +70,7 @@ const directory = (caller: Caller): Promise<readonly ActionView[]> => {
 
 /** The platform memory's capability when this directory has it; absent means no memory here, and nothing changes. */
 const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall" | "memory.signals.report") =>
-  views.find(view => view.capability_id === capabilityId && view.version === (capabilityId === "memory.recall" ? memoryActions.recall.version : memoryActions.signal.version) && view.availability.available);
+  views.find(view => view.capability_id === capabilityId && view.availability.available);
 
 /**
  * Preferences and conventions for this situation, through `memory.recall` (P3): a few short items, matched by plugin,
@@ -86,7 +85,7 @@ export async function recallForJudgment(
   if (!view) return { state: "ok", items: [] };
   signal?.throwIfAborted();
   const query = cutHead([focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" "), 300);
-  const out = await caller.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {
+  const out = await caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
@@ -111,7 +110,7 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
   if (!candidate) throw contextualErrors.stale("这个动作已不在当前内容的候选里");
   const surface = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === focus.plugin_id)?.provider.title;
   const where = focus.activity === "completed" ? "刚完成的一步" : focus.activity === "editing" ? "正在写的段落" : WHERE[focus.granularity] ?? "选中的内容";
-  return caller.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {
+  return caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     event_id: eventId, signal, subject: { capability_id: candidate.action.capability_id, label: cutHead(candidate.title, 40) },
     situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind, label: cutHead(`${surface ? surface + " 里" : ""}${where}`, 40) },
     occurrence: cutHead(focus.context_id, 120) });
@@ -295,7 +294,7 @@ async function prepare(focus: SurfaceFocus, landing: SurfaceLanding | undefined,
   const input = fragmentOffersInput(focus, requestId, whole);
   const { offers } = await caller.actions.invoke(candidate.source, input) as { offers: readonly FragmentActionOffer[] };
   const offer = offers.find(item => item.offer_id === candidate.offer_id);
-  if (!offer || offer.action.capability_id !== candidate.action.capability_id || offer.action.version !== candidate.action.version
+  if (!offer || offer.action.capability_id !== candidate.action.capability_id
     || (offer.action.provider_id && offer.action.provider_id !== candidate.action.provider_id)) {
     throw contextualErrors.not_offered(`${candidate.provider_title} 没有为这段内容准备「${candidate.title}」`);
   }

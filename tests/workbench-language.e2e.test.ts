@@ -281,7 +281,7 @@ const literalExcerpt = "  原文 {{reference}} <保留>  ";
  * list opens a record detail; a record carries the visibility the form chose.
  */
 function readingNotesPackage(publisher: ReturnType<typeof packageAuthor>, pluginId: string) {
-  const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
+  const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add }, list = { capability_id: PACKAGE_ACTIONS.list };
   const client = `const P = ${JSON.stringify(P)}, ADD = ${JSON.stringify(add)}, LIST = ${JSON.stringify(list)}, LITERAL = ${JSON.stringify(literalExcerpt)};
 export default host => {
   const make = (tag, attributes = {}, ...children) => { const node = document.createElement(tag);
@@ -478,18 +478,18 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     ["goals.list", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "目标目录", "List goals"],
     ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],
   ];
-  const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}@1`);
-  const detail = `library-detail-${cases[1][1]}:dataset.create@1`;
+  const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}`);
+  const detail = `library-detail-${cases[1][1]}:dataset.create`;
   const library = `/settings/library?project=${encodeURIComponent(b.projectId)}`;
-  await go(library + "&action=dataset.create&version=1");
+  await go(library + "&action=dataset.create");
   await b.waitFor(`!!document.getElementById(${JSON.stringify(detail)})`);
   const libraryTitles = `[...${JSON.stringify(ids)}, ${JSON.stringify(detail)}].map(id => document.getElementById(id)?.textContent)`;
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[2]), "新建数据表"]);
-  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create@1/u);
+  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create/u);
   await select("en");
   await b.waitFor(`document.documentElement?.lang === 'en' && !!document.getElementById(${JSON.stringify(detail)})`, 25000);
   assert.deepEqual(await b.evaluate(libraryTitles), [...cases.map(row => row[3]), "Create data table"]);
-  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create@1/u, "the same declaration stays open");
+  assert.match(await b.evaluate<string>("document.querySelector('.capability-detail').textContent"), /dataset\.create/u, "the same declaration stays open");
   await go(library + "&q=" + encodeURIComponent("新建数据表"));
   await b.waitFor(`!!document.getElementById(${JSON.stringify(ids[1])})`);
   assert.equal(await b.evaluate(`document.getElementById(${JSON.stringify(ids[1])}).textContent`), "Create data table", "the library still searches the original declaration");

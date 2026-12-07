@@ -27,7 +27,7 @@ import { closeAfter, closeInOrder } from "./fixtures/ordered-cleanup.js";
 const TOOL = (id: string) => {
   const definition = Object.values(goalsActions).find(action => action.capability_id === id);
   assert.ok(definition, `Goals declares ${id}`);
-  return `molis_work_v1_action_${id}__v${definition.version}`;
+  return `molis_work_v1_action_${id}`;
 };
 const ACK = TOOL("goals.events.acknowledge");
 const NOTE = "先别动登录页，接口先做完";
@@ -36,7 +36,7 @@ const ack = goalsActions.acknowledge.capability_id;
 const operationOf = (event: GoalWorkEventRecord) => (event.payload as { operation?: string }).operation;
 
 /** A probe offered to plugins only: it keeps the caller each plugin's call reached it with, which only the Host issues. */
-const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", version: 1, operation: "query",
+const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", operation: "query",
   action: { title: "读取探针", description: "记下调用它的插件", kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" } } };
 
@@ -125,7 +125,7 @@ test("RCPT-376: a stable-session MCP caller says how it will treat the person's 
     const catalog = await r.mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) as { result: { tools: Array<{ name: string }> } };
     const names = catalog.result.tools.map(tool => tool.name);
     for (const id of ["goals.events.list", "goals.events.latest", "goals.events.read"]) {
-      assert.ok(names.includes(`molis_work_v1_action_${id}__v1`));
+      assert.ok(names.includes(`molis_work_v1_action_${id}`));
       assert.ok(!names.includes(`molis_work_v1_action_${id}__v2`));
       await assert.rejects(r.mcp.callTool(`molis_work_v1_action_${id}__v2`, { goal_id, event_id: note.event_id }), { code: "mcp.tool_unknown" });
     }

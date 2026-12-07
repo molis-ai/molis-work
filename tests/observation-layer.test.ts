@@ -47,8 +47,8 @@ const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContex
     return result;
   };
 };
-const read: ExitAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" };
-const write: ExitAction = { capability_id: "notes.create", version: 1, provider_id: "notes-install", operation: "command" };
+const read: ExitAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" };
+const write: ExitAction = { capability_id: "notes.create", provider_id: "notes-install", operation: "command" };
 const done = (input: unknown, result: unknown, extra: Partial<ExitObservation> = {}): ExitObservation =>
   ({ invocation_id: `inv-${Math.random()}`, started_at: Date.now() - 5, ended_at: Date.now(), handler_started: true, input, result, outcome: { ok: true }, aborted: false, ...extra });
 
@@ -318,10 +318,10 @@ test("OCL-15: a run that ended without writing its queue shows the stretch since
 
 test("OCL-11: the exit never records the observation layer's own calls, known by the provider that answered, not by the name", t => {
   const f = fixture(t);
-  f.layer.observed(person(), { capability_id: "observation.report", version: 1, provider_id: "system.observation", operation: "command" }, done({}, {}));
+  f.layer.observed(person(), { capability_id: "observation.report", provider_id: "system.observation", operation: "command" }, done({}, {}));
   assert.equal(f.records().length, 0);
-  f.layer.observed(person(), { capability_id: "observation.lookalike", version: 1, provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
-  assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike@1" }], "another provider's look-alike is recorded");
+  f.layer.observed(person(), { capability_id: "observation.lookalike", provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
+  assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike" }], "another provider's look-alike is recorded");
 });
 
 test("OCL-01: an exit record names the runtime client that acted, from the Host's audit name and never from input", t => {

@@ -36,7 +36,7 @@ export async function fireScheduleDue(home: string, projectId: string, at: strin
 /** A normal Runtime plugin consumes Schedule's public actions; the caller is the ordinary person, not a magic actor prefix. */
 export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
   const id = "c0e291ad-8f48-464e-b0b8-d86e558306a8";
-  const action: ActionDefinition = { capability_id: "scheduled-owner.summarize", version: 1, operation: "command", action: {
+  const action: ActionDefinition = { capability_id: "scheduled-owner.summarize", operation: "command", action: {
     title: options.title ?? "汇总", description: "汇总当前内容", local_id: "summarize", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [], scheduling: "concurrent",
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "object" },
   } };

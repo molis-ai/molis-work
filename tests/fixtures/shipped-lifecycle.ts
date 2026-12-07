@@ -83,8 +83,8 @@ export async function answer(request: Promise<unknown>): Promise<number | string
 export function declared(pluginId: string): string[] {
   const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);
   assert.ok(entry, pluginId);
-  const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}@${action.version}`);
-  const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}@${action.version}`));
+  const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}`);
+  const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}`));
   return [...actions, ...scenes].sort();
 }
 
@@ -93,8 +93,8 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
   const routes = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${plugin.plugin_id}`;
   /** The platform the plugin runs on in the project: its own (plugin, partition) instance there. */
   const own = async () => await served.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, plugin.plugin_id));
-  const call: Call = async <Output,>(capability_id: string, version: number, input: unknown) =>
-    await served.host.actionClient(project.reference).invoke(await served.host.localPersonContext(project.reference), { capability_id, version }, input) as Output;
+  const call: Call = async <Output,>(capability_id: string, _version: number, input: unknown) =>
+    await served.host.actionClient(project.reference).invoke(await served.host.localPersonContext(project.reference), { capability_id }, input) as Output;
   return {
     routes,
     call,
@@ -103,7 +103,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
     async callable(scope?: "home" | "project") {
       const views = await served.host.actionClient(project.reference).discover(await served.host.localPersonContext(project.reference));
       return views.filter(view => view.provider.plugin_id === plugin.plugin_id && view.availability.available && (scope === undefined || view.action.scope === scope))
-        .map(view => `${view.capability_id}@${view.version}`).sort();
+        .map(view => `${view.capability_id}`).sort();
     },
     async installation() {
       // The running state is the instance's in the partition; while none runs there (taken out of the project),

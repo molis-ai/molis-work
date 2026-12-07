@@ -131,12 +131,12 @@ test("SKC-01: what a content plugin must leave empty is refused when it is not",
 });
 
 test("SKC-01: requires need no second list, for a content plugin or any other (batch 113 P 0b deleted capabilities.consumes)", () => {
-  const requires = [{ capability_id: "todo.items.list", version: 1, reason: "列出会后待办", optional: true }];
+  const requires = [{ capability_id: "todo.items.list", reason: "列出会后待办", optional: true }];
   const manifest = parsePluginManifest(contentManifest({ requires }));
   assert.deepEqual(manifest.requires, requires);
   // The other checks of requires still hold for it.
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ requires: [{ capability_id: "todo.items.list", version: 0, reason: "x" }] })))),
-    ["依赖 todo.items.list 的版本无效"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ requires: [{ capability_id: "todo.items.list", reason: "" }] })))),
+    ["依赖 todo.items.list 必须说明用途"]);
   // Any other kind is the same: what the plugin calls is the permission service's to answer, not a Manifest list.
   assert.deepEqual(parsePluginManifest(declarationManifest({ requires })).requires, requires);
 });

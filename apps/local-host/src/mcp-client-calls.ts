@@ -97,7 +97,7 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
     && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && clientCheck(service, caller, view).verdict === "allow")));
   return { ...caller, permissions: [...new Set(accepted.flatMap(view => view.action.permissions))],
-    allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })),
+    allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })),
   };
 }
 
@@ -105,7 +105,7 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
 export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
   reference: ActionReference, fence?: McpRevocationFence): void {
   const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
-  if (!allowed.some(item => item.capability_id === reference.capability_id && item.version === reference.version
+  if (!allowed.some(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider_id === reference.provider_id))) {
     throw mcpGrantErrors.action_revoked("这个客户端现在不能用这项能力：请在设置 › 对外接入里打开它在本空间的开关，或允许这项能力");
   }

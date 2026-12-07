@@ -181,7 +181,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
     await catalog.commit(() => catalog.changeDirectories({ project_id: project.project_id, actor_id: "test-user",
       change: { kind: "set_default", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(project.project_id).revision }));
   });
-  const ping: ActionDefinition = { capability_id: "fixture.agent.ping", version: 1, operation: "query", action: { title: "Ping", description: "Answers", kind: "query", effect: "read", scope: "project",
+  const ping: ActionDefinition = { capability_id: "fixture.agent.ping", operation: "query", action: { title: "Ping", description: "Answers", kind: "query", effect: "read", scope: "project",
     audiences: ["agent", "mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   const handled: Array<string | undefined> = [];
   let execution: AgentStartExecution | undefined, tools: AgentActionClient | undefined, request: AgentStartRequest | undefined, owner: AgentSessionOwner | undefined;
@@ -211,7 +211,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [ping],
     handlers: [{ ...ping, handle(context) { handled.push(context.call_id); return "pong"; } }] });
   await grantGoalsMcp(served, project, "agent:probe", [ping]);
-  const action = { capability_id: ping.capability_id, version: 1, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
+  const action = { capability_id: ping.capability_id, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
   const start: AgentStartInput = { session: { runtime_id: "probe", session_id: "s" }, task: "读取项目", role_id: "reader", directory: { canonical_path: home, realpath_verified: true }, action_tools: [action] };
   // A number written into the request body is dropped before the handler (W1-b): the round's number is never the plugin's to give.
   const started = newCallId();
@@ -430,7 +430,7 @@ const PROLOGUE = "prologue";
 const roundEmpty = { type: "object", properties: {} } as const;
 function roundAction(capability_id: string, fields: Partial<ActionDefinition["action"]> & { operation?: "query" | "command" } = {}): ActionDefinition {
   const { operation = "query", ...action } = fields;
-  return { capability_id, version: 1, operation, action: { title: capability_id, description: "What a round may or may not reach", kind: operation === "query" ? "query" : "operation",
+  return { capability_id, operation, action: { title: capability_id, description: "What a round may or may not reach", kind: operation === "query" ? "query" : "operation",
     effect: "read", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: roundEmpty,
     ...(operation === "query" ? { output_schema: { type: "object" } } : {}), ...action } } as ActionDefinition;
 }
@@ -444,7 +444,7 @@ const roundReach = {
   "a send out of the Home": roundAction("roundreader.send", { operation: "command", effect: "external_send" }),
   "a deletion": roundAction("roundreader.wipe", { operation: "command", effect: "destructive" }),
 };
-const roundBrief: ActionDefinition = { capability_id: "roundreader.brief", version: 1, operation: "command", action: { title: "Brief", description: "Runs one of its roles",
+const roundBrief: ActionDefinition = { capability_id: "roundreader.brief", operation: "command", action: { title: "Brief", description: "Runs one of its roles",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["agent:run"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" } } };
 
@@ -542,14 +542,14 @@ async function roundWorld(t: TestContext) {
     const run = async (input: Partial<PluginAgentRunInput>, calls?: RoundCalls) => {
       during = calls;
       try {
-        return await localHost.actionClient(project.reference).invoke(person(project.project_id), { capability_id: roundBrief.capability_id, version: roundBrief.version, provider_id: view.provider.provider_id },
+        return await localHost.actionClient(project.reference).invoke(person(project.project_id), { capability_id: roundBrief.capability_id, provider_id: view.provider.provider_id },
           { role_id: "brief", title: "读一读", task: "读这个项目能读的", ...input });
       } finally { during = undefined; }
     };
     return { project, providerId: view.provider.provider_id, run };
   }
   const found = async (gateway: AgentActionClient | undefined) => { assert.ok(gateway, "the round has the Host's gateway"); return gateway.discover(); };
-  const exact = (view: Pick<ActionView, "capability_id" | "version" | "provider">): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+  const exact = (view: Pick<ActionView, "capability_id" | "provider">): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
   /** Takes a plugin out of a project, as the person does on the project's plugin settings. */
   const removePlugin = async (projectId: string, plugin_id: string) => {
     await served!.web.delete(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, { plugin_id, expected_revision: await projectPluginRevision(served!.web, projectId) });
@@ -558,7 +558,7 @@ async function roundWorld(t: TestContext) {
 }
 
 const roundRefused = (code: string) => ({ code });
-const roundReference = (provider_id: string, action: Pick<ActionDefinition, "capability_id" | "version">): ExactActionReference => ({ capability_id: action.capability_id, version: action.version, provider_id });
+const roundReference = (provider_id: string, action: Pick<ActionDefinition, "capability_id">): ExactActionReference => ({ capability_id: action.capability_id, provider_id });
 
 test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this project's enabled read queries: never a write, a send or a deletion, never the person's own actions, never another project, and nothing once its plugin or the action is turned off", { timeout: 120_000 }, async t => {
   const w = await roundWorld(t), a = await w.open("Round"), b = await w.open("Other project");

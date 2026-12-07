@@ -83,7 +83,7 @@ function page(script: string, mode: "frame" | "full") {
   };
   class PageElement {}
   // One write on the bar: the page turns it into a card for the Assistant (candidate.apply "record").
-  const action = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
+  const action = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
   const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "记下这段", hint: "", available: true, apply: "record", action, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } }] };
   const context = vm.createContext({
     window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
@@ -250,8 +250,8 @@ const TITLES = [
   { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
 ];
 const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
-const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
-const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
+const pagesAction = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
+const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, operation: "command", action: {
   title: "Update document", description: "Write into a document", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string" } } },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };

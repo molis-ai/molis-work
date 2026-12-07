@@ -80,13 +80,13 @@ async function readWorkItemContextMaterial(
   try {
     const actions = await scopeActions(work);
     const read = await actions.invoke(
-      { capability_id: mainlineItemActions.read.capability_id, version: mainlineItemActions.read.version, provider_id: MAINLINE_PROVIDER_ID },
+      { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID },
       {},
     ) as MainlineReadResult;
     const item = read.mainline.items.find(candidate => candidate.item_id === work.work_item_id);
     if (!item) return null;
     const contents = await actions.invoke(
-      { capability_id: mainlineItemActions.contents.capability_id, version: mainlineItemActions.contents.version, provider_id: MAINLINE_PROVIDER_ID },
+      { capability_id: mainlineItemActions.contents.capability_id, provider_id: MAINLINE_PROVIDER_ID },
       { item_id: item.item_id, page_size: 20 },
     ).catch(() => null) as MainlineContentsResult | null;
     const lines = [
@@ -255,7 +255,7 @@ export class AssistantRoundMaterials {
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
       const methodsHeader = [
-        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），按相关度从高到低给出；自行选的技能合计占当前模型窗口的一部分篇幅，不限个数，超出的不读（over_limit），回答里的 cut 写明几个没读；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
+        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}（input {"ref":"sN","path":"..."}），按相关度从高到低给出；自行选的技能合计占当前模型窗口的一部分篇幅，不限个数，超出的不读（over_limit），回答里的 cut 写明几个没读；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
         PLUGIN_MATERIAL_NOTICE,
       ].join("\n");
       const maxRowsUnits = Math.max(1000, MATERIAL_PART_UNITS - methodsHeader.length - 1);
@@ -317,7 +317,7 @@ export class AssistantRoundMaterials {
     let allMissing = true;
     for (const reader of candidates) {
       try {
-        const context = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
+        const context = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
         if (context.subject.kind === kind && context.subject.id === id) found.push(context);
       } catch (error) {
         if (!/not_found|missing|deleted/.test((error as { code?: string }).code ?? "")) allMissing = false;
@@ -378,7 +378,7 @@ export class AssistantRoundMaterials {
     for (const material of materials) {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
       if (!opener) throw assistantErrors.unsupported(`现在不能核对「${material.title}」，请稍后再试或去掉这个引用`);
-      const opened = await actions.invoke({ capability_id: opener.capability_id, version: opener.version, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
+      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
         .catch((error: unknown) => ({ state: "unavailable" as const, reason: error instanceof Error ? error.message : String(error) })) as
         { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable"; reason: string };
       if (opened.state !== "ok") {

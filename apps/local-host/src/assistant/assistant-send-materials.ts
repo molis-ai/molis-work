@@ -71,12 +71,12 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
     }
     if (item.kind === "capability") {
       const cap = item.capability;
-      if (!cap || typeof cap.capability_id !== "string" || !Number.isSafeInteger(cap.version) || typeof cap.provider_id !== "string" || typeof cap.title !== "string") {
+      if (!cap || typeof cap.capability_id !== "string" || typeof cap.provider_id !== "string" || typeof cap.title !== "string") {
         throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
       }
-      const capability = { capability_id: cutHead(cap.capability_id, 200), version: cap.version, provider_id: cutHead(cap.provider_id, 200), title: cutHead(cap.title, 200) };
+      const capability = { capability_id: cutHead(cap.capability_id, 200), provider_id: cutHead(cap.provider_id, 200), title: cutHead(cap.title, 200) };
       return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "capability" as const, title: `用：${capability.title}`, explicit: true, capability,
-        text: `用户指定这一轮用这个能力：「${capability.title}」（capability_id ${capability.capability_id}，version ${capability.version}，provider_id ${capability.provider_id}）。先用 find-capabilities 核对它的参数再用；会改变数据的照常请用户确认；它现在不可用就如实说明，不要换别的能力。` };
+        text: `用户指定这一轮用这个能力：「${capability.title}」（capability_id ${capability.capability_id}，provider_id ${capability.provider_id}）。先用 find-capabilities 核对它的参数再用；会改变数据的照常请用户确认；它现在不可用就如实说明，不要换别的能力。` };
     }
     // An image the person added: only the reference the platform gave when it kept the picture as a conversation attachment.
     if (item.kind === "image") {
@@ -126,11 +126,11 @@ export function checkHeldImages(materials: readonly AssistantMaterial[], holds: 
  * A piece the person picked from project knowledge, read as them through `knowledge.read` (the knowledge service asks its owner
  * again, refuses one kept from agents, and leaves a receipt). Refused or gone: the send stops and says which piece.
  */
-export async function readPickedPiece(actions: { invoke(definition: { capability_id: string; version: number; provider_id: string }, input: unknown): Promise<unknown> },
+export async function readPickedPiece(actions: { invoke(definition: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> },
   views: readonly ActionView[], material: AssistantMaterial & { reference: { subject: ActionSubject } }): Promise<AssistantMaterial> {
   const reader = views.find(view => view.capability_id === knowledgeActions.read.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
   if (!reader) throw assistantErrors.unsupported(`现在读不到项目资料「${material.title}」，请稍后再试或去掉它`);
-  const read = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: KNOWLEDGE_PROVIDER_ID },
+  const read = await actions.invoke({ capability_id: reader.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID },
     { subject: material.reference.subject, max_chars: 12_000 }).catch((error: unknown) => {
     throw assistantErrors.invalid(`项目资料「${material.title}」读不到（${error instanceof Error ? error.message : String(error)}）；去掉它或重新选择后再发`);
   }) as KnowledgeReadResponse;

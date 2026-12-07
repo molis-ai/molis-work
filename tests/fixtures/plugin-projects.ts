@@ -14,7 +14,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
 /** A Home plugin that asks `services.projects` through a real action; `declare: false` is one that never asked for the permission. */
 export function projectsProbe(name = "projectsprobe", declare = true) {
   const id = testPluginUuid(`com.example.${name}`), permissions = declare ? ["storage:private", PLUGIN_PROJECTS_EXIST_PERMISSION] : ["storage:private"], contexts: PluginStartContext[] = [];
-  const exist: ActionDefinition<{ ids: string[] }, unknown> = { capability_id: `${name}.exist`, version: 1, operation: "query",
+  const exist: ActionDefinition<{ ids: string[] }, unknown> = { capability_id: `${name}.exist`, operation: "query",
     action: { title: "exist", description: "Ask the Host's projects service", kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions, subject_kinds: [], scheduling: "concurrent",
       input_schema: { type: "object", required: ["ids"], properties: { ids: { type: "array" } } } } };
   const client = (): PluginProjectsClient => contexts.at(-1)?.services?.projects ?? assert.fail("no projects service");

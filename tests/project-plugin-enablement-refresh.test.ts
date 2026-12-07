@@ -285,7 +285,7 @@ test("SPC-C08 a blocked plugin stays unavailable and is reported without failing
   const original = registrations[index]!;
   registrations[index] = {
     ...original,
-    manifest: { ...original.manifest, requires: [{ capability_id: "test.missing.provider", version: 1, reason: "Missing test dependency" }] },
+    manifest: { ...original.manifest, requires: [{ capability_id: "test.missing.provider", reason: "Missing test dependency" }] },
   };
   t.after(() => { registrations[index] = original; });
   beforeStart(t, schedule, () => { assert.fail("an unresolved dependency must prevent activation"); });

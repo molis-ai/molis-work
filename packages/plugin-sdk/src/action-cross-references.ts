@@ -1,5 +1,5 @@
 import { canonicalJsonText, isRecord } from "./json-value.js";
-import { isId, isOutputPath, isText, isVersion } from "./action-declarations.js";
+import { isId, isOutputPath, isText } from "./action-declarations.js";
 import { readerKinds } from "./context-declarations.js";
 import { schemaFields, schemaPathExists } from "./schema-paths.js";
 import { workExecutorSetProblems } from "./work-executor-declarations.js";
@@ -26,7 +26,7 @@ interface Declared {
   readonly action: Record<string, unknown>;
 }
 type DeclaredGroup = ReadonlyMap<string, Declared>;
-type Pointer = Record<string, unknown> & { readonly capability_id: string; readonly version: number };
+type Pointer = Record<string, unknown> & { readonly capability_id: string };
 /** One option of a fragment or subject query, read far enough to say which action it points at. */
 interface Option { readonly offerId: string; readonly ref: string; readonly target: Declared | undefined; readonly subjectKinds: unknown }
 
@@ -59,8 +59,8 @@ function trustedReviewReaderProblems(source: Declared, group: DeclaredGroup): st
 function declaredGroup(definitions: unknown): DeclaredGroup {
   const group = new Map<string, Declared>();
   for (const raw of Array.isArray(definitions) ? definitions : []) {
-    if (!isRecord(raw) || !isId(raw.capability_id) || !isVersion(raw.version) || !isRecord(raw.action)) continue;
-    const key = `${raw.capability_id}@${raw.version}`;
+    if (!isRecord(raw) || !isId(raw.capability_id) || !isRecord(raw.action)) continue;
+    const key = `${raw.capability_id}`;
     if (!group.has(key)) group.set(key, { key, operation: raw.operation, action: raw.action });
   }
   return group;
@@ -208,5 +208,5 @@ function composerKindProblems(source: Declared, readable: ReadonlySet<string>): 
 
 // ---- small guards -----------------------------------------------------------------------------------------------------------
 
-function isPointer(value: Record<string, unknown>): value is Pointer { return isId(value.capability_id) && isVersion(value.version); }
-function referenceText(pointer: Pointer): string { return `${pointer.capability_id}@${pointer.version}`; }
+function isPointer(value: Record<string, unknown>): value is Pointer { return isId(value.capability_id); }
+function referenceText(pointer: Pointer): string { return `${pointer.capability_id}`; }

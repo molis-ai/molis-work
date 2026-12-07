@@ -29,11 +29,11 @@ function serving(answer: (capabilityId: string, input: unknown) => unknown = () 
   const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   const calls: string[] = [];
   service.registerProvider({ provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, definitions: declared,
-    handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version,
+    handlers: declared.map(definition => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionCallContext, input: unknown) => { calls.push(definition.capability_id); return answer(definition.capability_id, input); } })) });
   return { service, calls, settled };
 }
-const reference = (definition: unknown) => { const { capability_id, version } = definition as ActionDefinition; return { capability_id, version }; };
+const reference = (definition: unknown) => { const { capability_id } = definition as ActionDefinition; return { capability_id }; };
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
 const invalid = code("actions.input_invalid");
 const badOutput = code("actions.output_invalid");
@@ -53,13 +53,13 @@ const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-no
 
 test("the six declarations are complete, version 1, none waits for a model, and they are the ones the design names", () => {
   assert.deepEqual(inspectActionDeclarations(declared, undefined), []);
-  assert.deepEqual(declared.map(definition => `${definition.capability_id}@${definition.version}:${definition.operation}:${definition.action.effect}`), [
-    "skills.catalog.list@1:query:read",
-    "skills.body.read@1:query:read",
-    "skills.resource.read@1:query:read",
-    "skills.settings.set@1:command:local_write",
-    "skills.import.preview@1:command:local_write",
-    "skills.import.confirm@1:command:local_write",
+  assert.deepEqual(declared.map(definition => `${definition.capability_id}:${definition.operation}:${definition.action.effect}`), [
+    "skills.catalog.list:query:read",
+    "skills.body.read:query:read",
+    "skills.resource.read:query:read",
+    "skills.settings.set:command:local_write",
+    "skills.import.preview:command:local_write",
+    "skills.import.confirm:command:local_write",
   ]);
   for (const definition of declared) assert.equal(definition.action.scheduling, undefined, definition.capability_id);
   assert.equal(SKILLS_PROVIDER_ID, "system.skills");

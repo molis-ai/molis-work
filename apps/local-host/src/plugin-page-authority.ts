@@ -278,7 +278,7 @@ export class PluginPageAuthority {
     const refreshOwner = this.owners.get(activation)!;
     this.pages.set(id, { origin_page, refreshOwner, activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
     return { page_id: id, refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
-      ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id, version: action.version } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
+      ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
   /** Ends the page and its requests, for `reason`: a withdrawal unless the caller says the person left it (`left`). */
@@ -333,7 +333,7 @@ export class PluginPageAuthority {
     };
     const beforeEffect = async () => { check(); await page.assertScope?.(); check(); };
     try {
-      const own = page.activation.manifest.actions?.find(item => item.capability_id === action.reference?.capability_id && item.version === action.reference?.version);
+      const own = page.activation.manifest.actions?.find(item => item.capability_id === action.reference?.capability_id);
       if (!own || !page.activation.invoke) throw refused();
       for (const permission of own.action.permissions) page.activation.assertCurrent(permission);
       await beforeEffect();

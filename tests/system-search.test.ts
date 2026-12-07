@@ -46,10 +46,10 @@ interface Source {
 }
 
 const kinds = [{ kind: "note", title: "笔记", surface: "notes" }];
-const entries = defineSearchEntriesAction("notes.search.entries", 1, kinds, "笔记", ["notes:read"]);
-const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
+const entries = defineSearchEntriesAction("notes.search.entries", kinds, "笔记", ["notes:read"]);
+const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 const personalKinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
-const personalEntries = defineSearchEntriesAction("memos.search.entries", 1, personalKinds, "备忘", ["memos:read"], "home");
+const personalEntries = defineSearchEntriesAction("memos.search.entries", personalKinds, "备忘", ["memos:read"], "home");
 
 function source(notes: Note[] = []): Source {
   return { notes: new Map(notes.map(note => [note.id, note])), lists: 0, reads: 0, fail: false, availability: { available: true } };
@@ -57,9 +57,9 @@ function source(notes: Note[] = []): Source {
 function register(service: ActionService, state: Source, provider: { provider_id: string; project_id?: string; plugin_id?: string },
   capabilities: { entries?: string; reader?: string } = {}) {
   // A second provider in the same project needs its own capability ids: the registry holds one provider per (id, version, project).
-  const listed = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, 1, kinds, "笔记", ["notes:read"]) : entries;
+  const listed = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, kinds, "笔记", ["notes:read"]) : entries;
   const ownEntries = { ...listed, action: { ...listed.action, search_source: { ...listed.action.search_source!, refresh: {} } } };
-  const ownReader = capabilities.reader ? defineSubjectContextAction(capabilities.reader, 1, "note", "笔记", ["notes:read"]) : reader;
+  const ownReader = capabilities.reader ? defineSubjectContextAction(capabilities.reader, "note", "笔记", ["notes:read"]) : reader;
   // RAC-2738: the spread comes after the default, so a caller that passes `plugin_id: undefined` explicitly overrides `"notes"` with
   // undefined instead of keeping it. That is how the tests write a provider without its own plugin id, and why the discarded reader's
   // `where` falls back to the provider id. Not a bug — keep this order if the helper changes.
@@ -245,7 +245,7 @@ test("search source protocol rejects declarations that do not honor the canonica
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
   assert.match(inspectActionDeclarations([loose], undefined).join(), /搜索来源协议/);
   // A source may be narrower than the default, never closed to the local person who builds the index.
-  const localOnly = defineSearchEntriesAction("notes.local.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "本机笔记", ["notes:read"], "project", ["user"]);
+  const localOnly = defineSearchEntriesAction("notes.local.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "本机笔记", ["notes:read"], "project", ["user"]);
   assert.deepEqual(localOnly.action.audiences, ["user"]);
   assert.deepEqual(inspectActionDeclarations([localOnly], undefined), []);
   const agentOnly = { ...entries, action: { ...entries.action, audiences: ["agent", "mcp"] } };
@@ -319,13 +319,13 @@ test("project, personal and grant scopes: nothing leaks to a caller who cannot r
   await assert.rejects(ask(f, owner(null), "付款", { scope: "project" }), (error: { code?: string }) => error.code === "actions.project_required");
   // An external client granted only the personal source sees only it; the project's notes stay invisible.
   const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: ["memos:read", "search:read"],
-    allowed_actions: [{ capability_id: personalEntries.capability_id, version: 1, provider_id: "memos" }] };
+    allowed_actions: [{ capability_id: personalEntries.capability_id, provider_id: "memos" }] };
   assert.deepEqual(ids(await ask(f, client, "付款")), ["m1"]);
   // Granted the listing but not the reader: titles and summaries only, never reader-provided body text.
-  const listingOnly: ActionCallContext = { ...client, permissions: ["notes:read", "search:read"], allowed_actions: [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }] };
+  const listingOnly: ActionCallContext = { ...client, permissions: ["notes:read", "search:read"], allowed_actions: [{ capability_id: entries.capability_id, provider_id: "notes" }] };
   assert.deepEqual(ids(await ask(f, listingOnly, "甲方")), []);
   assert.deepEqual(ids(await ask(f, listingOnly, "合同")), []);
-  const withReader: ActionCallContext = { ...listingOnly, allowed_actions: [...listingOnly.allowed_actions!, { capability_id: reader.capability_id, version: reader.version, provider_id: "notes" }] };
+  const withReader: ActionCallContext = { ...listingOnly, allowed_actions: [...listingOnly.allowed_actions!, { capability_id: reader.capability_id, provider_id: "notes" }] };
   assert.deepEqual(ids(await ask(f, withReader, "甲方")), ["a1"]);
   // Opening checks the same authority again.
   const hit = (await ask(f, owner("a"), "甲方")).hits[0]!;
@@ -363,7 +363,7 @@ test("a source revoked while the query waits for the index answers nothing from 
   const listed = new Promise<void>(resolve => { listing = resolve; });
   notes.hold = new Promise<void>(resolve => { release = resolve; });
   notes.onList = listing;
-  const granted = [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }, { capability_id: reader.capability_id, version: reader.version, provider_id: "notes" }];
+  const granted = [{ capability_id: entries.capability_id, provider_id: "notes" }, { capability_id: reader.capability_id, provider_id: "notes" }];
   const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: ["notes:read", "search:read"], allowed_actions: granted };
   const pending = ask(f, client, "合同");
   await listed;
@@ -801,7 +801,7 @@ const retiredToken = { type: "string", minLength: 1, maxLength: 64, pattern: "^[
 const retiredOpen = { anyOf: [{ type: "null" }, { type: "object", properties: { surface: retiredToken, id: { type: "string", minLength: 1 } }, required: ["surface", "id"] }] };
 const retiredHit = { type: "object", properties: { subject: subjectSchema, revision: { type: "string", minLength: 1, maxLength: 200 }, title: { type: "string", maxLength: 1000 }, snippet: { type: "string", maxLength: 1000 },
   updated_at: { type: ["string", "null"] }, open: retiredOpen }, required: ["subject", "revision", "title", "snippet", "updated_at", "open"] };
-const retiredQuery = { capability_id: "memos.search.query", version: 1, operation: "query" as const, action: {
+const retiredQuery = { capability_id: "memos.search.query", operation: "query" as const, action: {
   title: "备忘按需", description: "在备忘按需的原数据中按需搜索；结果不写入系统索引。", kind: "query" as const, effect: "read" as const, scope: "home" as const, scheduling: "concurrent" as const,
   audiences: ["user", "agent", "workflow", "mcp", "plugin"] as ActionAudience[], permissions: ["memos:read"], subject_kinds: ["memo"], search_source: { kinds: personalKinds },
   input_type: "molis.search.query.request.v1", output_type: "molis.search.query.hits.v1",
@@ -812,7 +812,7 @@ test("a declaration of the retired on-demand source protocol is refused, and can
   const f = await fixture(t);
   assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /搜索来源协议/, "the old declaration no longer passes as a source");
   assert.throws(() => f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [retiredQuery],
-    handlers: [{ capability_id: retiredQuery.capability_id, version: 1, handle: () => ({ hits: [] }) }] }), /搜索来源协议/);
+    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), /搜索来源协议/);
 });
 
 test("an action shaped like the retired query source is an ordinary action: the search lists the owner's entries and never calls it", async t => {
@@ -822,7 +822,7 @@ test("an action shaped like the retired query source is an ordinary action: the 
   f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [personalEntries, { ...retiredQuery, action: ordinary }],
     handlers: [
       bindSearchEntriesHandler(personalEntries, () => [{ subject: { kind: "memo", id: "listed" }, revision: "1", title: "备忘", summary: "列出的备忘正文", updated_at: null, content: "summary" as const, open: null }]),
-      { capability_id: retiredQuery.capability_id, version: 1, handle: () => { asked += 1; return { hits: [{ subject: { kind: "memo", id: "live" }, revision: "1", title: "按需", snippet: "只在查询时出现的正文", updated_at: null, open: null }] }; } },
+      { capability_id: retiredQuery.capability_id, handle: () => { asked += 1; return { hits: [{ subject: { kind: "memo", id: "live" }, revision: "1", title: "按需", snippet: "只在查询时出现的正文", updated_at: null, open: null }] }; } },
     ] });
   const response = await ask(f, owner(null), "备忘正文");
   assert.deepEqual([ids(response), asked], [["listed"], 0], "only what the owner lists is searched");
@@ -923,7 +923,7 @@ test("D0244-02 indexed catalogs omit unavailable, failed and foreign sources and
   assert.ok(metadata); assert.equal("content" in metadata, false, "catalog metadata never loads bodies");
   assert.equal(full.document(metadata.source_key, metadata.kind, metadata.object_id)?.content, "private indexed body");
   assert.deepEqual(full.catalog("b").entries, []);
-  const listingOnly = { ...caller, allowed_actions: [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }] };
+  const listingOnly = { ...caller, allowed_actions: [{ capability_id: entries.capability_id, provider_id: "notes" }] };
   const limited = await f.search.indexedCatalog({ client: f.actions, caller: listingOnly });
   const withheld = limited.catalog("a").entries[0]!;
   assert.equal(withheld.has_content, false); assert.equal(withheld.content_chars, 0); assert.equal(withheld.content_policy, "summary");

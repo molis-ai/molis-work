@@ -399,7 +399,7 @@ test("F-goals-01 & Q-goals-01 (A3): concern resolve/overturn validates cited dec
     assert.equal(draftOffer.choices[0]?.availability.available, false);
     assert.equal(draftOffer.choices[0]?.availability.available === false && draftOffer.choices[0]?.availability.code, "actions.conflict");
     const nonDraftOffer = await served.web.post<ReviewRequest>(`/projects/${encodeURIComponent(project.project_id)}/api/project-approvals/request`, {
-      action: { capability_id: goalsActions.decide.capability_id, version: goalsActions.decide.version, provider_id: GOALS_PLUGIN_ID },
+      action: { capability_id: goalsActions.decide.capability_id, provider_id: GOALS_PLUGIN_ID },
       request_id: (req as { decision_request: { request_id: string } }).decision_request.request_id,
     });
     assert.ok(nonDraftOffer.choices.length > 0);

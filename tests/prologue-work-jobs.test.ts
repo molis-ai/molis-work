@@ -20,7 +20,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
 };
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
+const status: ActionDefinition = { capability_id: "fixture.jobs.status", operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
   audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   output_schema: { type: "object", properties: { status: { type: "string" } }, required: ["status"] } } };
 
@@ -62,7 +62,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const read = () => works().read(taskboard_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
   const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ taskboard_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
-    query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
+    query: { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
   const ended = async (ref: AgentRunRef) => {
     await until("the round ends", async () => {

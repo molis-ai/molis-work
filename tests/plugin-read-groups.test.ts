@@ -17,9 +17,9 @@ import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-s
 
 type Part = Record<string, unknown>;
 
-function action(id: string, operation: "query" | "command", over: Part = {}, version = 1): Part {
+function action(id: string, operation: "query" | "command", over: Part = {}, _version = 1): Part {
   return {
-    capability_id: id, version, operation,
+    capability_id: id, operation,
     action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user", "agent"], input_schema: { type: "object" }, ...over },
   };
@@ -63,24 +63,22 @@ test("a group lists at least one of the plugin's own declared actions, and an ac
   assert.equal(problems([group({ actions: ["notes.calendar.list", "notes.calendar.list"] })]), "读取分组 calendar 重复列了动作 notes.calendar.list");
 });
 
-test("only a read-only query offered to agents may be in a group, judged on every declared version", () => {
+test("only a read-only query offered to agents may be in a group", () => {
   assert.equal(problems([group()], [action("notes.calendar.list", "query", { audiences: ["user"] })]),
-    "读取分组 calendar 的动作 notes.calendar.list@1 要对 agent 开放");
+    "读取分组 calendar 的动作 notes.calendar.list 要对 agent 开放");
   assert.equal(problems([group({ actions: ["notes.add"] })], [action("notes.add", "command")]),
-    "读取分组 calendar 只能放只读的查询，notes.add@1 不是");
+    "读取分组 calendar 只能放只读的查询，notes.add 不是");
   // A query that declares a write effect (the Home's aggregate test, S-49) is not read-only either.
   assert.equal(problems([group()], [action("notes.calendar.list", "query", { effect: "local_write" })]),
-    "读取分组 calendar 只能放只读的查询，notes.calendar.list@1 不是");
-  assert.equal(problems([group()], [calendar, action("notes.calendar.list", "query", { audiences: ["user"] }, 2)]),
-    "读取分组 calendar 的动作 notes.calendar.list@2 要对 agent 开放");
+    "读取分组 calendar 只能放只读的查询，notes.calendar.list 不是");
 });
 
 
 test("a malformed Manifest is refused as a Manifest, never by a TypeError from the read group checks", () => {
   // An action that is not an object, and one with no metadata: the action checks report them; a group naming them is refused too.
-  const told = problems([group({ actions: ["notes.calendar.list", "notes.search"] })], [null, { capability_id: "notes.calendar.list", version: 1, operation: "query" }, search]);
-  assert.ok(told.includes("读取分组 calendar 的动作 notes.calendar.list@1 要对 agent 开放"), told);
-  assert.ok(told.includes("读取分组 calendar 只能放只读的查询，notes.calendar.list@1 不是"), told);
+  const told = problems([group({ actions: ["notes.calendar.list", "notes.search"] })], [null, { capability_id: "notes.calendar.list", operation: "query" }, search]);
+  assert.ok(told.includes("读取分组 calendar 的动作 notes.calendar.list 要对 agent 开放"), told);
+  assert.ok(told.includes("读取分组 calendar 只能放只读的查询，notes.calendar.list 不是"), told);
   assert.ok(!told.includes("notes.search"), told);
 });
 

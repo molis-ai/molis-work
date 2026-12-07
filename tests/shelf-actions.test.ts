@@ -73,16 +73,16 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, mcp) as { result: { tools: { name: string }[] } };
     const names = tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf."));
     // Materials are searchable and readable by the shared subject protocol as far as they are readable; the clipboard source is not listed at all.
-    assert.deepEqual(names.sort(), ["shelf.items.list__v1", "shelf.items.read__v1", "shelf.search.entries__v1", "shelf.subject.read__v1"]);
-    const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read__v1", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
+    assert.deepEqual(names.sort(), ["shelf.items.list", "shelf.items.read", "shelf.search.entries", "shelf.subject.read"]);
+    const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
     assert.equal(read.result.structuredContent.text, "会议纪要：周五前定稿");
     const writer = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
       context: () => ({ actor_id: "runtime:writer", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:writer" }, permissions: SHELF_ACTION_PERMISSIONS }) });
     const writerTools = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, writer) as { result: { tools: { name: string }[] } };
-    assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v1"));
+    assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit"));
     assert.ok(!writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v2"));
     const staleWrite = await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
-      name: "shelf.items.edit__v1", arguments: { item_id: item.item_id, text: "stale MCP draft", expected_content_hash: initial.content_hash } } }, writer);
+      name: "shelf.items.edit", arguments: { item_id: item.item_id, text: "stale MCP draft", expected_content_hash: initial.content_hash } } }, writer);
     assert.match(JSON.stringify(staleWrite), /shelf.conflict/);
     assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "会议纪要：周五前定稿");
 

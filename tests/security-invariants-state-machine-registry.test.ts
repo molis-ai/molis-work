@@ -247,7 +247,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
     const service = new ActionService();
     service.registerProvider(f.provider);
     for (const [definition, own] of [[stateMachineActions.list, {}], [stateMachineActions.get, { machine_id: "platform.plugin-runtime.lifecycle" }]] as const) {
-      const read = (input: object) => service.invoke(f.person, { capability_id: definition.capability_id, version: definition.version }, input);
+      const read = (input: object) => service.invoke(f.person, { capability_id: definition.capability_id }, input);
       assert.deepEqual(await read({ ...own, project_id: "another-project" }), await read(own), definition.capability_id);
     }
     await assert.rejects(f.invoke("state_machines.list", {}, { ...agent, signal: AbortSignal.abort() }), { name: "AbortError" });
@@ -280,7 +280,7 @@ test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that decla
 test("SMP-08 the provider stays registered without a Home and answers an empty list with the reason", async () => {
   const provider = stateMachineActionProvider();
   assert.equal(provider.provider.provider_id, STATE_MACHINES_PROVIDER_ID);
-  assert.deepEqual(provider.definitions.map(definition => `${definition.capability_id}@${definition.version}`), ["state_machines.list@1", "state_machines.get@1"]);
+  assert.deepEqual(provider.definitions.map(definition => `${definition.capability_id}`), ["state_machines.list", "state_machines.get"]);
   const caller: ActionExecutionContext = { actor_id: "local-person", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const call = <T>(capability: string, input: unknown) => {
     const handler = provider.handlers.find(one => one.capability_id === capability)!;

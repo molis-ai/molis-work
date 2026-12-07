@@ -92,11 +92,11 @@ export function createFeedWriter(
     bindings: readonly ActionHandlerBinding[],
     afterCommit?: (capabilityId: string) => void,
   ): ActionHandlerBinding[] => {
-    const commands = new Set(definitions.filter(definition => definition.operation === "command").map(definition => `${definition.capability_id}@${definition.version}`));
+    const commands = new Set(definitions.filter(definition => definition.operation === "command").map(definition => `${definition.capability_id}`));
     return bindings.map(binding => {
-      if (!commands.has(`${binding.capability_id}@${binding.version}`)) return { ...binding };
+      if (!commands.has(`${binding.capability_id}`)) return { ...binding };
       if (binding.handle instanceof AsyncFunction) {
-        throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id}@${binding.version} must be synchronous before its first wait`);
+        throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id} must be synchronous before its first wait`);
       }
       return { ...binding, handle: async (caller: ActionExecutionContext, input: unknown) => {
         let started: unknown;

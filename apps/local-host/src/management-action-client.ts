@@ -34,7 +34,7 @@ export function catalogManagementProject(home: string, databasePath: string): { 
 function reviewOperation(reference: ManagementActionReference): keyof typeof trustedReviewActions | undefined {
   return (Object.keys(trustedReviewActions) as Array<keyof typeof trustedReviewActions>).find(name => {
     const action = trustedReviewActions[name];
-    return action.capability_id === reference.capability_id && action.version === reference.version;
+    return action.capability_id === reference.capability_id;
   });
 }
 
@@ -90,7 +90,7 @@ export function residentManagementActions(options: {
     const answer = await postToResidentHost({ origin, homeDirectory: options.home, controlToken:options.controlToken, homeId:actionGatewayHomeId(options.home), path: ACTION_GATEWAY_PATH, signal: options.signal,
       retryHint: "请先按调用编号核对结果，不要另起一次管理操作",
       body: { operation: "management.invoke", home_id: actionGatewayHomeId(options.home), database_path: options.databasePath, project_id: options.projectId, call_id: callId,
-        capability: { capability_id: reference.capability_id, version: reference.version }, input, ...(evidence !== undefined ? { evidence } : {}) } });
+        capability: { capability_id: reference.capability_id }, input, ...(evidence !== undefined ? { evidence } : {}) } });
     if (!answer) {
       options.signal?.throwIfAborted();
       if (delivered) throw new ActionError("actions.delivery_unknown", "这次管理操作已经交给常驻服务，不能换进程继续执行");

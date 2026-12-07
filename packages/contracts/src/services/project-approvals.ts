@@ -62,8 +62,8 @@ export const TRUSTED_REVIEW_COMMAND_SCHEMA = { type: "object", properties: {
   choice_id: id, request_key: id, note: { type: "string", maxLength: 2000 },
 }, required: ["reference", "choice_id", "request_key"] } as const;
 export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
-  action: { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id },
-    required: ["capability_id", "version", "provider_id"] }, request_id: id, draft: { type: "object" },
+  action: { type: "object", properties: { capability_id: id, provider_id: id },
+    required: ["capability_id", "provider_id"] }, request_id: id, draft: { type: "object" },
 }, required: ["action", "request_id"] } as const;
 export const TRUSTED_REVIEW_READ_SCHEMA = { type: "object", properties: { ...TRUSTED_REVIEW_LOOKUP_SCHEMA.properties, reference },
   oneOf: [
@@ -78,8 +78,8 @@ export const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA = { ...TRUSTED_REVIEW_OWNER
 } } as const;
 
 export const trustedReviewActions = {
-  read: { capability_id: "project.approvals.request.read", version: 1 },
-  decide: { capability_id: "project.approvals.request.decide", version: 1 },
+  read: { capability_id: "project.approvals.request.read" },
+  decide: { capability_id: "project.approvals.request.decide" },
 } as const;
 
 /** A historical rule follows the object owner's publisher, across reinstall by that same publisher. */
@@ -145,8 +145,8 @@ export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
 } as const;
 
 export const projectApprovalRuleActions = {
-  read: { capability_id: "project.approvals.rules.read", version: 1 },
-  change: { capability_id: "project.approvals.rules.change", version: 1 },
+  read: { capability_id: "project.approvals.rules.read" },
+  change: { capability_id: "project.approvals.rules.change" },
 } as const;
 
 export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {

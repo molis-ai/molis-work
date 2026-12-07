@@ -463,7 +463,6 @@ export async function runConnectorUsages(
         {
           action: {
             capability_id: sessionsActions.scopeRead.capability_id,
-            version: sessionsActions.scopeRead.version,
             provider_id: SESSIONS_PROVIDER_ID,
           },
           input: {},

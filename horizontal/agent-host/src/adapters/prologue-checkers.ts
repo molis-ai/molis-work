@@ -61,12 +61,12 @@ export interface PrologueCheckPorts {
  * from its own table and never take this form, so a model cannot name an action through it.
  */
 const JOB_QUERY = "molis-job-query:";
-export const jobQueryTool = (ref: ExactActionReference) => `${JOB_QUERY}${JSON.stringify([ref.provider_id, ref.capability_id, ref.version])}`;
+export const jobQueryTool = (ref: ExactActionReference) => `${JOB_QUERY}${JSON.stringify([ref.provider_id, ref.capability_id])}`;
 const jobQueryRef = (tool: unknown): ExactActionReference | undefined => {
   if (typeof tool !== "string" || !tool.startsWith(JOB_QUERY)) return undefined;
   try {
-    const [provider_id, capability_id, version] = JSON.parse(tool.slice(JOB_QUERY.length)) as unknown[];
-    return typeof provider_id === "string" && typeof capability_id === "string" && Number.isSafeInteger(version) ? { provider_id, capability_id, version: version as number } : undefined;
+    const [provider_id, capability_id] = JSON.parse(tool.slice(JOB_QUERY.length)) as unknown[];
+    return typeof provider_id === "string" && typeof capability_id === "string" ? { provider_id, capability_id } : undefined;
   } catch { return undefined; }
 };
 
@@ -187,7 +187,7 @@ const lookAtAction: Look = async (round, params, signal) => {
   let output: unknown;
   try { output = await round.actions!.client.invoke(found.ref, query.input ?? {}, signal); }
   catch (error) { if (notAllowed(error)) return refused(codeOf(error, REFUSED), "这一轮现在不能调用这个动作"); throw error; }
-  const said = answerAt(output, query.status.path), source = { ref: `${found.ref.capability_id}@${found.ref.version}` };
+  const said = answerAt(output, query.status.path), source = { ref: `${found.ref.capability_id}` };
   if (typeof said !== "string" && typeof said !== "number" && typeof said !== "boolean") return { status: "unknown", source, note: "动作的回答里没有这个状态" };
   const state = String(said);
   const status = query.status.satisfied.includes(state) ? "satisfied" : query.status.failed?.includes(state) ? "failed"

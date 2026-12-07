@@ -34,7 +34,6 @@ const readerOf = (manifest: PluginManifest, kind: string) => manifest.actions!.f
 
 test("RAC-912: the action is open to the person and to plugin pages", () => {
   assert.equal(assistantRelatedAction.capability_id, "assistant.works.related");
-  assert.equal(assistantRelatedAction.version, 1);
   assert.deepEqual(assistantRelatedAction.action.audiences, ["user", "plugin"]);
   assert.ok(readerOf(todoManifest, "todo_item"), "Todo reads its own todo_item back");
 });

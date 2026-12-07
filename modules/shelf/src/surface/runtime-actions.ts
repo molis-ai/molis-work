@@ -11,23 +11,23 @@ const text = { type: "string" };
 const reference = object({ artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } });
 const preview = { type: "object", properties: { title: text, text, fingerprint: text, source: { type: "object" } }, required: ["title", "text", "fingerprint", "source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
-function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
+function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED, scope: "home" | "project" = "project"): ActionDefinition<I, O> {
   const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
   return createActionDefinition<I, O>(`shelf.${name}`, operation, { title, description,
     title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
-    scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output }, version);
+    scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output });
 }
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
-  results: define<Record<string, never>, { results: { reference: ArtifactReference; title: string }[] }>("results.list", 1, "可接收的项目成果",
+  results: define<Record<string, never>, { results: { reference: ArtifactReference; title: string }[] }>("results.list", "可接收的项目成果",
     "列出本项目可放进 Shelf 的成果与过程项", "query", object({}),
     object({ results: { type: "array", items: object({ reference, title: text }) } }), ["artifact:read"]),
-  preview: define<{ reference: ArtifactReference }, ShelfArtifactPreview>("results.preview", 1, "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
+  preview: define<{ reference: ArtifactReference }, ShelfArtifactPreview>("results.preview", "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
-  receive: define<{ reference: ArtifactReference; expected_fingerprint: string }, { item: ShelfItemRecord; snapshot: ShelfSnapshot }>("results.receive", 1, "把项目成果放进 Shelf",
+  receive: define<{ reference: ArtifactReference; expected_fingerprint: string }, { item: ShelfItemRecord; snapshot: ShelfSnapshot }>("results.receive", "把项目成果放进 Shelf",
     "按已预览的指纹把固定版本成果复制进置物架；成果变化时拒绝", "local_write", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
     { type: "object", required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"]),
 };
@@ -55,12 +55,12 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
-      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, version: docAction.version, provider_id: docAction.provider.provider_id }, { reference: ref })), record);
+      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref })), record);
       return shelfCopyOf(record, document, { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
     }
     const previewAction = owned.find(view => isArtifactPreviewAction(view.action));
     if (previewAction) {
-      const preview = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, version: previewAction.version, provider_id: previewAction.provider.provider_id }, { artifact: record }));
+      const preview = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, provider_id: previewAction.provider.provider_id }, { artifact: record }));
       return shelfCopyOf(record, documentFromPreview(record, preview), { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
     }
     throw shelfErrors.unavailable("原成果的提供方当前未提供正文读取能力");

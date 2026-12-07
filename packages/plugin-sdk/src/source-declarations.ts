@@ -98,7 +98,7 @@ export function fragmentOfferDeclarationProblems(key: string, action: Record<str
     && typeof choice.hint === "string" && choice.hint.trim().length > 0 && choice.hint.length <= 160
     && INTENT_IDS.has(choice.intent) && APPLIES.has(choice.apply)
     && typeof choice.action === "object" && choice.action !== null && typeof choice.action.capability_id === "string" && choice.action.capability_id.length > 0
-    && Number.isInteger(choice.action.version) && choice.action.version >= 1 && (choice.action as { provider_id?: unknown }).provider_id === undefined
+    && (choice.action as { provider_id?: unknown }).provider_id === undefined
     && (choice.granularities === undefined || (Array.isArray(choice.granularities) && choice.granularities.length > 0 && choice.granularities.every(item => (FRAGMENT_GRANULARITIES as readonly string[]).includes(item))))
     && (choice.roles === undefined || (Array.isArray(choice.roles) && choice.roles.length > 0 && choice.roles.every(item => (FRAGMENT_ROLES as readonly string[]).includes(item))))
     && (choice.belongs_to === undefined || (Array.isArray(choice.belongs_to) && choice.belongs_to.length > 0

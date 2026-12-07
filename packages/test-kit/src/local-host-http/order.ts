@@ -1,12 +1,12 @@
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** What the order of a grant set depends on: the action's identity, its provider, and what it needs before it works. */
-export type GrantOrderView = Pick<ActionView, "capability_id" | "version"> & {
+export type GrantOrderView = Pick<ActionView, "capability_id"> & {
   readonly provider: Pick<ActionView["provider"], "provider_id">;
   readonly action: Pick<ActionView["action"], "required_actions" | "required_roles" | "required_scene" | "input_type" | "output_type">;
 };
 
-const label = (view: GrantOrderView) => `${view.capability_id}@${view.version}`;
+const label = (view: GrantOrderView) => `${view.capability_id}`;
 
 /**
  * The order in which the Host accepts a set of grants: each view after every view in the set that it names in `required_actions`
@@ -19,7 +19,7 @@ export function orderGrantViews<View extends GrantOrderView>(given: readonly Vie
   const views = [...new Set(given)];
   const needs = new Map<View, readonly View[]>(views.map(view => [view, [
     ...(view.action.required_actions ?? []).flatMap(reference =>
-      views.filter(other => other.capability_id === reference.capability_id && other.version === reference.version
+      views.filter(other => other.capability_id === reference.capability_id
         && (!reference.provider_id || other.provider.provider_id === reference.provider_id))),
     ...(view.action.required_roles ?? []).flatMap(role =>
       views.filter(other => other !== view && other.action.input_type === role.input_type && other.action.output_type === role.output_type)),

@@ -25,7 +25,7 @@ import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 // SCS-03, SCS-05, SCS-07).
 const context = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [] });
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
-const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version });
+const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id });
 
 function serving(providerId: string, definitions: ActionDefinition[], handlers: ActionHandlerBinding[]) {
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
@@ -35,10 +35,10 @@ function serving(providerId: string, definitions: ActionDefinition[], handlers: 
   return Object.assign(service, { settled });
 }
 const answering = (definition: ActionDefinition, answer: (input: unknown) => unknown): ActionHandlerBinding =>
-  ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller, input) => answer(input) });
+  ({ capability_id: definition.capability_id, handle: (_caller, input) => answer(input) });
 
-const values = definePresentationValuesAction("notes.presentation.values", 1, ["note"], "笔记的显示字段", ["notes:read"]);
-const overview = definePresentationOverviewAction("notes.presentation.overview", 1, "笔记概况", ["notes:read"]);
+const values = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记的显示字段", ["notes:read"]);
+const overview = definePresentationOverviewAction("notes.presentation.overview", "笔记概况", ["notes:read"]);
 const note = { kind: "note", id: "n1" };
 
 test("the values and overview helpers give declarations the SDK's action checks accept, and a Home-level overview is a plain Home read", () => {
@@ -48,7 +48,7 @@ test("the values and overview helpers give declarations the SDK's action checks 
   assert.equal(values.action.execution?.cost, "none");
   for (const execution of [undefined, {}, { cost: "unknown" }, { cost: "metered" }]) assert.equal(isPresentationValuesAction({ ...values.action, execution }), false);
   assert.deepEqual([values.action.scheduling, values.action.effect, values.action.subject_kinds, values.action.audiences], ["concurrent", "read", ["note"], ["user", "plugin", "agent", "mcp"]]);
-  const home = definePresentationOverviewAction("todo.presentation.overview", 1, "待办概况", [], "home");
+  const home = definePresentationOverviewAction("todo.presentation.overview", "待办概况", [], "home");
   assert.deepEqual([home.action.scope, home.action.effect, overview.action.scope], ["home", "read", "project"]);
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
 });
@@ -94,7 +94,7 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   let answer: unknown;
   const service = serving("notes", [overview], [answering(overview, () => answer)]);
   const ask = () => service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), {});
-  const start = [{ capability_id: "notes.create", version: 1 }];
+  const start = [{ capability_id: "notes.create" }];
   answer = { summary: { key: "notes.overview.summary", args: [{ name: "count", kind: "number", number: 3 }] }, next_cursor: null, items: [note], start };
   assert.deepEqual(await ask(), answer);
   answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [] };
@@ -123,7 +123,7 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   }
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["no start list", { summary: { literal: "x" }, next_cursor: null, items: [] }],
-    ["a start without its version", { summary: { literal: "x" }, next_cursor: null, items: [], start: [{ capability_id: "notes.create" }] }],
+    ["a start without its capability_id", { summary: { literal: "x" }, next_cursor: null, items: [], start: [{}] }],
     ["a third outline level", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { ...outline, nodes: [{ subject: note, depth: 2 }] } }],
     ["an outline without its title", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { nodes: outline.nodes } }],
     ["an unknown sentence mark", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } }],
@@ -138,11 +138,11 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   assert.deepEqual(await service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), { project_id: "other" } as never), answer);
 });
 
-const search = defineSearchEntriesAction("notes.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
-const command = (capabilityId: string, kinds: string[]) => ({ capability_id: capabilityId, version: 1, operation: "command", action: { title: "笔记操作",
+const search = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
+const command = (capabilityId: string, kinds: string[]) => ({ capability_id: capabilityId, operation: "command", action: { title: "笔记操作",
   description: "改一篇笔记", kind: "operation", scope: "project", effect: "local_write", permissions: [], subject_kinds: kinds, audiences: ["user"], input_schema: { type: "object" } } });
-const ownValues = definePresentationValuesAction("notes.presentation.values", 1, ["note"], "笔记的显示字段", []);
-const ownOverview = definePresentationOverviewAction("notes.presentation.overview", 1, "笔记概况", []);
+const ownValues = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记的显示字段", []);
+const ownOverview = definePresentationOverviewAction("notes.presentation.overview", "笔记概况", []);
 // An overview's start names one of this Manifest's actions with a starting point on its intake (contract-design §2.4): a blank note here.
 const startable = { ...command("notes.create", []), action: { ...command("notes.create", []).action, intake: { intake_id: "notes.create", item_kind: "note", title: "笔记",
   verb: "新建", describe: "新建一篇空白笔记", accepts: [], examples: [], start: { title: "写一条笔记", hint: "先写下来。" } } } };
@@ -152,12 +152,12 @@ const noteObject = {
   fields: [{ key: "title", role: "title", label: { key: "declaration-rules.note.title" } }, { key: "state", role: "status" }, { key: "summary", role: "summary" }],
   status: { field: "state", map: { draft: { ring: "draft", attention: "needs_acceptance" }, published: { ring: "done" } } },
   forms: { chip: { fields: ["title"] }, row: { fields: ["title", "summary"] } },
-  // `goals.attach@1` is another provider's: this Manifest cannot tell whether it exists, so it passes here and is checked against the whole directory by S-1.
-  actions: [{ ref: "notes.publish@1", primary: true, when: { status: ["draft"], slots: ["plugin-slot", "attention"] }, input_from: { note_id: "title" } }, { ref: "goals.attach@1" }],
+  // `goals.attach` is another provider's: this Manifest cannot tell whether it exists, so it passes here and is checked against the whole directory by S-1.
+  actions: [{ ref: "notes.publish", primary: true, when: { status: ["draft"], slots: ["plugin-slot", "attention"] }, input_from: { note_id: "title" } }, { ref: "goals.attach" }],
   text: { lines: ["title", "state"] },
 };
-const ownStart = { capability_id: "notes.create", version: 1 };
-const declaration = { objects: [noteObject], overview: { capability_id: "notes.presentation.overview", version: 1, note: { key: "declaration-rules.overview.note" }, start: [ownStart] } };
+const ownStart = { capability_id: "notes.create" };
+const declaration = { objects: [noteObject], overview: { capability_id: "notes.presentation.overview", note: { key: "declaration-rules.overview.note" }, start: [ownStart] } };
 const presenting = (presentation: unknown, actions: unknown[] = ownActions) => manifestProblems(declarationManifest({ ui: DECLARATION_UI, actions, presentation }));
 const withObject = (part: Record<string, unknown>) => ({ objects: [{ ...noteObject, ...part }] });
 const withOverview = (part: Record<string, unknown>) => ({ ...declaration, overview: { ...declaration.overview, ...part } });
@@ -172,13 +172,13 @@ test("IUI-01 SSC-06: a right declaration parses for every plugin alike, and an a
 
 test("SCS-15 notices use the object's own actions and text keys; external effects are explicit", () => {
   const reason = { key: "declaration-rules.note.locked" };
-  const unavailable = { when: { status: ["draft"], codes: ["notes.locked"] }, reason, next: "goals.attach@1" };
+  const unavailable = { when: { status: ["draft"], codes: ["notes.locked"] }, reason, next: "goals.attach" };
   const actions = [{ ...noteObject.actions[0], unavailable }, noteObject.actions[1]];
   assert.equal(presenting(withObject({ actions })), "");
   for (const invalid of [{ ...unavailable, when: {} }, { ...unavailable, when: { status: [] } },
     { ...unavailable, when: { codes: [""] } }, { ...unavailable, reason: { literal: "locked" } },
-    { ...unavailable, reason: { key: "other.note.locked" } }, { ...unavailable, next: "notes.publish@1" },
-    { ...unavailable, next: "elsewhere.read@1" }]) {
+    { ...unavailable, reason: { key: "other.note.locked" } }, { ...unavailable, next: "notes.publish" },
+    { ...unavailable, next: "elsewhere.read" }]) {
     assert.match(presenting(withObject({ actions: [{ ...actions[0], unavailable: invalid }, actions[1]] })), /\.unavailable/u);
   }
   const definition = command("notes.publish", ["note"]);
@@ -223,7 +223,7 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
     [withObject({ owner: "notes" }), `${at} 不认这些字段：owner`],
     [withObject({ kind: "task" }), `${at}.kind 要是本插件的搜索来源或动作已经声明的对象种类`],
     // A values action listing a kind does not declare it: the object kind is the plugin's own already, never one the declaration brings.
-    [withObject({ kind: "memo" }), `${at}.kind 要是本插件的搜索来源或动作已经声明的对象种类`, [...ownActions, definePresentationValuesAction("notes.memo.values", 1, ["memo"], "备忘", [])]],
+    [withObject({ kind: "memo" }), `${at}.kind 要是本插件的搜索来源或动作已经声明的对象种类`, [...ownActions, definePresentationValuesAction("notes.memo.values", ["memo"], "备忘", [])]],
     [declaration, `${at}.kind note 没有给值的动作：用 definePresentationValuesAction 声明一个列出这种对象的读取动作`, ownActions.filter(action => action !== ownValues)],
     [{ objects: [noteObject, noteObject] }, "presentation.objects[1].kind note 重复声明"],
     [withObject({ fields: [...fields, { key: "body", role: "body" }] }), `${at}.fields[3].role 不是平台的字段角色`],
@@ -234,12 +234,12 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
     [withObject({ status: { ...noteObject.status, field: "title" } }), `${at}.status.field 要是本对象一个角色为 status 的字段`],
     [withObject({ status: { field: "state", map: { draft: { ring: "pending" } } } }), `${at}.status.map.draft.ring 不是状态环的状态`],
     [withObject({ status: { field: "state", map: { draft: { ring: "draft", attention: "urgent" } } } }), `${at}.status.map.draft.attention 不是平台的提醒标记`],
-    [withObject({ actions: [{ ref: "notes.publish@2" }] }), `${at}.actions[0].ref notes.publish@2 不在动作目录里（本插件的动作要写声明过的版本）`],
-    [withObject({ actions: [{ ref: "notes.publish" }] }), `${at}.actions[0].ref 要写成 capability_id@version`],
-    [withObject({ actions: [{ ref: "notes.publish@1" }, { ref: "notes.publish@1" }] }), `${at}.actions[1].ref 重复`],
-    [withObject({ actions: [{ ref: "notes.publish@1", when: { status: ["archived"] } }] }), `${at}.actions[0].when.status 只能列本对象 status.map 里的状态`],
-    [withObject({ actions: [{ ref: "notes.publish@1", when: { slots: ["page"] } }] }), `${at}.actions[0].when.slots 只能列平台的位置`],
-    [withObject({ actions: [{ ref: "notes.publish@1", input_from: { note_id: "body" } }] }), `${at}.actions[0].input_from.note_id 要指向本对象声明的字段`],
+    [withObject({ actions: [{ ref: "notes.publish@2" }] }), `${at}.actions[0].ref 要写成有效的 capability_id`],
+    [withObject({ actions: [{ ref: "bad ref" }] }), `${at}.actions[0].ref 要写成有效的 capability_id`],
+    [withObject({ actions: [{ ref: "notes.publish" }, { ref: "notes.publish" }] }), `${at}.actions[1].ref 重复`],
+    [withObject({ actions: [{ ref: "notes.publish", when: { status: ["archived"] } }] }), `${at}.actions[0].when.status 只能列本对象 status.map 里的状态`],
+    [withObject({ actions: [{ ref: "notes.publish", when: { slots: ["page"] } }] }), `${at}.actions[0].when.slots 只能列平台的位置`],
+    [withObject({ actions: [{ ref: "notes.publish", input_from: { note_id: "body" } }] }), `${at}.actions[0].input_from.note_id 要指向本对象声明的字段`],
     [withObject({ text: { lines: ["title", "body"] } }), `${at}.text.lines 列了没有声明的字段：body`],
     [{ objects: [{ kind: "note", fields: [{ key: "title", role: "title", label: "标题" }], forms: {} }] }, `${at}.fields[0].label 必须是文字引用`],
   ];
@@ -251,13 +251,12 @@ test("SSC-18 an overview names an own reader with the fields the caller needs an
   const changed = { ...ownOverview, action: { ...ownOverview.action, output_schema: { ...ownOverview.action.output_schema, required: ["summary"] } } };
   assert.match(presenting(declaration, ownActions.map(action => action === ownOverview ? changed : action)), /presentation\.overview.*definePresentationOverviewAction/);
   assert.match(presenting(withOverview({ capability_id: "notes.publish" })), /presentation\.overview.*definePresentationOverviewAction/);
-  assert.equal(presenting(withOverview({ capability_id: "goals.overview" })), "presentation.overview 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）");
-  assert.equal(presenting(withOverview({ version: 2 })), "presentation.overview 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）");
-  const notOwn = "presentation.overview.start[0] 要是本 Manifest 自己的一个动作（capability_id 和 version 都要对上）";
-  assert.equal(presenting(withOverview({ start: [{ capability_id: "goals.create", version: 1 }] })), notOwn);
+  assert.equal(presenting(withOverview({ capability_id: "goals.overview" })), "presentation.overview 要指向本 Manifest 自己的一个动作（capability_id 要对上）");
+  const notOwn = "presentation.overview.start[0] 要是本 Manifest 自己的一个动作（capability_id 要对上）";
+  assert.equal(presenting(withOverview({ start: [{ capability_id: "goals.create" }] })), notOwn);
   assert.equal(presenting(withOverview({ start: [{ ...ownStart, provider_id: "notes" }] })), notOwn);
   assert.equal(presenting(withOverview({ start: [ownStart, ownStart] })), "presentation.overview.start[1] 重复");
-  assert.equal(presenting(withOverview({ start: [{ capability_id: "notes.publish", version: 1 }] })), "presentation.overview.start[0] 指向的动作要有创建入口的起点（intake.start）",
+  assert.equal(presenting(withOverview({ start: [{ capability_id: "notes.publish" }] })), "presentation.overview.start[0] 指向的动作要有创建入口的起点（intake.start）",
     "an own action with no starting point on its intake is not a start (contract-design §2.4)");
   assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })),
     [1, 2, 3].map(index => `presentation.overview.start[${index}] 重复`).join("；"));
@@ -265,23 +264,23 @@ test("SSC-18 an overview names an own reader with the fields the caller needs an
   assert.match(presenting(declaration, ownActions.map(action => action === ownValues ? changedValues : action)), /notes\.presentation\.values.*definePresentationValuesAction/);
 });
 
-test("the catalog answers present, absent or unknown: this Manifest's own actions at their versions, and the whole directory once S-1 passes it", () => {
+test("the catalog answers present, absent or unknown: this Manifest's own actions, and the whole directory once S-1 passes it", () => {
   const own = presentationCatalog(ownActions);
-  assert.deepEqual([own("notes.publish", 1), own("notes.publish", 2), own("goals.attach", 1)], ["present", "absent", "unknown"]);
+  assert.deepEqual([own("notes.publish"), own("goals.attach")], ["present", "unknown"]);
   const directory = presentationCatalog(ownActions, true);
-  assert.deepEqual([directory("notes.publish", 1), directory("goals.attach", 1)], ["present", "absent"]);
+  assert.deepEqual([directory("notes.publish"), directory("goals.attach")], ["present", "absent"]);
   assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions: ownActions, presentation: declaration }, directory),
-    ["presentation.objects[0].actions[1].ref goals.attach@1 不在动作目录里（本插件的动作要写声明过的版本）"]);
+    ["presentation.objects[0].actions[1].ref goals.attach 不在动作目录里"]);
 });
 
 test("SSC-18 (runtime half): the starts an overview returns only pick among the declared ones, each once", () => {
   const summary = { literal: "三篇草稿" };
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [note], start: [ownStart] }), []);
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [] }), []);
-  assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [ownStart, { capability_id: "notes.publish", version: 1 }, ownStart] }),
-    ["start[1] notes.publish@1 不在声明的 overview.start 里", "start[2] notes.create@1 重复"]);
-  assert.deepEqual(presentationOverviewProblems({ capability_id: "notes.presentation.overview", version: 1 }, { summary, subjects: [], start: [ownStart] }),
-    ["start[0] notes.create@1 不在声明的 overview.start 里"]);
+  assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [ownStart, { capability_id: "notes.publish" }, ownStart] }),
+    ["start[1] notes.publish 不在声明的 overview.start 里", "start[2] notes.create 重复"]);
+  assert.deepEqual(presentationOverviewProblems({ capability_id: "notes.presentation.overview" }, { summary, subjects: [], start: [ownStart] }),
+    ["start[0] notes.create 不在声明的 overview.start 里"]);
   // POLISH-78: an outline reads top to bottom, each object once, and never counts past its total.
   const title = { key: "notes.overview.outline" }, child = { subject: { kind: "note", id: "n2" }, depth: 1 } as const;
   const tree = (nodes: unknown[]) => presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [], outline: { title, nodes } } as never);
@@ -369,7 +368,7 @@ test("a form the object does not declare steps down to the next simpler one it d
 
 const composeRequest = (slot: Record<string, unknown>) => ({ slot, subjects: [note] });
 const item = { subject: note, owner_plugin_id: "notes", form: "row", state: "ok", fields: [{ key: "title", role: "title" }],
-  actions: [{ ref: "notes.publish@1", provider_id: "notes", primary: true, prepared_input: { note_id: "id" }, consequence: ["external"] }, { ref: "open", primary: false }] };
+  actions: [{ ref: "notes.publish", provider_id: "notes", primary: true, prepared_input: { note_id: "id" }, consequence: ["external"] }, { ref: "open", primary: false }] };
 const description = (groups: unknown[]): SurfaceDescription => ({ composed_by: "rules", revision: "d1", corrections_revision: "0", groups } as SurfaceDescription);
 const otherNote = { ...item, subject: { kind: "note", id: "n2" }, actions: [{ ref: "open", primary: true }] };
 const todo = { ...item, subject: { kind: "todo", id: "t1" }, owner_plugin_id: "todo", actions: [] };
@@ -419,8 +418,8 @@ test("SSC-07 (contract half): a composed description holds references and forms 
   answer = { ...description([]), reason: { literal: "按你上次的调整排" } };
   await ask();
   const refused: ReadonlyArray<readonly [string, unknown]> = [
-    ["a prepared value instead of a field reference", description([{ kind: "attention", state: "ok", items: [{ ...item, actions: [{ ref: "notes.publish@1", provider_id: "notes", primary: true, prepared_input: { note_id: 7 } }] }] }])],
-    ["a directory action without its provider", description([{ ...notesGroup, items: [{ ...item, actions: [{ ref: "notes.publish@1", primary: true }] }] }])],
+    ["a prepared value instead of a field reference", description([{ kind: "attention", state: "ok", items: [{ ...item, actions: [{ ref: "notes.publish", provider_id: "notes", primary: true, prepared_input: { note_id: 7 } }] }] }])],
+    ["a directory action without its provider", description([{ ...notesGroup, items: [{ ...item, actions: [{ ref: "notes.publish", primary: true }] }] }])],
     ["a generic operation with a provider", description([{ ...notesGroup, items: [{ ...item, actions: [{ ref: "open", provider_id: "notes", primary: true }] }] }])],
     ["an old timestamp on a current item", description([{ ...notesGroup, items: [{ ...item, read_at: "2026-11-08T09:00:00.000Z" }] }])],
     ["a relation type outside the table", description([{ kind: "attention", state: "ok", items: [{ ...item, merged: [{ ...merged[0], relation: "placement.used_in" }] }] }])],
@@ -469,14 +468,14 @@ test("SSC-10: the assistant's choice keeps only what the candidates have, record
     attentionGroup,
     { ...notesGroup, items: [
       // It may say which actions and which one leads; the prepared input and the consequences stay the candidate's.
-      { ...item, actions: [{ ref: "notes.publish@1", provider_id: "notes", primary: false, prepared_input: { note_id: "summary" } }, { ref: "notes.delete@1", provider_id: "notes", primary: true }] },
+      { ...item, actions: [{ ref: "notes.publish", provider_id: "notes", primary: false, prepared_input: { note_id: "summary" } }, { ref: "notes.delete", provider_id: "notes", primary: true }] },
       { ...item, subject: { kind: "note", id: "n9" } },
       { ...otherNote, form: "card" },
     ] },
   ] };
   const checked = assertSurfaceDescription(chosen, candidates);
   assert.deepEqual(checked.description, { ...chosen, groups: [attentionGroup, { ...notesGroup, items: [{ ...item, actions: [{ ...item.actions[0], primary: false }] }] }] });
-  assert.deepEqual(checked.dropped, [{ subject: note, action: "notes.delete@1" }, { subject: { kind: "note", id: "n9" } }, { subject: { kind: "note", id: "n2" } }]);
+  assert.deepEqual(checked.dropped, [{ subject: note, action: "notes.delete" }, { subject: { kind: "note", id: "n9" } }, { subject: { kind: "note", id: "n2" } }]);
   const malformed: ReadonlyArray<readonly [string, unknown]> = [
     ["a group the candidates do not have", { ...chosen, groups: [{ kind: "continue", state: "ok", items: [] }] }],
     ["an owner on an attention group", { ...chosen, groups: [{ ...attentionGroup, owner_plugin_id: "todo" }] }],
@@ -502,7 +501,7 @@ test("SSC-10: the assistant's choice keeps only what the candidates have, record
 });
 
 test("SCS-14 SCS-15 the assistant cannot redirect a provider, rewrite a notice or change the folded count", () => {
-  const notices = [{ reason: { owner: "notes", key: "notes.locked" }, next: { ref: "notes.read@1", provider_id: "notes", primary: false } }];
+  const notices = [{ reason: { owner: "notes", key: "notes.locked" }, next: { ref: "notes.read", provider_id: "notes", primary: false } }];
   const candidate = { ...item, notices };
   const group = { ...notesGroup, overflow: { count: 2 }, items: [candidate] };
   const candidates = description([group]);
@@ -512,7 +511,7 @@ test("SCS-14 SCS-15 the assistant cannot redirect a provider, rewrite a notice o
   }] }] };
   const checked = assertSurfaceDescription(forged, candidates);
   assert.deepEqual(checked.description.groups, [{ ...group, items: [{ ...candidate, actions: [] }] }]);
-  assert.deepEqual(checked.dropped, [{ subject: note, action: "notes.publish@1" }]);
+  assert.deepEqual(checked.dropped, [{ subject: note, action: "notes.publish" }]);
   const self = description([{ ...group, items: [{ ...candidate, actions: [publish, { ...publish, provider_id: "another", primary: false }] }] }]);
   assert.deepEqual(assertSurfaceDescription(self, self).dropped, []);
 });
@@ -617,7 +616,7 @@ test("SLIM-20-L1s cancel stops a sequence of distinct page cursors and discards 
 
 test("SLIM-20-L1-ci a completed page read leaves its provider usable and caller and provider cancellation retain their own reasons", async () => {
   const service = new ActionService();
-  const action = definePresentationValuesAction("notes.values", 1, ["note"], "Notes", []);
+  const action = definePresentationValuesAction("notes.values", ["note"], "Notes", []);
   const start = Promise.withResolvers<void>(), release = Promise.withResolvers<{ items: never[]; next_cursor: null }>();
   let block = false, callerSignal: AbortSignal | undefined;
   const dispose = service.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "system", project_id: "p" }, definitions: [action],

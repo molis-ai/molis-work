@@ -14,7 +14,7 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
   const start: ActionDefinition<{ id: string }, { id: string; state: string }> = { ...probe.ask, capability_id: `${name}.start`, action: { ...probe.ask.action, scope,
     permissions: ["storage:private", "model:invoke", `${name}:write`], input_schema: input,
     output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state } },
-    background_job: { status: { capability_id: status.capability_id, version: status.version }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } };
+    background_job: { status: { capability_id: status.capability_id }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } };
   const serial = { ...start, capability_id: `${name}.background-serial`, action: { ...start.action, scheduling: undefined } };
   const undeclared = { ...start, capability_id: `${name}.undeclared`, action: { ...start.action, background_job: undefined } };
   const query = { ...undeclared, capability_id: `${name}.query`, operation: "query" as const, action: { ...undeclared.action, kind: "query" as const } };

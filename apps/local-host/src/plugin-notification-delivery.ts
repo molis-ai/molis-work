@@ -35,7 +35,7 @@ export function declaredNotificationReceivers(manifests: Iterable<PluginManifest
   const receivers: NotificationReceiver[] = [];
   for (const manifest of manifests) {
     const definition = manifest.actions?.find(item => intakeMaterial(item.action.intake, "notification"));
-    if (definition) receivers.push({ plugin_id: manifest.plugin_uuid, reference: { capability_id: definition.capability_id, version: definition.version, provider_id: manifest.plugin_uuid }, permissions: definition.action.permissions });
+    if (definition) receivers.push({ plugin_id: manifest.plugin_uuid, reference: { capability_id: definition.capability_id, provider_id: manifest.plugin_uuid }, permissions: definition.action.permissions });
   }
   return receivers;
 }

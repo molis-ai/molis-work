@@ -62,8 +62,8 @@ export class AssistantJobs {
     if (!work) return null;
     const taskboard_id = AssistantJobs.graphOf(work);
     if (!taskboard_id) return null;
-    const action = { capability_id: declared.status.capability_id, version: declared.status.version, provider_id: view.provider.provider_id };
-    const key = `${work.work_id}.${createHash("sha256").update(JSON.stringify([action.provider_id, action.capability_id, action.version, String(jobId)])).digest("hex").slice(0, 16)}`;
+    const action = { capability_id: declared.status.capability_id, provider_id: view.provider.provider_id };
+    const key = `${work.work_id}.${createHash("sha256").update(JSON.stringify([action.provider_id, action.capability_id, String(jobId)])).digest("hex").slice(0, 16)}`;
     let following = this.#following.get(key);
     if (!following) {
       following = this.#graphs().then(graphs => graphs.follow({ taskboard_id, key, job_id: String(jobId), title: `${view.provider.title} · ${view.action.title}`, deadline_ms: JOB_FOLLOW_MS, every: JOB_LOOKS,

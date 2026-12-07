@@ -196,8 +196,8 @@ export interface ContextualCandidate {
   readonly intent: FragmentIntent;
   readonly apply: FragmentApply;
   readonly hint: string;
-  readonly source: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
-  readonly action: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly source: { readonly capability_id: string; readonly provider_id: string };
+  readonly action: { readonly capability_id: string; readonly provider_id: string };
   readonly provider_title: string;
   readonly available: boolean;
   readonly reason?: string;

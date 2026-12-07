@@ -485,7 +485,7 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   assert.ok(directory.choices.some(choice => choice.reference.capability_id === "functions.rule.system_admit_inbox"));
   assert.doesNotMatch(page, /data-feed-add-out-rule-function-key/);
 
-  const published = (key: string) => ({ capability_id: `functions.rule.${key}`, version: 1, provider_id: "system.functions" });
+  const published = (key: string) => ({ capability_id: `functions.rule.${key}`, provider_id: "system.functions" });
   const unpublished = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -615,7 +615,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
     const pending = client.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: {
-      judgment: { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, name: "旧页面修改" } });
+      judgment: { capability_id: "fixture.judgment", provider_id: "fixture" }, name: "旧页面修改" } });
     await ready;
     data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { match: { contains: "另一窗口的新关键词" } });
     release(); await pending;
@@ -629,7 +629,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
 test("Feed rule save checks what it writes after the wait: no field it did not give, no unchecked judgment turned on, no automatic admission without inbox:write", async () => {
   const data = harness();
   try {
-    const J1 = { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, J2 = { capability_id: "fixture.other", version: 1, provider_id: "fixture" };
+    const J1 = { capability_id: "fixture.judgment", provider_id: "fixture" }, J2 = { capability_id: "fixture.other", provider_id: "fixture" };
     let entered!: () => void, release!: () => void, ready!: Promise<void>;
     const gate = () => { ready = new Promise<void>(resolve => { entered = resolve; }); };
     const service = new ActionService();

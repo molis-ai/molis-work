@@ -58,8 +58,8 @@ test("project folders are readable through one action id by the person and by ex
 
   // An external client reads nothing until it is granted exactly this read.
   const reader = await home.mcp("client-reader", project.project_id);
-  const fileRef = { capability_id: file.capability_id, version: file.version, provider_id: file.provider.provider_id };
-  const gitRef = { capability_id: git.capability_id, version: git.version, provider_id: git.provider.provider_id };
+  const fileRef = { capability_id: file.capability_id, provider_id: file.provider.provider_id };
+  const gitRef = { capability_id: git.capability_id, provider_id: git.provider.provider_id };
   const plan = { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" };
   await assert.rejects(reader.client.invoke(reader.caller, fileRef, plan), { code: "mcp.action_revoked" });
   // User 12-06 §5.8: enabling an action skips availability pre-check (grant saves cleanly), while call time still enforces availability.
@@ -74,6 +74,6 @@ test("project folders are readable through one action id by the person and by ex
   await assert.rejects(reader.client.invoke(reader.caller, gitRef, { workspace_id: workspace.workspace_id, kind: "summary" }), { code: "mcp.action_revoked" }, "turning off Git refuses Git while keeping file reads");
 
   // The Host's own call has no second door to the same read: an id with no registered action is missing.
-  await assert.rejects(host.actionClient(reference).invoke(hostOwnCall(reference), { capability_id: "projects.workspace.file.read.v1", version: 1, operation: "query" } as ActionDefinition,
+  await assert.rejects(host.actionClient(reference).invoke(hostOwnCall(reference), { capability_id: "projects.workspace.file.read.v1", operation: "query" } as ActionDefinition,
     { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" }), { code: "actions.missing" });
 });

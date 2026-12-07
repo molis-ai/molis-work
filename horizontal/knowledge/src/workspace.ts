@@ -15,7 +15,7 @@ import { pathPattern } from "./glob.js";
 import type { KnowledgeAccess } from "./index.js";
 
 const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
-type Origin = { capability_id: string; version: number };
+type Origin = { capability_id: string };
 
 const NOT_TEXT: Record<Exclude<WorkspaceFileResult["outcome"], "text" | "directory" | "bytes">, string> = {
   "too-large": "文件太大，读不了全文", binary: "这是二进制文件，没有文字可读", unsupported: "这个文件不能按文字读取", missing: "文件已不存在",
@@ -103,7 +103,7 @@ export class KnowledgeWorkspace {
   }
 }
 
-function available(views: readonly ActionView[], definition: { capability_id: string; version: number }): ActionReference & { provider_id: string } | null {
-  const view = views.find(item => item.capability_id === definition.capability_id && item.version === definition.version && item.availability.available);
-  return view ? { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } : null;
+function available(views: readonly ActionView[], definition: { capability_id: string }): ActionReference & { provider_id: string } | null {
+  const view = views.find(item => item.capability_id === definition.capability_id && item.availability.available);
+  return view ? { capability_id: view.capability_id, provider_id: view.provider.provider_id } : null;
 }

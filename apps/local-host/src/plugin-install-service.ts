@@ -67,7 +67,7 @@ export interface PluginInstallPorts {
   /** The plugins installed in the project, each with the Manifest it was installed with. */
   installed(projectId: string, keptFor?: string): Promise<InstalledPluginEntry[]>;
   /** Whether some provider offers this action in the project now: what the preview says of each of a package's `requires`. A Host without it previews no package that requires any. */
-  offers?(projectId: string, reference: { capability_id: string; version: number }): boolean;
+  offers?(projectId: string, reference: { capability_id: string }): boolean;
   /** Switches one installation of a package off or on, or takes it off; answers the state it is in afterwards. */
   control(projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome>;
   /** Repairs exactly the installation granted by a protected settings entry. */
@@ -153,7 +153,7 @@ export interface PluginInstallPreviewResult {
 }
 
 /** One of a Manifest's `requires`, as the preview says it: an unmet required one makes its Skills unavailable, an unmet optional one only less. */
-export interface PluginRequirementPreview { capability_id: string; version: number; optional: boolean; reason: string; satisfied: boolean }
+export interface PluginRequirementPreview { capability_id: string; optional: boolean; reason: string; satisfied: boolean }
 
 type PreviewOwner = { project_id: string; actor_id: string };
 type InstallAuthority = Pick<ActionExecutionContext, 'beforeEffect' | 'signal' | 'assert_authority_current'> & { locale?: string };
@@ -285,8 +285,8 @@ export class PluginInstallService {
       const states = this.ports.skillStates?.(who.project_id, current.record.install_id);
       for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "off";
     }
-    const requires = (manifest.requires ?? []).map(({ capability_id, version, optional, reason }) => ({ capability_id, version, optional: optional === true, reason,
-      satisfied: this.offers(who.project_id, { capability_id, version }) }));
+    const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => ({ capability_id, optional: optional === true, reason,
+      satisfied: this.offers(who.project_id, { capability_id }) }));
     if (caller) await caller.beforeEffect();
     assertInstallAuthority(caller);
     const preview_id = randomUUID();
@@ -347,7 +347,7 @@ export class PluginInstallService {
     return structuredClone(requireHeldPreview(this.held.get(previewId), who).view);
   }
 
-  private offers(projectId: string, reference: { capability_id: string; version: number }): boolean {
+  private offers(projectId: string, reference: { capability_id: string }): boolean {
     if (!this.ports.offers) throw pluginErrors.state_invalid('这个宿主核对不了插件依赖的动作，装不了写了 requires 的包');
     return this.ports.offers(projectId, reference);
   }

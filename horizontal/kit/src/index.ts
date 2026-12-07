@@ -97,7 +97,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
         }
         controller.signal.addEventListener("abort", stop, { once: true });
         timer = setTimeout(() => controller.abort(timeoutError), KIT_REPORT_TIMEOUT_MS);
-        client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {})
+        client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, {})
           .then(answer => resolve(answer as KitReport), reject);
       });
       caller.signal?.throwIfAborted();

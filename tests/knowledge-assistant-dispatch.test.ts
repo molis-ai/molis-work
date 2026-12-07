@@ -28,7 +28,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     const answer = organize ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
     const tool = !organize && requestToolOnce;
     if (tool) requestToolOnce = false;
-    const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, version: knowledgeActions.list.version, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
+    const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await output.text());
   });
   await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
@@ -190,7 +190,7 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
   const at = f.requests.length, sending = f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "看这份草稿资料", request_id: crypto.randomUUID() });
   try {
     await selected.promise;
-    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: true });
+    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: true });
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "draft dispatch refuses explicitly", 20_000);
     const run = await agentHost.adapter("prologue").read({ runtime_id: "prologue", session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
@@ -198,7 +198,7 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
     assert.equal(f.requests.length, at); assert.equal(observations, 0);
     const owner = await f.call<{ session: { runtime_session_id: string | null; archived: boolean } }>(project, coding + `/sessions/${subject.id}`);
     assert.equal(owner.body.session.runtime_session_id, null); assert.equal(owner.body.session.archived, true);
-    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: false });
+    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: false });
     await untilSetup(async () => { await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {}); return cards.get(project, subject)?.state === "ready" ? true : undefined; }, "restored draft is selectable", 20_000);
     const selectedAgain = Promise.withResolvers<void>(), releaseAgain = Promise.withResolvers<void>(); let heldAgain = false;
     t.after(() => releaseAgain.resolve());
@@ -255,7 +255,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
     const held = originalObserve(...args); let closed = false; live++;
     return { assert_current: held.assert_current, dispose: () => { if (!closed) { closed = true; live--; disposed++; held.dispose(); } } };
   });
-  const archive = async (id: string, value: boolean) => client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: value });
+  const archive = async (id: string, value: boolean) => client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: value });
   const view = async (id: string, state: "completed" | "failed" | "stopped") => untilSetup(async () => { const found = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${id}`); return found.work.state === state ? found : undefined; }, `Assistant becomes ${state}`, 20_000);
   for (const scenario of ["first-owner-changes-while-second-waits", "unrelated-C-changes"] as const) {
     const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let first: typeof made[number] | undefined, gated = false;
@@ -274,8 +274,8 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
       else {
         const otherReference = molisWorkHostProjectReference({ projectId: f.other.project_id, databasePath: f.other.database_path });
         const otherClient = f.host.actionClient(otherReference), otherCaller = await f.host.localPersonContext(otherReference);
-        await otherClient.invoke(otherCaller, { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: other.body.session.session_id, archive: true });
-        assert.deepEqual(await otherClient.invoke(await f.host.localPersonContext(otherReference), { capability_id: "coding.subject.state", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: other.body.session.session_id }), { subject: { kind: "coding_session", id: other.body.session.session_id }, state: "archived" });
+        await otherClient.invoke(otherCaller, { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: other.body.session.session_id, archive: true });
+        assert.deepEqual(await otherClient.invoke(await f.host.localPersonContext(otherReference), { capability_id: "coding.subject.state", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: other.body.session.session_id }), { subject: { kind: "coding_session", id: other.body.session.session_id }, state: "archived" });
       }
       release.resolve(); const sent = await sending;
       const result = await view(sent.work.work_id, scenario === "unrelated-C-changes" ? "completed" : "failed");
@@ -330,7 +330,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
   const f = await codingProductHost(t, request => {
     if (requestToolOnce) {
       requestToolOnce = false;
-      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, version: knowledgeActions.list.version, provider_id: "system.knowledge", input: {} } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } });
     }
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
@@ -379,10 +379,10 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     assert.equal(f.requests.length - at, 1, "the first actual Provider request already succeeded");
     assert.match(JSON.stringify(f.requests[at]), new RegExp(title)); assert.match(JSON.stringify(f.requests[at]), new RegExp(brief));
     assert.equal(acquired, 1); assert.equal(live, 1, "the next authority await started with an existing valid observation");
-    const update = { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+    const update = { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     await client.invoke(await f.host.localPersonContext(reference), update, { session_id: id, archive: true });
     await client.invoke(await f.host.localPersonContext(reference), update, { session_id: id, archive: false });
-    assert.deepEqual(await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.subject.state", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: id }), { subject, state: "active" });
+    assert.deepEqual(await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.subject.state", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: id }), { subject, state: "active" });
     const restoredOwner = await f.call<{ session: { runtime_id: string; runtime_session_id: string } }>(project, `${coding}/sessions/${id}`);
     assert.equal(restoredOwner.status, 200);
     const sourceSession = { runtime_id: restoredOwner.body.session.runtime_id, session_id: restoredOwner.body.session.runtime_session_id };

@@ -23,19 +23,19 @@ export function actionReads(view: ActionView): boolean {
  * capability would run on what is left. Open, it reaches the gateway, which refuses it with the contract (suggest-action likewise).
  */
 export const CAPABILITY_PARAMETERS = { type: "object", properties: {
-  capability_id: { type: "string" }, version: { type: "integer" }, provider_id: { type: "string" },
+  capability_id: { type: "string" }, provider_id: { type: "string" },
   input: { type: ["object", "array", "string", "number", "boolean", "null"], description: "Use the exact input_schema from find-capabilities. For an object schema, put the named fields inside input and use {} when it has no properties. Use a positional array only if the schema declares an array. Leave input out if the schema requires an empty array." },
-}, required: ["capability_id", "version", "provider_id"], additionalProperties: true };
+}, required: ["capability_id", "provider_id"], additionalProperties: true };
 
 /** What suggest-action takes: the button's words beside the same identity and input. */
 export const SUGGEST_PARAMETERS = { type: "object", properties: {
   title: { type: "string", description: "The button's words, verb first, at most 40 characters, e.g. \"加入计划（3 项）\"." },
   summary: { type: "string", description: "What clicking does in the person's words: which object, which key values, dates with their day and time zone." },
-  capability_id: { type: "string" }, version: { type: "integer" }, provider_id: { type: "string" },
+  capability_id: { type: "string" }, provider_id: { type: "string" },
   input: { type: ["object", "array", "string", "number", "boolean", "null"], description: "The full prepared JSON value matching input_schema from find-capabilities. For an object schema, put every required field inside input, including a field named title. The button title and summary do not supply business fields." },
   editable: { type: "array", items: { type: "string" }, description: "Top-level input fields the person may adjust before running it." },
   missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: "Required fields you could not fill, each with the question to ask." },
-}, required: ["title", "summary", "capability_id", "version", "provider_id", "input"], additionalProperties: true };
+}, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };
 
 /**
  * How much of what a round found is declared. The tools stay the same few (the Assistant's main round is already past
@@ -68,7 +68,7 @@ export function declaredCapabilities(gateway: Gateway) {
     return gateway.operate && !reads && (tool === "change-capability" || row.direct);
   };
   const branch = ({ view }: { view: ActionView }): Record<string, unknown> =>
-    ({ title: `${view.capability_id}@${view.version}`, ...view.action.input_schema, description: [`${view.provider.title} · ${view.action.title}`, scenarioDescription(view)].filter(Boolean).join("\n") });
+    ({ title: `${view.capability_id}`, ...view.action.input_schema, description: [`${view.provider.title} · ${view.action.title}`, scenarioDescription(view)].filter(Boolean).join("\n") });
   const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
     const rows = [...found.values()];
     const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];
@@ -83,7 +83,7 @@ export function declaredCapabilities(gateway: Gateway) {
   /** Found by find-capabilities and usable now (one that cannot run has no schema to call it with). */
   const note = (view: ActionView): void => {
     if (!view.availability.available) return;
-    const key = JSON.stringify([view.capability_id, view.version, view.provider.provider_id]);
+    const key = JSON.stringify([view.capability_id, view.provider.provider_id]);
     // A capability found or attempted again is current context; it must not stay evicted by an older lookup.
     found.delete(key);
     found.set(key, { view, direct: mayRunDirect(view, gateway.client.direct?.(view)) });

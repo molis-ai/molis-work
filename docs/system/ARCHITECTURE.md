@@ -1,9 +1,5 @@
 # Molis Work 系统架构
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-16` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及双轨插件宿主、`databases.project` / Home 级插件库、签名集成包、分表 `process_items` 与 `artifact_type_id + schema_version`、双套首页引擎、`horizontal/connector-host`、`horizontal/evidence`、`packages/im-ui` 与 `apps/server` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步收敛。
-
 状态：已确认（F1）  
 详细 Contract：[`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md)
 

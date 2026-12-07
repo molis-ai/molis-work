@@ -22,26 +22,26 @@ import { registration as todoRegistration } from "@molis-ai/molis-work-plugin-to
 import { registration as workBriefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import { registration as workflowsRegistration } from "@molis-ai/molis-work-plugin-workflows/registration";
 
-/** Every plugin this build ships, in catalog order: the shared build composition for the catalog and the UI resources. */
+/** Every plugin this build ships, sorted by package name: the shared build composition for the catalog and the UI resources. */
 export const BUILTIN_PLUGIN_CATALOG: readonly PluginRegistration[] = [
-  issuesRegistration,
-  cogniaRegistration,
-  imagesRegistration,
-  jellyRegistration,
-  goalsRegistration,
-  inboxRegistration,
-  scheduleRegistration,
-  feedRegistration,
-  lingguangRegistration,
-  todoRegistration,
-  pagesRegistration,
-  formRegistration,
-  datasetRegistration,
-  pptRegistration,
-  workflowsRegistration,
   codingRegistration,
-  gitRegistration,
+  cogniaRegistration,
+  datasetRegistration,
   diffRegistration,
+  feedRegistration,
+  formRegistration,
+  gitRegistration,
+  goalsRegistration,
+  imagesRegistration,
+  inboxRegistration,
+  issuesRegistration,
+  jellyRegistration,
+  lingguangRegistration,
+  pagesRegistration,
+  pptRegistration,
   riskRegistration,
+  scheduleRegistration,
+  todoRegistration,
   workBriefRegistration,
+  workflowsRegistration,
 ];

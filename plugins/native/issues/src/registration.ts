@@ -6,7 +6,7 @@ import { issuesManifest, issuesUiContribution, createIssuesPlugin, ISSUES_CLIENT
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: "issues", catalog_order: 1, manifest: issuesManifest,
+  project_plugin_id: "issues", manifest: issuesManifest,
   project_runtime: { create: createIssuesPlugin, package_name: "@molis-ai/molis-work-plugin-issues", factory_export: "createIssuesPlugin" },
   workbench: { order: 5, contributions: [issuesUiContribution], clientFactory: ISSUES_CLIENT_FACTORY_SCRIPT },
 };

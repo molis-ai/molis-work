@@ -10,7 +10,7 @@ import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/h
 // assert only the result.
 
 /** What a built-in's package exports beside its plugin, as another package could carry it too. */
-const carried = { project_plugin_id: "todo", bundled: true, personal: true, catalog_order: 0 };
+const carried = { project_plugin_id: "todo", bundled: true, personal: true };
 
 test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
   const probe = homeProbe("carriesregistration", "1.0.0", "project");

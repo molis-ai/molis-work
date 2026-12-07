@@ -19,7 +19,7 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', version
     output_schema: { type: 'string' } } };
 function futurePlugin(): PluginRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
-  return { project_plugin_id: 'future', catalog_order: 1, summary: 'Future plugin',
+  return { project_plugin_id: 'future',
     manifest: { plugin_uuid: id, name: 'Future', kind: 'native',
       publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
@@ -37,7 +37,7 @@ function futurePlugin(): PluginRegistration {
 }
 
 test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', () => {
-  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', catalog_order: 2, manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
+  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
     workbench: { order: 20, contributions: [], stylesheet: '.other{color:blue}' } };
   const packs = pluginWorkbenchPacks([second, entry]);
   const host = createWorkbenchUiHost(packs);
@@ -134,7 +134,7 @@ test('RAC-541 W5-02-REG-08 a client gets the embeddable clients its Manifest nam
   const entry = futurePlugin();
   const lentUuid = testPluginUuid('io.molis.work.lent');
   const at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>, uiOverrides: Partial<PluginRegistration['manifest']['ui']> = {}): PluginRegistration =>
-    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id), ui: { ...entry.manifest.ui, ...uiOverrides } }, workbench: { order, contributions: [], ...workbench } });
+    ({ ...entry, project_plugin_id: id, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id), ui: { ...entry.manifest.ui, ...uiOverrides } }, workbench: { order, contributions: [], ...workbench } });
   const user = at('user', 1, { clientFactory: `host => host.clients[${JSON.stringify(lentUuid)}]({ root: "r" })` }, { embedded_plugins: [lentUuid] });
   const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' }, { views: [{ view_id: 'main', slot: 'navigator', title: 'Lent', embeddable: true }] });
   const packs = pluginWorkbenchPacks([lent, user]);
@@ -248,8 +248,9 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
   assert.deepEqual(cfg.pack.styleFeatures, ['detail-reading'], 'renderHomePluginPage forwards sanitized style_features for installed Home plugins');
 });
 
-test('W5-02 every registration has its own catalog_order, rising in catalog order', () => {
-  const orders = BUILTIN_PLUGIN_CATALOG.map(entry => entry.catalog_order);
-  assert.equal(new Set(orders).size, orders.length, 'no two registrations share a place');
-  assert.deepEqual(orders, [...orders].sort((a, b) => a - b), 'the derived lists keep the catalog\'s order');
+test('W5-02 / 113-B3 built-in catalog is sorted deterministically by plugin key with no catalog_order field', () => {
+  const keys = BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id);
+  assert.equal(new Set(keys).size, keys.length, 'no two registrations share a project key');
+  assert.deepEqual(keys, [...keys].sort(), 'the derived catalog is sorted deterministically');
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal('catalog_order' in entry, false, `${entry.project_plugin_id} carries no retired catalog_order`);
 });

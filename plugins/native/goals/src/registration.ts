@@ -10,7 +10,7 @@ import { GOALS_PROJECT_PLUGIN_ID, goalsManifest, goalsContextUiContribution, goa
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: GOALS_PROJECT_PLUGIN_ID, catalog_order: 6,
+  project_plugin_id: GOALS_PROJECT_PLUGIN_ID,
   manifest: goalsManifest,
   project_runtime: { create: createGoalsPlugin, package_name: "@molis-ai/molis-work-plugin-goals", factory_export: "createGoalsPlugin" },
   workbench: {

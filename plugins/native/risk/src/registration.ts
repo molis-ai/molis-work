@@ -10,7 +10,7 @@ import { riskUiContribution } from "./ui.js";
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: RISK_PROJECT_PLUGIN_ID, catalog_order: 27,
+  project_plugin_id: RISK_PROJECT_PLUGIN_ID,
   manifest: riskManifest,
   project_runtime: { create: createRiskPlugin, package_name: "@molis-ai/molis-work-plugin-risk", factory_export: "createRiskPlugin" },
   workbench: {

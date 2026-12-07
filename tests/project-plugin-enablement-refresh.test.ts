@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { pluginInstallRecords, projectPluginPlatform, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -106,18 +106,28 @@ async function projectRefreshFixture(t: TestContext, title: string) {
   return { state, platformOf, db, page, refresh: state.refreshEnablement, membership, setMember, events, installId };
 }
 
-function replaceFactory(t: TestContext, entry: PluginRegistration, alter: (definition: PluginDefinition) => PluginDefinition) {
-  const runtime = entry.project_runtime;
-  assert.ok(runtime);
-  const create = runtime.create;
-  t.mock.method(runtime, "create", () => alter(create()));
-}
+const startHooks = new WeakMap<TestContext, Map<string, (context: PluginStartContext) => void | Promise<void>>>();
 
 function beforeStart(t: TestContext, entry: PluginRegistration, before: (context: PluginStartContext) => void | Promise<void>) {
-  replaceFactory(t, entry, definition => ({ ...definition, async start(context) {
-    await before(context);
-    return definition.start(context);
-  } }));
+  let hooks = startHooks.get(t);
+  if (!hooks) {
+    hooks = new Map();
+    startHooks.set(t, hooks);
+    const origStart = PluginHostExecutor.prototype.start;
+    t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: PluginDefinition, context: Parameters<PluginHostExecutor["start"]>[1]) {
+      const hook = hooks!.get(definition.manifest.plugin_uuid);
+      if (!hook) return origStart.call(this, definition, context);
+      const inner = definition.start;
+      definition.start = async sessionContext => {
+        definition.start = inner;
+        await hook(sessionContext);
+        return inner.call(definition, sessionContext);
+      };
+      try { return await origStart.call(this, definition, context); }
+      finally { definition.start = inner; }
+    });
+  }
+  hooks.set(entry.manifest.plugin_uuid, before);
 }
 
 test("SPC-C08 a failed membership enable recovers on the existing project page, leaving an unrelated crash alone", async t => {
@@ -253,7 +263,7 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
       assert.deepEqual(await round, []);
     } else await schedulePlatform.runtime.uninstall(installId);
     if (changed === "reinstalled") {
-      const { install } = schedulePlatform.runtime.install({ definition: registerHostCode(createSchedulePlugin()), deployment: "local" });
+      const { install } = schedulePlatform.runtime.install({ definition: registerHostCode({ ...createSchedulePlugin(), execution: "sandbox" }), deployment: "local" });
       assert.equal(install.install_id, installId);
       assert.notEqual(install.installation_generation, prior.installation_generation);
     }
@@ -268,11 +278,15 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
 }
 
 test("SPC-C08 a blocked plugin stays unavailable and is reported without failing the project page", async t => {
-  replaceFactory(t, schedule, definition => ({
-    ...definition,
-    manifest: { ...definition.manifest, requires: [{ capability_id: "test.missing.provider", version: 1, reason: "Missing test dependency" }] },
-    async start() { assert.fail("an unresolved dependency must prevent activation"); },
-  }));
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
+  const index = registrations.findIndex(item => item.manifest.plugin_uuid === SCHEDULE_PLUGIN_ID);
+  const original = registrations[index]!;
+  registrations[index] = {
+    ...original,
+    manifest: { ...original.manifest, requires: [{ capability_id: "test.missing.provider", version: 1, reason: "Missing test dependency" }] },
+  };
+  t.after(() => { registrations[index] = original; });
+  beforeStart(t, schedule, () => { assert.fail("an unresolved dependency must prevent activation"); });
   const f = await projectRefreshFixture(t, "Blocked dependency");
   await f.setMember("schedule", false);
   assert.deepEqual(await f.refresh(), []);

@@ -312,10 +312,17 @@ export class PartitionPluginHost {
     for (const entry of entries) this.entries.set(entry.definition.manifest.plugin_uuid, entry);
   }
 
+  async prepareSyncOwner(pluginId: string): Promise<void> {
+    const definition = this.entries.get(pluginId)?.definition as (PluginPlatformEntry["definition"] & { preparePartitionSync?: () => Promise<void> }) | undefined;
+    if (!definition || definition.package_digest !== undefined) return;
+    await definition.preparePartitionSync?.();
+  }
+
   syncOwner(pluginId: string) {
     const definition = this.entries.get(pluginId)?.definition;
     // The owner's own collections, and the platform's for its attention entries when it lists that collection (batch 113 item 20).
-    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest)) || definition.execution === "sandbox") return null;
+    // Shipped built-ins run in the ExtensionHost with no `package_digest`; user-installed packages carry `package_digest` and stay excluded.
+    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest)) || definition.package_digest !== undefined) return null;
     const installId = installIdentity(definition.manifest);
     const bindings = (context: PartitionSyncContext) => [...(definition.partitionSync?.(context) ?? []), ...attentionSyncBindings(definition.manifest, context)];
     return { definition, bindings, installId,
@@ -682,7 +689,8 @@ export class PartitionPluginHost {
           this.failures.delete(key);
           const startedPlatform = this.assembly.started(pluginId, partitionId)?.platform;
           const startedState = startedPlatform?.supervisor.state(pluginId);
-          if (startedPlatform && startedState?.status === "failed") {
+          // An uninstalled plugin is intentionally held back (`plugin.revoked`), not an incomplete start (`startPartitionPluginInstance`).
+          if (startedPlatform && startedState?.status === "failed" && startedState.code !== "plugin.revoked") {
             const generation = startedState.install_id ? (() => { try { return startedPlatform.runtime.get(startedState.install_id).installation_generation; } catch { return null; } })() : null;
             this.incompleteStarts.set(key, generation);
             unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: startedState.message ?? uiText.text("workbench.project-plugin-stages.start-failed") });

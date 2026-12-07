@@ -7,12 +7,12 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  extensionHostStderrLines, pluginDatabaseClient,
+  extensionHostStderrLines, isRoutedControl, joinPluginTransaction, pluginDatabaseClient, projectRouteControl, servicesUntilStopped,
   type ExtensionHostLaunch,
 } from "@molis-ai/molis-work-app-local-host";
 
@@ -610,4 +610,102 @@ test("UI text provider bridges into the ExtensionHost worker in the calling requ
     if (previous === undefined) Reflect.deleteProperty(globalThis, slot);
     else Reflect.set(globalThis, slot, previous);
   }
+});
+
+test("SEC: routed request controls keep WeakMap identity across ExtensionHost IPC, refuse copies or cross-plugin tokens, and drop handles on unload", async () => {
+  const client: ActionClient = {
+    discover: () => [],
+    discoverOne: () => null,
+    invoke: () => Promise.resolve(undefined),
+  };
+  const caller = {
+    actor_id: "person-1",
+    project_id: "project-1",
+    audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: ["sample:write"],
+  };
+  const { control, end } = projectRouteControl(
+    { beforeEffect: async () => undefined },
+    "project-1",
+    client,
+    async () => undefined,
+    caller,
+    { id: "route-msg-1" },
+  );
+  assert.equal(isRoutedControl(control), true);
+
+  const first = await load(`export default {
+    roundTrip(execution, check) {
+      return {
+        exact: check(execution),
+        copied: check({ ...execution }),
+        forged: check({ project_id: "project-1", beforeEffect: async () => undefined }),
+      };
+    },
+    leak(execution) {
+      return execution;
+    },
+  };`);
+  const second = await load(`export default {
+    replay(token, check) {
+      return check(token);
+    },
+  };`);
+
+  const seen: unknown[] = [];
+  const check = (value: unknown) => {
+    seen.push(value);
+    return isRoutedControl(value) && value === control;
+  };
+  assert.deepEqual(first.definition.roundTrip(control, check), { exact: true, copied: false, forged: false });
+  assert.equal(seen[0], control);
+  assert.notEqual(seen[1], control);
+
+  const leaked = first.definition.leak(control) as PluginExecutionControl;
+  assert.equal(leaked, control);
+  assert.equal(second.definition.replay({ project_id: "project-1" }, check), false);
+
+  end();
+  await host.unload(first.plugin);
+  await host.unload(second.plugin);
+});
+
+test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves and transaction owner alias across inertAfterStop", async () => {
+  const { client, writer } = await database();
+  let stopped = false;
+  let committed = false;
+  const calls = new StoppedServiceCalls();
+  const startContext: PluginStartContext = {
+    plugin_id: "00000000-0000-4000-8000-000000000099",
+    install_id: "install-99",
+    installation_generation: 1,
+    scope: { kind: "project", project_id: "project-99" },
+    services: { database: client },
+  };
+  const guarded = servicesUntilStopped(startContext, () => stopped, calls);
+  const db = guarded.services!.database!;
+  assert.notEqual(db, client);
+
+  const { definition } = await load(`export default {
+    async commitWithJoin(database, join) {
+      return await database.transaction(async () => {}, tx => {
+        tx.run("INSERT INTO notes (body) VALUES ('guarded-tx')");
+        return join(tx);
+      });
+    },
+  };`);
+
+  const join = (tx: unknown) => joinPluginTransaction(db, tx as Parameters<typeof joinPluginTransaction>[1], afterCommit => {
+    afterCommit(() => { committed = true; });
+    return "joined";
+  });
+  assert.equal(await definition.commitWithJoin(db, join), "joined");
+  assert.equal(committed, true);
+  assert.deepEqual(writer.prepare("SELECT body FROM notes WHERE body = 'guarded-tx'").all().map(row => row.body), ["guarded-tx"]);
+
+  // Once stopped, a refusal from the closed/revoked database is swallowed by inertAfterStop and counted instead of throwing.
+  stopped = true;
+  assert.equal(db.get("SELECT * FROM missing_table"), undefined);
+  assert.equal(calls.count({ install_id: "install-99", installation_generation: 1 }), 1);
 });

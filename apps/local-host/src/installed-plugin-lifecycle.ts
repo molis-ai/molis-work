@@ -10,7 +10,7 @@ import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginIn
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { discardPartitionLibraries } from './partition-plugin-assembly.js';
 import { collectRetained } from './uninstall-retained.js';
-import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { isInstalledPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { installIdentity } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
@@ -271,7 +271,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
-    if (record.execution !== 'sandbox' || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
+    if (!isInstalledPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
     if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
     if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('这个包的内容与当前安装相同');
     if (grants.consent !== true) throw pluginErrors.upgrade_required('插件包内容已改变，请先确认替换');
@@ -347,7 +347,7 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
-  if (!record || record.execution !== 'sandbox') throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
+  if (!record || !isInstalledPackage(record)) throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && !sameInstalledRelease(target, record)) {
     throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');

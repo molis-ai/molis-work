@@ -507,6 +507,9 @@ export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
 export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 export { pluginDatabaseClient } from "./plugin-database-client.js";
+export { isRoutedControl, projectRouteControl } from "./plugin-actions-client.js";
+export { servicesUntilStopped } from "./plugin-stopped-services.js";
+export { joinPluginTransaction } from "./plugin-transaction.js";
 export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
 export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
 export { pluginStudioAgentPort, type PluginStudioAgentPorts } from "./plugin-studio-agent.js";
@@ -515,7 +518,7 @@ export { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-ht
 export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
-export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
+export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
 export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
 export {

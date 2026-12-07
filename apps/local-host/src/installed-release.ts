@@ -6,6 +6,7 @@ import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@mol
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
+import { shippedPartByManifestId } from './plugin-registry.js';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -41,9 +42,17 @@ export interface InstalledRelease {
 
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest'>;
 
+/**
+ * A row written for an installed package (`plugin-packages/`), as opposed to a shipped built-in plugin (whose `plugin_id` belongs to
+ * `HOST_PLUGIN_IDS`) or an in-process test fixture (`execution === 'host'`). Shipped built-ins and installed packages both run in the
+ * confined ExtensionHost (`execution === 'sandbox'`); only installed packages live under `plugin-packages/`.
+ */
+export const isInstalledPackage = (record: { readonly execution?: string; readonly plugin_id: string }): boolean =>
+  record.execution === 'sandbox' && !shippedPartByManifestId(record.plugin_id);
+
 /** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
 export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
-  record.execution === 'sandbox' && record.state === 'uninstalled'
+  isInstalledPackage(record) && record.state === 'uninstalled'
     && (record.last_error_code === UNINSTALL_PENDING || (!record.retain_private_data && record.holds_owner_files === true));
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {

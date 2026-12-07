@@ -6,7 +6,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
@@ -321,20 +321,24 @@ test("S-surface-composition SCS-12 a membership restore queued behind the Catalo
   assert.ok(status !== 200, `a revoked page could still restore (${status})`);
   assert.deepEqual(await members(f), before);
   assert.equal(memberEvents(f).length, events, "neither a replaced installation nor a revoked page left a membership event");
-  assert.equal(record().state, "disabled");
+  assert.equal(record().state, "installed");
 });
 
 test("S-surface-composition SCS-12 a restore saved before its Runtime switch failed answers Projects' 503, and the card is not retried", { timeout: 60_000 }, async t => {
   let fail = false;
-  const declaration = inbox.project_runtime!, create = declaration.create;
-  t.mock.method(declaration, "create", () => {
-    const definition = create();
-    return { ...definition, async start(context: Parameters<typeof definition.start>[0]) {
+  const origStart = PluginHostExecutor.prototype.start;
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: PluginDefinition, context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== inbox.manifest.plugin_uuid) return origStart.call(this, definition, context);
+    const inner = definition.start;
+    definition.start = async sessionContext => {
+      definition.start = inner;
       // Only the switch's own start fails. A cause that stays would also fail each pending event delivery's start, and the Runtime
       // rightly quarantines the plugin after three failed recoveries (maxRecoveryAttempts), which no page reopen undoes.
       if (fail) { fail = false; throw new Error("fixture Inbox start failed"); }
-      return definition.start(context);
-    } };
+      return inner.call(definition, sessionContext);
+    };
+    try { return await origStart.call(this, definition, context); }
+    finally { definition.start = inner; }
   });
   const f = await fixture(t);
   const card = await removedInbox(f), events = memberEvents(f).length;

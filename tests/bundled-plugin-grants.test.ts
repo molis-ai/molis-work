@@ -218,14 +218,15 @@ test("PluginRuntime.install with host trust gives a narrowed record every declar
     assert.deepEqual(followed.install.grants, [CORE.permission, EXTRA.permission, NEWER.permission]);
   });
 
-// Every permission without asking is for code the Host ships. Sandboxed code is generated or installed from outside and runs in
-// isolation: what it may do is what the person consented to at install, never a grant of everything by ownership. A sandboxed definition the
-// Host registered as its own code (a mistake in the Host's own composition) is refused rather than honoured as a grant of everything.
-test("a sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
+// Every permission without asking is for code the Host ships (whether in-process or in the confined ExtensionHost without a
+// `package_digest`). An installed package (carrying a `package_digest`) runs in isolation under what the person consented to at install,
+// never a grant of everything by ownership. A packaged definition the Host registered as its own code (a mistake in the Host's own
+// composition) is refused rather than honoured as a grant of everything.
+test("a packaged sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
   withDirectory(async directory => {
-    const sandboxed = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const };
-    // Ownership is of the very object the Host registered: the registered one is a copy, so `sandboxed` itself stays unowned.
-    const registered = registerHostCode({ ...sandboxed });
+    const packaged = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const, package_digest: "a".repeat(64) };
+    // Ownership is of the very object the Host registered: the registered one is a copy, so `packaged` itself stays unowned.
+    const registered = registerHostCode({ ...packaged });
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     for (const grants of [undefined, [], [CORE.permission], [CORE.permission, EXTRA.permission]]) {
       assert.throws(() => runtime.install({ definition: registered, deployment: "local", ...(grants ? { grants } : {}) }),
@@ -233,7 +234,7 @@ test("a sandboxed definition is never granted everything because the Host regist
     }
     assert.deepEqual(runtime.list(), []);
     // Not registered as the Host's, with the grants the person confirmed: unchanged, and it holds exactly those.
-    assert.deepEqual(runtime.install({ definition: sandboxed, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
+    assert.deepEqual(runtime.install({ definition: packaged, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
 
     const host = hostProcess(directory);
     try {

@@ -19,7 +19,7 @@ import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
+import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import { handleLifetime } from "./handle-lifetimes.js";
@@ -197,6 +197,8 @@ export class ExtensionHost {
   readonly #plugins = new Map<string, PluginChannel>();
   /** Each instance's current worker. */
   readonly #instances = new Map<string, string>();
+  /** Passive helper instances (such as partition-sync workers) that do not keep the Host process alive on their own. */
+  readonly #passive = new Set<string>();
   #serial = 0;
   /** Messages that arrived while the Host was blocked on another plugin: handled once the Host's stack has unwound. */
   readonly #deferred: FromRelay[] = [];
@@ -209,17 +211,24 @@ export class ExtensionHost {
    * the plugin's code in it; the definition's functions call into it. Unloading the instance ends its worker and drops every Host function
    * handed to it, so an instance stopped in one partition holds nothing of the Host's. An instance stopped or ended may be loaded again.
    */
-  async load(instance: string, entry: string, about: ExtensionHostPlugin): Promise<PluginDefinition> {
+  async load(instance: string, entry: string, about: ExtensionHostPlugin, options: { readonly passive?: boolean } = {}): Promise<PluginDefinition> {
     if (this.running(instance)) throw new Error(`The plugin instance ${instance} is already loaded`);
     const worker = workerOf(instance, ++this.#serial);
     this.#instances.set(instance, worker);
-    try { await this.#ensure().ready; } catch (error) { this.#forget(worker); throw error; }
+    if (options.passive) this.#passive.add(instance);
+    else this.#passive.delete(instance);
+    try {
+      const running = this.#ensure();
+      this.#updateKeepAlive();
+      await running.ready;
+    } catch (error) { this.#forget(worker); throw error; }
     // Unloaded, or loaded again, while the process was starting.
     if (this.#instances.get(instance) !== worker) throw pluginStopped(about.plugin_uuid);
     const channel = new PluginChannel(worker, about, {
       send: message => this.#send(message), next: id => this.#next(id),
     });
     this.#plugins.set(worker, channel);
+    this.#updateKeepAlive();
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
     const textProvider = encode(hostUiTextBridge, channel.peer.table, channel.activation);
     this.#send({ t: "load", plugin: worker, entry, textProvider });
@@ -241,7 +250,28 @@ export class ExtensionHost {
   #forget(worker: string): void {
     this.#plugins.delete(worker);
     const instance = instanceOf(worker);
-    if (this.#instances.get(instance) === worker) this.#instances.delete(instance);
+    if (this.#instances.get(instance) === worker) {
+      this.#instances.delete(instance);
+      this.#passive.delete(instance);
+    }
+    this.#updateKeepAlive();
+  }
+
+  /** Keep the relay thread and IPC port ref'd only while at least one active (non-passive) plugin instance is loaded. */
+  #updateKeepAlive(): void {
+    const running = this.#process;
+    if (!running) return;
+    let active = false;
+    for (const instance of this.#instances.keys()) {
+      if (!this.#passive.has(instance)) { active = true; break; }
+    }
+    if (active) {
+      running.relay.ref();
+      running.port.ref();
+    } else {
+      running.port.unref();
+      running.relay.unref();
+    }
   }
 
   #stopped(plugin: string): ActionError { return pluginStopped(this.#plugins.get(plugin)?.about.plugin_uuid ?? plugin); }
@@ -383,6 +413,7 @@ export class ExtensionHost {
     channel.peer.fail(error);
     for (const call of channel.calls.values()) channel.peer.table.drop(call);
     channel.calls.clear();
+    releaseChannelHandles(channel.plugin);
   }
 }
 

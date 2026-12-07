@@ -90,7 +90,13 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
       for (const pluginId of partitions?.plugins() ?? []) {
         const owner = partitions?.syncOwner(pluginId);
         if (!owner || !host.partitionSyncMember(current.project_id, pluginId)) continue;
-        for (const collection of owner.definition.manifest.sync?.collections ?? []) {
+        const missing = (owner.definition.manifest.sync?.collections ?? []).filter(collection => {
+          const key = syncNamespace({ plugin_uuid: owner.definition.manifest.plugin_uuid, collection_id: collection.id });
+          return !(grouped.get(key) ?? []).some(row => row.projectId === current.project_id);
+        });
+        if (missing.length === 0) continue;
+        await partitions?.prepareSyncOwner(pluginId);
+        for (const collection of missing) {
           const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize,
             () => host.partitionSyncMember(current.project_id, pluginId));
           if (!binding) continue;

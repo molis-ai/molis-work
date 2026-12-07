@@ -24,7 +24,15 @@ function asyncRequired(value: PromiseLike<unknown>, message: string): Error {
 
 export function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
   if (tag === "database") return database(bridged as ExtensionHostDatabaseBridge);
+  if (tag === "route_control") return routeControlHandle(bridged);
   throw new Error(`The ExtensionHost does not know the bridged service ${tag}`);
+}
+
+function routeControlHandle(bridged: Record<string, unknown>) {
+  const { token, ...members } = bridged;
+  const control = Object.freeze(members);
+  if (typeof token === "string") handleTokens.set(control, token);
+  return control;
 }
 
 function database(bridge: ExtensionHostDatabaseBridge) {

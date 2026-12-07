@@ -13,13 +13,17 @@
  * goes on making statements holds the Host as an in-process plugin's would, until the person quits the app.
  */
 import { randomBytes } from "node:crypto";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginProjectRowTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction, PluginExecutionControl, PluginProjectRowTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isRoutedControl } from "../plugin-actions-client.js";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
 import type { ExtensionHostDatabaseBridge, ExtensionHostProjectRowTransaction, ExtensionHostTransaction } from "./database-bridge-types.js";
 import { sendBridgesAs } from "./marshal.js";
 
 /** Live synchronous transaction handles on the Host stack, scoped to the channel that owns each handle and removed on exit. */
 const liveHandles = new Map<string, { readonly channel: string; readonly handle: object }>();
+/** Host-issued route execution controls per plugin channel so `routedControls` WeakMap identity survives ExtensionHost IPC round-trips. */
+const liveRouteControls = new Map<string, Map<string, PluginExecutionControl>>();
+const MAX_ROUTE_CONTROLS_PER_CHANNEL = 512;
 
 function withLiveHandle<T>(channel: string, handle: object, run: (token: string) => T): T {
   const token = randomBytes(16).toString("base64url");
@@ -27,18 +31,42 @@ function withLiveHandle<T>(channel: string, handle: object, run: (token: string)
   try { return run(token); } finally { liveHandles.delete(token); }
 }
 
-/** Resolve an opaque handle token from `channel` back to the exact live Host transaction handle, or undefined when expired/foreign. */
-export function resolveLiveHandle(channel: string, token: string): object | undefined {
-  const entry = liveHandles.get(token);
-  return entry && entry.channel === channel ? entry.handle : undefined;
+function registerRouteControl(channel: string, control: PluginExecutionControl): string {
+  const token = randomBytes(16).toString("base64url");
+  let map = liveRouteControls.get(channel);
+  if (!map) liveRouteControls.set(channel, map = new Map());
+  map.set(token, control);
+  while (map.size > MAX_ROUTE_CONTROLS_PER_CHANNEL) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+  return token;
 }
 
-/** From now on, a plugin database the Host hands a plugin in the ExtensionHost crosses as its write halves. */
+/** Drop all Host-issued route control handles owned by `channel` when its worker ends. */
+export function releaseChannelHandles(channel: string): void {
+  liveRouteControls.delete(channel);
+}
+
+/** Resolve an opaque handle token from `channel` back to the exact live Host handle, or undefined when expired/foreign. */
+export function resolveLiveHandle(channel: string, token: string): object | undefined {
+  const entry = liveHandles.get(token);
+  if (entry) return entry.channel === channel ? entry.handle : undefined;
+  return liveRouteControls.get(channel)?.get(token);
+}
+
+/** From now on, a plugin database or routed execution control crosses the ExtensionHost as its bridged form. */
 export function sendDatabaseBridges(): void {
   sendBridgesAs((value, binding) => {
-    const writes = pluginDatabaseWrites(value);
     const channel = (binding as { readonly channel?: string } | undefined)?.channel ?? "";
-    return writes ? { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) } : undefined;
+    const writes = pluginDatabaseWrites(value);
+    if (writes) return { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) };
+    if (channel && isRoutedControl(value)) {
+      const token = registerRouteControl(channel, value);
+      return { tag: "route_control", form: { token, ...value } };
+    }
+    return undefined;
   });
 }
 

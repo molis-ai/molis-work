@@ -285,12 +285,8 @@ export function declarePartitionPlugins(home: string): void {
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
   const builtins = projectPluginEntries(ports.homeDirectory);
   const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
-  const fixtures = projectFixtureEntries(ports.homeDirectory);
-  const duplicateFixture = fixtures.find(entry => builtinIds.has(entry.definition.manifest.plugin_uuid));
-  if (duplicateFixture) {
-    return { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid),
-      error: `夹具插件 ${duplicateFixture.definition.manifest.plugin_uuid} 与内置插件重名` };
-  }
+  // Fixtures off the built-in start list never shadow or block a built-in plugin sharing its UUID (RAC-565, S-08, S-15).
+  const fixtures = projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
   const all = [...builtins, ...fixtures];
   const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) {
@@ -460,7 +456,10 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
     ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
-    inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
+    inProcess: fixtureAdmission(
+      projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinPluginByManifestId(entry.definition.manifest.plugin_uuid)),
+      ports.installedByHand ?? installedFixturesFor(ports.homeDirectory),
+    ),
     actions: ports.actions, ...ports.servicePermits ? { servicePermits: ports.servicePermits } : {}, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
     installDatabase, partitionScope: scope, peerSources: partitionSources(ports),
   }));

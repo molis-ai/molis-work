@@ -239,6 +239,83 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
     (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "encrypted",
     "encrypted ZIP entries are rejected",
   );
+
+  // 9. Absurd out-of-range sparse column ref (r="ZZZZZZ1" / beyond Excel's XFD=16,384) must not allocate huge arrays or OOM
+  const absurdColZip = buildZip([
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: b('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="ZZZZZZ1"><v>x</v></c><c r="XFE1"><v>y</v></c></row></sheetData></worksheet>'),
+      method: 0,
+    },
+  ]);
+  const absurdColText = extractOoxmlText(absurdColZip, "xlsx");
+  assert.equal(absurdColText, "# Sheet1\nx\ty", "out-of-range column refs fall back sequentially without sparse padding");
+
+  // 10. Repeated valid max-column XFD rows stay tightly bounded (no 16.4M empty-string array materialization) and obey maxExpandedBytes
+  const xfdRows = Array.from({ length: 1_000 }, (_, i) => `<row r="${i + 1}"><c r="XFD${i + 1}"><v>a</v></c></row>`).join("");
+  const xfdZip = buildZip([
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: b(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${xfdRows}</sheetData></worksheet>`),
+      method: 8,
+    },
+  ]);
+  const xfdText = extractOoxmlText(xfdZip, "xlsx");
+  assert.ok(xfdText.length < 100_000, `1,000 XFD rows stay bounded (got ${xfdText.length} chars, not 16.4 MiB)`);
+  assert.equal(xfdText.split("\n").length, 1_001, "all 1,000 XFD rows plus sheet header are preserved");
+  assert.throws(
+    () => extractOoxmlText(xfdZip, "xlsx", { limits: { maxExpandedBytes: 60_000 } }),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "expanded_too_large",
+    "sparse-column padding still respects cumulative maxExpandedBytes",
+  );
+
+  // 11. sharedStrings fan-out OOM bomb (tiny valid stored ZIP amplifying past default 32 MiB maxExpandedBytes)
+  const bigSharedValue = "S".repeat(50_000);
+  const fanOutCells = '<c t="s"><v>0</v></c>'.repeat(700);
+  const sharedFanOutZip = buildZip([
+    {
+      name: "xl/sharedStrings.xml",
+      data: b(`<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>${bigSharedValue}</t></si></sst>`),
+      method: 0,
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: b(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${fanOutCells}</row></sheetData></worksheet>`),
+      method: 0,
+    },
+  ]);
+  assert.ok(sharedFanOutZip.length < 100_000, "fan-out ZIP itself is tiny (< 100 KiB)");
+  assert.throws(
+    () => extractOoxmlText(sharedFanOutZip, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "expanded_too_large",
+    "sharedStrings fan-out exceeding default maxExpandedBytes aborts immediately without OOM",
+  );
+
+  // 12. PPTX cumulative extracted output respects maxExpandedBytes (e.g. duplicate sldId fan-out)
+  const slideText = "P".repeat(2_000);
+  const dupSlideRefs = Array.from({ length: 20 }, (_, i) => `<p:sldId id="${256 + i}" r:id="rId1"/>`).join("");
+  const pptxFanOutZip = buildZip([
+    {
+      name: "ppt/presentation.xml",
+      data: b(`<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>${dupSlideRefs}</p:sldIdLst></p:presentation>`),
+      method: 0,
+    },
+    {
+      name: "ppt/_rels/presentation.xml.rels",
+      data: b('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>'),
+      method: 0,
+    },
+    {
+      name: "ppt/slides/slide1.xml",
+      data: b(`<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>${slideText}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`),
+      method: 0,
+    },
+  ]);
+  assert.throws(
+    () => extractOoxmlText(pptxFanOutZip, "pptx", { limits: { maxExpandedBytes: 15_000 } }),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "expanded_too_large",
+    "duplicate slide fan-out exceeding maxExpandedBytes is rejected",
+  );
 });
 
 test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs cleanly without orphan blobs, and preserves chunked long text", async () => {

@@ -25,8 +25,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
   const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, "images");
   const baseUrl = `${provider.origin}/v1`;
-  const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
-  const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
+  const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
+  const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
   const input = async (selector: string, value: string) => evaluate(`(() => { const node=document.querySelector(${JSON.stringify(selector)}); node.value=${JSON.stringify(value)}; node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   const api = async (method: string, path: string, body?: unknown) => evaluate<any>(`(async () => { const r=await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94${path}`)}, {method:${JSON.stringify(method)},headers:molisWorkControlHeaders(),${body === undefined ? "" : `body:JSON.stringify(${JSON.stringify(body)}),`}}); const body=await r.json(); if(!r.ok)throw new Error(JSON.stringify(body)); return body; })()`);
   const screenshot = async (name: string) => {

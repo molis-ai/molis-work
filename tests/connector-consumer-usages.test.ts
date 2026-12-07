@@ -53,8 +53,8 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   const home = await openTestHome(t), client = home.host.homeActionClient();
   const [model, first, second] = withConnectorConnections(home.home, store => [
     store.createToken({ serviceId: "model-api", displayName: "Text account", token: "fixture-model-usage-key" }),
-    store.createToken({ serviceId: "image-api", displayName: "Image A", token: "fixture-image-a-usage-key" }),
-    store.createToken({ serviceId: "image-api", displayName: "Image B", token: "fixture-image-b-usage-key" }),
+    store.createToken({ serviceId: "model-api", displayName: "Image A", token: "fixture-image-a-usage-key" }),
+    store.createToken({ serviceId: "model-api", displayName: "Image B", token: "fixture-image-b-usage-key" }),
   ]);
   withConnectorConnections(home.home, store => store.assertTarget(model!.connection_id, "model-api", "https://model.example/v1"));
   await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, catalog => catalog.models.upsert({ provider_id: "usage-model", display_name: "My text provider",
@@ -105,8 +105,8 @@ test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and in
     return { primitive: record.primitive, choice: "yes", noul: null, score: null, legend: null, probabilities: { yes: 1 }, confidence: 1, model: record.model };
   } } } } });
   const client = home.host.homeActionClient(), account = withConnectorConnections(home.home, store => {
-    const row = store.createToken({ serviceId: "typesafe", displayName: "Judgment account", token: "fixture-functions-usage-key" });
-    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "typesafe", connectionId: row.connection_id }); return row;
+    const row = store.createToken({ serviceId: "model-api", displayName: "Judgment account", token: "fixture-functions-usage-key" });
+    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: row.connection_id }); return row;
   });
   // The person writes the rule (D-16 M0: only they, or a caller they allowed, change a saved rule); the assistant reads and invokes it.
   const person: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } };

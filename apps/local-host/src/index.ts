@@ -174,7 +174,7 @@ export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connector-plugin-requests.js";
-export { createConnectorSourcePort } from "./connector-source-pull.js";
+export { createConnectorSourcePort, sourceAccountClientFor } from "./connector-source-pull.js";
 export { activateConnectorConnection } from "./connector-activation.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";

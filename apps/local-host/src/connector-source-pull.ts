@@ -106,20 +106,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         // The account's scope is the registry's, read now for the instance this pull goes through; nothing of it comes from the integration.
         const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
         if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
-        const sending = sourceAccountRequests(home, {
-          connection_id: account.connection_id,
-          service_id: scope.service_id,
-          ...(scope.origins ? { origins: scope.origins } : {}),
-          ...(scope.requestService ? { requestService: scope.requestService } : {}),
-          ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
-          install_id: scope.install_id,
-          granted: permission => scope.granted(permission),
-        }, options.requests);
-        const allowPost = scope.readMethods?.includes("POST") === true;
-        const includeOrigin = Boolean(scope.requestService?.tenant);
-        const accountClient = allowPost || includeOrigin
-          ? createDeclaredSourceAccountClient(sending, call, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
-          : createSourceAccountClient(sending, call);
+        const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
         const control = { ...call, account: accountClient };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
         // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
@@ -241,6 +228,46 @@ const SOURCE_CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization
 const SOURCE_TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
 const SOURCE_HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
 const SOURCE_HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
+
+/**
+ * Builds the Host-confined `SourceAccountClient` (`control.account`) for one call of `integrationId` against `connectionId`,
+ * enforcing the integration's Manifest origins, credential scheme, refresh policy, and `read_methods` (C-02, C-04, S-69, S-95).
+ */
+export function sourceAccountClientFor(
+  home: string,
+  registry: IntegrationRegistry,
+  integrationId: string,
+  connectionId: string,
+  call: ConnectorCallControl,
+  options?: { readonly partitionId?: string; readonly requests?: PluginConnectionsPortOptions },
+): SourceAccountClient {
+  const scope = registry.sourceAccount(integrationId, options?.partitionId);
+  if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${integrationId} 不可用`);
+  return sourceAccountClientForScope(home, scope, connectionId, call, options?.requests);
+}
+
+function sourceAccountClientForScope(
+  home: string,
+  scope: NonNullable<ReturnType<IntegrationRegistry["sourceAccount"]>>,
+  connectionId: string,
+  call: ConnectorCallControl,
+  requests?: PluginConnectionsPortOptions,
+): SourceAccountClient {
+  const sending = sourceAccountRequests(home, {
+    connection_id: connectionId,
+    service_id: scope.service_id,
+    ...(scope.origins ? { origins: scope.origins } : {}),
+    ...(scope.requestService ? { requestService: scope.requestService } : {}),
+    ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
+    install_id: scope.install_id,
+    granted: permission => scope.granted(permission),
+  }, requests);
+  const allowPost = scope.readMethods?.includes("POST") === true;
+  const includeOrigin = Boolean(scope.requestService?.tenant);
+  return allowPost || includeOrigin
+    ? createDeclaredSourceAccountClient(sending, call, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
+    : createSourceAccountClient(sending, call);
+}
 
 /** Source account client for integrations whose Manifest declares `read_methods` (e.g. GraphQL/RPC `POST`) or `tenant` origin. */
 function createDeclaredSourceAccountClient(

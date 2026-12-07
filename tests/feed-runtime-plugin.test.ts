@@ -29,6 +29,7 @@ import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
@@ -1966,8 +1967,8 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   const before = await read(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let held = false;
   const dispatched: Array<{ held: boolean; authorization: string | null }> = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const authorization = new Headers(init?.headers).get("authorization");
+  oauthNetwork(t, async (input, init) => {
+    const authorization = new Headers(init.headers).get("authorization");
     dispatched.push({ held, authorization });
     assert.equal(authorization, `Bearer ${token}`, "the selected account is resolved in this Host's Home");
     const answer = currentConnectorResponse(service, input);

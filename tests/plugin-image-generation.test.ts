@@ -16,9 +16,9 @@ test("image port inspects without pinning, pins only an authorized binding and h
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const f = await imageRuntimeFixture(t), service = f.contexts.at(-1)!.services!.imageGeneration!;
   const secret = "image-runtime-test-value";
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "Image port", token: secret }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Image port", token: secret }));
   // A connector binding can already exist before an Images configuration: discovery must not pin it.
-  withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: "images", slotId: "existing", serviceId: "image-api", connectionId: account.connection_id }));
+  withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: "images", slotId: "existing", serviceId: "model-api", connectionId: account.connection_id }));
   const target = { slot_id: "existing", base_url: f.input.base_url };
   // Nothing bound under Images' own namespace: never usable (decision 98), and inspecting pins nothing.
   const before = service.inspect(target); assert.equal(before.available, false);
@@ -42,7 +42,7 @@ for (const change of ["disabled", "removed", "disconnected"] as const) test(`W5-
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const f = await imageRuntimeFixture(t);
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "Selected", token: "image-runtime-credential" }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Selected", token: "image-runtime-credential" }));
   const { connection } = await f.client(null).invoke(actions.saveConnection, f.input);
   pinImageAccountByCard(f.home, connection, account.connection_id);
   withConnectorConnections(f.home, store => {
@@ -115,7 +115,7 @@ test("a connection replaced after dispatch returns cannot authorize old image by
       },
     } } };
   } });
-  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: `test-image-${name}` }));
+  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: name, token: `test-image-${name}` }));
   const first = account("first"), second = account("second");
   const { connection } = await f.client(null).invoke(actions.saveConnection, f.input);
   pinImageAccountByCard(f.home, connection, first.connection_id);
@@ -192,7 +192,7 @@ test("SLIM-20-L1m RAC-2002 the port rejects blank settings and passes long nonem
 // B2R-06's concurrent account change is no longer Images' to make: the account is pinned on the platform's connection card (RAC-2632).
 test("B2R-05 a new Agent image job sees another active partition's settings", async t => {
   const f = await imageRuntimeFixture(t);
-  const one = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "first", token: "first-test-token" }).connection_id);
+  const one = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "first", token: "first-test-token" }).connection_id);
   const a = f.client("project-a"), agent = f.client("project-b", { audience: "agent", principal: { kind: "assistant" } });
   const { connection } = await a.invoke(actions.saveConnection, f.input);
   pinImageAccountByCard(f.home, connection, one);
@@ -251,7 +251,7 @@ test("ARF-4 an unfinished deletion survives restart and refuses dispatch until r
       return settings.setMany(updates);
     } } } };
   } });
-  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: name + "-test-token" }).connection_id);
+  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: name, token: name + "-test-token" }).connection_id);
   const a = account("a"), client = f.client(null);
   const create = { ...f.input, create_id: crypto.randomUUID() };
   const { connection } = await client.invoke(actions.saveConnection, create);

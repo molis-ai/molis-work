@@ -79,8 +79,8 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
     };
 
     const { connection } = await http("POST", "/connections", { name: "Concurrent", api_format: "openai-images", base_url: `${provider.origin}/v1`, model: "fixture" });
-    // Images uses only keyed services (decision 98): the person pins an image-api account to this service on the connection card.
-    pinImageAccountByCard(home, connection, withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
+    // Images uses only keyed services (decision 98): the person pins a model-api account to this service on the connection card.
+    pinImageAccountByCard(home, connection, withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
     // The job actions are project-scoped; Home-wide connection actions would need a separate global grant. The Host saves a grant only for
     // an action that can then be used, so the person adds the image service first and grants after.
     await web.grant(caller.actor_id, project.project_id, (await host.inspectActions(caller, ref)).filter(view => view.action.scope === "project" && Object.values(imagesActions).some(action => action.capability_id === view.capability_id)));

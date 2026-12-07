@@ -4,13 +4,15 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard input and reattachment without relaunch", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   assert.ok(browser.projectId);
   const child = browser; // CHR-1 moved Characters into the trusted Host; only actual plugins are isolated.
   const bin = join(browser.homeDirectory, "test-bin"), config = join(browser.homeDirectory, "test-config");
@@ -61,7 +63,8 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   await open();
   assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-settings-panel=characters]')) && document.querySelector('[data-settings-panel=characters] iframe') === null"), true, "Characters retains the Host page from CHR-1, now in project settings");
   // RAC-2852: both viewports still size the actual attached xterm, using only this file's isolated CLI.
-  const evidence = join(REVIEW_EVIDENCE, "pg070-current"); await mkdir(evidence, { recursive: true });
+  const saveShots = shouldSaveReviewScreenshots();
+  const evidence = join(REVIEW_EVIDENCE, "pg070-current"); if (saveShots) await mkdir(evidence, { recursive: true });
   for (const [width, height, terminalHeight] of [[1440, 1000, "420px"], [390, 844, "350px"]] as const) {
     await browser.setViewport(width, height);
     await child.evaluate("document.querySelector('[data-character-terminal]').scrollIntoView({block:'center',behavior:'instant'})");
@@ -69,14 +72,18 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
     await child.waitFor("document.querySelector('[data-character-terminal] .xterm-screen')?.getBoundingClientRect().width>0");
     await child.evaluate("document.querySelector('[data-character-terminal] .xterm-rows > div').scrollIntoView({block:'center',behavior:'instant'})");
     await child.waitFor("(()=>{const r=document.querySelector('[data-character-terminal] .xterm-rows > div').getBoundingClientRect();return r.top>96 && r.bottom<innerHeight-100 && !!document.elementFromPoint(r.left+8,r.top+r.height/2)?.closest('[data-character-terminal]')})()");
-    const image = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
-    await writeFile(join(evidence, "characters-terminal-" + width + ".png"), Buffer.from(image.data, "base64"));
+    if (saveShots) {
+      const image = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
+      await writeFile(join(evidence, "characters-terminal-" + width + ".png"), Buffer.from(image.data, "base64"));
+    }
   }
   await browser.setViewport(1440, 1000);
   await child.click('[data-character-use]'); await child.waitFor("document.querySelector('[data-character-run-dialog]')?.open===true");
   assert.equal(await child.evaluate("getComputedStyle(document.querySelector('.characters-run-modes')).display"), "grid");
-  const runImage = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
-  await writeFile(join(evidence, "characters-run-dialog.png"), Buffer.from(runImage.data, "base64"));
+  if (saveShots) {
+    const runImage = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
+    await writeFile(join(evidence, "characters-run-dialog.png"), Buffer.from(runImage.data, "base64"));
+  }
   await child.click('[data-character-run-close]'); await child.waitFor("!document.querySelector('[data-character-run-dialog]')?.open");
   await child.evaluate("document.querySelector('[data-character-terminal]').scrollIntoView({block:'center',behavior:'instant'})");
   await child.click('[data-character-terminal] .xterm-screen');
@@ -97,7 +104,7 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
 });
 
 test("PSD-06 desktop file copy reaches the shell from the workbench side panel", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const side = '#side-panel [data-side-body="plugin:shelf/side"] iframe[data-side-frame]';
   const child = await pluginFrameBrowser(t, browser, "shelf", side);
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `
@@ -123,7 +130,7 @@ test("PSD-06 desktop file copy reaches the shell from the workbench side panel",
 });
 
 test("SYS-15-F2 Shelf isolated page copies owned files through the shell", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "shelf");
   // Only the final desktop IPC is captured. Real page authorization, owner-file resolution and trusted mouse activation run.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "if(parent===window){globalThis.nativeCalls=[];globalThis.__TAURI__={core:{invoke:async(name,input)=>{nativeCalls.push({name,input})}}}}" }, browser.sessionId);

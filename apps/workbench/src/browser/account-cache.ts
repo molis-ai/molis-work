@@ -4,7 +4,7 @@ const PLUGIN_PAGE_PREFIX = 'molis-plugin-page:';
 const prefixes = [
   'molis.assistant.', 'molis.characters.drafts:', PLUGIN_PAGE_PREFIX, 'molis-review-feedback:', 'molis-connectors-', 'molis.home-action:',
   'molis.work-line.', 'molis.mainline.', 'molis.home.decision:', 'molis.surface-unsettled:',
-  'molis-work:plugin-retained:', 'molis-work:plugin-toast:', 'molis-work:brief:',
+  'molis-work:plugin-retained:', 'molis-work:brief:',
 ];
 const keys = new Set(['molis-work:return-trips', 'molis-work:return-window', 'molis-work:return-window-handoff', 'molis-work-decision-receipt', 'molis-work:search-scope', 'molis-work:onboarding-intro', 'molis-work:arrived', 'molis-work:kit-package']);
 // Shell-rendered plugins and workbench views write molis-work-<namespace>:<key> directly into page storage.

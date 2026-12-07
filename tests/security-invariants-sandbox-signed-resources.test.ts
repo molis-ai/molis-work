@@ -23,7 +23,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 
 // A signed code package (`manifest.json` + `index.mjs`) installed into a project's partition, run in the Home's ExtensionHost like every
 // plugin, with the Host's own resources: its library in the partition (`databases.partition`), its declared files (`owner_files`), a

@@ -13,7 +13,7 @@ import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/d
 import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { catalogOAuthMethod, createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 

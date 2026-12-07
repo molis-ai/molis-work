@@ -15,7 +15,7 @@ import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/s
 import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

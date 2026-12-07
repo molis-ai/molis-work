@@ -1,5 +1,5 @@
 import type { ActionHandlerBinding, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ConnectorCallObservation } from "@molis-ai/molis-work-service-connector-host";
+import type { ConnectorCallObservation } from "./connectors/index.js";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorObservations } from "./connector-observations.js";
 import { hostLog } from "./host-log.js";

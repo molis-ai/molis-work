@@ -15,7 +15,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorConnectionStore } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { FUNCTIONS_HOME_STORE, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";

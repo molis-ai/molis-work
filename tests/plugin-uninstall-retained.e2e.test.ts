@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { MOLIS_WORK_THEME_STORAGE_KEY } from "@molis-ai/molis-work-design-system";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";

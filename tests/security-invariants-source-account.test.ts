@@ -12,7 +12,7 @@ import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@mo
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { definePollingIntegrationPlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";

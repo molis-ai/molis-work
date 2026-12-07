@@ -1,4 +1,4 @@
-import { normalizeConnectorTokenInput } from "@molis-ai/molis-work-service-connector-host";
+import { normalizeConnectorTokenInput } from "./connectors/index.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { activateConnectorConnection, assertMcpActivationSource, type ConnectorActivation } from "./connector-activation.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";

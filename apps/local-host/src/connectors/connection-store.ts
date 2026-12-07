@@ -1,7 +1,8 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { installationBindingsWhere, installationProjectBindingsWhere, isPluginBindingScope, parsePluginBindingScope, pluginBindingErrors, projectBindingsWhere, type PluginBindingTarget } from "./plugin-binding-scopes.js";
 import { createHash, randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 import type {
   ConnectorConnectionAuthMethod,
   ConnectorConnectionRecord,

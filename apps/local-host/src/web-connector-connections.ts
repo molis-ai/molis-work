@@ -1,5 +1,5 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { normalizeConnectorTokenInput } from "@molis-ai/molis-work-service-connector-host";
+import { normalizeConnectorTokenInput } from "./connectors/index.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";

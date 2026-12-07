@@ -18,7 +18,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
@@ -115,7 +115,7 @@ async function runningHome(t: TestContext) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   seedDemoBoard(join(home, "project.sqlite"));
   const store = new LocalProjectDatabase(join(home, "project.sqlite")), actions = pluginActions(store, DEMO_PROJECT_ID);
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, actions,
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions,
     capabilities: { async invoke<I, O>(): Promise<O> { return { workspaces: [], selected: null } as O; } } };
   const heard: { host: PluginHostEvents; project: string | null; event: string; payload: unknown }[] = [];
   const original = PluginHostEvents.prototype.broadcast;

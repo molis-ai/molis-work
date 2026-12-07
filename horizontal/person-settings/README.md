@@ -5,7 +5,7 @@
 ## 开发要求
 
 - 负责：保存 `person-settings/person-settings.db` 中各安装声明过的本人设置，提供读、写（带修订号防覆盖）、删与卸载清理；把 `portable` 的偏好交给个人配置同步（复用 `#2231` 的 `personalConfigReplica` 与 `assertPortableConfig`，不另造同步）。
-- 不负责：插件的业务数据（留在各分区）；密钥本身（只存 `secret_ref` 引用，正文在 `SecretStore`）；连接器令牌（归 `horizontal/connector-host`）。
+- 不负责：插件的业务数据（留在各分区）；密钥本身（只存 `secret_ref` 引用，正文在 `SecretStore`）；连接器令牌（归宿主连接器存储 `apps/local-host/src/connectors/`）。
 - 公开入口：`@molis-ai/molis-work-service-person-settings` 的 `openPersonSettings`、`PersonSettingsStore`、`assertPersonSettingsCaller`、`personSettingsConfigReplica`、`PERSON_SETTINGS_HOME_STORE`。
 - 依赖：`@molis-ai/molis-work-contracts` 提供 Manifest 声明（`person_settings`）与记录类型，`@molis-ai/molis-work-storage` 管理库与个人配置同步，`@molis-ai/molis-work-plugin-sdk` 的 `readFields` 读收到的同步副本（不认识的字段忽略）。
 - 不变量：

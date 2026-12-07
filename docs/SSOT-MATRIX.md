@@ -2,7 +2,7 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-16` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 下方包表按现役 `workspace-packages.mjs` 核对；`packages/im-ui`、`horizontal/home`、`databases.project` 与 `ProjectPluginPlatform` 已于 `113-4` 退场删除；其余涉及 `apps/server`、`horizontal/connector-host`、`horizontal/evidence`、常驻 `horizontal/evaluation` 的描述将于后续清理随代码退场同步更新。
+> 下方包表按现役 `workspace-packages.mjs` 核对；`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`databases.project` 与 `ProjectPluginPlatform` 已于 `113-4`/`113-5` 退场删除；其余涉及 `apps/server`、常驻 `horizontal/evaluation` 的描述将于后续清理随代码退场同步更新。
 
 2026-09-08 Cutover 后，现有产品实现已退出旧混合目录；正式调用链位于实际 workspace 包，当前清单以 [`scripts/workspace-packages.mjs`](../scripts/workspace-packages.mjs) 为准，数量由 `pnpm boundary:check` 的 `packageCount` 输出。产品启动器已归 apps/desktop/launchers；0.1.x 的根 SDK 已于 2026-10-04 删除（用户决定），根包不导出代码。历史验收证据见 [Cutover 验证](../specs/molis-work-architecture-reorganization/cutover-validation.md)，不能替代后续变更的验收。本文描述当前 owner；各阶段历史数字保留在对应验证报告，不再作为当前实现位置。
 
@@ -125,9 +125,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 | 目标 package | 提供的技术能力 | 当前来源 | 包成熟度 | 迁移 / 实现 Goal | 归属 |
 | --- | --- | --- | --- | --- | --- |
-| `horizontal/connector-host` | Provider 连接、凭据引用和调用 Receipt | Provider-neutral 连接/Receipt；Integration contribution 提供 Driver | `production` | FD1/FD3/AP2/Cutover | 横向服务：@yijunw0212 |
 | `horizontal/scheduler` | Durable one-shot wakeup；分区到期登记 | sqlite job/lease/收据；Web timer 与 Feed timer 并行；once/interval 由 Schedule 插件拥有；到期登记表 `due-registry` 与一个到期定时器（第 106 批），只唤醒到期项所属的（插件, 分区），满七天未处理的记过期不执行 | `production` | `specs/archive/schedule-plugin/spec.md`、`specs/unified-partition-plugins/spec.md` §6.1 | 横向服务：@yijunw0212 |
-| `horizontal/evidence` | 证据正文的跨分区持有账本与平台回收入口 | `evidence/evidence.db` 记（正文引用, 分区, 安装, 持有键）；只有带 `evidence:collect` 的平台路径能回收没人持有的正文；正文仍归 storage 的内容库；第 106 批只加不接，Feed 第 109 批迁入 | `slice` | `specs/unified-partition-plugins/spec.md` §5 | 横向服务：@yijunw0212 |
 | `horizontal/person-settings` | 插件声明的随本人设置 | `person-settings/person-settings.db` 按（安装, 键）存值与修订号；只有本机本人与该安装后台可读写（`S-person-settings-private`）；仅 `portable` 的偏好经个人配置同步（复用 #2231），密钥/连接/路径不出本机 | `slice` | `specs/unified-partition-plugins/spec.md` §4.1、§11 | 横向服务：@yijunw0212 |
 | `horizontal/runtime-host` | 本机终端（PTY）进程的启动、接入、写入、缩放、结束与有限回放（插件经 `services.terminal`（`terminal:run`）起终端，底层 PTY 由本包宿主；对象工作终端层已按决定 77 删除） | PTY server host；旧 Codex 会话适配器与路由随 Sessions 插件下线删除。现行来源适配器归 `horizontal/sessions`，后续会话控制见 [BL-177](../specs/backlog/BL-177.md) | `slice` | WK2 已迁 Host/Adapter；WK3 已迁产品编排；第 44 批 44-4 | 横向服务：@yijunw0212 |
 | `horizontal/agent-host` | Agent Runtime 注册、能力矩阵、启动授权与副作用 Review 队列 | Prologue 为主执行引擎（文字/结构化/图片/判断推理、Agent 轮次、外部 MCP、任务板、子代理、检查点、后台命令与等待），没有第二个执行引擎（`claude` 命令行适配器已于 2026-10 删除，外部 Agent 运行时按口径暂缓）；同一 Home 只有一个执行归属（`.molis-runtime-owner.db` 锁）；审查队列；唯一直接依赖 `@prologue/sdk` 的包 | `production` | Plugin Platform v2；`docs/platform/PROLOGUE-AI.md` | 共享核心：@yijunw0212、@jingxusandra-gif |

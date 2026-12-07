@@ -50,7 +50,9 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // horizontal/evidence and horizontal/person-settings. Batch 113 X-2a retires the production packages/plugin-sandbox (every plugin runs
   // in the one ExtensionHost), BLIND-25 retires production packages/im-ui, and 4B-X2a retires slice horizontal/home (folded into
   // horizontal/surfaces). D5-07 folds the production integration-github, -gmail and -rss into the production integration-catalog.
-  assert.deepEqual(counts, { production: 40, experimental: 3, slice: 26 });
+  // Wave 4C-K (SLIM-05 / SLIM-09) retires slice horizontal/evidence (folded into packages/storage home.db) and production
+  // horizontal/connector-host (stores moved into apps/local-host/src/connectors).
+  assert.deepEqual(counts, { production: 39, experimental: 3, slice: 25 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/automation-recommender").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);

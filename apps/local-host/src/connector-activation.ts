@@ -1,4 +1,4 @@
-import { normalizeConnectorTokenInput, type ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
+import { normalizeConnectorTokenInput, type ConnectorConnectionDeclarer } from "./connectors/index.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";

@@ -189,7 +189,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-appearance",
       "@molis-ai/molis-work-service-automation-recommender",
       "@molis-ai/molis-work-service-blueprints",
-      "@molis-ai/molis-work-service-connector-host",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
       "@molis-ai/molis-work-service-placement",
@@ -198,8 +197,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-observation",
       "@molis-ai/molis-work-service-permissions",
       "@molis-ai/molis-work-service-evaluation",
-      // Batch 106 (specs/unified-partition-plugins §5, §6.1): the evidence ledger and the settings that follow the person.
-      "@molis-ai/molis-work-service-evidence",
+      // Batch 106 (specs/unified-partition-plugins §4.1): the settings that follow the person (evidence holds moved to packages/storage home.db in SLIM-05).
       "@molis-ai/molis-work-service-person-settings",
       "@molis-ai/molis-work-service-knowledge",
       "@molis-ai/molis-work-service-mainline",
@@ -423,13 +421,6 @@ export const WORKSPACE_PACKAGES = [
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
   }),
-  entry("horizontal/connector-host", "@molis-ai/molis-work-contracts/services/connector-host", {
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
-    maturity: "production",
-    capabilities: [
-      "connector.host.v1"
-    ]
-  }),
   entry("horizontal/runtime-host", "@molis-ai/molis-work-contracts/services/runtime-host", {
     maturity: "slice",
     capabilities: [
@@ -448,13 +439,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage"
     ]
-  }),
-  // Batch 106 (specs/unified-partition-plugins §5): which bodies of evidence a plugin in a partition still holds, and the platform's one
-  // collection path; the bodies stay the content store's.
-  entry("horizontal/evidence", "@molis-ai/molis-work-contracts/services/evidence", {
-    maturity: "slice",
-    capabilities: ["evidence.holds.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
   }),
   // Batch 106 (specs/unified-partition-plugins §4.1, §11 S-person-settings-private): the settings a plugin declares to follow the person.
   entry("horizontal/person-settings", "@molis-ai/molis-work-contracts/services/person-settings", {

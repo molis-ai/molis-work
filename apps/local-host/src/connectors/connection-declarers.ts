@@ -1,5 +1,6 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import type { DatabaseSync } from "node:sqlite";
+import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 /**

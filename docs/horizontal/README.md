@@ -1,16 +1,15 @@
 # Horizontal Services
 
-`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **23 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：5 个横向运行服务、17 个平台产品服务与跨分区设施，以及 1 个平台创作台。
+`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **21 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：4 个横向运行服务、16 个平台产品服务与跨分区设施，以及 1 个平台创作台（`horizontal/connector-host` 已于 `SLIM-09` 并入 `apps/local-host/src/connectors/`，`horizontal/evidence` 已于 `SLIM-05` 并入 `packages/storage` `home/home.db`）。
 
 **横向运行服务**是多种业务都会复用的可靠运行能力。它保存 cursor、lease、retry、process handle 等可恢复技术状态，但不拥有正式业务事实，也不替 Module 做业务决定。
 
 - [Account](account.md)：中央账号协议、可信配置与 Host 安全视图；业务事实由 Auth 持有。
-- [Connector Host](connector-host.md)：建立和维护 Provider 连接。
 - [Scheduler](scheduler.md)：到点唤醒一个已注册 Capability。
 - [Runtime Host](runtime-host.md)：启动、恢复、停止和观察 Runtime。
 - [Agent Host](agent-host.md)：注册 Agent Runtime、申报能力矩阵、授权一次 Run，并持有副作用审批队列。
 
-> Listener Host 不是独立包：持续接收 Raw Event、投递 Signal Draft 的代码在 Feed 插件里（`plugins/native/feed/src/store/listener.ts`），见 [Listener Host](listener-host.md)。
+> Listener Host 与 Connector Store 不是独立包：持续接收 Raw Event、投递 Signal Draft 的代码在 Feed 插件里（`plugins/native/feed/src/store/listener.ts`），见 [Listener Host](listener-host.md)；连接存储与协议记录已于 `SLIM-09` 收拢至 `apps/local-host/src/connectors/`，见 [Connector Host](connector-host.md)；证据持有账本已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）。
 
 **平台产品服务与跨分区设施**承载跨插件的产品行为与跨分区基础设施，可以持有跨插件的策略和本服务自己的机制记录，但不拥有任何插件或 Module 的业务事实：对象事实总向所有者读取，策略不改写所有者的数据。它们的能力以系统动作登记在同一个动作目录里。代码目录暂留在 `horizontal/` 下。
 
@@ -28,7 +27,6 @@
 - [Sessions](sessions.md)：在本人打开的读取范围内发现外部 AI 开发工具的会话，按来源实时只读正文、做项目归属与模型归属建议，供个人检索与个人助理单轮显式引用；不存对话正文，不发消息，不管理运行进程。
 - [项目自动化建议](automation-recommender.md)：只读扫描与推荐偏好，报告由 Pages 保存。
 - [项目审批](../../horizontal/permissions/README.md)：保存受保护入口的本人决定及项目审批规则。
-- [Evidence](../../horizontal/evidence/README.md)：跨分区证据正文持有账本与平台回收入口（库 `evidence/evidence.db`）。
 - [Person Settings](../../horizontal/person-settings/README.md)：插件声明的随本人设置与可携偏好同步日志（库 `person-settings/person-settings.db`）。
 
 **平台自带入口（位于 `horizontal/`）**：

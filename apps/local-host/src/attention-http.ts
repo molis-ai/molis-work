@@ -7,6 +7,7 @@ import { withObservationSource } from "@molis-ai/molis-work-service-observation"
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { sendLocalWebJson } from "./web-http.js";
+import { matchingActions } from "./local-host-types.js";
 import { readErrorWord } from "./ui-error-words.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
@@ -90,8 +91,13 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
     const base = await host.localPersonContext(project, signal);
     const caller = { ...base, query_only: true as const, allowed_effects: narrowAllowedEffects(base.allowed_effects, READ_ONLY_EFFECTS) };
     const client = project ? host.actionClient(project, false) : host.homeActionClient();
-    const directory = (await client.discover(caller)).filter(view => view.provider.plugin_id === frame.plugin_uuid
-      && (view.provider.project_id ?? null) === partition && isSurfaceFallbackReader(view));
+    const directory = (await matchingActions(client, caller, (definition, provider) =>
+      provider.plugin_id === frame.plugin_uuid
+      && (provider.project_id ?? null) === partition
+      && definition.operation === "query"
+      && definition.action.kind === "query"
+      && definition.action.effect === "read"
+      && !definition.action.external)).filter(isSurfaceFallbackReader);
     const answers = await Promise.all((frame.subjects ?? []).map(async subject => {
       try {
         const { reader } = await resolveActionSubject(client, caller, subject, directory);

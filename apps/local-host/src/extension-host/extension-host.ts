@@ -116,6 +116,8 @@ class HostCall {
 interface PluginChannelHost {
   send(message: ToExtensionHost): void;
   next(plugin: string): CallMessage;
+  silenceMs(): number;
+  onSyncTimeout(plugin: string): void;
 }
 
 class PluginChannel {
@@ -123,6 +125,8 @@ class PluginChannel {
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
+  #syncWatches = 0;
+  #syncTimer?: ReturnType<typeof setTimeout>;
 
   constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost) {
     this.activation = this.#hostCall();
@@ -141,6 +145,8 @@ class PluginChannel {
       servesWhileWaiting: () => true,
       // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
       waitsOnAsync: false,
+      startSyncWatch: () => this.#startSyncWatch(),
+      syncRequired: () => new ActionError("actions.async_required", "可用性检查必须同步完成"),
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
       resolveHandle: token => resolveLiveHandle(this.plugin, token),
     });
@@ -153,6 +159,44 @@ class PluginChannel {
       Promise.resolve(until).then(end, end);
       return kept;
     };
+  }
+
+  /** Reset the non-blocking silence timer when the worker sends a message while a `requireSynchronous` call is in flight. */
+  touchSyncWatch(): void {
+    if (this.#syncWatches > 0) this.#armSyncTimer();
+  }
+
+  /** Stop any active silence timer (on unload, crash, or timeout). */
+  clearSyncWatch(): void {
+    this.#syncWatches = 0;
+    if (this.#syncTimer !== undefined) {
+      clearTimeout(this.#syncTimer);
+      this.#syncTimer = undefined;
+    }
+  }
+
+  #startSyncWatch(): () => void {
+    this.#syncWatches += 1;
+    if (this.#syncWatches === 1) this.#armSyncTimer();
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      this.#syncWatches = Math.max(0, this.#syncWatches - 1);
+      if (this.#syncWatches === 0 && this.#syncTimer !== undefined) {
+        clearTimeout(this.#syncTimer);
+        this.#syncTimer = undefined;
+      }
+    };
+  }
+
+  #armSyncTimer(): void {
+    if (this.#syncTimer !== undefined) clearTimeout(this.#syncTimer);
+    this.#syncTimer = setTimeout(() => {
+      this.#syncTimer = undefined;
+      if (this.#syncWatches > 0) this.host.onSyncTimeout(this.plugin);
+    }, this.host.silenceMs());
+    this.#syncTimer.unref();
   }
 
   /** A fresh call: its functions are dropped, and its token refused, once it is over. */
@@ -240,7 +284,10 @@ export class ExtensionHost {
     // Unloaded, or loaded again, while the process was starting.
     if (this.#instances.get(instance) !== worker) throw pluginStopped(about.plugin_uuid);
     const channel = new PluginChannel(worker, about, {
-      send: message => this.#send(message), next: id => this.#next(id),
+      send: message => this.#send(message),
+      next: id => this.#next(id),
+      silenceMs: () => this.#silenceMs,
+      onSyncTimeout: id => { this.#notAnswering(id); },
     });
     this.#plugins.set(worker, channel);
     this.#updateKeepAlive();
@@ -384,6 +431,7 @@ export class ExtensionHost {
       case "from_worker": {
         const channel = this.#plugins.get(message.plugin);
         if (!channel) return;
+        channel.touchSyncWatch();
         const sent = message.message as FromWorker;
         if (sent.t === "loaded") {
           channel.loading?.resolve(channel.definition(sent.definition));
@@ -423,6 +471,7 @@ export class ExtensionHost {
   }
 
   #fail(channel: PluginChannel, error: Error): void {
+    channel.clearSyncWatch();
     channel.loading?.reject(error);
     channel.loading = undefined;
     channel.peer.fail(error);

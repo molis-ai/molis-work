@@ -3,7 +3,8 @@ import {
   type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertCurrentAuthority } from "./action-settlement.js";
-import { inCheckPass, outsideDirectoryPass } from "./directory-pass.js";
+import { inCheckPass, inCheckPassAsync, outsideDirectoryPass } from "./directory-pass.js";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import { validateActionValue, type ActionValidator } from "./action-schema.js";
 
 export function assertSceneHandler(definition: ActionSceneDefinition, handler: ActionSceneHandlerBinding): void {
@@ -39,13 +40,28 @@ export function protectSceneReads(handler: ActionSceneHandlerBinding, registered
       return result;
     } catch (error) { active = false; throw error; }
   };
+  const bindings: ActionSceneHandlerBinding["bindings"] = caller => read(caller, context => handler.bindings(context));
+  if (hasNonBlockingCall(handler.bindings)) {
+    attachNonBlockingCall(bindings, ([caller]) => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.bindings, [context]) ?? handler.bindings(context))));
+  }
+  const availability = handler.availability ? (() => {
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context))));
+    return hasNonBlockingCall(handler.availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.availability!, [context], options) ?? handler.availability!(context)))))
+      : sync;
+  })() : undefined;
+  const configuration_availability = handler.configuration_availability ? (() => {
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context))));
+    return hasNonBlockingCall(handler.configuration_availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.configuration_availability!, [context], options) ?? handler.configuration_availability!(context)))))
+      : sync;
+  })() : undefined;
   return { ...handler,
-    bindings: caller => read(caller, context => handler.bindings(context)),
+    bindings,
     ...(handler.targets ? { targets: (caller: ActionCallContext) => read(caller, context => handler.targets!(context)) } : {}),
     ...(handler.prepare ? { prepare: (caller: ActionCallContext, event: unknown) => read(caller, context => handler.prepare!(context, event)) } : {}),
-    ...(handler.availability ? { availability: (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context)))) } : {}),
-    ...(handler.configuration_availability ? { configuration_availability: (caller: ActionCallContext) =>
-      inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context)))) } : {}),
+    ...(availability ? { availability } : {}),
+    ...(configuration_availability ? { configuration_availability } : {}),
   };
 }
 

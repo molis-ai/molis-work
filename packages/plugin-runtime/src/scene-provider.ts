@@ -1,6 +1,7 @@
 import {
   ActionError, type ActionAvailability, type ActionCallContext, type ActionSceneDefinition, type ActionSceneExecutionContext, type ActionSceneHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import { pluginCallCaller, pluginSceneBeforeEffect, runInPluginScene, type PluginInstance } from "./action-scope.js";
 import { pluginCallbackContext } from "./callback-context.js";
 import type { PluginRefusalDoor } from "./plugin-refusal-door.js";
@@ -26,13 +27,29 @@ export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: 
       }));
   };
   const configuration = grantAvailability(declaration.configuration_permissions ?? []);
+  const bindings: ActionSceneHandlerBinding["bindings"] = caller => within(caller, true, copy => handler.bindings(copy));
+  if (hasNonBlockingCall(handler.bindings)) {
+    attachNonBlockingCall(bindings, ([caller]) => Promise.resolve(within(caller, true, copy => tryNonBlockingCall(handler.bindings, [copy]) ?? handler.bindings(copy))));
+  }
+  const ownAvailability = handler.availability ? (() => {
+    const sync = (caller: ActionCallContext) => within(caller, true, copy => handler.availability!(copy));
+    return hasNonBlockingCall(handler.availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => Promise.resolve(within(caller, true, copy => tryNonBlockingCall(handler.availability!, [copy], options) ?? handler.availability!(copy))))
+      : sync;
+  })() : undefined;
+  const ownConfigAvailability = handler.configuration_availability ? (() => {
+    const sync = (caller: ActionCallContext) => within(caller, true, copy => handler.configuration_availability!(copy));
+    return hasNonBlockingCall(handler.configuration_availability)
+      ? attachNonBlockingCall(sync, ([caller], options) => Promise.resolve(within(caller, true, copy => tryNonBlockingCall(handler.configuration_availability!, [copy], options) ?? handler.configuration_availability!(copy))))
+      : sync;
+  })() : undefined;
   return { ...handler,
-    bindings: caller => within(caller, true, copy => handler.bindings(copy)),
-    availability: grantAvailability(declaration.permissions, caller => within(caller, true, copy => handler.availability?.(copy) ?? { available: true })),
+    bindings,
+    availability: grantAvailability(declaration.permissions, ownAvailability ?? (caller => within(caller, true, () => ({ available: true })))),
     configuration_availability: grantAvailability(declaration.configuration_permissions ?? [],
-      caller => within(caller, true, copy => handler.configuration_availability?.(copy) ?? { available: true })),
+      ownConfigAvailability ?? (caller => within(caller, true, () => ({ available: true })))),
     ...(handler.targets ? { targets: (caller: ActionCallContext) => within(caller, true, async copy => {
-      const targets = await handler.targets!(copy), state = configuration(caller);
+      const targets = await (tryNonBlockingCall(handler.targets!, [copy]) ?? handler.targets!(copy)), state = configuration(caller);
       return targets.map(target => {
         const activation = grantAvailability(target.activation_permissions ?? [])(caller);
         const own = target.availability && refusals.availability(target.availability), activationOwn = target.activation_availability && refusals.availability(target.activation_availability);

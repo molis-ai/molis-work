@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inCheckPass, inDirectoryPass } from "./directory-pass.js";
+import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
 import { freezeActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
@@ -20,7 +20,9 @@ interface RegisteredCapability<Context> {
   descriptor: HostCapabilityDescriptor;
   handler: CapabilityHandler<Context, unknown, unknown>;
   availability?: (context: Context) => ActionAvailability;
+  availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   metadataAvailability?: (context: Context) => ActionAvailability;
+  metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   synchronous?: boolean;
 }
 
@@ -84,7 +86,13 @@ export class CapabilityRegistry<Context> {
   register<Input, Output>(
     definition: ActionDefinition<Input, Output>,
     handler: CapabilityHandler<Context, Input, Output>,
-    options: { availability?: (context: Context) => ActionAvailability; metadataAvailability?: (context: Context) => ActionAvailability; synchronous?: boolean } = {},
+    options: {
+      availability?: (context: Context) => ActionAvailability;
+      availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
+      metadataAvailability?: (context: Context) => ActionAvailability;
+      metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
+      synchronous?: boolean;
+    } = {},
   ): () => void {
     const descriptor = freezeActionDeclaration(normalizedDescriptor(definition));
     const key = capabilityKey(descriptor);
@@ -181,11 +189,32 @@ export class CapabilityRegistry<Context> {
       : { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
   }
 
+  /** Non-blocking counterpart to `availability`: returns synchronously for pure in-process entries and awaits non-blocking IPC stubs without blocking the event loop. */
+  availabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
+    const entry = this.entries.get(capabilityKey(reference));
+    if (!entry) return { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+    if (!entry.availabilityAsync) {
+      return inDirectoryPass<ActionAvailability>(() => entry.availability?.(context) ?? { available: true });
+    }
+    return inDirectoryPassAsync(() => Promise.resolve(entry.availabilityAsync!(context, ancestors)));
+  }
+
   /** Composition-only declaration eligibility; execution always uses the ordinary availability evaluator. */
   metadataAvailability(context: Context, reference: RegistryReference): ActionAvailability {
     const entry = this.entries.get(capabilityKey(reference));
     return entry ? inDirectoryPass(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true })
       : { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+  }
+
+  /** Non-blocking counterpart to `metadataAvailability`. */
+  metadataAvailabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
+    const entry = this.entries.get(capabilityKey(reference));
+    if (!entry) return { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+    const asyncFn = entry.metadataAvailabilityAsync ?? entry.availabilityAsync;
+    if (!asyncFn) {
+      return inDirectoryPass<ActionAvailability>(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true });
+    }
+    return inDirectoryPassAsync(() => Promise.resolve(asyncFn(context, ancestors)));
   }
 
   /** Ephemeral identity distinguishes a restarted provider with the same public contract. */
@@ -199,7 +228,8 @@ export class CapabilityRegistry<Context> {
     definition: HostCapabilityDescriptor,
     input: Input,
   ): Promise<Output> {
-    return await this.requireCapability(context, definition).handler(context, input) as Output;
+    const registered = await this.requireCapabilityAsync(context, definition);
+    return await registered.handler(context, input) as Output;
   }
 
   invokeSync<Input, Output>(context: Context, definition: HostCapabilityDescriptor, input: Input): Output {
@@ -218,6 +248,27 @@ export class CapabilityRegistry<Context> {
     }
     const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
     if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+    return registered;
+  }
+
+  private async requireCapabilityAsync(context: Context, definition: HostCapabilityDescriptor): Promise<RegisteredCapability<Context>> {
+    const key = capabilityKey({ capability_id: definition.capability_id.trim(), version: definition.version, action_provider: definition.action_provider });
+    const registered = this.entries.get(key);
+    if (!registered || registered.descriptor.operation !== definition.operation) {
+      throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
+    }
+    if (!registered.availabilityAsync) {
+      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
+      if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+      return registered;
+    }
+    const availability = await inCheckPassAsync(() => Promise.resolve(registered.availabilityAsync!(context)));
+    if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+    const signal = (context as { readonly signal?: AbortSignal } | null | undefined)?.signal;
+    signal?.throwIfAborted();
+    if (this.entries.get(key) !== registered) {
+      throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
+    }
     return registered;
   }
 }

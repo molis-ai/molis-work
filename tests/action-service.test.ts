@@ -640,9 +640,12 @@ test("ActionService.targets resolves the requested judgment via discoverOne with
     scene_handlers: [{ ...consumer(new Map(), () => null),
       targets: () => [{ binding_id: "slot-1", title: "规则位", href: "/rules", revision: null }] }] });
   let discoverCalls = 0, discoverOneCalls = 0;
-  const origDiscover = service.discover.bind(service), origDiscoverOne = service.discoverOne.bind(service);
+  const origDiscover = service.discover.bind(service), origDiscoverAsync = service.discoverAsync.bind(service);
+  const origDiscoverOne = service.discoverOne.bind(service), origDiscoverOneAsync = service.discoverOneAsync.bind(service);
   t.mock.method(service, "discover", (...args: Parameters<ActionService["discover"]>) => { discoverCalls++; return origDiscover(...args); });
+  t.mock.method(service, "discoverAsync", (...args: Parameters<ActionService["discoverAsync"]>) => { discoverCalls++; return origDiscoverAsync(...args); });
   t.mock.method(service, "discoverOne", (...args: Parameters<ActionService["discoverOne"]>) => { discoverOneCalls++; return origDiscoverOne(...args); });
+  t.mock.method(service, "discoverOneAsync", (...args: Parameters<ActionService["discoverOneAsync"]>) => { discoverOneCalls++; return origDiscoverOneAsync(...args); });
 
   const exact = await service.targets(context, { ...judgment, provider_id: provider.provider_id });
   assert.equal(exact.length, 1);

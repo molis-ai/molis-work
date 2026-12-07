@@ -73,23 +73,21 @@ export class SkillSettingsStore {
   }
 
   /**
-   * Sets one Skill's state in one scope against the revision the person read (0 for `off`), or answers `conflict`. `off` deletes the
-   * row; enabling from `off` records when and by whom, and switching between `auto` and `manual` keeps that.
+   * Sets one Skill's state in one scope immediately (decision 70: no single-user CAS conflict refusal, latest write wins). `off` deletes
+   * the row; enabling from `off` records when and by whom, and switching between `auto` and `manual` keeps that.
    * SQLite allocates the new revision before the upsert, so a removed setting never reuses an active revision.
    */
-  set(scopeRef: string, installId: string, skillId: string, state: SkillState, expected: number, actorId: string, keepOff = false): "ok" | "conflict" {
+  set(scopeRef: string, installId: string, skillId: string, state: SkillState, actorId: string, keepOff = false): void {
     const scope = normalizedScopeRef(scopeRef);
     const current = this.setting(scope, installId, skillId);
-    if ((current?.revision ?? 0) !== expected) return "conflict";
     if (state === "off" && !keepOff) {
       this.db.prepare("DELETE FROM skill_settings WHERE scope_ref = ? AND install_id = ? AND skill_id = ?").run(scope, installId, skillId);
-      return "ok";
+      return;
     }
     const at = this.now().toISOString();
     this.db.prepare(`INSERT INTO skill_settings(scope_ref,install_id,skill_id,state,enabled_at,enabled_by,updated_at,actor_id) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(scope_ref,install_id,skill_id) DO UPDATE SET state=excluded.state, revision=excluded.revision, updated_at=excluded.updated_at, actor_id=excluded.actor_id`)
       .run(scope, installId, skillId, state, current?.enabled_at ?? at, current?.enabled_by ?? actorId, at, actorId);
-    return "ok";
   }
 
   scopes(installId: string): string[] {

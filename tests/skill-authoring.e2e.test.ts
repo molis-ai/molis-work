@@ -53,8 +53,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const api = async <T>(path: string, body: object = {}) => (await (await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body })).json()) as T;
   const all = async () => (await api<{ skills: SkillCatalogEntry[] }>("list")).skills;
   const mine = async () => (await all()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
-  // The installed Skill's version, as the authoring read gives it (a catalog selection names no version, decision 70).
-  const versionOf = async (skill: SkillCatalogEntry | undefined) => skill && (await api<{ version: number }>("source", { ref: skill.ref })).version;
+  // The installed Skill's body, as the authoring read gives it (Skills are versionless, decision 70).
+  const bodyOf = async (skill: SkillCatalogEntry | undefined) => skill && (await api<SkillAuthoredSource>("source", { ref: skill.ref })).body;
   const text = (selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   const state = "JSON.stringify({ href: location.href, notice: document.querySelector('[data-kit-notice]')?.innerText, work: document.querySelector('[data-sk-work]')?.innerText.slice(0, 600), detail: document.querySelector('.kit-detail')?.innerText.slice(0, 400) })";
   const act = (name: string, value?: string) => `[data-kit-settings] [data-kit-act="${name}"]${value ? `[data-kit-v="${value}"]` : ""}`;
@@ -107,7 +107,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(save);
   await page.wait(noticeHas("已保存，已经开始用了"), { describe: state });
   let [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, await versionOf(skill)], ["每周周报", "auto", 1]);
+  assert.deepEqual([skill?.name, skill?.state, await bodyOf(skill)], ["每周周报", "auto", "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。"]);
 
   // 修改：在表单里改，保存前 AI 照旧用现在的；已知答案跟着已保存的技能，加了就记下。
   await page.click(act("skill-edit"));
@@ -115,7 +115,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.match(await text(".sk-work__live"), /保存后马上生效/);
   await page.fill("#au-body", "# 每周周报\n\n改过的做法。");
   assert.match(await text("[data-sk-bar] [data-save-status]"), /还没保存/);
-  assert.equal(await versionOf((await mine())[0]), 1, "a change is not in use until it is saved");
+  assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "a change is not in use until it is saved");
   await page.click(act("sk-case-add"));
   await page.wait("document.activeElement?.id === 'sk-case-title'");
   await page.fill("#sk-case-title", "上周的周报");
@@ -152,11 +152,11 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2", { describe: state });
   await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
   await page.wait("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]')?.innerText.includes('再回放')", { describe: state });
-  assert.equal(await versionOf((await mine())[0]), 1, "trying keeps nothing and changes nothing");
+  assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "trying keeps nothing and changes nothing");
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([await versionOf(skill), skill?.state], [2, "auto"], "saving keeps the person's choice of state");
+  assert.deepEqual([await bodyOf(skill), skill?.state], ["# 每周周报\n\n改过的做法。", "auto"], "saving keeps the person's choice of state");
 
   // 只留最新版（决定 70）：详情里没有版本列表，也没有恢复旧版的入口；没有草稿。
   assert.equal(await page.evaluate("!!document.querySelector('[data-sk-versions], [data-kit-act^=sk-version], [data-kit-act=sk-open], [data-kit-act=sk-undiscard]')"), false);
@@ -167,7 +167,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.fill("#au-body", "# 不要了的改动");
   await page.click(act("sk-close"));
   await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('.mw-list-detail')", { describe: state });
-  assert.equal(await versionOf((await mine())[0]), 2, "leaving the form writes nothing");
+  assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n改过的做法。", "leaving the form writes nothing");
 
   // B42-F06 / B42-F07: the receipt of a deletion describes exactly what can be restored.
   await page.click(act("skill-delete"));
@@ -178,7 +178,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(`[data-kit-notice] [data-kit-act="au-undelete"]`);
   await page.wait(noticeHas("已恢复「每周周报」的内容"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, await versionOf(skill), skill?.based_on], ["每周周报", "auto", 1, undefined]);
+  assert.deepEqual([skill?.name, skill?.state, await bodyOf(skill), skill?.based_on], ["每周周报", "auto", "# 每周周报\n\n改过的做法。", undefined]);
   assert.deepEqual((await api<{ cases: SkillCase[] }>("cases/list", { scope: "project", skill_id: skill!.ref.skill_id })).cases, [], "the deleted Skill's known answers were not restored");
 
   // The later save wins: a save made elsewhere while the form is open is followed by the form's, not refused.
@@ -191,7 +191,6 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
-  assert.equal(await versionOf(skill), 3);
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
   // 改一份通用技能：说明不能直接改；「改一份我的」打开表单；写进占位符就列出来让你换成自己用的；保存时把原来的关掉。
@@ -324,10 +323,10 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.match(installedCopy.body, /结论发到 Slack，任务记进 Jira，别改项目进度。/);
   assert.deepEqual([duringRevise, duringSave], [[true, true], [true, true]], "companion fields are protected for the same operation as the main fields");
 
-  // B42-F02: a newer switch setting arrives before the page can turn the original off; the copy has already been saved.
+  // B42-F02 / decision 70: a newer switch setting arrives before the page turns the original off; no single-user CAS blocks turning it off.
   const original = (await all()).find(item => item.name === "分析与决策" && item.pack.plugin_id !== SKILL_AUTHORED_PLUGIN_UUIDS.project)!;
   const changeOriginal = (entry: SkillCatalogEntry, state: "auto" | "manual") => api<SkillCatalogEntry>("set", {
-    scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, expected_revision: entry.settings_revision, state,
+    scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state,
   });
   const enabled = await changeOriginal(original, "auto");
   await page.command("Page.navigate", { url: linkTo(enabled) });
@@ -341,10 +340,9 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
     await page.wait("window.__qeaCopyReceipt.status === 200", { describe: state });
     assert.equal((await changeOriginal(enabled, "manual")).state, "manual");
   } finally { await page.evaluate("window.__qeaCopyReceipt.release()"); }
-  await page.wait(noticeHas("已保存「另一份分析方法」，原来的没能关掉"), { describe: state });
-  assert.match(await text("[data-kit-notice]"), /技能状态已变化/);
+  await page.wait(noticeHas("原来的已关掉"), { describe: state });
   assert.ok((await mine()).some(item => item.name === "另一份分析方法"));
-  assert.equal((await all()).find(item => item.ref.install_id === original.ref.install_id && item.ref.skill_id === original.ref.skill_id)?.state, "manual");
+  assert.equal((await all()).find(item => item.ref.install_id === original.ref.install_id && item.ref.skill_id === original.ref.skill_id)?.state, "off");
 
   // 1024 与 390、深色：1024 时两栏变成页签；390 没有横向滚动。
   await page.command("Page.navigate", { url: linkTo(copy) });

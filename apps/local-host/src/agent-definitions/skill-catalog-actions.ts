@@ -33,6 +33,5 @@ function workshopHandlers(workshop: SkillWorkshop): ActionHandlerBinding[] {
     { ...bindActionHandler(skillWorkshopActions.runTrial, (input, caller) => workshop.runTrial(caller, input)), observation_source: "trial" as const,
       availability: () => workshop.modelAvailability("试用技能") },
     bindActionHandler(skillWorkshopActions.readSource, (input, caller) => workshop.readSource(caller, input)),
-    bindActionHandler(skillWorkshopActions.dismissSource, (input, caller) => workshop.dismissSource(caller, input.scope, input.skill_id, input.source_version)),
   ];
 }

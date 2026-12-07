@@ -1,0 +1,761 @@
+import { inflateRawSync } from "node:zlib";
+
+/**
+ * Pure JavaScript OOXML (`.xlsx`, `.pptx`) text extraction using only Node's built-in `node:zlib` and a non-recursive XML scanner
+ * (BLIND-20). Enforces strict L5 decompression-bomb and XML-depth guards with zero silent bypasses.
+ */
+export const OOXML_LIMITS = {
+  /** Maximum ZIP central directory entries accepted. */
+  maxEntries: 2_000,
+  /** Maximum cumulative uncompressed bytes across all entries in the archive (32 MiB). */
+  maxExpandedBytes: 32 * 1024 * 1024,
+  /** Maximum uncompressed bytes for any single entry (16 MiB). */
+  maxEntryBytes: 16 * 1024 * 1024,
+  /** Maximum expanded-to-compressed ratio once expanded size passes `ratioMinBytes`. */
+  maxCompressionRatio: 100,
+  /** Small-entry floor (64 KiB) below which tiny legitimate XML files are not rejected on ratio alone. */
+  ratioMinBytes: 64 * 1024,
+  /** Maximum XML element nesting depth enforced iteratively (prevents stack overflow / deeply nested XML DoS). */
+  maxXmlDepth: 128,
+} as const;
+
+export type OoxmlLimits = typeof OOXML_LIMITS;
+
+export type OoxmlErrorReason =
+  | "invalid_zip"
+  | "compression_bomb"
+  | "too_many_entries"
+  | "expanded_too_large"
+  | "xml_depth_exceeded"
+  | "xml_entity_forbidden"
+  | "unsafe_path"
+  | "encrypted"
+  | "unsupported_method";
+
+export class OoxmlExtractionError extends Error {
+  readonly reason: OoxmlErrorReason;
+
+  constructor(reason: OoxmlErrorReason, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "OoxmlExtractionError";
+    this.reason = reason;
+  }
+}
+
+interface ZipEntry {
+  name: string;
+  flags: number;
+  method: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  localHeaderOffset: number;
+}
+
+interface InflateAccounting {
+  totalExpandedBytes: number;
+  totalCompressedBytes: number;
+}
+
+const EOCD_SIG = 0x06054b50;
+const CD_SIG = 0x02014b50;
+const LFH_SIG = 0x04034b50;
+const MAX_EOCD_SEARCH = 22 + 65_535;
+
+function validateEntryPath(rawName: string): string {
+  if (!rawName || rawName.includes("\u0000") || rawName.includes("\\") || rawName.startsWith("/")) {
+    throw new OoxmlExtractionError("unsafe_path", `压缩包内包含不安全的路径：${rawName.slice(0, 80)}`);
+  }
+  const trimmed = rawName.endsWith("/") ? rawName.slice(0, -1) : rawName;
+  if (!trimmed) return "";
+  const segments = trimmed.split("/");
+  for (const segment of segments) {
+    if (!segment || segment === "." || segment === "..") {
+      throw new OoxmlExtractionError("unsafe_path", `压缩包内包含越界路径：${rawName.slice(0, 80)}`);
+    }
+  }
+  return trimmed;
+}
+
+function checkRatio(expanded: number, compressed: number, limits: OoxmlLimits): void {
+  if (expanded <= limits.ratioMinBytes) return;
+  if (compressed <= 0 || expanded > compressed * limits.maxCompressionRatio) {
+    throw new OoxmlExtractionError("compression_bomb", "文档压缩比异常，已拒绝读取以防解压炸弹");
+  }
+}
+
+function findEocd(bytes: Buffer): number {
+  if (bytes.length < 22) {
+    throw new OoxmlExtractionError("invalid_zip", "文档不是有效的压缩格式（文件过短）");
+  }
+  const earliest = Math.max(0, bytes.length - MAX_EOCD_SEARCH);
+  for (let offset = bytes.length - 22; offset >= earliest; offset -= 1) {
+    if (bytes.readUInt32LE(offset) !== EOCD_SIG) continue;
+    const commentLen = bytes.readUInt16LE(offset + 20);
+    if (offset + 22 + commentLen === bytes.length) return offset;
+  }
+  throw new OoxmlExtractionError("invalid_zip", "文档不是有效的 Office Open XML 文件");
+}
+
+function parseZipIndex(bytes: Buffer, limits: OoxmlLimits, signal?: AbortSignal): Map<string, ZipEntry> {
+  signal?.throwIfAborted();
+  const eocd = findEocd(bytes);
+  const diskNumber = bytes.readUInt16LE(eocd + 4);
+  const cdDisk = bytes.readUInt16LE(eocd + 6);
+  const diskEntries = bytes.readUInt16LE(eocd + 8);
+  const totalEntries = bytes.readUInt16LE(eocd + 10);
+  const cdSize = bytes.readUInt32LE(eocd + 12);
+  const cdOffset = bytes.readUInt32LE(eocd + 16);
+
+  if (diskNumber !== 0 || cdDisk !== 0 || diskEntries !== totalEntries) {
+    throw new OoxmlExtractionError("invalid_zip", "不支持分卷或结构不完整的压缩文档");
+  }
+  if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    throw new OoxmlExtractionError("expanded_too_large", "文档超出允许的大小限制");
+  }
+  if (totalEntries > limits.maxEntries) {
+    throw new OoxmlExtractionError("too_many_entries", `文档内条目数超过安全上限（${limits.maxEntries}）`);
+  }
+  if (cdOffset + cdSize > eocd) {
+    throw new OoxmlExtractionError("invalid_zip", "压缩包目录边界无效");
+  }
+
+  const entries = new Map<string, ZipEntry>();
+  let pos = cdOffset;
+  let declaredExpandedTotal = 0;
+  let declaredCompressedTotal = 0;
+
+  for (let index = 0; index < totalEntries; index += 1) {
+    if ((index & 63) === 0) signal?.throwIfAborted();
+    if (pos + 46 > cdOffset + cdSize) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目被截断");
+    }
+    if (bytes.readUInt32LE(pos) !== CD_SIG) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目签名无效");
+    }
+    const flags = bytes.readUInt16LE(pos + 8);
+    const method = bytes.readUInt16LE(pos + 10);
+    const compressedSize = bytes.readUInt32LE(pos + 20);
+    const uncompressedSize = bytes.readUInt32LE(pos + 24);
+    const nameLen = bytes.readUInt16LE(pos + 28);
+    const extraLen = bytes.readUInt16LE(pos + 30);
+    const commentLen = bytes.readUInt16LE(pos + 32);
+    const localHeaderOffset = bytes.readUInt32LE(pos + 42);
+    const headerEnd = pos + 46 + nameLen + extraLen + commentLen;
+    if (headerEnd > cdOffset + cdSize) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目长度越界");
+    }
+    if ((flags & 0x0001) !== 0) {
+      throw new OoxmlExtractionError("encrypted", "文档已加密，无法读取内容");
+    }
+    if (method !== 0 && method !== 8) {
+      throw new OoxmlExtractionError("unsupported_method", `文档包含不支持的压缩算法（method ${method}）`);
+    }
+    const rawName = bytes.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+    pos = headerEnd;
+    if (rawName.endsWith("/")) {
+      validateEntryPath(rawName);
+      continue;
+    }
+    const name = validateEntryPath(rawName);
+    if (uncompressedSize > limits.maxEntryBytes) {
+      throw new OoxmlExtractionError("expanded_too_large", "文档内单个条目解压体积超过安全上限");
+    }
+    checkRatio(uncompressedSize, compressedSize, limits);
+    declaredExpandedTotal += uncompressedSize;
+    declaredCompressedTotal += compressedSize;
+    if (declaredExpandedTotal > limits.maxExpandedBytes) {
+      throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
+    }
+    checkRatio(declaredExpandedTotal, declaredCompressedTotal, limits);
+    if (localHeaderOffset >= cdOffset) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目偏移越界");
+    }
+    entries.set(name, { name, flags, method, compressedSize, uncompressedSize, localHeaderOffset });
+  }
+  return entries;
+}
+
+function readZipEntryBytes(
+  bytes: Buffer,
+  entry: ZipEntry,
+  accounting: InflateAccounting,
+  limits: OoxmlLimits,
+  signal?: AbortSignal,
+): Buffer {
+  signal?.throwIfAborted();
+  const offset = entry.localHeaderOffset;
+  if (offset + 30 > bytes.length || bytes.readUInt32LE(offset) !== LFH_SIG) {
+    throw new OoxmlExtractionError("invalid_zip", `压缩包条目头损坏：${entry.name}`);
+  }
+  const lfhNameLen = bytes.readUInt16LE(offset + 26);
+  const lfhExtraLen = bytes.readUInt16LE(offset + 28);
+  const dataStart = offset + 30 + lfhNameLen + lfhExtraLen;
+  const dataEnd = dataStart + entry.compressedSize;
+  if (dataStart > bytes.length || dataEnd > bytes.length) {
+    throw new OoxmlExtractionError("invalid_zip", `压缩包条目数据越界：${entry.name}`);
+  }
+
+  const remainingTotal = limits.maxExpandedBytes - accounting.totalExpandedBytes;
+  if (remainingTotal < 0) {
+    throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
+  }
+
+  const payload = bytes.subarray(dataStart, dataEnd);
+  let output: Buffer;
+
+  if (entry.method === 0) {
+    if (payload.length > limits.maxEntryBytes || payload.length > remainingTotal) {
+      throw new OoxmlExtractionError("expanded_too_large", "文档解压体积超过安全上限");
+    }
+    output = payload;
+  } else {
+    if (payload.length === 0) {
+      throw new OoxmlExtractionError("invalid_zip", `压缩条目数据为空：${entry.name}`);
+    }
+    const sizeLimit = Math.min(limits.maxEntryBytes, remainingTotal);
+    const ratioLimit = Math.max(limits.ratioMinBytes, Math.min(limits.maxEntryBytes, payload.length * limits.maxCompressionRatio));
+    const maxOutputLength = Math.min(sizeLimit, ratioLimit);
+    try {
+      output = inflateRawSync(payload, { maxOutputLength });
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code === "ERR_BUFFER_TOO_LARGE" || code === "ERR_OUT_OF_RANGE") {
+        if (ratioLimit < sizeLimit) {
+          throw new OoxmlExtractionError("compression_bomb", "文档解压比率超过安全上限，已拒绝读取", { cause: error });
+        }
+        throw new OoxmlExtractionError("expanded_too_large", "文档解压体积超过安全上限", { cause: error });
+      }
+      throw new OoxmlExtractionError("invalid_zip", `文档压缩数据损坏：${entry.name}`, { cause: error });
+    }
+  }
+
+  checkRatio(output.length, entry.compressedSize, limits);
+  accounting.totalExpandedBytes += output.length;
+  accounting.totalCompressedBytes += entry.compressedSize;
+  if (accounting.totalExpandedBytes > limits.maxExpandedBytes) {
+    throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
+  }
+  checkRatio(accounting.totalExpandedBytes, accounting.totalCompressedBytes, limits);
+  return output;
+}
+
+const NAMED_XML_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+function decodeXmlEntities(raw: string): string {
+  if (!raw.includes("&")) return raw;
+  return raw.replace(/&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{0,15});/gu, (match, body: string) => {
+    if (body.startsWith("#x") || body.startsWith("#X")) {
+      const code = Number.parseInt(body.slice(2), 16);
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    if (body.startsWith("#")) {
+      const code = Number.parseInt(body.slice(1), 10);
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return NAMED_XML_ENTITIES[body] ?? match;
+  });
+}
+
+function parseXmlAttributes(source: string): Record<string, string> {
+  const attrs: Record<string, string> = Object.create(null);
+  let i = 0;
+  const len = source.length;
+  while (i < len) {
+    while (i < len && /\s/u.test(source[i]!)) i += 1;
+    if (i >= len) break;
+    const nameStart = i;
+    while (i < len && !/[\s=/>]/u.test(source[i]!)) i += 1;
+    const name = source.slice(nameStart, i);
+    while (i < len && /\s/u.test(source[i]!)) i += 1;
+    if (!name || source[i] !== "=") {
+      while (i < len && !/\s/u.test(source[i]!)) i += 1;
+      continue;
+    }
+    i += 1;
+    while (i < len && /\s/u.test(source[i]!)) i += 1;
+    const quote = source[i];
+    if (quote === '"' || quote === "'") {
+      i += 1;
+      const valueStart = i;
+      const close = source.indexOf(quote, valueStart);
+      if (close === -1) break;
+      attrs[name] = decodeXmlEntities(source.slice(valueStart, close));
+      i = close + 1;
+    } else {
+      const valueStart = i;
+      while (i < len && !/[\s/>]/u.test(source[i]!)) i += 1;
+      attrs[name] = decodeXmlEntities(source.slice(valueStart, i));
+    }
+  }
+  return attrs;
+}
+
+const localName = (tag: string): string => {
+  const colon = tag.indexOf(":");
+  return colon >= 0 ? tag.slice(colon + 1) : tag;
+};
+
+interface XmlVisitor {
+  onOpen?(tag: string, local: string, attrs: Record<string, string>, selfClosing: boolean, stack: readonly string[]): void;
+  onText?(text: string, stack: readonly string[]): void;
+  onClose?(tag: string, local: string, stack: readonly string[]): void;
+}
+
+/**
+ * Iterative (non-recursive) XML token scanner enforcing a strict nesting depth cap and blocking DTD entity declarations.
+ */
+function scanXml(xml: string, limits: OoxmlLimits, visitor: XmlVisitor, signal?: AbortSignal): void {
+  const stack: string[] = [];
+  let i = 0;
+  let steps = 0;
+  const len = xml.length;
+
+  while (i < len) {
+    if ((++steps & 4095) === 0) signal?.throwIfAborted();
+    const lt = xml.indexOf("<", i);
+    if (lt === -1) {
+      if (i < len && visitor.onText) visitor.onText(decodeXmlEntities(xml.slice(i)), stack);
+      break;
+    }
+    if (lt > i && visitor.onText) {
+      visitor.onText(decodeXmlEntities(xml.slice(i, lt)), stack);
+    }
+
+    if (xml.startsWith("<!--", lt)) {
+      const end = xml.indexOf("-->", lt + 4);
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const end = xml.indexOf("]]>", lt + 9);
+      if (end === -1) break;
+      if (visitor.onText) visitor.onText(xml.slice(lt + 9, end), stack);
+      i = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<?", lt)) {
+      const end = xml.indexOf("?>", lt + 2);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+    if (xml.startsWith("<!", lt)) {
+      const upperHead = xml.slice(lt, lt + 16).toUpperCase();
+      if (upperHead.startsWith("<!ENTITY")) {
+        throw new OoxmlExtractionError("xml_entity_forbidden", "文档包含禁止的 XML 实体声明");
+      }
+      if (upperHead.startsWith("<!DOCTYPE")) {
+        // Scan past DOCTYPE while rejecting any internal subset / ENTITY declarations (Billion Laughs / XXE guard).
+        let pos = lt + 9;
+        let inQuote: string | null = null;
+        while (pos < len) {
+          const ch = xml[pos]!;
+          if (inQuote) {
+            if (ch === inQuote) inQuote = null;
+          } else if (ch === '"' || ch === "'") {
+            inQuote = ch;
+          } else if (ch === "[") {
+            throw new OoxmlExtractionError("xml_entity_forbidden", "文档包含禁止的 XML DOCTYPE 内部实体定义");
+          } else if (ch === ">") {
+            break;
+          }
+          pos += 1;
+        }
+        i = Math.min(len, pos + 1);
+        continue;
+      }
+      const end = xml.indexOf(">", lt + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+
+    // Find closing '>' outside quoted attribute values.
+    let gt = lt + 1;
+    let quote: string | null = null;
+    while (gt < len) {
+      const ch = xml[gt]!;
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        break;
+      }
+      gt += 1;
+    }
+    if (gt >= len) break;
+
+    const inside = xml.slice(lt + 1, gt).trim();
+    i = gt + 1;
+    if (!inside) continue;
+
+    if (inside.startsWith("/")) {
+      const closeTag = inside.slice(1).trim().split(/\s/u, 1)[0] ?? "";
+      if (stack.length > 0) {
+        const popped = stack.pop()!;
+        visitor.onClose?.(closeTag || popped, localName(closeTag || popped), stack);
+      }
+      continue;
+    }
+
+    const selfClosing = inside.endsWith("/");
+    const body = selfClosing ? inside.slice(0, -1).trimEnd() : inside;
+    const spaceAt = body.search(/\s/u);
+    const tag = spaceAt === -1 ? body : body.slice(0, spaceAt);
+    const attrSource = spaceAt === -1 ? "" : body.slice(spaceAt + 1);
+    if (!tag) continue;
+
+    if (stack.length + 1 > limits.maxXmlDepth) {
+      throw new OoxmlExtractionError("xml_depth_exceeded", `文档 XML 嵌套层数超过安全上限（${limits.maxXmlDepth}）`);
+    }
+    const attrs = attrSource ? parseXmlAttributes(attrSource) : Object.create(null) as Record<string, string>;
+    const local = localName(tag);
+    if (!selfClosing) stack.push(tag);
+    visitor.onOpen?.(tag, local, attrs, selfClosing, stack);
+    if (selfClosing) {
+      visitor.onClose?.(tag, local, stack);
+    }
+  }
+}
+
+function resolvePackageTarget(baseDir: string, target: string): string | null {
+  const cleaned = target.replace(/\\/gu, "/").trim();
+  if (!cleaned || cleaned.includes("\u0000")) return null;
+  const raw = cleaned.startsWith("/") ? cleaned.slice(1) : `${baseDir}${cleaned}`;
+  const resolved: string[] = [];
+  for (const part of raw.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (resolved.length === 0) return null;
+      resolved.pop();
+    } else {
+      resolved.push(part);
+    }
+  }
+  return resolved.join("/");
+}
+
+function parseRels(xml: string, baseDir: string, limits: OoxmlLimits, signal?: AbortSignal): Map<string, { target: string; type: string }> {
+  const rels = new Map<string, { target: string; type: string }>();
+  scanXml(xml, limits, {
+    onOpen(_tag, local, attrs) {
+      if (local !== "Relationship") return;
+      const id = attrs.Id;
+      const rawTarget = attrs.Target;
+      const type = attrs.Type ?? "";
+      if (!id || !rawTarget || attrs.TargetMode === "External") return;
+      const target = resolvePackageTarget(baseDir, rawTarget);
+      if (target) rels.set(id, { target, type });
+    },
+  }, signal);
+  return rels;
+}
+
+function columnIndexFromCellRef(ref: string | undefined): number | null {
+  if (!ref) return null;
+  const match = /^([A-Za-z]+)/u.exec(ref);
+  if (!match) return null;
+  let col = 0;
+  const letters = match[1]!.toUpperCase();
+  for (let i = 0; i < letters.length; i += 1) {
+    col = col * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return col > 0 ? col - 1 : null;
+}
+
+function numericSuffix(name: string): number {
+  const match = /(\d+)\.xml$/iu.exec(name);
+  return match ? Number.parseInt(match[1]!, 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OoxmlLimits, signal?: AbortSignal): string {
+  const readText = (path: string): string | null => {
+    const entry = entries.get(path);
+    if (!entry) return null;
+    return readZipEntryBytes(bytes, entry, accounting, limits, signal).toString("utf8");
+  };
+
+  // Validate workbook or at least one worksheet exists.
+  const workbookXml = readText("xl/workbook.xml");
+  const fallbackSheets = [...entries.keys()]
+    .filter(name => /^xl\/worksheets\/[^/]+\.xml$/iu.test(name))
+    .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
+  if (!workbookXml && fallbackSheets.length === 0) {
+    throw new OoxmlExtractionError("invalid_zip", "不是有效的 Excel（.xlsx）工作簿");
+  }
+
+  // Parse shared strings (if present).
+  const sharedStrings: string[] = [];
+  const sharedXml = readText("xl/sharedStrings.xml");
+  if (sharedXml) {
+    let inSi = false;
+    let phoneticDepth = 0;
+    let inText = false;
+    let buf = "";
+    scanXml(sharedXml, limits, {
+      onOpen(_tag, local, _attrs, selfClosing) {
+        if (local === "si") {
+          inSi = true;
+          buf = "";
+          if (selfClosing) {
+            sharedStrings.push("");
+            inSi = false;
+          }
+        } else if (inSi && local === "rPh" && !selfClosing) {
+          phoneticDepth += 1;
+        } else if (inSi && phoneticDepth === 0 && local === "t" && !selfClosing) {
+          inText = true;
+        }
+      },
+      onText(text) {
+        if (inSi && inText && phoneticDepth === 0) buf += text;
+      },
+      onClose(_tag, local) {
+        if (local === "t") inText = false;
+        else if (local === "rPh" && phoneticDepth > 0) phoneticDepth -= 1;
+        else if (local === "si" && inSi) {
+          sharedStrings.push(buf);
+          inSi = false;
+        }
+      },
+    }, signal);
+  }
+
+  // Determine ordered sheet list.
+  const sheets: Array<{ name: string; path: string }> = [];
+  if (workbookXml) {
+    const relsXml = readText("xl/_rels/workbook.xml.rels");
+    const rels = relsXml ? parseRels(relsXml, "xl/", limits, signal) : new Map<string, { target: string; type: string }>();
+    scanXml(workbookXml, limits, {
+      onOpen(_tag, local, attrs) {
+        if (local !== "sheet") return;
+        const relId = attrs["r:id"] ?? attrs.id;
+        const name = attrs.name?.trim() || `Sheet${sheets.length + 1}`;
+        const target = relId ? rels.get(relId)?.target : undefined;
+        if (target && entries.has(target)) sheets.push({ name, path: target });
+      },
+    }, signal);
+  }
+  if (sheets.length === 0) {
+    for (let idx = 0; idx < fallbackSheets.length; idx += 1) {
+      sheets.push({ name: `Sheet${idx + 1}`, path: fallbackSheets[idx]! });
+    }
+  }
+
+  const sections: string[] = [];
+  for (const sheet of sheets) {
+    signal?.throwIfAborted();
+    const sheetXml = readText(sheet.path);
+    if (!sheetXml) continue;
+
+    const rows: string[] = [];
+    let inRow = false;
+    let cells: string[] = [];
+    let inCell = false;
+    let cellType = "";
+    let cellCol: number | null = null;
+    let inValue = false;
+    let inInline = false;
+    let inInlineText = false;
+    let valueBuf = "";
+    let inlineBuf = "";
+
+    scanXml(sheetXml, limits, {
+      onOpen(_tag, local, attrs, selfClosing) {
+        if (local === "row") {
+          inRow = !selfClosing;
+          cells = [];
+        } else if (inRow && local === "c") {
+          inCell = !selfClosing;
+          cellType = attrs.t ?? "";
+          cellCol = columnIndexFromCellRef(attrs.r);
+          valueBuf = "";
+          inlineBuf = "";
+          inValue = false;
+          inInline = false;
+          inInlineText = false;
+        } else if (inCell && local === "v" && !selfClosing) {
+          inValue = true;
+        } else if (inCell && local === "is" && !selfClosing) {
+          inInline = true;
+        } else if (inCell && inInline && local === "t" && !selfClosing) {
+          inInlineText = true;
+        }
+      },
+      onText(text) {
+        if (!inCell) return;
+        if (inValue) valueBuf += text;
+        else if (inInlineText) inlineBuf += text;
+      },
+      onClose(_tag, local) {
+        if (local === "v") {
+          inValue = false;
+        } else if (local === "t") {
+          inInlineText = false;
+        } else if (local === "is") {
+          inInline = false;
+        } else if (local === "c" && inCell) {
+          let resolved = "";
+          if (cellType === "s") {
+            const idx = Number.parseInt(valueBuf.trim(), 10);
+            resolved = Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length ? sharedStrings[idx]! : "";
+          } else if (cellType === "inlineStr") {
+            resolved = inlineBuf;
+          } else if (cellType === "b") {
+            resolved = valueBuf.trim() === "1" ? "TRUE" : valueBuf.trim() === "0" ? "FALSE" : valueBuf.trim();
+          } else {
+            resolved = valueBuf || inlineBuf;
+          }
+          const normalized = resolved.replace(/\r\n?/gu, "\n").replace(/\t/gu, " ").trim();
+          if (normalized) {
+            const targetCol = cellCol ?? cells.length;
+            while (cells.length < targetCol) cells.push("");
+            cells[targetCol] = normalized;
+          }
+          inCell = false;
+        } else if (local === "row" && inRow) {
+          while (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
+          if (cells.length > 0) rows.push(cells.join("\t"));
+          inRow = false;
+        }
+      },
+    }, signal);
+
+    if (rows.length > 0) {
+      sections.push(`# ${sheet.name}\n${rows.join("\n")}`);
+    }
+  }
+  return sections.join("\n\n").trim();
+}
+
+function extractDrawingParagraphs(xml: string, limits: OoxmlLimits, skipSlideNumber: boolean, signal?: AbortSignal): string[] {
+  const paragraphs: string[] = [];
+  let inParagraph = false;
+  let inText = false;
+  let skipFieldDepth = 0;
+  let buf = "";
+
+  scanXml(xml, limits, {
+    onOpen(_tag, local, attrs, selfClosing) {
+      if (skipSlideNumber && local === "fld" && attrs.type === "slidenum" && !selfClosing) {
+        skipFieldDepth += 1;
+        return;
+      }
+      if (local === "p") {
+        inParagraph = !selfClosing;
+        buf = "";
+      } else if (inParagraph && skipFieldDepth === 0) {
+        if (local === "t" && !selfClosing) inText = true;
+        else if (local === "br") buf += "\n";
+        else if (local === "tab") buf += "\t";
+      }
+    },
+    onText(text) {
+      if (inParagraph && inText && skipFieldDepth === 0) buf += text;
+    },
+    onClose(_tag, local) {
+      if (local === "t") inText = false;
+      else if (local === "fld" && skipFieldDepth > 0) skipFieldDepth -= 1;
+      else if (local === "p" && inParagraph) {
+        const cleaned = buf.replace(/\r\n?/gu, "\n").trim();
+        if (cleaned) paragraphs.push(cleaned);
+        inParagraph = false;
+      }
+    },
+  }, signal);
+
+  return paragraphs;
+}
+
+function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OoxmlLimits, signal?: AbortSignal): string {
+  const readText = (path: string): string | null => {
+    const entry = entries.get(path);
+    if (!entry) return null;
+    return readZipEntryBytes(bytes, entry, accounting, limits, signal).toString("utf8");
+  };
+
+  const presentationXml = readText("ppt/presentation.xml");
+  const fallbackSlides = [...entries.keys()]
+    .filter(name => /^ppt\/slides\/slide\d+\.xml$/iu.test(name))
+    .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
+  if (!presentationXml && fallbackSlides.length === 0) {
+    throw new OoxmlExtractionError("invalid_zip", "不是有效的 PowerPoint（.pptx）演示文稿");
+  }
+
+  const slidePaths: string[] = [];
+  if (presentationXml) {
+    const relsXml = readText("ppt/_rels/presentation.xml.rels");
+    const rels = relsXml ? parseRels(relsXml, "ppt/", limits, signal) : new Map<string, { target: string; type: string }>();
+    scanXml(presentationXml, limits, {
+      onOpen(_tag, local, attrs) {
+        if (local !== "sldId") return;
+        const relId = attrs["r:id"] ?? attrs.id;
+        const target = relId ? rels.get(relId)?.target : undefined;
+        if (target && entries.has(target)) slidePaths.push(target);
+      },
+    }, signal);
+  }
+  if (slidePaths.length === 0) slidePaths.push(...fallbackSlides);
+
+  const slides: string[] = [];
+  for (let idx = 0; idx < slidePaths.length; idx += 1) {
+    signal?.throwIfAborted();
+    const slidePath = slidePaths[idx]!;
+    const slideXml = readText(slidePath);
+    if (!slideXml) continue;
+
+    const lines = extractDrawingParagraphs(slideXml, limits, false, signal);
+
+    // Check slide notes (if linked from slide's .rels).
+    const slash = slidePath.lastIndexOf("/");
+    const dir = slash >= 0 ? slidePath.slice(0, slash + 1) : "";
+    const file = slash >= 0 ? slidePath.slice(slash + 1) : slidePath;
+    const slideRelsXml = readText(`${dir}_rels/${file}.rels`);
+    if (slideRelsXml) {
+      const slideRels = parseRels(slideRelsXml, dir, limits, signal);
+      for (const rel of slideRels.values()) {
+        if (!rel.type.endsWith("/notesSlide")) continue;
+        const notesXml = readText(rel.target);
+        if (!notesXml) continue;
+        const noteLines = extractDrawingParagraphs(notesXml, limits, true, signal);
+        if (noteLines.length > 0) lines.push(...noteLines);
+      }
+    }
+
+    if (lines.length > 0) {
+      slides.push(`## Slide ${idx + 1}\n${lines.join("\n")}`);
+    }
+  }
+  return slides.join("\n\n").trim();
+}
+
+export interface ExtractOoxmlOptions {
+  signal?: AbortSignal;
+  limits?: Partial<OoxmlLimits>;
+}
+
+/**
+ * Extracts readable text from an `.xlsx` workbook or `.pptx` presentation using pure JS ZIP/XML parsing
+ * with strict L5 decompression-bomb, entry-count, size, path, entity, and XML-depth guards.
+ */
+export function extractOoxmlText(
+  bytes: Uint8Array,
+  kind: "xlsx" | "pptx",
+  options: ExtractOoxmlOptions = {},
+): string {
+  const limits: OoxmlLimits = { ...OOXML_LIMITS, ...options.limits };
+  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries = parseZipIndex(buffer, limits, options.signal);
+  const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
+  return kind === "xlsx"
+    ? extractXlsx(buffer, entries, accounting, limits, options.signal)
+    : extractPptx(buffer, entries, accounting, limits, options.signal);
+}

@@ -149,10 +149,11 @@ export async function inspectCodingEnvironment(
   const identity = { workspace_id: workspaceId, canonical_path: canonicalPath, checked_at: new Date().toISOString() };
   const unavailable = (): CodingEnvironmentReadiness => ({ ...identity, status: "unavailable" });
   try {
-    const gitInfo = await inspectGitSummary(actions, workspaceId, control);
-    if (!gitInfo) return unavailable();
-    const root = await inspectRootDirectory(actions, workspaceId, control);
-    if (!root) return unavailable();
+    const [gitInfo, root] = await Promise.all([
+      inspectGitSummary(actions, workspaceId, control),
+      inspectRootDirectory(actions, workspaceId, control),
+    ]);
+    if (!gitInfo || !root) return unavailable();
 
     // A non-repository, a repository with no first commit, or a project without Git cannot have writers' worktrees.
     const listed = gitInfo.isGitRepo && gitInfo.headCommit && gitAnswers(actions, GIT_ACTIONS.writersList)

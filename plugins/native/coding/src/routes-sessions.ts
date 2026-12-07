@@ -61,15 +61,24 @@ const executionState = async (actions: ReturnType<typeof codingActions>, record:
 // The directory reads current facts without changing any persistent record or starting background execution.
 const readState = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context } = a, actions = codingActions(context, beforeWrite);
-  const directory = await runtimeDirectory(actions, api), { runtimes } = directory;
-  const sessions = await readCodingSessions(a, execution, beforeWrite);
+  const [directory, sessions, folders, skills] = await Promise.all([
+    runtimeDirectory(actions, api),
+    readCodingSessions(a, execution, beforeWrite),
+    unlessMissing(projectDirectories(api), null),
+    codingSkillChoices(a, actions),
+  ]);
+  const { runtimes } = directory;
   // The MCP servers are the project's Runtime's, and only what its own capability matrix offers (PG-054).
   const { runtime: library } = projectRuntime(directory);
-  const mcp = library && supports(library, "mcp") ? await actions.invoke(agent.listMcp, [library.runtime_id]) : [];
-  const folders = await unlessMissing(projectDirectories(api), null);
-  const shown = await Promise.all(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) })));
+  const [mcp, shown, runtimesWithRoles] = await Promise.all([
+    library && supports(library, "mcp") ? actions.invoke(agent.listMcp, [library.runtime_id]) : Promise.resolve([]),
+    Promise.all(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))),
+    Promise.all(runtimes.map(async (runtime) => ({ ...runtime,
+      roles: await actions.invoke(agent.availableRoles, [runtime.runtime_id]),
+    }))),
+  ]);
   const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
-  return { sessions: shown, skills: await codingSkillChoices(a, actions), mcp, models: execution.models.list(),
+  return { sessions: shown, skills, mcp, models: execution.models.list(),
     // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
     project_runtime_id: library?.runtime_id ?? null,
     // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder
@@ -79,9 +88,7 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
     workspaces: folders?.directories ?? [],
     // Whether the next round reads the default directory's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
     ...(folders ? { instructions: folders.instructions } : {}),
-    runtimes: await Promise.all(runtimes.map(async (runtime) => ({ ...runtime,
-      roles: await actions.invoke(agent.availableRoles, [runtime.runtime_id]),
-    }))),
+    runtimes: runtimesWithRoles,
   };
 };
 

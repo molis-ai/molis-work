@@ -46,10 +46,12 @@ export interface PromptCommands {
 
 export function promptCommands(page: Page): PromptCommands {
   const { readText, refs, s, input } = page;
-  let list: Listed[] = [], read = { workspace: "\u0000", at: 0 }, loading: Promise<void> | null = null, chosen: Chosen | null = null;
+  let list: Listed[] = [], read = { workspace: "\u0000", at: 0 }, loading: Promise<void> | null = null, chosen: Chosen | null = null, pendingWhileHidden = false;
   const groupLabel = (kind: "builtin" | "project" | "mine") => readText(kind === "builtin" ? "coding.commands.builtin" : kind === "project" ? "coding.commands.project" : "coding.commands.mine");
   const originLabel = (origin: "builtin" | "project" | "mine") => readText(origin === "builtin" ? "coding.commands.from-builtin" : origin === "project" ? "coding.commands.from-project" : "coding.commands.from-mine");
   const load = (wait = AGAIN_MS) => {
+    if (!page.lifetime.visible) { pendingWhileHidden = true; return; }
+    pendingWhileHidden = false;
     const workspace = s.workspaceId || "";
     if (loading || (read.workspace === workspace && Date.now() - read.at < wait)) return;
     loading = api<{ commands: Listed[] }>(page, "/commands" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : ""))
@@ -69,6 +71,7 @@ export function promptCommands(page: Page): PromptCommands {
         if ((s.workspaceId || "") !== workspace) load(0);
       });
   };
+  page.lifetime.whenVisible(() => { if (pendingWhileHidden) load(0); });
   // What is typed after the chip is its argument: the prompt under the box follows it.
   page.lifetime.listen(input, "input", () => { if (chosen) refs.composer?.refresh("lines"); else if (input.value === "/") load(SLASH_MS); });
   const words = () => input.value;

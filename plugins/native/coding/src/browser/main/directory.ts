@@ -192,7 +192,14 @@ export function renderDirectory(page: Page) {
   // tab reads its session first, and a cold start takes a while), the server's paint stays: replacing it with "no sessions"
   // would say something untrue.
   if (!s.directoryClaimed) {
-    if (!s.stateLoaded) return;
+    if (!s.stateLoaded) {
+      list.querySelectorAll<HTMLElement>("[data-coding-session]").forEach(link => {
+        const selected = s.current === link.dataset.codingSession;
+        link.setAttribute("aria-current", String(selected));
+        link.classList.toggle("is-selected", selected);
+      });
+      return;
+    }
     list.replaceChildren();
     s.directoryClaimed = true;
   }

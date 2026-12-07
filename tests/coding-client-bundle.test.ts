@@ -6,7 +6,10 @@ import test from "node:test";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 
 import * as coding from "@molis-ai/molis-work-plugin-coding";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gu;
+const EMBEDDED_PLUGIN_UUIDS = new Set(codingManifest.ui.embedded_plugins ?? []);
 
 const DIR = "plugins/native/coding";
 const SRC = join(DIR, "src");
@@ -35,7 +38,9 @@ test("RAC-544 the Coding page asks the Host only in request.ts, names no plugin 
     if (!file.endsWith("/browser/types.ts")) assert.doesNotMatch(source, /\bfetch\(/u, `${file} calls fetch directly`);
     assert.doesNotMatch(source, /:\s*any\b|as any\b|as unknown as|catch\s*(\([^)]*\))?\s*\{\s*\}/u, `${file} has an untyped escape or an empty catch`);
     assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/u, `${file} opens a browser dialog`);
-    assert.doesNotMatch(source, /\/api\/plugins\/|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, `${file} writes a plugin route or id: the Host gives the route (host.pluginRoute)`);
+    assert.doesNotMatch(source, /\/api\/plugins\//u, `${file} writes a plugin route: the Host gives the route (host.pluginRoute)`);
+    const unexpectedUuids = [...source.matchAll(UUID_PATTERN)].map(match => match[0]).filter(uuid => !(file.endsWith("/browser/workbench.ts") && EMBEDDED_PLUGIN_UUIDS.has(uuid)));
+    assert.deepEqual(unexpectedUuids, [], `${file} writes a plugin id: the Host gives host.pluginId (only declared embedded companion UUIDs are looked up in host.clients)`);
     assert.doesNotMatch(source, /\.toString\(\)/u, `${file} copies a function into a script as text`);
     if (file.startsWith(MAIN + "/") && !file.endsWith("/main/request.ts")) assert.doesNotMatch(source, /molisWorkRequest/u, `${file} asks the Host itself: request.ts owns the requests`);
     if (file.startsWith(MAIN + "/")) assert.doesNotMatch(source, /^(let|var) /mu, `${file} keeps state in the module: the page object (main/page.ts) holds it`);
@@ -52,7 +57,7 @@ test("RAC-545 the build type-checks the whole Coding page and bundles it with es
   assert.match(pkg.scripts.build, /tsc -p tsconfig\.browser\.json/u, "the build type-checks the browser code");
   assert.match(pkg.scripts.build, /esbuild src\/browser\/workbench-factory\.ts [^&]*'--banner:js=\(host\) => \{'[^&]*--outfile=dist\/workbench-bundle\.js/u, "and bundles the page as one function of the host");
   assert.match(pkg.scripts.build, /--outfile=dist\/workbench-bundle\.js && node \.\.\/\.\.\/\.\.\/scripts\/client-literals\.mjs --factory dist\/workbench-bundle\.js/u, "the existing bundle is compacted after esbuild");
-  assert.match(pkg.scripts.build, /esbuild src\/browser\/settings\/index\.ts [^&]*--outfile=dist\/settings-bundle\.js/u, "and the settings page as another");
+  assert.doesNotMatch(pkg.scripts.build, /settings-bundle\.js/u, "settings is bundled into the unified workbench srcdoc factory");
   for (const part of ["steps", "taskboard", "plan-progress", "input-receipts"]) {
     assert.match(pkg.scripts.build, new RegExp(`esbuild src/browser/pieces/${part}\\.ts [^&]*--outfile=dist/${part}-bundle\\.js`, "u"), `and the ${part} part the package exports, so the page-program gate reads its source`);
   }
@@ -69,7 +74,9 @@ test("RAC-546 the Coding page is one bundle, a function of the host that mounts 
   assert.doesNotThrow(() => new Function(`return ${script}`), "the bundle is a function expression");
   assert.match(script, /^\(host\) => \{/u, "it takes the host");
   assert.ok(script.includes("data-coding-workbench"), "and finds its own page by the page's mark");
-  assert.doesNotMatch(script, /\/api\/plugins\/|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "the bundle names no plugin route: the Host gives it");
+  assert.ok(script.includes("data-coding-settings"), "and mounts the settings srcdoc page inside the same factory");
+  assert.doesNotMatch(script, /\/api\/plugins\//u, "the bundle names no plugin route: the Host gives it");
+  assert.deepEqual([...script.matchAll(UUID_PATTERN)].map(match => match[0]).filter(uuid => !EMBEDDED_PLUGIN_UUIDS.has(uuid)), [], "the bundle names no plugin id of its own (only declared embedded companion UUIDs in host.clients)");
   const factory = new Function(`return ${script}`)() as (host: unknown) => unknown;
   // The test has no DOM: a document that finds nothing is a page whose root is gone, and the bundle then mounts nothing.
   Object.assign(globalThis, { document: { querySelector: () => null } });
@@ -83,12 +90,14 @@ test("RAC-546 the Coding page is one bundle, a function of the host that mounts 
 test("RAC-547 the page no longer ships as template text: no client.ts, no per-part script exported, parts built alone only for the tests that mount them", () => {
   assert.equal(existsSync(join(SRC, "client.ts")), false, "the page's template is gone");
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false, "and so is its export");
+  assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false, "and settings now runs inside the workbench srcdoc factory");
   const wrappers = readdirSync(SRC).filter(file => file.endsWith("-client.ts")).sort();
-  assert.deepEqual(wrappers, ["code-paint-client.ts", "input-receipts-client.ts", "plan-progress-client.ts", "question-answered-client.ts", "settings-client.ts", "steps-client.ts", "taskboard-client.ts", "turn-changes-client.ts", "workbench-client.ts"], "what remains is the settings page, the three functions tests inject, and the four parts tests mount alone");
+  assert.deepEqual(wrappers, ["code-paint-client.ts", "input-receipts-client.ts", "plan-progress-client.ts", "question-answered-client.ts", "steps-client.ts", "taskboard-client.ts", "turn-changes-client.ts", "workbench-client.ts"], "what remains is the workbench/settings factory, the three functions tests inject, and the four parts tests mount alone");
   const built = readdirSync(join(DIR, "dist")).filter(file => file.endsWith("-bundle.js")).sort();
-  assert.ok(built.includes("workbench-bundle.js") && built.includes("settings-bundle.js"), "the page and the settings page are built");
+  assert.ok(built.includes("workbench-bundle.js"), "the unified workbench/settings bundle is built");
+  assert.equal(built.includes("settings-bundle.js"), false, "settings is part of the workbench bundle, not a bundle of its own");
   assert.equal(built.includes("draft-bundle.js"), false, "the draft is part of the page, not a bundle of its own");
-  for (const file of built.filter(name => !["workbench-bundle.js", "settings-bundle.js"].includes(name))) {
+  for (const file of built.filter(name => name !== "workbench-bundle.js")) {
     assert.match(readFileSync(join(DIR, "dist", file), "utf8"), /^\(ports\) => \{\s*(?:"use strict";)?var piece=[\s\S]*return piece\.create\(ports\)\}\s*$/u, `${file} is a part built alone, a factory of its ports`);
   }
 });

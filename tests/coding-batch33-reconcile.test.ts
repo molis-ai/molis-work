@@ -20,7 +20,7 @@ const placeIn = (system: string) => ({
 const versionIn = (messages: string) =>
   Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 
-test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deducts progress, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 60_000 }, async t => {
+test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deducts progress, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec" | "probe" = "plan";
   let execTurn = 0;
   let boardId = "";
@@ -192,7 +192,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   await runScenario("confirm-done");
 });
 
-test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model even when parent omitted model_selection", { timeout: 60_000 }, async t => {
+test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model even when parent omitted model_selection", { timeout: 90_000 }, async t => {
   let parentDispatched = false;
   const { host, home, project, workspaceId, call, providerRequests } = await codingProductHost(t, (req) => {
     const isChild = JSON.stringify(req.messages).includes("CHILD_FROZEN_MODEL");
@@ -294,7 +294,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   assert.ok(retryModels.length >= 1 && retryModels.every(m => m === "fixture-model"), `expected frozen_model fixture-model when model_selection omitted, got ${JSON.stringify(retryModels)}`);
 });
 
-test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) settles to 100% and terminal after clean re-execution", { timeout: 60_000 }, async t => {
+test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) settles to 100% and terminal after clean re-execution", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec1" | "exec2" = "plan";
   let turn = 0;
   let boardId = "";

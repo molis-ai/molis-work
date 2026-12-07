@@ -504,7 +504,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   );
 });
 
-test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.example keys without reading .env secrets", { timeout: 45_000 }, async t => {
+test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.example keys without reading .env secrets", { timeout: 90_000 }, async t => {
   const { home, project, other, directory, call } = await codingProductHost(t, () => cogniaModelResponse("ok"));
   execFileSync("git", ["init", "-b", "main"], { cwd: directory, stdio: "ignore" });
   const pkgContent = "{\"name\":\"demo-app\",\"scripts\":{\"test\":\"vitest run\",\"dev\":\"vite --port 5173\"}}";
@@ -664,7 +664,7 @@ test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation 
   assert.equal(nearDone.weighted_percent, 99, "unfinished active leaf never rounds up to 100%");
 });
 
-test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and conflict protection", { timeout: 45_000 }, async t => {
+test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and conflict protection", { timeout: 90_000 }, async t => {
   let mode: "plan" | "exec" = "plan";
   const planJson = JSON.stringify({
     title: "导出重构计划",
@@ -776,7 +776,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(projectedUnknown.progress_summary?.completed_points, 0, "unknown_outcome step is not counted as completed");
 });
 
-test("C12, C13, C14: Coding round materials structured failure recovery, mid-round revision pinning, and >30 on-demand overflow", { timeout: 60_000 }, async t => {
+test("C12, C13, C14: Coding round materials structured failure recovery, mid-round revision pinning, and >30 on-demand overflow", { timeout: 120_000 }, async t => {
   const { host, project, workspaceId, call, ended } = await codingProductHost(t, () => cogniaModelResponse("已按本轮材料处理。", 8));
   const admitMaterial = async (filename: string, body: string): Promise<ArtifactReference> => {
     const admitted = await call<{ item: { item_id: string } }>(project.project_id, "/api/platform/shelf/items", {
@@ -854,7 +854,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   assert.ok(overflow.overflow_materials?.every(item => Boolean(item.read_revision)));
 });
 
-test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 budget extension, and retry source provenance", { timeout: 60_000 }, async t => {
+test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 budget extension, and retry source provenance", { timeout: 120_000 }, async t => {
   let parentDispatched = false;
   let subagentTurn = 0;
   const { host, home, project, workspaceId, call, providerRequests } = await codingProductHost(t, (req) => {

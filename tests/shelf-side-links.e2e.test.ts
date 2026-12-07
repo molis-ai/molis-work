@@ -90,6 +90,7 @@ test("SHELF-LINK-01 SHELF-LINK-02 SHELF-LINK-03 a stored link, search hit and no
   // WLN-39 (user decision 2026-11-15): what waits on the line is counted by the first place alone (POLISH-15). The stored Shelf
   // notice is reached from the notices key, and settling it must not subtract from that independent count.
   assert.ok(await evaluate("Boolean(document.querySelector('[data-top-corner-toggle]'))"), "this project page has the first place");
+  await waitFor("Boolean(document.querySelector('[data-work-line]')) && !document.querySelector('[data-work-line]').hasAttribute('data-checking')", 15_000);
   const waiting = "(() => { const node = document.querySelector('[data-top-corner-toggle] .top-corner-count'); return node && !node.hidden ? Number(node.textContent) : 0; })()";
   const waitingBefore = await evaluate<number>(waiting);
   assert.ok(waitingBefore >= 1, "the seeded line has waiting events");

@@ -18,6 +18,18 @@ import type { Answer, CallMessage } from "./protocol.js";
 type Call = CallMessage & { readonly t: "call" };
 type Fn = (...args: unknown[]) => unknown;
 
+export interface NonBlockingStubOptions {
+  /** Reject if the callee returns a Promise/thenable (`pending` answer), preserving sync-only contracts. */
+  readonly requireSynchronous?: boolean;
+}
+
+const nonBlockingStubs = new WeakMap<Fn, (args: readonly unknown[], options?: NonBlockingStubOptions) => Promise<unknown>>();
+
+/** Return the non-blocking async caller for a Host-side `Peer.stub` function, if any. */
+export function nonBlockingStub(fn: unknown): ((args: readonly unknown[], options?: NonBlockingStubOptions) => Promise<unknown>) | undefined {
+  return typeof fn === "function" ? nonBlockingStubs.get(fn as Fn) : undefined;
+}
+
 /** The call an outgoing call is made as: its token, the binding of the functions handed out in it, and what to do when it is over. */
 export interface CallScope<Binding> { readonly token: string; readonly binding: Binding; readonly end?: () => void }
 
@@ -36,6 +48,10 @@ export interface PeerSide<Binding> {
   servesWhileWaiting(call: Call, waiting: readonly number[]): boolean;
   /** Whether a call to the other side's `async` function blocks until its synchronous part is done (the default) or returns at once. */
   readonly waitsOnAsync?: boolean;
+  /** Optional silence timer for a non-blocking call that requires a synchronous answer; returns a disposer to cancel once answered. */
+  startSyncWatch?(): () => void;
+  /** Error raised when a non-blocking call with `requireSynchronous` receives a `pending` (thenable) answer. */
+  syncRequired?(): unknown;
   /** Rebuild a tagged service (`marshal.ts` `BRIDGE`); throws for a tag this side does not take. */
   adapt(tag: string, bridged: Record<string, unknown>): unknown;
   /** Resolve an opaque transaction handle token sent by the worker back to the live Host handle, if any. */
@@ -60,7 +76,7 @@ export class Peer<Binding> {
    */
   readonly #early = new Map<number, Answer>();
   /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
-  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean }>();
+  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean; requireSynchronous?: boolean }>();
   #promises = 0;
   /** The other side's promises this side received and that have not settled, by the other side's number. */
   readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
@@ -135,20 +151,28 @@ export class Peer<Binding> {
       if ("error" in answer) throw this.receive(answer.error);
       return this.receive(answer.value);
     };
+    if (this.side.waitsOnAsync === false) {
+      nonBlockingStubs.set(call, (args, options) => this.#callWithoutWaiting(ref, [...args], scope(), options));
+    }
     this.#holders.set(ref, (this.#holders.get(ref) ?? 0) + 1);
     this.#released.register(call, ref);
     return call;
   }
 
-  #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>): Promise<unknown> {
+  #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>, options?: NonBlockingStubOptions): Promise<unknown> {
     const id = ++this.#ids;
+    const stopWatch = options?.requireSynchronous ? this.side.startSyncWatch?.() : undefined;
+    const finish = stopWatch ? () => { stopWatch(); end?.(); } : end;
     return new Promise((resolve, reject) => {
-      this.#pending.set(id, { resolve, reject, ...(end ? { end } : {}), answering: true });
+      this.#pending.set(id, {
+        resolve, reject, ...(finish ? { end: finish } : {}), answering: true,
+        ...(options?.requireSynchronous ? { requireSynchronous: true } : {}),
+      });
       try {
         this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding) });
       } catch (error) {
         this.#pending.delete(id);
-        end?.();
+        finish?.();
         reject(error);
       }
     });
@@ -197,6 +221,12 @@ export class Peer<Binding> {
         const waiting = this.#pending.get(message.id);
         if (!waiting?.answering) return;
         if ("pending" in message.answer) {
+          if (waiting.requireSynchronous) {
+            this.#pending.delete(message.id);
+            try { waiting.reject(this.side.syncRequired?.() ?? new Error("A synchronous return value is required")); }
+            finally { waiting.end?.(); }
+            return;
+          }
           waiting.answering = false;
           return;
         }

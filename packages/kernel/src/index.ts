@@ -5,8 +5,9 @@ export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys,
 export { ActionService, SYSTEM_SCENE_REASON, actionSceneMismatch } from "./action-service.js";
 export { markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, trustedDecisionSubmitted, withTrustedDecision } from "./action-trusted-decision.js";
 export { actionDirectoryLookup } from "./action-directory-lookup.js";
-export { forgetAcrossDirectoryPasses, forgetInDirectoryPass, inDirectoryPass, inListingPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "./directory-pass.js";
-export { registeredActionMetadata, registeredOneActionMetadata, sampleRetainedActionDirectory, type ActionSelection, type RegisteredActionMetadata, type RetainedActionDirectory } from "./action-metadata.js";
+export { forgetAcrossDirectoryPasses, forgetInDirectoryPass, inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, inListingPass, inListingPassAsync, outsideDirectoryPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "./directory-pass.js";
+export { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall, type NonBlockingCallOptions } from "./non-blocking.js";
+export { registeredActionMetadata, registeredOneActionMetadata, sampleRetainedActionDirectory, sampleRetainedActionDirectoryAsync, type ActionSelection, type RegisteredActionMetadata, type RetainedActionDirectory } from "./action-metadata.js";
 export { assertActionInput, compileActionSchema, precompileActionSchemas } from "./action-schema.js";
 export { newCallId, currentCallId, withCallId, withCallIdSync, markCallRecorded, recordedCallId, expectingRefusal, refusalExpected } from "./call-scope.js";
 export { bindCall, refuseCall, type CallContext, type CallDescription, type CallObservation, type CallObserved, type CallOutcome, type CallReports, type CallSettled } from "./action-settlement.js";

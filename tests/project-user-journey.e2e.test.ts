@@ -1,22 +1,21 @@
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
-import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
-import { GoalProjectApplication } from './fixtures/goal-application.js';
-import { boardSnapshot } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot, seedBoard } from './fixtures/goal-application.js';
 import { pluginFrameBrowser } from './fixtures/plugin-frame-browser.js';
 
+const chrome = sharedGoalChrome();
+
 for (const [width,height] of [[1440,900],[390,640]]) {
-  test(`Project journey ${width}: create Goal, record note, create Feed task, read and process Inbox`, {timeout:90000}, async t => {
-    const b=await openGoalBrowser(t,true);if(!b)return;
-    const {command,sessionId,navigate,origin,projectId,evaluate,click,showGoalStageList,goals}=b;
+  test(`Project journey ${width}: create Goal, record note, create Feed task, read and process Inbox`, {timeout:120000}, async t => {
+    const b=await openGoalBrowser(t,'user',seedBoard,undefined,undefined,undefined,{chrome,projectPlugins:['goals','feed','inbox']});if(!b)return;
+    const {command,sessionId,navigate,origin,projectId:maybeProjectId,evaluate,click,showGoalStageList,goals}=b;
+    const projectId=maybeProjectId!;
+    new GoalProjectApplication(b.store).goalEvents.createIntent({project_id:projectId,goal_id:'EXISTING-GOAL',title:'已有项目目标',outcome:'列表默认展示而非自动弹出新建框',actor_id:'web-user',actor_kind:'user',idempotency_key:'journey-seed'});
     const feedView=await pluginFrameBrowser(t,b,'feed'),inbox=await pluginFrameBrowser(t,b,'inbox');
-    await addProjectPlugin(b.web, projectId!, 'feed');
     const prefix=`${origin}/projects/${projectId}`;
     await b.setViewport(width,height);
     await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]},sessionId);
@@ -38,13 +37,13 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await fill('[data-create-form] [name=outcome]','创建、记录、阅读与处理可以顺畅连续完成',goals);
     await navigate(()=>goals.click('[data-create-form] button[type=submit]'));
     await goals.clientReady();
-    const goalId=boardSnapshot(b.store, DEMO_PROJECT_ID).goals.find(g=>g.title==='完成跨页面工作流验收')!.goal_id;
+    const goalId=boardSnapshot(b.store, projectId).goals.find(g=>g.title==='完成跨页面工作流验收')!.goal_id;
     if(await goals.evaluate("document.querySelector('[data-goal-frame-surface]')?.hidden!==false")){
       await showGoalStageList();
       await b.openGoalFrame(`[data-select-goal="${goalId}"]`);
     }
     await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
-    assert.equal(boardSnapshot(b.store, DEMO_PROJECT_ID).goals.find(g=>g.goal_id===goalId)?.title,'完成跨页面工作流验收');
+    assert.equal(boardSnapshot(b.store, projectId).goals.find(g=>g.goal_id===goalId)?.title,'完成跨页面工作流验收');
     if (width < 760) {
       assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"), false, 'creation opens the new Goal content');
       // craft-finish round 4 retired the narrow directory drawer: plugins are reached from the bottom bar's picker,
@@ -61,7 +60,7 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await goals.waitFor("!document.querySelector('[data-event-form=note]') || document.querySelector('[data-event-form=note]').hidden || document.querySelector('[data-event-form=note]').getClientRects().length===0");
     await goals.waitFor("document.querySelector('[data-event-timeline]').textContent.includes('已经从项目主页创建目标')");
     const app=new GoalProjectApplication(b.store);
-    assert.match(JSON.stringify(app.goalEvents.listEvents(DEMO_PROJECT_ID,goalId, {limit: 20})),/已经从项目主页创建目标/);
+    assert.match(JSON.stringify(app.goalEvents.listEvents(projectId,goalId, {limit: 20})),/已经从项目主页创建目标/);
     await capture('goal-recorded');
     await plugin('feed');await feedView.click('[data-feed-source-rail] [data-feed-add-toggle]');
     await feedView.click('[data-feed-choose-kind=custom_rss]');
@@ -70,7 +69,7 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await feedView.click('[data-feed-source-register]');
     await feedView.waitFor("document.querySelector('[data-feed-sources-dialog]').hidden && [...document.querySelectorAll('[data-feed-task]')].some(e=>e.textContent.includes('团队设计资料'))");
     const sourceId=await feedView.evaluate<string>("[...document.querySelectorAll('[data-feed-task]')].find(e=>e.textContent.includes('团队设计资料')).dataset.feedTask");
-    const feed=createLocalFeedApplication(b.store.db),source=feed.sources.get(DEMO_PROJECT_ID,sourceId);
+    const feed=createLocalFeedApplication(b.store.db),source=feed.sources.get(projectId,sourceId);
     // External fetching is outside this UI journey; the source above is created by the actual form.
     const item=feed.ingestItem({source,externalId:'journey-item',title:'评审工作区的用户动线',summary:'明确需要确认的页面与处理动作。',body:'这是一条隔离验收资料。\n'+Array.from({length:30},(_,i)=>`检查 ${i+1}：内容在所属组件内滚动，操作入口保持可见。`).join('\n'),occurredAt:new Date().toISOString(),attention:false}).item;
     await b.reloadPage();
@@ -78,11 +77,11 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await feedView.click(`[data-feed-entry-id="${item.item_id}"]`);
     await feedView.waitFor(`document.querySelector('[data-feed-detail="${item.item_id}"] [data-feed-action=inbox]')`);
     // Opening marks the item read with its own request; give it a bounded moment to land.
-    for(let i=0;i<40&&!feed.getItem(DEMO_PROJECT_ID,item.item_id).read_at;i++)await new Promise(resolve=>setTimeout(resolve,50));
-    assert.ok(feed.getItem(DEMO_PROJECT_ID,item.item_id).read_at);
+    for(let i=0;i<40&&!feed.getItem(projectId,item.item_id).read_at;i++)await new Promise(resolve=>setTimeout(resolve,50));
+    assert.ok(feed.getItem(projectId,item.item_id).read_at);
     await feedView.click(`[data-feed-detail="${item.item_id}"] [data-feed-action=inbox]`);
     const inboxDeadline=Date.now()+10_000;
-    while(!feed.listInboxEntries(DEMO_PROJECT_ID).some(entry=>entry.subject_type==='feed_item'&&entry.subject_id===item.item_id)){
+    while(!feed.listInboxEntries(projectId).some(entry=>entry.subject_type==='feed_item'&&entry.subject_id===item.item_id)){
       assert.ok(Date.now()<inboxDeadline,'the real Feed action commits its Inbox reference before leaving the source owner');
       await new Promise(resolve=>setTimeout(resolve,50));
     }
@@ -117,8 +116,8 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await inbox.waitFor(`document.querySelector('[data-inbox-stage-group="history"] [data-inbox-entry-key="${entryKey}"]') && !document.querySelector('[data-inbox-stage-group="active"] [data-inbox-entry-key="${entryKey}"]') && document.querySelector('[data-inbox-stage-shell]').dataset.expanded === 'false'`);
     const history=await (await fetch(prefix+'/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history')).json();
     assert.equal(history.items.find((e:{entry_key:string})=>e.entry_key===entryKey)?.status,'done');
-    assert.equal(feed.getItem(DEMO_PROJECT_ID,item.item_id).body,item.body);
+    assert.equal(feed.getItem(projectId,item.item_id).body,item.body);
     await b.reloadPage();assert.equal(await evaluate('document.scrollingElement.scrollHeight<=innerHeight+1'),true);
-    assert.match(JSON.stringify(app.goalEvents.listEvents(DEMO_PROJECT_ID,goalId, {limit: 20})),/已经从项目主页创建目标/);
+    assert.match(JSON.stringify(app.goalEvents.listEvents(projectId,goalId, {limit: 20})),/已经从项目主页创建目标/);
   });
 }

@@ -1,24 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 
 test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries atomically, and rejects without creating Goals", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["goals"] });
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, waitFor, navigate, reloadPage, projectId, goals } = browser;
+  const { store, origin, sessionId, command, evaluate, waitFor, navigate, reloadPage, projectId: maybeProjectId, goals } = browser;
+  const projectId = maybeProjectId!;
   // The catalog's project owns the Goal tree: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const coordinator = new GoalProjectApplication(store);
   function propose(id: string, rootId = id + "-root") {
-    if (!boardSnapshot(store, DEMO_PROJECT_ID).goals.some(goal => goal.goal_id === rootId)) coordinator.goalEvents.createIntent({
-      project_id: DEMO_PROJECT_ID, actor_id: "browser-planner", actor_kind: "runtime",
+    if (!boardSnapshot(store, projectId).goals.some(goal => goal.goal_id === rootId)) coordinator.goalEvents.createIntent({
+      project_id: projectId, actor_id: "browser-planner", actor_kind: "runtime",
       goal_id: rootId, title: "用户决定以后才创建子目标 " + id,
       outcome: "保留用户明确选择的子目标", idempotency_key: id + "-start",
     });
     return coordinator.goalTreeSubmission.submitGoalTreeProposal({
-      project_id: DEMO_PROJECT_ID, actor_id: "browser-planner",
+      project_id: projectId, actor_id: "browser-planner",
       root_goal_id: rootId, summary: "保留用户明确选择的子目标", idempotency_key: id + "-proposal",
       items: [{
         item_id: id + "-child", kind: "goal", operation: "create",
@@ -34,7 +34,7 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
     }).proposal;
   }
   const adopted = propose("browser-adopt"), rejected = propose("browser-reject"), draft = propose("browser-draft", "browser-adopt-root");
-  const before = boardSnapshot(store, DEMO_PROJECT_ID);
+  const before = boardSnapshot(store, projectId);
   const form = (id: string) => '[data-document-pane] [data-goal-tree-proposal-id="' + id + '"]';
   const dom = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
   const adoptForm = form(adopted.proposal_id), rejectForm = form(rejected.proposal_id);
@@ -78,19 +78,19 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
   await goals.click(adoptForm + ' button[value="confirm"]');
   await goals.waitFor("!" + dom(adoptForm + " [data-decision-error]") + ".hidden && !" + dom(adoptForm + ' button[value="confirm"]') + ".disabled");
   assert.equal(await goals.evaluate(dom(adoptForm + ' textarea[name="reason"]') + ".value"), "确认这两个变化，断网后也保留这段意见。");
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).relations, before.relations);
-  assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).goal_tree_proposals.find((p) => p.proposal_id === adopted.proposal_id)!.state, "pending");
+  assert.deepEqual(boardSnapshot(store, projectId).goals, before.goals);
+  assert.deepEqual(boardSnapshot(store, projectId).relations, before.relations);
+  assert.equal(boardSnapshot(store, projectId).goal_tree_proposals.find((p) => p.proposal_id === adopted.proposal_id)!.state, "pending");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   await goals.click(adoptForm + ' button[value="confirm"]');
   await goals.waitFor("!" + dom(adoptForm) + " && " + dom("[data-decision-receipt]"));
   assert.equal(await goals.evaluate(dom(draftForm + ' textarea[name="reason"]') + ".value"), "这份还没决定，先写下需要补充的依据。", "a Goal detail's other draft survives a forced refresh");
   assert.equal(await goals.evaluate(dom(`#${draft.proposal_id} textarea[name="reason"]`) + ".value"), "", "the detail draft does not overwrite the same proposal's list form");
-  const afterAdopt = boardSnapshot(store, DEMO_PROJECT_ID);
+  const afterAdopt = boardSnapshot(store, projectId);
   assert.equal(afterAdopt.goal_tree_proposals.find(proposal => proposal.proposal_id === draft.proposal_id)?.state, "pending");
   assert.equal(afterAdopt.goals.filter((g) => g.goal_id === "browser-adopt-child").length, 1);
-  assert.equal(coordinator.goalEvents.isEventStateOwner(DEMO_PROJECT_ID, "browser-adopt-child"), true);
-  assert.equal(coordinator.goalEvents.readState(DEMO_PROJECT_ID, "browser-adopt-child").work_status, "open");
+  assert.equal(coordinator.goalEvents.isEventStateOwner(projectId, "browser-adopt-child"), true);
+  assert.equal(coordinator.goalEvents.readState(projectId, "browser-adopt-child").work_status, "open");
   assert.equal(afterAdopt.relations.filter((r) => r.from_goal_id === "browser-adopt-child" && r.to_goal_id === "browser-adopt-root" && r.state === "active").length, 1);
   assert.equal(afterAdopt.goal_tree_proposals.find((p) => p.proposal_id === adopted.proposal_id)!.state, "approved");
   assert.ok(afterAdopt.goal_tree_proposals.find((p) => p.proposal_id === adopted.proposal_id)!.items.every((item) => item.state === "applied"));
@@ -100,8 +100,8 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
   await goals.clientReady();
   await goals.waitFor("!" + dom(adoptForm));
   assert.equal(await goals.evaluate("Boolean(" + dom(adoptForm) + ")"), false);
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, afterAdopt.goals);
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).relations, afterAdopt.relations);
+  assert.deepEqual(boardSnapshot(store, projectId).goals, afterAdopt.goals);
+  assert.deepEqual(boardSnapshot(store, projectId).relations, afterAdopt.relations);
   await openGoal("browser-reject-root", rejectForm);
   // BP goals proposal decision reason optional: rejecting without typing a reason succeeds directly without blocking on the reason box.
   await goals.click(rejectForm + ' button[value="reject"]');
@@ -118,12 +118,12 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
     const toast = await evaluate<boolean>("/已退回/.test(document.querySelector('[data-toast]')?.textContent || '')");
     assert.ok(receipt || toast, "expected decision receipt or toast after reject");
   }
-  const afterReject = boardSnapshot(store, DEMO_PROJECT_ID);
+  const afterReject = boardSnapshot(store, projectId);
   assert.equal(afterReject.goal_tree_proposals.find((p) => p.proposal_id === rejected.proposal_id)!.state, "rejected");
   assert.deepEqual(afterReject.goals, afterAdopt.goals);
   assert.deepEqual(afterReject.relations, afterAdopt.relations);
   await reloadPage();
   await goals.clientReady();
   assert.equal(await goals.evaluate("Boolean(" + dom(rejectForm) + ")"), false);
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, afterReject.goals);
+  assert.deepEqual(boardSnapshot(store, projectId).goals, afterReject.goals);
 });

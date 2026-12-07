@@ -4,6 +4,7 @@ import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./f
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 
@@ -151,8 +152,9 @@ test("RAC2804 RAC2805 RAC2806: the right Goals page stays readable beside CORE",
 });
 
 test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab of a real structured frame", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "feed"] }); if (!browser) return;
   const { projectId, store, origin, command, sessionId, navigate, evaluate, waitFor, click } = browser;
+  new GoalProjectApplication(store).goalEvents.createIntent({ project_id: projectId!, goal_id: "FULL16-GOAL", title: "保持目标页非空", outcome: "切换到 Goals 不自动弹出新建框", actor_id: "web-user", actor_kind: "user", idempotency_key: "full16-goal" });
   const source = createLocalFeedSourceService(store.db, projectId!).register({ kind: "web_query", query: "frame item binding", name: "Frame binding" }).source;
   const feedLibrary = createLocalFeedApplication(store.db);
   const make = (name: string) => feedLibrary.ingestItem({ source, externalId: "frame-binding-" + name, title: "Binding " + name, summary: "Item navigation after a display update", body: "Body " + name, occurredAt: new Date().toISOString(), attention: false }).item;

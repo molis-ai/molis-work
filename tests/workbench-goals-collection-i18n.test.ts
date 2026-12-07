@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderMolisWorkWeb, renderMolisWorkRefreshFragment, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 // RAC-773: use the real LocalHost + desktop Workbench assembly, including its Manifest word registration.
 // No test-supplied translator or collection builder can repair the shell's own collection-model call.
@@ -49,15 +50,16 @@ const entries = [{ name: "page", render: renderMolisWorkWeb }, { name: "refresh"
 for (const entry of entries) for (const collection of collections) {
   test(`RAC-773: production ${entry.name} renders the ${collection.name} collection in English`, () => {
     const html = runWithLocale("en", () => entry.render(view(), undefined, !collection.trash, collection.trash));
-    assert.ok(html.includes(`<h1>${collection.emptyTitle}</h1>`), "the visible empty collection heading is English");
+    const surface = entry.name === "page" ? pluginDocument(html, "goals") : html;
+    assert.ok(surface.includes(`<h1>${collection.emptyTitle}</h1>`), "the visible empty collection heading is English");
     if (entry.name === "page") {
       assert.ok(html.includes(`<title>${collection.pageTitle}</title>`), "the production document title comes from the collection model");
-      assert.equal(/id="goal-document-pane"[^>]*aria-label="([^"]*)"/.exec(html)?.[1], collection.label, "collectionTitle labels the real document pane");
-      const emptyCollection = /<div class="archive-empty">([\s\S]*?)<\/div>/.exec(html)?.[1];
+      assert.equal(/id="goal-document-pane"[^>]*aria-label="([^"]*)"/.exec(surface)?.[1], collection.label, "collectionTitle labels the real document pane");
+      const emptyCollection = /<div class="archive-empty">([\s\S]*?)<\/div>/.exec(surface)?.[1];
       assert.equal(/<p>([^<]*)<\/p>/.exec(emptyCollection ?? "")?.[1], collection.detail, "the actual empty-collection paragraph is English");
     } else {
-      assert.ok(html.includes(`<small>${collection.note}</small>`), "the actual refresh footer consumes the collection model's English note");
-      assert.ok(!html.includes(`<small>${collection.zhNote}</small>`));
+      assert.ok(surface.includes(`<small>${collection.note}</small>`), "the actual refresh footer consumes the collection model's English note");
+      assert.ok(!surface.includes(`<small>${collection.zhNote}</small>`));
     }
   });
 }
@@ -65,10 +67,11 @@ for (const entry of entries) for (const collection of collections) {
 test("RAC-773: production collection chrome retains the Chinese locale", () => {
   for (const entry of entries) for (const collection of collections) {
     const html = runWithLocale("zh", () => entry.render(view(), undefined, !collection.trash, collection.trash));
+    const surface = entry.name === "page" ? pluginDocument(html, "goals") : html;
     if (entry.name === "page") {
       assert.ok(html.includes(`<title>${collection.zhTitle}</title>`));
-      assert.equal(/id="goal-document-pane"[^>]*aria-label="([^"]*)"/.exec(html)?.[1], collection.zhLabel);
-    } else assert.ok(html.includes(`<small>${collection.zhNote}</small>`));
+      assert.equal(/id="goal-document-pane"[^>]*aria-label="([^"]*)"/.exec(surface)?.[1], collection.zhLabel);
+    } else assert.ok(surface.includes(`<small>${collection.zhNote}</small>`));
   }
 });
 
@@ -78,8 +81,9 @@ test("RAC-773: production collection rendering never translates a person's Goal 
     model.snapshot.goals = [goal.goal];
     if (collection.trash) model.trashed_goals = [goal]; else model.archived_goals = [goal];
     const html = runWithLocale("en", () => entry.render(model, "user-goal", !collection.trash, collection.trash));
-    assert.equal(new RegExp(`<h1 id="${collection.trash ? "trash-" : ""}goal-title-user-goal">([^<]*)</h1>`).exec(html)?.[1], USER_TITLE);
-    assert.ok(html.includes(`>${USER_OUTCOME}<`), "the person's outcome is rendered verbatim, even though it is also a translation key");
+    const surface = entry.name === "page" ? pluginDocument(html, "goals") : html;
+    assert.equal(new RegExp(`<h1 id="${collection.trash ? "trash-" : ""}goal-title-user-goal">([^<]*)</h1>`).exec(surface)?.[1], USER_TITLE);
+    assert.ok(surface.includes(`>${USER_OUTCOME}<`), "the person's outcome is rendered verbatim, even though it is also a translation key");
     if (entry.name === "page") assert.ok(html.includes(`<title>${USER_TITLE} · Molis Work</title>`));
   }
 });

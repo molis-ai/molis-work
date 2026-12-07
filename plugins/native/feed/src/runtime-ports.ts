@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FeedChange } from "./refresh.js";
+import type { ContextEdge, ContextEdgeQuery, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { attentionErrors, type AttentionEntryRecord, type AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -51,6 +52,24 @@ interface Bound {
   readonly actorId: string;
   readonly changed: FeedChange;
   readonly captures: PendingFeedCapture[];
+  /** Transaction-local contextLedger writes so reads inside the same WAL transaction see uncommitted edges (113-4). */
+  readonly ledgerOverlay: Map<string, ContextEdge | null>;
+}
+
+function refMatches(edgeRef: ObjectRef, filter: ObjectRef): boolean {
+  if (edgeRef.module !== filter.module || edgeRef.id !== filter.id) return false;
+  if (filter.object_type !== undefined && edgeRef.object_type !== filter.object_type) return false;
+  if (filter.plugin_id !== undefined && edgeRef.plugin_id !== filter.plugin_id) return false;
+  return true;
+}
+
+function edgeMatchesQuery(edge: ContextEdge, query?: ContextEdgeQuery): boolean {
+  if (!query?.include_removed && edge.state !== "active") return false;
+  if (query?.keys !== undefined && !query.keys.includes(edge.key)) return false;
+  if (query?.type !== undefined && edge.type !== query.type) return false;
+  if (query?.source !== undefined && !refMatches(edge.source, query.source)) return false;
+  if (query?.target !== undefined && !refMatches(edge.target, query.target)) return false;
+  return true;
 }
 
 const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); };
@@ -175,10 +194,38 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     },
   };
   const ledger: FeedLedgerPort = {
-    get: (projectId, key) => (inProject(projectId), services.contextLedger.get(key)),
-    list: (projectId, query) => (inProject(projectId), services.contextLedger.list(query)),
-    put: (projectId, input) => (inProject(projectId), writeLedger(writer => writer.put(input))),
-    remove: (projectId, key, cause, recordedAt) => (inProject(projectId), writeLedger(writer => writer.remove(key, cause, recordedAt))),
+    get: (projectId, key) => {
+      inProject(projectId);
+      const base = services.contextLedger.get(key);
+      if (bound?.ledgerOverlay.has(key)) {
+        const staged = bound.ledgerOverlay.get(key);
+        return staged?.state === "active" ? staged : null;
+      }
+      return base;
+    },
+    list: (projectId, query) => {
+      inProject(projectId);
+      const base = services.contextLedger.list(query);
+      if (!bound || bound.ledgerOverlay.size === 0) return base;
+      const merged = new Map(base.map(edge => [edge.key, edge]));
+      for (const [key, staged] of bound.ledgerOverlay) {
+        if (staged && edgeMatchesQuery(staged, query)) merged.set(key, staged);
+        else merged.delete(key);
+      }
+      return [...merged.values()];
+    },
+    put: (projectId, input) => {
+      inProject(projectId);
+      const edge = writeLedger(writer => writer.put(input));
+      writing().ledgerOverlay.set(edge.key, edge);
+      return edge;
+    },
+    remove: (projectId, key, cause, recordedAt) => {
+      inProject(projectId);
+      const removed = writeLedger(writer => writer.remove(key, cause, recordedAt));
+      writing().ledgerOverlay.set(key, removed);
+      return removed;
+    },
   };
   return {
     sql, ledger,
@@ -194,7 +241,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     within: (transaction, actorId, body, collect, captures = []) => {
       if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction");
       let overviewChanged = false;
-      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, changed(kind, id, topics) {
+      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed(kind, id, topics) {
         overviewChanged ||= topics.includes("overview");
         collect?.(kind, id, topics);
       } };

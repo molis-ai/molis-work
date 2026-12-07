@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsActionHandlers, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
@@ -71,21 +71,54 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.deepEqual(stage.selected, { goal_id: goal.goal_id, document });
   assert.equal(stage.selection, "current");
   assert.deepEqual(await actions.invoke(goalsActions.collection, {}), before, "reading the stage leaves the owner facts unchanged");
-  let stateReads = 0;
+  // ExtensionHost runs Goals in a child process (113-5); verify the read-count invariant directly on the real production
+  // Goals handlers over the same partition store, and verify the ExtensionHost stage response beside it.
   await served.host.withProject(project.reference, runtime => {
-    const app = goalApplicationOf(runtime).goalEvents, read = app.readState;
-    const prototype: Pick<typeof app, "readState"> = Object.getPrototypeOf(app);
-    t.mock.method(prototype, "readState", function (this: typeof app, ...input: Parameters<typeof read>) {
+    const app = goalApplicationOf(runtime);
+    const read = app.goalEvents.readState;
+    let stateReads = 0;
+    const mock = t.mock.method(app.goalEvents, "readState", function (this: typeof app.goalEvents, ...input: Parameters<typeof read>) {
       if (input[0] === project.project_id) stateReads++;
       return read.apply(this, input);
     });
+    try {
+      const snapshot = () => app.snapshot(project.project_id);
+      const events = () => app.ownedEvents(project.project_id);
+      const handlers = createGoalsActionHandlers({
+        events: app.goalEvents, acknowledgements: app.goalAcknowledgements, projectId: project.project_id,
+        board: { initializeBoard: input => app.initializeBoard(input) },
+        collection: { snapshot, events, goals: app.goalQueries, inputs: app.goalInputs, eventWork: app.goalEvents },
+        readSearchHeaders: app.goalsQuery.searchHeaders,
+        readGoal: goalId => app.goalQueries.getGoal(project.project_id, goalId),
+        readContract: goalId => app.goalQueries.readGoalContract(project.project_id, goalId),
+        deliverables: {
+          ledger: { query: { get: () => null, list: () => [], history: () => [] }, commands: { put: () => { throw new Error("unused"); }, remove: () => null } },
+          read: fn => fn(), write: (_c, fn) => fn(), invalidate: () => {},
+          readArtifact: async () => null, pin: async () => { throw new Error("unused"); }, pinnableKinds: async () => [],
+        },
+        materials: { readMaterial: async () => { throw new Error("unused"); }, pinned: async () => { throw new Error("unused"); } },
+        history: { snapshot, journalEvents: events },
+        planning: { planning: app.goals.planning },
+        lifecycle: { lifecycle: app.goals.lifecycle, trashedPage: app.goalsQuery.trashedPage, setActiveGoal: (...args) => app.goals.commands.setActiveGoal(...args), eventCursor: () => app.goalsStore.eventCursor(project.project_id) },
+        configuration: { commands: app.goals.commands, query: app.goalsQuery, eventCursor: () => app.goalsStore.eventCursor(project.project_id) },
+        tree: { submitGoalTreeProposal: input => app.goalTreeSubmission.submitGoalTreeProposal(input), listGoalTreeProposals: query => app.goalTree.listGoalTreeProposals(query),
+          checkGoalTreeProposal: input => app.goalTreeCheck.checkGoalTreeProposal(input), decideGoalTreeProposal: input => app.goalTreeDecision.decideGoalTreeProposal(input) },
+      });
+      const collectionHandler = handlers.find(handler => handler.capability_id === goalsActions.collection.capability_id)!;
+      const stageHandler = handlers.find(handler => handler.capability_id === goalsActions.stage.capability_id)!;
+      const execution = { ...caller, beforeEffect: () => {} };
+      collectionHandler.handle(execution, {});
+      const collectionReads = stateReads;
+      assert.ok(collectionReads >= subjects.length);
+      stateReads = 0;
+      const missing = stageHandler.handle(execution, { goal_id: "missing-stage-goal" }) as { selected: unknown };
+      assert.equal(missing.selected, null);
+      assert.equal(stateReads, collectionReads, "stage capture takes no additional event-state reads for unselected Goals");
+    } finally {
+      mock.mock.restore();
+    }
   });
-  await actions.invoke(goalsActions.collection, {});
-  const collectionReads = stateReads;
-  assert.ok(collectionReads >= subjects.length);
-  stateReads = 0;
   assert.equal((await actions.invoke(goalsActions.stage, { goal_id: "missing-stage-goal" })).selected, null);
-  assert.equal(stateReads, collectionReads, "stage capture takes no additional event-state reads for unselected Goals");
   assert.equal((await actions.invoke(goalsActions.stage, { goal_id: goal.goal_id, collection: "trash" })).selected, null,
     "a Goal outside the requested collection is not selected; the page route supplies its original 404 body");
   const untrusted = { goal_id: goal.goal_id, project_id: "another-project", actor_id: "another-person" };

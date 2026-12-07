@@ -2,6 +2,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { GOALS_DATABASE } from "@molis-ai/molis-work-plugin-goals";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { GoalsModule } from "./fixtures/goals-modules.js";
 import { fixtureProjectRule, GoalProjectApplication } from "./fixtures/goal-application.js";
 import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
@@ -135,12 +137,13 @@ test("BGE-05: every stored-JSON read in Goals names a real table and column of t
   const reads = sourceFiles(GOALS_SRC).flatMap(file => [...readFileSync(file, "utf8").matchAll(/storedJson(?:<[^(]*>)?\(row, "(\w+)", "(\w+)"/g)]
     .map(match => ({ file, table: match[1]!, column: match[2]! })));
   assert.equal(reads.length, 33, "剩余读取均属于 Goals，项目审批规则、旧方法包、项目说明与要求认可（第 44 批归平台）已从此处撤下；Goals 只读自己挂要求的出处");
-  const project = new LocalProjectDatabase(":memory:");
+  const goalsDb = openTestSqlite(":memory:");
   try {
+    goalsDb.exec(GOALS_DATABASE.schema);
     const columns = (db: SqliteDatabase, table: string) =>
       (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(row => row.name);
     for (const read of reads) {
-      assert.ok(columns(project.db, read.table).includes(read.column), `${read.file} 读的 ${read.table}.${read.column} 不在库结构里`);
+      assert.ok(columns(goalsDb, read.table).includes(read.column), `${read.file} 读的 ${read.table}.${read.column} 不在库结构里`);
     }
-  } finally { project.close(); }
+  } finally { goalsDb.close(); }
 });

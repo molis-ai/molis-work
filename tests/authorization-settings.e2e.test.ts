@@ -5,14 +5,15 @@ import { join } from "node:path";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
-import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Permission browser project", ["todo"]);
@@ -34,10 +35,11 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), async () => () => true);
   await queue.respond({ review_id: reviewId, version: review.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
 
-  const profile = join(f.home, "authorization-browser"); await mkdir(profile);
-  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page(), pagePath = "/settings/authorizations";
+  const harness = await chrome.harness();
+  assert.ok(harness, "Chrome is required for authorization settings E2E");
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page(), pagePath = "/settings/authorizations";
   const list = "[data-authorization-list]", detail = "[data-authorization-detail]", rows = list + " .authorization-row";
   const reviewsDisclosure = "[data-authorization-reviews-disclosure]", reviewsBody = "[data-authorization-reviews-body]";
   const go = async (path: string) => {
@@ -50,9 +52,11 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   };
   const shots = join(process.cwd(), ".impeccable", "qa", "review", "authorization-manager");
-  await mkdir(shots, { recursive: true });
+  const saveShots = shouldSaveReviewScreenshots();
+  if (saveShots) await mkdir(shots, { recursive: true });
   const capture = async (name: string) => {
     assert.equal(await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true, name);
+    if (!saveShots) return;
     const shot = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
     await writeFile(join(shots, name + ".png"), Buffer.from(shot.data, "base64"));
   };
@@ -96,6 +100,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
 test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revoke the remaining scope", { timeout: 240_000 }, async t => {
   let model!: Awaited<ReturnType<typeof assistantTextModel>>;
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+    chrome,
     projectPlugins: ["pages"],
     prepareHome: async home => { model = await assistantTextModel(t, home, "准备好了。"); model.finish(); },
   });

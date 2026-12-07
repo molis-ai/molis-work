@@ -395,7 +395,7 @@ test("OCL-08 OCL-11 OCL-12 OCL-13 OCL-14 OCL-15 OCL-16 PWA-111 PWA-112: Global S
 test("OCL-07 OCL-10 EC-13: real browser Global Search locate highlights the chosen same-title Goal in DOM and records ui.locate returned on workbench history back", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, null);
   if (!browser) return;
-  const { origin, projectId, databasePath, localHost, sessionId, command, setViewport, evaluate, waitFor, click, navigate } = browser;
+  const { origin, projectId, databasePath, localHost, sessionId, command, setViewport, evaluate, waitFor, click, navigate, goals } = browser;
   assert.ok(localHost?.observation);
   await setViewport(1440, 900, false);
 
@@ -420,7 +420,8 @@ test("OCL-07 OCL-10 EC-13: real browser Global Search locate highlights the chos
   });
 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals&openItem=${firstGoalId}` }, sessionId));
-  await waitFor(`JSON.parse(document.querySelector('[data-goal-frame-surface]')?.getAttribute('data-assistant-context') || '{}').object?.id === ${JSON.stringify(firstGoalId)}`, 25_000);
+  await goals.clientReady(25_000);
+  await waitFor(`JSON.parse(document.querySelector('[data-work-surface="goals"]')?.getAttribute('data-assistant-context') || '{}').object?.id === ${JSON.stringify(firstGoalId)}`, 25_000);
 
   // Open Global Search, search the outcome phrase (not the shared title), and pick targetGoalId.
   await click("[data-global-search-open]");
@@ -436,7 +437,7 @@ test("OCL-07 OCL-10 EC-13: real browser Global Search locate highlights the chos
   await waitFor("!document.querySelector('[data-global-search-dialog]')?.open", 10_000);
 
   // Wait for Goals surface to show targetGoalId AND for locate() to apply ::highlight(molis-search-hit) on the outcome text.
-  await waitFor("document.documentElement.dataset.searchHit === '真实浏览器定位高亮验证短语'", 20_000);
+  await goals.waitFor("document.documentElement.dataset.searchHit === '真实浏览器定位高亮验证短语'", 20_000);
 
   // Step back via the workbench shell's history button (`goHistory(-1)` -> `molisWorkHistoryStep` -> `workRecords.returned()`).
   await waitFor("document.querySelector('[data-workspace-history=back]') && !document.querySelector('[data-workspace-history=back]').disabled", 10_000);

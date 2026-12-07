@@ -12,7 +12,7 @@ import { pluginFrameBrowser } from './fixtures/plugin-frame-browser.js';
 for (const [width,height] of [[1440,900],[1024,400],[390,640]]) {
   test(`Continuous workspace and edge editors at ${width}×${height}`, {timeout:60000}, async t=>{
     const b=await openGoalBrowser(t,true); if(!b)return;
-    const {command,sessionId,navigate,origin,projectId,evaluate,click,waitFor}=b;
+    const {command,sessionId,navigate,origin,projectId,evaluate,click,waitFor,goals}=b;
     const feed=await pluginFrameBrowser(t,b,'feed');
     for(const plugin_id of ['feed']) await addProjectPlugin(b.web, projectId!, plugin_id);
 
@@ -32,61 +32,73 @@ for (const [width,height] of [[1440,900],[1024,400],[390,640]]) {
     const openPlugin=async(plugin:string)=>{await showDirectory();await click(`[data-plugin-id="${plugin}"]`);if(width<760&&await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"))await click('[data-directory-toggle]');};
     /** Creating or picking an item is a centred modal sized to its content, not an edge sheet. */
     const checkEditor=async(selector:string)=>{
-      await waitFor(`document.querySelector('${selector}').open`);
-      const r=await evaluate<any>(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {top:r.top,left:r.left,right:r.right,bottom:r.bottom,w:r.width,h:r.height,radius:s.borderRadius,shadow:s.boxShadow}})()`);
-      assert.ok(Math.abs((r.left+r.w/2)-width/2)<2,'horizontally centred');
-      assert.ok(Math.abs((r.top+r.h/2)-height/2)<2,'vertically centred');
-      assert.ok(r.top>=0&&r.bottom<=height,'inside the viewport');
-      assert.ok(r.h<height,'sized to content, not the full viewport');
+      await goals.waitFor(`document.querySelector('${selector}').open`);
+      const [frame,r]=await Promise.all([
+        evaluate<{left:number;top:number}>(`document.querySelector('iframe[data-plugin-frame="goals"]').getBoundingClientRect().toJSON()`),
+        goals.evaluate<any>(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {top:r.top,left:r.left,right:r.right,bottom:r.bottom,w:r.width,h:r.height,vw:innerWidth,vh:innerHeight,radius:s.borderRadius,shadow:s.boxShadow}})()`),
+      ]);
+      assert.ok(Math.abs((r.left+r.w/2)-r.vw/2)<2,'horizontally centred');
+      assert.ok(Math.abs((r.top+r.h/2)-r.vh/2)<2,'vertically centred');
+      assert.ok(r.top>=0&&r.bottom<=r.vh+1&&frame.top+r.bottom<=height+1&&frame.left+r.right<=width+1,'inside the viewport');
+      assert.ok(r.h<r.vh,'sized to content, not the full viewport');
       assert.notEqual(r.radius,'0px');assert.notEqual(r.shadow,'none');
     };
     await navigate(()=>command('Page.navigate',{url:prefix+'/goals/'+id},sessionId));
-    await waitFor(`document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal===${JSON.stringify(id)}`);
+    await goals.clientReady();
+    await goals.waitFor(`document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal===${JSON.stringify(id)}`);
     await capture('goal-frame');
-    await click('[data-frame-empty] [data-frame-add-content]');
+    await goals.click('[data-frame-empty] [data-frame-add-content]');
     await checkEditor('[data-frame-picker]');await capture('frame-picker');
-    await click('[data-frame-picker] footer [data-frame-picker-close]');
+    await goals.click('[data-frame-picker] footer [data-frame-picker-close]');
     // Creating a Goal starts from the Goals surface: an open Goal pools that directory chrome away.
     await openPlugin('goals');
+    await goals.clientReady();
     // Returning from a Goal used to leave data-expanded set with nothing expanded, which hid this
     // whole toolbar; the canvas now asks whether a Goal actually covers it.
-    await waitFor("(()=>{const b=document.querySelector('[data-open-create]');return b && getComputedStyle(b).visibility === 'visible' && b.getBoundingClientRect().width > 0})()");
-    await click('[data-open-create]');
+    await goals.waitFor("(()=>{const b=document.querySelector('[data-open-create]');return b && getComputedStyle(b).visibility === 'visible' && b.getBoundingClientRect().width > 0})()");
+    await goals.click('[data-open-create]');
     await checkEditor('[data-create-dialog]');await capture('goal-create');
-    const inner=await evaluate<any>("(()=>{const s=getComputedStyle(document.querySelector('[data-create-form]'));return {radius:s.borderRadius,shadow:s.boxShadow,border:s.borderTopWidth}})()");
+    const inner=await goals.evaluate<any>("(()=>{const s=getComputedStyle(document.querySelector('[data-create-form]'));return {radius:s.borderRadius,shadow:s.boxShadow,border:s.borderTopWidth}})()");
     assert.deepEqual(inner,{radius:'0px',shadow:'none',border:'0px'},'the modal carries the frame; its form stays one continuous surface');
     const compactHeight=width>760?400:500;
     await command('Emulation.setDeviceMetricsOverride',{width,height:compactHeight,deviceScaleFactor:1,mobile:false},sessionId);
-    await click('[data-create-dialog] .form-disclosure > summary');
-    const createLayout=()=>evaluate<any>("(()=>{const f=document.querySelector('[data-create-form]'),b=f.querySelector('.dialog-body'),h=f.querySelector('header').getBoundingClientRect(),r=f.querySelector('footer').getBoundingClientRect(),q=b.getBoundingClientRect();return {header:h.bottom,footer:r.top,bottom:r.bottom,x:q.x+20,y:q.y+20,bodyHeight:b.clientHeight,bodyScroll:b.scrollHeight}})()");
-    const compact=await createLayout();assert.ok(compact.bodyScroll>compact.bodyHeight&&compact.bodyHeight>60);
-    await command('Input.dispatchMouseEvent',{type:'mouseWheel',x:compact.x,y:compact.y,deltaX:0,deltaY:420},sessionId);
-    await waitFor("document.querySelector('[data-create-dialog] .dialog-body').scrollTop>0");
-    const scrolled=await createLayout();assert.equal(scrolled.header,compact.header);assert.equal(scrolled.footer,compact.footer);assert.ok(scrolled.bottom<=compactHeight);
+    await goals.click('[data-create-dialog] .form-disclosure > summary');
+    const createLayout=async()=>{
+      const [frame,layout]=await Promise.all([
+        evaluate<{left:number;top:number}>(`document.querySelector('iframe[data-plugin-frame="goals"]').getBoundingClientRect().toJSON()`),
+        goals.evaluate<any>("(()=>{const f=document.querySelector('[data-create-form]'),b=f.querySelector('.dialog-body'),h=f.querySelector('header').getBoundingClientRect(),r=f.querySelector('footer').getBoundingClientRect(),q=b.getBoundingClientRect();return {header:h.bottom,footer:r.top,bottom:r.bottom,x:q.x+20,y:q.y+20,bodyHeight:b.clientHeight,bodyScroll:b.scrollHeight,vh:innerHeight}})()"),
+      ]);
+      return {...layout,absX:frame.left+layout.x,absY:frame.top+layout.y,absBottom:frame.top+layout.bottom};
+    };
+    const compact=await createLayout();assert.ok(compact.bodyScroll>compact.bodyHeight&&compact.bodyHeight>60,'compact create-dialog layout: '+JSON.stringify(compact));
+    await command('Input.dispatchMouseEvent',{type:'mouseWheel',x:compact.absX,y:compact.absY,deltaX:0,deltaY:420},sessionId);
+    await goals.waitFor("document.querySelector('[data-create-dialog] .dialog-body').scrollTop>0");
+    const scrolled=await createLayout();assert.equal(scrolled.header,compact.header);assert.equal(scrolled.footer,compact.footer);assert.ok(scrolled.absBottom<=compactHeight+1);
     await capture('goal-create-expanded-low');
     await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false},sessionId);
-    await click('[data-create-dialog] footer [data-close-create]');
+    await goals.click('[data-create-dialog] footer [data-close-create]');
     if(width<760&&await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"))await click('[data-directory-toggle]');
     await b.openGoalWork(id);
-    const fillsPane=await evaluate<any>(`(()=>{const e=document.querySelector('[data-goal-node-workspace]'),r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),s=getComputedStyle(e),list=document.querySelector('[data-goal-stage-list]'),listBox=list?.getBoundingClientRect(),listShown=${width}>=761 && getComputedStyle(list||document.body).display==='block' && listBox && listBox.width>0;return {gap:[r.top-p.top,p.bottom-r.bottom,r.left-p.left,p.right-r.right],radius:s.borderRadius,shadow:s.boxShadow,listWidth:listShown?Math.round(listBox.width):0}})()`);
+    const fillsPane=await goals.evaluate<any>(`(()=>{const e=document.querySelector('[data-goal-node-workspace]'),r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),s=getComputedStyle(e),list=document.querySelector('[data-goal-stage-list]'),listBox=list?.getBoundingClientRect(),listShown=${width}>=761 && getComputedStyle(list||document.body).display==='block' && listBox && listBox.width>0;return {gap:[r.top-p.top,p.bottom-r.bottom,r.left-p.left,p.right-r.right],radius:s.borderRadius,shadow:s.boxShadow,listWidth:listShown?Math.round(listBox.width):0}})()`);
     if (width >= 761) {
       assert.ok(Math.abs(fillsPane.gap[0]) < 1 && Math.abs(fillsPane.gap[1]) < 1 && Math.abs(fillsPane.gap[3]) < 1);
       assert.ok(Math.abs(fillsPane.gap[2] - fillsPane.listWidth) <= 2, "Workspace sits beside the list rail " + JSON.stringify(fillsPane));
-      const toolbar = await evaluate<{bottom:number;listTop:number;right:number;railRight:number}>("(() => { const t=document.querySelector('[data-goal-stage-chrome]').getBoundingClientRect(),l=document.querySelector('.goal-stage-list').getBoundingClientRect(); return {bottom:t.bottom,listTop:l.top,right:t.right,railRight:l.right}; })()");
+      const toolbar = await goals.evaluate<{bottom:number;listTop:number;right:number;railRight:number}>("(() => { const t=document.querySelector('[data-goal-stage-chrome]').getBoundingClientRect(),l=document.querySelector('.goal-stage-list').getBoundingClientRect(); return {bottom:t.bottom,listTop:l.top,right:t.right,railRight:l.right}; })()");
       assert.ok(toolbar.bottom <= toolbar.listTop && toolbar.right <= toolbar.railRight, 'Toolbar remains above its list and inside its rail: ' + JSON.stringify(toolbar));
     } else {
       assert.deepEqual(fillsPane.gap,[0,0,0,0]);
     }
     assert.equal(fillsPane.radius,'0px');assert.equal(fillsPane.shadow,'none');
-    await click('[data-record-menu] > summary');await click('[data-record-menu] [data-event-form-open=note]');
-    await waitFor("document.activeElement.name==='note'");
-    await command('Input.insertText',{text:'让内容接上工作区，阅读和操作留在原处。'},sessionId);
+    await goals.click('[data-record-menu] > summary');await goals.click('[data-record-menu] [data-event-form-open=note]');
+    await goals.waitFor("document.activeElement?.name==='note'");
+    await goals.frameCommand('Input.insertText',{text:'让内容接上工作区，阅读和操作留在原处。'});
     await capture('goal-note');
     await evaluate("localStorage.setItem('molis-work:theme','dark');dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:'dark'}))");
+    await goals.waitFor("document.documentElement.dataset.resolvedTheme==='dark'");
     await capture('goal-note-dark');
-    await click('[data-event-form=note] footer [data-event-back]');
-    await click('[data-goal-collapse]');
-    await waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false");
+    await goals.click('[data-event-form=note] footer [data-event-back]');
+    await goals.click('[data-goal-collapse]');
+    await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false");
     assert.ok(await evaluate<number>("document.querySelector('[data-titlebar-tabs]').getBoundingClientRect().height")>0);
     await evaluate("localStorage.setItem('molis-work:theme','light');dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:'light'}))");
     await openPlugin('feed');await feed.waitFor("document.querySelector('[data-feed-workbench]')");await capture('feed');

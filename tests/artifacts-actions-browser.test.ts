@@ -57,7 +57,8 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   // A fixed input is listed with the Goal's other inputs (artifact-positioning 五.1, one entry), opening its exact version.
   const fixedInput = `Boolean(document.querySelector('[data-goal-inputs] [data-placement-input-fixed] [data-workbench-item-id="/artifacts/${encodeURIComponent(exact!.artifact_id)}/versions/1"]'))`;
   await visit("/goals/V1");
-  assert.equal(await evaluate(fixedInput), true);
+  await b.goals.waitFor(fixedInput);
+  assert.equal(await b.goals.evaluate(fixedInput), true);
   assert.ok(b.localHost);
   const withCatalog = b.localHost.ensureWebCatalog(b.homeDirectory, openMolisWorkProjectCatalog).withCatalog;
   const artifactEntry = '.plugin-rail-items button.plugin-rail-item[data-plugin-id="artifacts"][data-work-surface-open]';
@@ -66,8 +67,9 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     assert.throws(() => catalog.removeProjectPlugin({ project_id: projectId!, plugin_id: "artifacts", actor_id: "browser-owner" }), (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
     assert.equal(catalog.listProjectPlugins(projectId!).includes("artifacts"), false);
     await visit("/goals/V1");
-    assert.equal(await evaluate(fixedInput), true);
-    assert.equal(await evaluate("Boolean(document.querySelector('[data-artifact-unavailable]'))"), false);
+    await b.goals.waitFor(fixedInput);
+    assert.equal(await b.goals.evaluate(fixedInput), true);
+    assert.equal(await b.goals.evaluate("Boolean(document.querySelector('[data-artifact-unavailable]'))"), false);
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(artifactEntry)}))`), true, "the platform entry remains after an invalid removal attempt");
     const exactPath = `/artifacts/${encodeURIComponent(exact!.artifact_id)}/versions/${exact!.version}`;
     const readable = await fetch(b.origin + prefix + exactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
@@ -81,7 +83,8 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     assert.deepEqual({ content: exportedVersion.payload.content, version: exportedVersion.version }, { content, version: exact!.version });
     assert.throws(() => catalog.addProjectPlugin({ project_id: projectId!, plugin_id: "artifacts", actor_id: "browser-owner" }), (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
     await visit("/goals/V1");
-    assert.equal(await evaluate(fixedInput), true);
+    await b.goals.waitFor(fixedInput);
+    assert.equal(await b.goals.evaluate(fixedInput), true);
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(artifactEntry)}))`), true);
     await evaluate("document.cookie='molis_work_locale=en; path=/'");
     await visit("/");

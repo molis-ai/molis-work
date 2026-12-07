@@ -12,7 +12,7 @@ import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 test("BL-135 refused closure keeps unmet reasons beside the form after the document read-back", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, waitFor, click, navigate, projectId } = browser;
+  const { store, origin, sessionId, command, evaluate, waitFor, navigate, projectId, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -30,19 +30,20 @@ test("BL-135 refused closure keeps unmet reasons beside the form after the docum
   const read = () => app.goalEvents.readState(DEMO_PROJECT_ID, goalId);
 
   async function view() {
-    return evaluate<{ reason: string; statusText: string; formHidden: boolean; toast: string; hero: string }>(`(() => {
+    const inner = await goals.evaluate<{ reason: string; statusText: string; formHidden: boolean; hero: string }>(`(() => {
       const form = document.querySelector(${JSON.stringify(closureForm)});
       return {
         reason: form?.querySelector('[name="reason"]')?.value ?? "",
         statusText: form?.querySelector("[data-form-status]")?.textContent ?? "",
         formHidden: form?.hidden !== false,
-        toast: document.querySelector("[data-toast]")?.textContent ?? "",
         hero: document.querySelector("[data-current-summary] .goal-current-fact")?.textContent ?? "",
       };
     })()`);
+    const toast = await evaluate<string>(`document.querySelector("[data-toast]")?.textContent ?? ""`);
+    return { ...inner, toast };
   }
   async function fillField(selector: string, value: string) {
-    await evaluate(`(() => {
+    await goals.evaluate(`(() => {
       const input = document.querySelector(${JSON.stringify(selector)});
       input.focus();
       input.value = ${JSON.stringify(value)};
@@ -51,19 +52,14 @@ test("BL-135 refused closure keeps unmet reasons beside the form after the docum
     })()`);
   }
   async function submitRefused(reason: string) {
-    await waitFor(`(() => { const list = document.querySelector("[data-closure-deliverable-list]"); const text = list?.textContent || ""; return Boolean(list) && !text.includes("正在读取"); })()`, 15_000);
+    await goals.waitFor(`(() => { const list = document.querySelector("[data-closure-deliverable-list]"); const text = list?.textContent || ""; return Boolean(list) && !text.includes("正在读取"); })()`, 15_000);
     await fillField(`${closureForm} [name="result"]`, "还没有可以成立的结果");
     await fillField(`${closureForm} [name="reason"]`, reason);
     const before = read().goal_event_cursor;
-    await click(`${closureForm} button[type="submit"]`);
-    await waitFor(`(() => {
-      const form = document.querySelector(${JSON.stringify(closureForm)});
-      const toast = document.querySelector("[data-toast]")?.textContent || "";
-      const ready = document.querySelector("[data-goal-event-document]")?.dataset.goalView === ${JSON.stringify(goalId)} && Number(document.querySelector("[data-goal-event-document]")?.dataset.goalEventCursor) > ${before} && document.querySelector("[data-document-pane]")?.getAttribute("aria-busy") !== "true" && toast.includes("收尾未生效");
-      if (ready) window.__bl135 = { reason: form?.querySelector('[name="reason"]')?.value ?? "", statusText: form?.querySelector("[data-form-status]")?.textContent ?? "", formHidden: form?.hidden !== false, toast, hero: document.querySelector("[data-current-summary] .goal-current-fact")?.textContent ?? "" };
-      return ready;
-    })()`, 20_000);
-    const shown = await evaluate<Awaited<ReturnType<typeof view>>>("window.__bl135");
+    await goals.click(`${closureForm} button[type="submit"]`);
+    await goals.waitFor(`document.querySelector("[data-goal-event-document]")?.dataset.goalView === ${JSON.stringify(goalId)} && Number(document.querySelector("[data-goal-event-document]")?.dataset.goalEventCursor) > ${before} && document.querySelector("[data-document-pane]")?.getAttribute("aria-busy") !== "true"`, 20_000);
+    await waitFor(`(document.querySelector("[data-toast]")?.textContent || "").includes("收尾未生效")`, 20_000);
+    const shown = await view();
     return { before, shown };
   }
 
@@ -71,10 +67,10 @@ test("BL-135 refused closure keeps unmet reasons beside the form after the docum
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}${prefix}/goals/${encodeURIComponent(goalId)}` }, sessionId));
   await browser.openGoalWork();
-  await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`, 15_000);
-  await click('[data-event-reader="requirements"]');
-  await click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
-  await waitFor(`document.querySelector(${JSON.stringify(closureForm)})?.hidden === false`);
+  await goals.waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`, 15_000);
+  await goals.click('[data-event-reader="requirements"]');
+  await goals.click('[data-event-panel="requirements"] [data-event-form-open="closure"]');
+  await goals.waitFor(`document.querySelector(${JSON.stringify(closureForm)})?.hidden === false`);
 
   const first = await submitRefused("BL-135 这条收尾应当留下未满足的原因");
   const beforeCursor = first.before;

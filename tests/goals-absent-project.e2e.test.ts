@@ -25,7 +25,7 @@ test("RAC-400 a project without Goals opens on its home, offers no Goals and ope
     surface: document.querySelector('[data-desktop-surface]')?.getAttribute('data-desktop-surface') ?? null,
     tile: document.querySelector('[data-plugin-tile="goals"]')?.className ?? null,
     open: document.querySelectorAll('dialog[open]').length,
-    goalNodes: document.querySelectorAll('#molis-work-data, [data-goal-canvas-shell], [data-goal-frame-surface], [data-create-dialog], [data-goal-trash-dialog]').length,
+    goalNodes: document.querySelectorAll('iframe[data-plugin-frame="goals"], #molis-work-data, [data-goal-canvas-shell], [data-goal-frame-surface], [data-create-dialog], [data-goal-trash-dialog]').length,
     errors: window.__errors }), 1500))`);
   assert.equal(page.surface, "home", "the page opens on the project's home");
   assert.match(page.tile ?? "", /is-available/, "Goals is one to add, not one the project has");
@@ -66,20 +66,21 @@ test("RAC-400 Goals added again from the plugin list to a project without it ope
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: RECORD_ERRORS }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project.project_id}/` }, b.sessionId));
   await b.waitFor("Boolean(document.querySelector('[data-plugin-tile=\"goals\"]'))");
-  await b.navigate(() => b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-toggle]').click(); true"));
-  await b.waitFor("!document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-available')");
+  await b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-toggle]').click(); true");
+  await b.waitFor("!document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-busy') && !document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-available') && Boolean(document.querySelector('[data-work-surface=\"goals\"]'))");
   assert.equal((await b.web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins")).projects.find(row => row.project_id === project.project_id)!.plugins.includes("goals"), true);
   assert.equal(await b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-toggle]').disabled"), false,
     "the agreement was taken back, so the project may remove it again");
   await b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] > .plugin-rail-item').click(); true");
   await b.waitFor("document.querySelector('[data-desktop-surface]')?.getAttribute('data-desktop-surface') === 'goals'");
+  await b.goals.clientReady();
   assert.deepEqual(await b.evaluate("window.__errors"), [], "the page's program did not fail");
-  await b.evaluate("document.querySelector('[data-create-dialog][open]')?.close(); true");
+  await b.goals.evaluate("document.querySelector('[data-create-dialog][open]')?.close(); true");
   await b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-toggle]').click(); true");
   await b.waitFor("document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-confirming')");
   assert.match(await b.evaluate<string>("document.querySelector('[data-plugin-tile=\"goals\"] .plugin-rail-confirm')?.textContent || ''"), /数据保留/, "PEQ-02: confirmation line explains data is kept");
-  await b.navigate(() => b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-toggle]').click(); true"));
-  await b.waitFor("document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-available') && document.body.dataset.desktopSurface === 'home'");
+  await b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-toggle]').click(); true");
+  await b.waitFor("!document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-busy') && document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-available') && document.body.dataset.desktopSurface === 'home'");
   await b.waitFor("Boolean(document.querySelector('[data-toast] [data-toast-action]'))");
   const removeReceipt = await b.evaluate<{ toast: string; retained: string }>(`({
     toast: document.querySelector('[data-toast]')?.textContent || '',
@@ -88,15 +89,17 @@ test("RAC-400 Goals added again from the plugin list to a project without it ope
   assert.match(removeReceipt.toast, /已移除.*数据保留/, "PEQ-02: remove toast confirms data retention");
   assert.match(removeReceipt.retained, /数据已保留/, "PEQ-02: removed tile shows Data kept badge");
   assert.equal((await b.web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins")).projects.find(row => row.project_id === project.project_id)!.plugins.includes("goals"), false);
-  assert.equal(await b.evaluate("document.querySelectorAll('#molis-work-data, [data-goal-canvas-shell], [data-goal-frame-surface], [data-create-dialog], [data-goal-trash-dialog]').length"), 0);
+  assert.equal(await b.evaluate("document.querySelectorAll('iframe[data-plugin-frame=\"goals\"], #molis-work-data, [data-goal-canvas-shell], [data-goal-frame-surface], [data-create-dialog], [data-goal-trash-dialog]').length"), 0);
   assert.deepEqual(await b.evaluate("window.__errors"), [], "taking Goals away also keeps the platform page usable");
   // PEQ-02: clicking Undo on the remove toast adds Goals back and displays the re-add receipt.
-  await b.navigate(() => b.evaluate("document.querySelector('[data-toast] [data-toast-action]').click(); true"));
-  await b.waitFor("!document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-available')");
+  await b.evaluate("document.querySelector('[data-toast] [data-toast-action]').click(); true");
+  await b.waitFor("!document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-busy') && !document.querySelector('[data-plugin-tile=\"goals\"]').classList.contains('is-available') && Boolean(document.querySelector('[data-work-surface=\"goals\"]'))");
   await b.waitFor("/已加回/.test(document.querySelector('[data-toast]')?.textContent || '')");
   assert.equal(await b.evaluate("Boolean(document.querySelector('[data-plugin-tile=\"goals\"] [data-plugin-retained]'))"), false, "PEQ-02: Data kept badge clears on re-add");
   await b.evaluate("document.querySelector('[data-plugin-tile=\"goals\"] > .plugin-rail-item').click(); true");
-  await b.waitFor("document.body.dataset.desktopSurface === 'goals' && Boolean(document.querySelector('#molis-work-data'))");
+  await b.waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await b.goals.clientReady();
+  await b.goals.waitFor("Boolean(document.querySelector('#molis-work-data'))");
   assert.equal((await b.web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins")).projects.find(row => row.project_id === project.project_id)!.plugins.includes("goals"), true);
   assert.deepEqual(await b.evaluate("window.__errors"), [], "adding Goals after removal rebuilds the real owner controller");
 });

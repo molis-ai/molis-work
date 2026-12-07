@@ -106,7 +106,7 @@ test("PCSYNC-15 project rename retains a stale browser draft after another devic
 test("settings serve complete category pages; the project gear opens them in the workbench stage", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {}, undefined, undefined, true);
   if (!browser) return;
-  const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor, reloadPage } = browser;
+  const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor, reloadPage, goals } = browser;
   // T405-17B5-UI-02: correlate the existing timeout profile with the actual pane page reads.
   const paneReads: Array<{ url: string; started: number; finished?: number }> = [];
   const observePane = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
@@ -135,7 +135,7 @@ test("settings serve complete category pages; the project gear opens them in the
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
   await browser.openGoalFrame('.tree-node[data-select-goal="CORE"]');
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   await evaluate("document.querySelector('[data-tab-edge=right]').click()");
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
   const storageKey = "molis-work-tab-workspace:" + projectId;
@@ -259,7 +259,7 @@ test("settings serve complete category pages; the project gear opens them in the
 test("work planning is in neither project settings nor the Goal list (batch 41-2: the methods are Skills of the catalog)", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor } = browser;
+  const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor, goals } = browser;
   const prefix = `/projects/${projectId}`;
   await browser.setViewport(1440, 700);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));
@@ -268,7 +268,10 @@ test("work planning is in neither project settings nor the Goal list (batch 41-2
   await waitFor("!document.body.classList.contains('settings-page') && document.querySelector('[data-tab-workspace]')?.dataset.exclusive==='project-settings' && !!document.querySelector('[data-work-surface=project-settings] [data-project-rename]')");
   assert.equal(await evaluate("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=\"planning\"]') == null"), true);
   await click('[data-plugin-id="goals"]');
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && !!document.querySelector('[data-goal-canvas-shell]')");
+  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await goals.clientReady();
+  await goals.waitFor("!!document.querySelector('[data-goal-canvas-shell]')");
+  assert.equal(await goals.evaluate("document.querySelector('[data-open-work-planning], [data-goal-work-planning]') == null"), true);
   assert.equal(await evaluate("document.querySelector('[data-open-work-planning], [data-goal-work-planning]') == null"), true);
   assert.equal((await fetch(origin + prefix + "/settings/planning")).status, 404);
 });
@@ -276,7 +279,7 @@ test("work planning is in neither project settings nor the Goal list (batch 41-2
 test("project settings preserve edits on failed saves and retain guidance and approval rule changes", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor, reloadPage } = browser;
+  const { origin, projectId, command, sessionId, evaluate, navigate, click, waitFor, reloadPage, goals } = browser;
   const prefix = `/projects/${projectId}`;
   const readGuidance = async () => (await (await fetch(origin + prefix + "/api/project-guidance")).json());
   const fill = async (selector: string, value: string) => evaluate(`(() => { const field=document.querySelector(${JSON.stringify(selector)}); field.value=${JSON.stringify(value)}; field.dispatchEvent(new Event('input',{bubbles:true})); })()`);

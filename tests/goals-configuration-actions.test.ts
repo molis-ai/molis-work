@@ -17,6 +17,7 @@ import { projectRulesPage } from "./fixtures/project-review-entry.js";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 async function fixture(plugin?: CallerPlugin) {
   const home = await mkdtemp(join(tmpdir(), "goals-configuration-"));
@@ -224,7 +225,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     const selectedParent = async () => {
       const response = await fetch(prefix + "/goals/parent");
       assert.equal(response.status, 200);
-      const html = await response.text();
+      const html = pluginDocument(await response.text(), "goals");
       assert.match(html, /data-goal-canvas-shell/);
       assert.match(html, /data-goal-view="parent"/);
       assert.ok(html.includes(documentProof), "the actual selected parent document retains its note body");

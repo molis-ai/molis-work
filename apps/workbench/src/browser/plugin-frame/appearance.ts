@@ -42,6 +42,11 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
       const workspace = document.querySelector("[data-tab-workspace]");
       if (workspace) scope.observe(new MutationObserver(state), workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
       scope.observe(new MutationObserver(state), frame, { attributes: true, attributeFilter: ["hidden"] });
+      try {
+        for (let holder = window.frameElement; holder; holder = holder.ownerDocument.defaultView?.frameElement ?? null) {
+          scope.observe(new MutationObserver(state), holder, { attributes: true, attributeFilter: ["hidden", "style", "class"] });
+        }
+      } catch { /* Cross-origin enclosing frame cannot be observed. */ }
     },
   };
 }

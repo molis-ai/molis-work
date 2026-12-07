@@ -165,21 +165,6 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       if (mine.length === theirs.length) mine.forEach((option, at) => { if (option.value === theirs[at].value) attrs(option, theirs[at], ['selected']); });
     });
   };
-  // Shell-drawn plugin styles live in their own link tags so a plugin arriving or leaving brings or takes its sheet in place.
-  const patchShellStyles = async (next) => {
-    const wanted = new Map([...next.querySelectorAll('link[data-plugin-shell-style]')].map((link) => [link.dataset.pluginShellStyle, link]));
-    document.querySelectorAll('link[data-plugin-shell-style]').forEach((link) => {
-      if (!wanted.has(link.dataset.pluginShellStyle)) link.remove();
-    });
-    const pending = [];
-    for (const [id, link] of wanted) {
-      if (document.querySelector('link[data-plugin-shell-style="' + CSS.escape(id) + '"]')) continue;
-      const node = document.importNode(link, true);
-      pending.push(new Promise((done) => { node.addEventListener('load', done, { once: true }); node.addEventListener('error', done, { once: true }); }));
-      document.head.append(node);
-    }
-    if (pending.length) await Promise.all(pending);
-  };
   const fetchPage = async () => {
     const html=await molisWorkRequest(route('/'),{as:'text',headers:{accept:'text/html'}});
     return new DOMParser().parseFromString(html,'text/html');
@@ -187,7 +172,6 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
 
   const follow = async (pluginId, adding, quiet) => {
     const next = await fetchPage();
-    const ownerBoundaryChanged = Boolean(document.getElementById('molis-work-data')) !== Boolean(next.getElementById('molis-work-data'));
     const after = owned(next);
     const came = [...after].filter((id) => !rendered.has(id)), gone = [...rendered].filter((id) => !after.has(id));
     const name = nameOf(pluginId);
@@ -207,8 +191,6 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     };
     // What leaves is left first: a pane showing it goes back to where it was.
     gone.forEach((id) => host.leavePlugin?.(id));
-    if (ownerBoundaryChanged) { reloadAfter(); return; }
-    await patchShellStyles(next);
     const nextTiles = tiles(next);
     tiles().forEach((tile) => { const mate = nextTiles.find((other) => other.dataset.pluginTile === tile.dataset.pluginTile); if (mate) patchTile(tile, mate); });
     paintRetained();
@@ -291,7 +273,6 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   };
   const restored = async (stage) => {
     const next = await fetchPage();
-    await patchShellStyles(next);
     const mate = poolOf(next).find((node) => node.dataset.workSurface === stage.dataset.workSurface);
     if (mate) {
       // What the workspace set on the stage where it shows it stays; what the server draws now is added, the placeholder's mark goes.

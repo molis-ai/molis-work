@@ -380,7 +380,7 @@ test("SSC-23 A3 N4 the delete dialog opens the choice again under a new key afte
 // into the planning editor and out again stays on that page, and closing settings is back at the work.
 test("global settings retain project context through sections, planning cancel and return", {timeout:60_000}, async t=>{
   const b=await openGoalBrowser(t,true);if(!b)return;
-  const {origin,projectId,sessionId,command,evaluate,click,openGoalFrame,navigate,waitFor}=b;
+  const {origin,projectId,sessionId,command,evaluate,click,openGoalFrame,navigate,waitFor,goals}=b;
   const shown=(selector:string)=>waitFor(`!!document.querySelector('[data-work-surface=settings] ${selector}')`,15_000);
   for(const desktop of [false,true]) {
     if(desktop) await markNativeWindow(command,sessionId); // the mark cannot be removed, so the browser pass goes first
@@ -388,7 +388,7 @@ test("global settings retain project context through sections, planning cancel a
     await waitFor("document.querySelector('[data-titlebar-tabs] .tab-add-button')");
     await click('[data-plugin-id=goals]');
     await openGoalFrame('.tree-node[data-select-goal=CORE]');
-    await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
+    await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
     await navigate(()=>command('Page.navigate',{url:`${origin}/settings/appearance?project=${projectId}`},sessionId));
     await shown('[data-settings-panel=appearance]');
     const address=`/projects/${projectId}/`;
@@ -402,7 +402,8 @@ test("global settings retain project context through sections, planning cancel a
     await shown('[data-settings-panel="diagnostics"]');
     await click('[data-cover-close]');
     assert.equal(await evaluate('location.pathname + location.search'),address);
-    await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE' && !document.querySelector('[data-goal-frame-surface]').hidden");
+    await goals.clientReady();
+    await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE' && !document.querySelector('[data-goal-frame-surface]').hidden");
   }
   // Without a project named, settings open over the project last opened; closing them is back in that workbench.
   await navigate(()=>command('Page.navigate',{url:origin+'/settings/appearance'},sessionId));

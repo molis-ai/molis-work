@@ -46,11 +46,12 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     lastSelection.set(surface, { itemId, view, at: now });
     surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel } }));
   };
-  const applyPluginDefault = (plugin, targetSurface) => {
+  let openingPluginIntent = null;
+  const applyPluginDefault = (plugin, targetSurface, intent = "restore") => {
     if (!plugin) return;
     shellCollapse.add(plugin);
     queueMicrotask(() => shellCollapse.delete(plugin));
-    selectItem(targetSurface || topLevelSurface(plugin), null, readView(ops.focused(state).id));
+    selectItem(targetSurface || topLevelSurface(plugin), null, readView(ops.focused(state).id), intent);
     collapsePluginStage(plugin);
   };
   const forgetRecord = (plugin) => {
@@ -64,7 +65,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     // A reopen still waiting for the list must not undo the person's choice of the list.
     cancelRecordJump?.();
     const had = forgetRecord(plugin);
-    applyPluginDefault(plugin);
+    applyPluginDefault(plugin, undefined, "reset");
     surfaceShows.set(plugin, "page");
     if (had) notePlace();
   };
@@ -101,7 +102,8 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     state.focusedPaneId = ops.focused(state).id; column = "main";
     ops.openPlugin(state, plugin);
     const pane = ops.focused(state);
-    apply();
+    openingPluginIntent = plugin;
+    try { apply(); } finally { openingPluginIntent = null; }
     persist();
     host.prepareSurface?.(paneSurface(pane, plugin), "open");
     if (typeof view === "string") selectPluginView(pane, plugin, { id: view, panel, intent: "open" });

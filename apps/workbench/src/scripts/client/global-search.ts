@@ -359,7 +359,8 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     const view = Object.hasOwn(RECORD_VIEWS, target.surface) && Object.hasOwn(RECORD_VIEWS[target.surface], kind) ? RECORD_VIEWS[target.surface][kind] : "";
     if (!view) { openTarget(target, kind, title); locate(target.surface, text, report); return; }
     expandDirectory?.(target.surface);
-    openPlugin?.(target.surface, view);
+    if (ITEM_TABS.includes(target.surface)) openTabItem?.(target.surface, target.id, title);
+    else openPlugin?.(target.surface, view);
     mobileDocument();
     askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
   };

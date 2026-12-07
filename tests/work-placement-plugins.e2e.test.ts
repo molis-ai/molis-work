@@ -42,7 +42,10 @@ test("QEA-184: placement per plugin, Goal materials, Form to Dataset, Lingguang 
   const views = Object.fromEntries(await Promise.all(["form", "dataset", "lingguang", "pages"].map(async id => [id, await pluginFrameBrowser(t, browser, id)])));
   const shelf = await pluginFrameBrowser(t, browser, "shelf", '[data-side-body="plugin:shelf/side"] iframe');
   const shelfStandalone = await pluginFrameBrowser(t, browser, "shelf");
-  const viewFor = (selector: string) => views[selector.match(/data-(form|dataset|lingguang|pages)-/)?.[1] ?? ""] ?? browser;
+  const viewFor = (selector: string) => {
+    if (/data-goal-|data-placement-goal-materials|data-placement-material/.test(selector)) return browser.goals;
+    return views[selector.match(/data-(form|dataset|lingguang|pages)-/)?.[1] ?? ""] ?? browser;
+  };
   const other = await createProject(browser.web, "市场活动");
 
   const text = JSON.stringify;
@@ -110,16 +113,18 @@ test("QEA-184: placement per plugin, Goal materials, Form to Dataset, Lingguang 
 
   // 1. AC2 — launched from a Goal: the new deck goes into the Goal's project, is bound to the Goal and opens from there.
   await go(`/projects/${projectId}/?openPlugin=goals&openItem=CORE&openView=work`);
+  await browser.goals.clientReady(15_000);
   await press('[data-goal-view="CORE"] [data-goal-materials-entry]');
   await press('[data-placement-goal-materials][data-goal-id="CORE"] [data-placement-create="ppt"]');
   await card("已新建演示稿《");
   assert.match(await evaluate<string>("[...document.querySelectorAll('.placement-toast')].map(node => node.innerText).join('\\n')"), new RegExp(`存到 项目「${projectTitle}」 · 已关联到这个目标`, "u"));
-  await waitFor(`Boolean(${visible('[data-placement-material][data-placement-kind="presentation"]')}) && ${visible('[data-placement-material][data-placement-kind="presentation"]')}.innerText.includes(${text(`放在 项目「${projectTitle}」`)})`, 15_000);
+  await browser.goals.waitFor(`Boolean(${visible('[data-placement-material][data-placement-kind="presentation"]')}) && ${visible('[data-placement-material][data-placement-kind="presentation"]')}.innerText.includes(${text(`放在 项目「${projectTitle}」`)})`, 15_000);
   await screenshot("goal-material");
-  const deckId = await evaluate<string>(`${visible('[data-placement-material][data-placement-kind="presentation"]')}.dataset.placementId`);
+  const deckId = await browser.goals.evaluate<string>(`${visible('[data-placement-material][data-placement-kind="presentation"]')}.dataset.placementId`);
   await reloadPage();
+  await browser.goals.clientReady(15_000);
   await press('[data-goal-view="CORE"] [data-goal-materials-entry]');
-  await waitFor(`Boolean(${visible(`[data-placement-material][data-placement-id="${deckId}"]`)})`, 15_000);
+  await browser.goals.waitFor(`Boolean(${visible(`[data-placement-material][data-placement-id="${deckId}"]`)})`, 15_000);
   await press(`[data-placement-material][data-placement-id="${deckId}"] button`, "打开");
   await waitFor(`document.body.dataset.desktopSurface === 'ppt'`, 15_000);
   await waitFor(`[...document.querySelectorAll('[data-assistant-context]')].some(node => node.getClientRects().length && (JSON.parse(node.getAttribute('data-assistant-context') || '{}').object || {}).id === ${text(deckId)})`, 15_000);

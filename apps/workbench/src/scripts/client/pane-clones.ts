@@ -88,6 +88,8 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     const params = new URLSearchParams(isClone ? "" : location.search);
     params.set("workbenchPane", pane.id);
     params.set("panePlugin", tab?.plugin || viewPlugin || "home");
+    if (isClone || embedded) params.set("paneClone", "1");
+    else params.delete("paneClone");
     if (tab?.kind === "item" && tab.itemId) params.set("paneItem", tab.itemId);
     else params.delete("paneItem");
     const view = readView(pane.id, tab?.id);

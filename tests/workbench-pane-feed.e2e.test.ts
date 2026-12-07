@@ -200,7 +200,8 @@ test("merging a Feed overview pane preserves its unfinished inline source form",
 test("opening a related Goal inside a pane leaves the original Goal tab intact", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { evaluate, waitFor, openGoalFrame, command, sessionId, navigate, origin, projectId } = browser;
+  const { evaluate, waitFor, openGoalFrame, command, sessionId, navigate, origin, projectId, goals } = browser;
+  const paneGoals = await Promise.all([0, 1].map(index => pluginFrameBrowser(t, browser, "goals", undefined, `[data-tab-pane][data-e2e-pane="${index}"] [data-work-surface="goals"]:not([hidden]) iframe[data-plugin-frame="goals"]`)));
   await command("Page.addScriptToEvaluateOnNewDocument", {source:"window.t403RelatedErrors=[];const record=error=>{t403RelatedErrors.push(String(error).slice(0,200));t403RelatedErrors.splice(0,Math.max(0,t403RelatedErrors.length-8));};addEventListener('error',event=>record(event.message));addEventListener('unhandledrejection',event=>record(event.reason));"}, sessionId);
   const click = async (selector: string) => {
     await browser.click(selector);
@@ -211,62 +212,72 @@ test("opening a related Goal inside a pane leaves the original Goal tab intact",
   await click('[data-plugin-id="goals"]');
   await openGoalFrame('.tree-node[data-select-goal="CORE"]');
   await browser.openGoalWork();
-  await waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView==='CORE'");
+  await goals.waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView==='CORE'");
   await click('[data-layout-open]');
   await click('[data-layout-split=right]');
-  await waitFor("document.querySelectorAll('[data-tab-pane]').length===2 && document.querySelectorAll('iframe.tab-content-frame').length===0 && [...document.querySelectorAll('[data-tab-pane]')].every(p=>p.querySelector('[data-goal-view]')?.dataset.goalView==='CORE' && p.querySelector('[data-goal-node-workspace]')?.hidden===false)", 15_000);
-  const relatedId = await evaluate<string>(`(() => {
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length===2 && document.querySelectorAll('iframe.tab-content-frame').length===0", 15_000);
+  await evaluate("[...document.querySelectorAll('[data-tab-pane]')].forEach((p, i) => { p.dataset.e2ePane = String(i); })");
+  await Promise.all(paneGoals.map(async pane => {
+    await pane.clientReady(15_000);
+    await pane.waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView==='CORE' && document.querySelector('[data-goal-node-workspace]')?.hidden===false", 15_000);
+  }));
+  const focused = await evaluate<{ index: number; paneId: string; tabId: string }>(`(() => {
     const pane = document.querySelector('.tab-pane.is-focused');
     window.originalPaneId = pane.dataset.tabPane;
-    window.originalShell = pane.querySelector('[data-goal-canvas-shell]:not([hidden])');
     window.originalTabId = pane.querySelector('.tab-item[aria-current]')?.dataset.tabId || '';
-    pane.querySelector('[data-goal-info]:not([open]) > summary')?.click();
-    pane.querySelector('[data-event-reader=description]')?.click();
-    const link=pane.querySelector('.event-reader .relation-row[data-select-goal]') || [...pane.querySelectorAll('.relation-row[data-select-goal]')].find(x=>x.getBoundingClientRect().width);
+    return { index: Number(pane.dataset.e2ePane), paneId: window.originalPaneId, tabId: window.originalTabId };
+  })()`);
+  const activePaneGoals = paneGoals[focused.index]!;
+  const relatedId = await activePaneGoals.evaluate<string>(`(() => {
+    document.querySelector('[data-goal-info]:not([open]) > summary')?.click();
+    document.querySelector('[data-event-reader=description]')?.click();
+    const link=document.querySelector('.event-reader .relation-row[data-select-goal]') || [...document.querySelectorAll('.relation-row[data-select-goal]')].find(x=>x.getBoundingClientRect().width);
     if (!link || !link.getBoundingClientRect().width) throw new Error('related Goal must be available in the content panel');
     link.click();
     return link.dataset.selectGoal;
   })()`);
-  const relatedState = () => evaluate(`({saved:JSON.parse(localStorage.getItem(${JSON.stringify('molis-work-tab-workspace:'+projectId)})),panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,frameGoal:p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal,workGoal:p.querySelector('[data-goal-view]')?.dataset.goalView,errors:window.t403RelatedErrors}))})`);
+  const relatedState = () => evaluate(`({saved:JSON.parse(localStorage.getItem(${JSON.stringify('molis-work-tab-workspace:'+projectId)})),panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,hasGoalsFrame:Boolean(p.querySelector('iframe[data-plugin-frame="goals"]')),errors:window.t403RelatedErrors}))})`);
   const relatedDiagnostic = async (phase: string) => {
     try { t.diagnostic('T405 related Goal ' + phase + ' ' + JSON.stringify(await observePaneFailure(relatedState))); }
     catch (observation) { t.diagnostic('T405 related Goal ' + phase + ' diagnostic unavailable: ' + String(observation)); }
   };
-  try { await waitFor(`[...document.querySelectorAll('[data-tab-pane]')].some(p=>p.dataset.tabPane===originalPaneId && p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal===${JSON.stringify(relatedId)})`, 8_000); }
+  try { await activePaneGoals.waitFor(`document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal===${JSON.stringify(relatedId)}`, 8_000); }
   catch(error){await relatedDiagnostic('business wait failed');throw error;}
   const adopted = await evaluate<{core:boolean;active:string}>(`(()=>{const state=JSON.parse(localStorage.getItem(${JSON.stringify('molis-work-tab-workspace:'+projectId)})),pane=state.panes.find(pane=>pane.id===originalPaneId);return {core:pane.tabs.some(tab=>tab.kind==='item'&&tab.plugin==='goals'&&tab.itemId==='CORE'),active:pane.tabs.find(tab=>tab.id===pane.activeTabId)?.itemId}})()`);
   assert.equal(adopted.core,true);assert.equal(adopted.active,relatedId);
   await evaluate("document.querySelector('[data-tab-pane=\"'+originalPaneId+'\"] [data-tab-id=\"'+originalTabId+'\"] .tab-item-trigger').click()");
-  await waitFor("!originalShell.hidden");
-  assert.equal(await evaluate("originalShell.querySelector('[data-goal-view]').dataset.goalView"), "CORE");
+  await activePaneGoals.waitFor("document.querySelector('[data-goal-node-workspace]')?.hidden===false && document.querySelector('[data-goal-view]')?.dataset.goalView==='CORE'", 8_000);
 });
 
 test("a background refresh keeps the titlebar tabs hidden while panes are split, and shown once they merge (RAC-1220, RAC-1221)", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { evaluate, waitFor, click, command, sessionId, navigate, origin, projectId } = browser;
+  const { evaluate, waitFor, click, command, sessionId, navigate, origin, projectId, goals } = browser;
   await addProjectPlugin(browser.web, projectId!, "feed");
   // Another connection writing this project is what the shell's background refresh is for: a Goal created through Goals' own route
-  // sends its change notice, and the mounted Goals page reads its collection again.
+  // sends its change notice, and the mounted Goals frame reads its collection again.
   const refreshAfterWrite = async (key: string, title: string) => {
-    const before = await evaluate<number>("JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor");
+    const before = await goals.evaluate<number>("JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor");
     await browser.web.post(`/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { title, outcome: "证明分屏之后后台刷新不再改写顶栏标签条的可见性", idempotency_key: key });
-    await waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor !== ${before}`);
+    await goals.waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor !== ${before}`);
   };
   await browser.setViewport(1440, 960);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.querySelector('[data-titlebar-tabs] .tab-add-button')");
-  await click('[data-plugin-id="feed"]');
-  await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
+  await click('[data-plugin-id="goals"]');
+  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-work-surface=goals]')?.dataset.uiClientState==='ready'");
+  await goals.waitFor("Boolean(document.querySelector('#molis-work-data'))");
   await click('[data-layout-open]');
   await click('[data-layout-split=right]');
-  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('iframe.tab-content-frame').length === 0 && [...document.querySelectorAll('[data-tab-pane]')].every(p=>p.querySelector('[data-work-surface=feed]:not([hidden])')?.dataset.uiClientState==='ready')");
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('iframe.tab-content-frame').length === 0");
+  await click('[data-plugin-id="feed"]');
+  await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('[data-work-surface=feed]:not([hidden])')?.dataset.uiClientState==='ready'");
   await refreshAfterWrite("background-refresh-split", "分屏之后的后台刷新");
   assert.equal(await evaluate("document.querySelector('[data-titlebar-tabs]')?.hidden"), true, "RAC-1220: a background refresh must not bring the titlebar tabs back while panes are split");
   assert.equal(await evaluate("[...document.querySelectorAll('[data-tab-pane] [data-tab-strip]')].every(strip => !strip.hidden && Boolean(strip.querySelector('.tab-item-trigger')?.getBoundingClientRect().width))"), true, "RAC-1220: every pane keeps its own visible, usable tab strip");
   await evaluate(`(() => {
     const panes = [...document.querySelectorAll('[data-tab-pane]')];
-    window.mergedPane = panes.find(pane => pane !== document.querySelector('.tab-pane.is-focused')).dataset.tabPane;
+    window.mergedPane = panes.find(pane => pane.querySelector('[data-work-surface=feed]:not([hidden])')).dataset.tabPane;
   })()`);
   await evaluate("document.querySelector('[data-tab-pane=\"'+mergedPane+'\"] [data-tab-pane-close]').click()");
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 1");

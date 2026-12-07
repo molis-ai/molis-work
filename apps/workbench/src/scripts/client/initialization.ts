@@ -281,7 +281,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     for (const key of [uiStorageKey, ...["current", "archive", "trash"].map(view => uiStorageKey + ":" + view)]) {
       try {
         const ui = JSON.parse(sessionStorage.getItem(key) || "null");
-        if (ui && (Object.hasOwn(ui, "feedTask") || Object.hasOwn(ui, "goalView")
+        if (ui && (Object.hasOwn(ui, "feedTask")
           || Object.values(ui.feedPresets || {}).some(preset => preset && Object.hasOwn(preset, "task")))) {
           sessionStorage.removeItem(key); resetTabLayout = true;
         }

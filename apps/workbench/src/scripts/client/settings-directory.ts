@@ -41,10 +41,7 @@ import { KIT_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTI
 
 export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setDirectory, setExclusive, hideDirectory } = host;
-  const projectId = host.projectId || (() => {
-    try { return JSON.parse(document.querySelector("#molis-work-data")?.textContent || "{}").project?.project_id || ""; }
-    catch { return ""; }
-  })();
+  const projectId = host.projectId || document.body.dataset.projectId || "";
   const projectPrefix = projectId ? "/projects/" + encodeURIComponent(projectId) : "";
   // The pages' own address declarations (settings-address-params.ts): a page that hands over a settings address can only keep what the
   // page being opened reads. A page adds its own variables to the defaults of its kind; a plugin page has the defaults only.

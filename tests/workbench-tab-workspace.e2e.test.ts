@@ -8,7 +8,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 test("project workbench adds tabs without replacing existing ones and keeps split panes", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {}, undefined, undefined, true);
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, openGoalFrame, origin, projectId, homeDirectory } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, openGoalFrame, origin, projectId, homeDirectory, goals } = browser;
   // T405-17B5-UI-02: observing pane GETs does not wait for them or change the next CDP command.
   const paneReads: Array<{ url: string; started: number; finished?: number }> = [];
   const observePane = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
@@ -44,44 +44,52 @@ test("project workbench adds tabs without replacing existing ones and keeps spli
   assert.equal(await evaluate("document.querySelectorAll('[data-tab-pane]').length"), 1);
   assert.equal(await evaluate("document.querySelector('[data-work-surface=home]')?.hidden"), false);
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true' && !document.querySelector('.tab-item[data-tab-kind=mother]') && document.querySelector('.tab-item[aria-current]')?.dataset.tabKind === 'plugin'");
+  await waitFor("document.body.dataset.desktopSurface === 'goals' && !document.querySelector('.tab-item[data-tab-kind=mother]') && document.querySelector('.tab-item[aria-current]')?.dataset.tabKind === 'plugin'");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
   // PTG-01 the Goals page is its plugin tab, current while the pane shows it.
   assert.equal(await evaluate("document.querySelector('.tab-item[aria-current]')?.dataset.plugin"), "goals");
   assert.equal(await evaluate("document.querySelector('.tab-item[aria-current]')?.hasAttribute('data-preview') || false"), false);
   assert.equal(await evaluate("document.querySelector('.tab-group[data-tab-group]')"), null);
-  assert.equal(await evaluate("document.querySelector('[data-board-view-tab=kanban]') != null"), true);
+  assert.equal(await goals.evaluate("document.querySelector('[data-board-view-tab=kanban]') != null"), true);
   assert.equal(await evaluate("document.querySelector('[data-container-tabs]')?.hidden"), true);
   assert.equal(await evaluate("document.querySelector('.immersive-titlebar [data-titlebar-tabs] .tab-item[data-plugin=goals][data-tab-kind=plugin]') != null"), true);
   assert.equal(await evaluate("document.querySelector('[data-tab-pane] [data-tab-strip]')?.hidden"), true);
   assert.equal(await evaluate("document.querySelector('.tab-item[data-tab-kind=home]')"), null, "口径 3: the project home is the Dock's, not a tab");
   await openGoalFrame('.tree-node[data-select-goal="CORE"]');
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE' && document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=CORE]')");
+  await waitFor("document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=CORE]')");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   // RAC-2687: the same Goal tab changes view, then returns to its absent/default Frame view.
   const layoutKey = "molis-work-tab-workspace:" + projectId;
   // The work view has no entry of its own on the Frame: a link that names it (as placement's and the Feed's do) opens it in the same tab.
   await browser.openGoalWork('CORE');
   await waitFor(`JSON.parse(localStorage.getItem(${JSON.stringify(layoutKey)})).panes.some(p=>p.tabs.some(t=>t.itemId==='CORE'&&t.view==='work'))`);
-  await click('[data-goal-collapse]');
+  await goals.click('[data-goal-collapse]');
   await waitFor(`JSON.parse(localStorage.getItem(${JSON.stringify(layoutKey)})).panes.every(p=>p.tabs.filter(t=>t.itemId==='CORE').every(t=>!Object.hasOwn(t,'view')))`);
   assert.equal(await evaluate("document.querySelector('.tab-item[data-tab-kind=mother]')"), null);
   assert.equal(await evaluate("document.querySelector('.tab-item[aria-current]').hasAttribute('data-preview')"), false);
   const coreTabId = await evaluate<string>("document.querySelector('.tab-item[aria-current]').dataset.tabId");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('.tab-item[aria-current]')?.dataset.tabKind === 'plugin' && !document.querySelector('[data-goal-canvas-shell]')?.hidden && document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list' && document.querySelector('.tree-node[data-select-goal=\"INTERFACES\"]')?.getClientRects().length > 0");
+  await goals.clientReady();
+  await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
+  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('.tab-item[aria-current]')?.dataset.tabKind === 'plugin'");
+  await goals.waitFor("!document.querySelector('[data-goal-canvas-shell]')?.hidden && document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list' && document.querySelector('.tree-node[data-select-goal=\"INTERFACES\"]')?.getClientRects().length > 0");
   await openGoalFrame('.tree-node[data-select-goal="INTERFACES"]');
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'INTERFACES'");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'INTERFACES'");
   const interfacesTabId = await evaluate<string>("document.querySelector('.tab-item[aria-current]').dataset.tabId");
   assert.notEqual(interfacesTabId, coreTabId);
   assert.equal(await evaluate("document.querySelector('[data-tab-id=\"" + coreTabId + "\"]') != null"), true);
   assert.equal(await evaluate("document.querySelector('.tab-item[data-tab-kind=mother]')"), null);
   assert.equal(await evaluate("document.querySelector('.tab-item[aria-current]').hasAttribute('data-preview')"), false);
   await click('[data-tab-id="' + coreTabId + '"] .tab-item-trigger');
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   await navigate(() => command("Page.reload", {}, sessionId));
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE' && document.querySelector('.tab-item[aria-current]')?.dataset.tabId === " + JSON.stringify(coreTabId));
+  await waitFor("document.querySelector('.tab-item[aria-current]')?.dataset.tabId === " + JSON.stringify(coreTabId));
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   await click('[data-tab-id="' + interfacesTabId + '"] [data-tab-close]');
-  await waitFor("document.querySelector('.tab-item[data-tab-kind=item][aria-current]') && document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
+  await waitFor("document.querySelector('.tab-item[data-tab-kind=item][aria-current]')");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   await evaluate("document.querySelector('[data-tab-id=\"" + coreTabId + "\"] .tab-item-trigger')?.focus()");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Delete", windowsVirtualKeyCode: 46 }, sessionId);
   await waitFor("!document.querySelector('.tab-item[data-tab-kind=item][data-item-id=CORE]')");
@@ -89,7 +97,8 @@ test("project workbench adds tabs without replacing existing ones and keeps spli
   await click('[data-plugin-strip] [data-plugin-id="feed"]');
   await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('.tab-item[aria-current][data-tab-kind=plugin][data-plugin=feed]')");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
+  await goals.clientReady();
+  await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
   await openGoalFrame('.tree-node[data-select-goal="INTERFACES"]');
   await waitFor("document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=INTERFACES]')");
   assert.equal(await evaluate("document.querySelector('.tab-group[data-tab-group]')"), null);
@@ -127,14 +136,11 @@ test("project workbench adds tabs without replacing existing ones and keeps spli
   await browser.setViewport(390, 844);
   await waitFor("innerWidth === 390");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list' && Boolean(document.querySelector('.tree-node[data-select-goal=CORE]'))");
+  await goals.clientReady();
+  await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list' && Boolean(document.querySelector('.tree-node[data-select-goal=CORE]'))");
   const goalTabsBefore = await evaluate<number>("document.querySelectorAll('.tab-item[data-plugin=goals][data-item-id=CORE]').length");
-  await evaluate(`(() => {
-    const node = document.querySelector('.tree-node[data-select-goal="CORE"]');
-    node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 1 }));
-    node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 2 }));
-  })()`);
+  await openGoalFrame('.tree-node[data-select-goal="CORE"]');
   await waitFor("document.querySelector('.tab-item[data-plugin=goals][data-item-id=CORE][aria-current]')");
   assert.equal(await evaluate("document.querySelectorAll('.tab-item[data-plugin=goals][data-item-id=CORE]').length"), goalTabsBefore + 1);
   const mothersBefore = await evaluate<number>("document.querySelectorAll('.tab-item[data-tab-kind=mother]').length");
@@ -156,7 +162,7 @@ test("project workbench adds tabs without replacing existing ones and keeps spli
 test("RAC-2687 the real cross-project placement card opens the associated Goal's generic work view", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { evaluate, waitFor, click, navigate, command, sessionId, origin, projectId, homeDirectory } = browser;
+  const { evaluate, waitFor, click, navigate, command, sessionId, origin, projectId, homeDirectory, goals } = browser;
   await addProjectPlugin(browser.web, projectId!, "pages");
   const target = await createProject(browser.web, "PR2 destination");
   await addProjectPlugin(browser.web, target.project_id, "goals");
@@ -183,7 +189,9 @@ test("RAC-2687 the real cross-project placement card opens the associated Goal's
   await click('dialog.placement-dialog [data-placement-confirm]');
   await waitFor("[...document.querySelectorAll('.placement-toast button')].some(b=>b.textContent==='打开 Goal')");
   await navigate(() => evaluate("[...document.querySelectorAll('.placement-toast button')].find(b=>b.textContent==='打开 Goal').click()"));
-  await waitFor(`document.body.dataset.projectId===${JSON.stringify(target.project_id)} && document.querySelector('[data-goal-node-workspace]')?.hidden===false`);
+  await waitFor(`document.body.dataset.projectId===${JSON.stringify(target.project_id)}`);
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.hidden===false");
   const saved = await evaluate<string>(`localStorage.getItem('molis-work-tab-workspace:'+${JSON.stringify(target.project_id)})`);
   assert.ok(JSON.parse(saved).panes.some((pane: { tabs: Array<{ itemId?: string; view?: string }> }) => pane.tabs.some(tab => tab.itemId === "CORE" && tab.view === "work")));
   assert.doesNotMatch(saved, /"goalView"|"feedTask"/);

@@ -25,7 +25,10 @@ const GROUP_CONTRAST = `(() => {
 test("RAC2804 RAC2805 RAC2806: the right Goals page stays readable beside CORE", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {}, undefined, undefined, true);
   if (!browser) return;
-  const { command, sessionId, evaluate, origin, projectId } = browser;
+  const { command, sessionId, evaluate, origin, projectId, goals } = browser;
+  const leftGoals = await pluginFrameBrowser(t, browser, "goals", undefined, `[data-tab-pane][data-t380-pane="left"] [data-work-surface="goals"]:not([hidden]) iframe[data-plugin-frame="goals"]`);
+  const rightGoals = await pluginFrameBrowser(t, browser, "goals", undefined, `[data-tab-pane][data-t380-pane="right"] [data-work-surface="goals"]:not([hidden]) iframe[data-plugin-frame="goals"]`);
+  const rightListGoals = await pluginFrameBrowser(t, browser, "goals", undefined, `[data-tab-pane][data-t380-pane="right"] [data-work-surface="goals"][data-t380-right-list="1"] iframe[data-plugin-frame="goals"]`);
   const paneReads: Array<{ url: string; started: number; finished?: number }> = [];
   const observePane = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
     if (request.method !== "GET" || !request.url?.includes("workbenchPane=")) return;
@@ -73,61 +76,73 @@ test("RAC2804 RAC2805 RAC2806: the right Goals page stays readable beside CORE",
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "light" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await click('[data-board-view-tab="list"]');
-  await waitFor("document.querySelector('.tree-node[data-select-goal=CORE]')?.getClientRects().length > 0");
-  await evaluate("window.__t380CoreTrusted = []; document.addEventListener('pointerdown', e => { const row=e.target.closest('[data-select-goal]'); if (row) window.__t380CoreTrusted.push({id:row.dataset.selectGoal,trusted:e.isTrusted}); }, true)");
-  const corePoint = await evaluate<{ x: number; y: number }>("(() => { const r=document.querySelector('.tree-node[data-select-goal=CORE]').getBoundingClientRect(); return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}; })()");
+  await goals.clientReady();
+  await goals.click('[data-board-view-tab="list"]');
+  await goals.waitFor("document.querySelector('.tree-node[data-select-goal=CORE]')?.getClientRects().length > 0");
+  await goals.evaluate("window.__t380CoreTrusted = []; document.addEventListener('pointerdown', e => { const row=e.target.closest('[data-select-goal]'); if (row) window.__t380CoreTrusted.push({id:row.dataset.selectGoal,trusted:e.isTrusted}); }, true)");
+  const corePoint = await goals.point('.tree-node[data-select-goal=CORE]', 'start');
   await gesture(corePoint);
-  await waitFor("document.querySelector('.tab-item[aria-current][data-item-id=CORE]') && document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
-  assert.deepEqual(await evaluate("window.__t380CoreTrusted"), [{ id: "CORE", trusted: true }, { id: "CORE", trusted: true }]);
+  await waitFor("document.querySelector('.tab-item[aria-current][data-item-id=CORE]')");
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
+  assert.deepEqual(await goals.evaluate("window.__t380CoreTrusted"), [{ id: "CORE", trusted: true }, { id: "CORE", trusted: true }]);
   await click('[data-layout-open]');
   await click('[data-layout-split="right"]');
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('iframe.tab-content-frame').length === 0");
-  const paneIds = await evaluate<string[]>("[...document.querySelectorAll('[data-tab-pane]')].sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left).map(p=>p.dataset.tabPane)");
-  const [leftId, rightId] = paneIds;
-  await waitFor(`${paneNode(rightId)}?.querySelector('.tab-item[aria-current][data-item-id=CORE]') && ${paneNode(rightId)}?.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'`, 15_000);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), coreTitle);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
-  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), coreTitle);
-  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
+  const tagPanes = () => evaluate<string[]>("[...document.querySelectorAll('[data-tab-pane]')].sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left).map((p,i)=>{p.dataset.t380Pane=i===0?'left':'right';return p.dataset.tabPane;})");
+  const [leftId, rightId] = await tagPanes();
+  await waitFor(`${paneNode(rightId)}?.querySelector('.tab-item[aria-current][data-item-id=CORE]')`, 15_000);
+  await rightGoals.clientReady();
+  await rightGoals.waitFor("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'", 15_000);
+  await leftGoals.clientReady();
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent"), coreTitle);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), coreOutcome);
+  assert.equal(await rightGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent"), coreTitle);
+  assert.equal(await rightGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), coreOutcome);
   const leftCoreTabId = await evaluate<string>(`${paneNode(leftId)}.querySelector('.tab-item[aria-current][data-item-id=CORE]').dataset.tabId`);
   await click(`${pane(rightId)} .tab-item[data-tab-kind=plugin][data-plugin=goals] .tab-item-trigger`);
   // RAC2804: the right pane, its current page tab, and a readable INTERFACES row agree.
-  await waitFor(`${paneNode(rightId)}.querySelector('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]')?.getClientRects().length > 0`, 10_000);
+  await rightGoals.clientReady();
+  await rightGoals.waitFor("document.querySelector('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]')?.getClientRects().length > 0", 10_000);
   assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('.tab-item[aria-current]')?.dataset.tabKind`), "plugin");
-  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('[data-goal-canvas-shell]').hidden`), false);
-  assert.equal(await evaluate(`${paneNode(rightId)}.innerText.includes(${JSON.stringify(interfacesTitle)})`), true);
-  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('[data-goal-canvas-shell]').closest('[data-tab-pane-body]') != null`), true);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), coreTitle);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
-  await evaluate(`window.__t380RightTrusted=[]; ${paneNode(rightId)}.addEventListener('pointerdown', e => { const row=e.target.closest('[data-select-goal]'); if (row) window.__t380RightTrusted.push({id:row.dataset.selectGoal,trusted:e.isTrusted,pane:e.target.closest('[data-tab-pane]')?.dataset.tabPane}); }, true)`);
-  await gesture(await panePoint(rightId, '[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]'));
+  assert.equal(await rightGoals.evaluate("document.querySelector('[data-goal-canvas-shell]').hidden"), false);
+  assert.equal(await rightGoals.evaluate(`document.body.innerText.includes(${JSON.stringify(interfacesTitle)})`), true);
+  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('iframe[data-plugin-frame="goals"]')?.closest('[data-tab-pane-body]') != null`), true);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent"), coreTitle);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), coreOutcome);
+  await evaluate(`${paneNode(rightId)}.querySelector('[data-work-surface="goals"]:not([hidden])').dataset.t380RightList = '1'`);
+  await rightListGoals.evaluate("window.__t380RightTrusted=[]; document.addEventListener('pointerdown', e => { const row=e.target.closest('[data-select-goal]'); if (row) window.__t380RightTrusted.push({id:row.dataset.selectGoal,trusted:e.isTrusted}); }, true)");
+  await gesture(await rightListGoals.point('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]', 'start'));
   // RAC2805: a real double click in the right pane opens its item and leaves left CORE intact.
-  await waitFor(`${paneNode(rightId)}.querySelector('.tab-item[aria-current][data-item-id=INTERFACES]') && ${paneNode(rightId)}.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'INTERFACES'`, 15_000);
-  assert.deepEqual(await evaluate("window.__t380RightTrusted"), [{ id: "INTERFACES", trusted: true, pane: rightId }, { id: "INTERFACES", trusted: true, pane: rightId }]);
-  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), interfacesTitle);
-  assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), interfacesOutcome);
+  await waitFor(`${paneNode(rightId)}.querySelector('.tab-item[aria-current][data-item-id=INTERFACES]')`, 15_000);
+  await rightGoals.waitFor("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'INTERFACES'", 15_000);
+  assert.deepEqual(await rightListGoals.evaluate("window.__t380RightTrusted"), [{ id: "INTERFACES", trusted: true }, { id: "INTERFACES", trusted: true }]);
+  assert.equal(await rightGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent"), interfacesTitle);
+  assert.equal(await rightGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), interfacesOutcome);
   assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('.tab-item[aria-current]')?.dataset.tabId`), leftCoreTabId);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal`), "CORE");
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal"), "CORE");
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), coreOutcome);
   await click(`${pane(rightId)} .tab-item[data-tab-kind=plugin][data-plugin=goals] .tab-item-trigger`);
-  await waitFor(`${paneNode(rightId)}.querySelector('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]')?.getClientRects().length > 0`, 15_000);
+  await rightGoals.waitFor("document.querySelector('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]')?.getClientRects().length > 0", 15_000);
   assert.equal(await evaluate(`${paneNode(rightId)}.querySelector('.tab-item[data-item-id=CORE]') != null`), true);
   // RAC2806: reload retains the distinct page and item, then closing right retains the original left CORE tab.
   await reloadPage();
-  await waitFor(`${paneNode(leftId)}?.querySelector('.tab-item[aria-current][data-item-id=CORE]') && ${paneNode(leftId)}?.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'`, 15_000);
-  await waitFor(`${paneNode(rightId)}?.querySelector('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]')?.getClientRects().length > 0`, 15_000);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), coreTitle);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
-  assert.equal(await evaluate(`${paneNode(rightId)}.innerText.includes(${JSON.stringify(interfacesTitle)})`), true);
+  await waitFor(`${paneNode(leftId)}?.querySelector('.tab-item[aria-current][data-item-id=CORE]')`, 15_000);
+  await tagPanes();
+  await leftGoals.clientReady();
+  await leftGoals.waitFor("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'", 15_000);
+  await rightGoals.clientReady();
+  await rightGoals.waitFor("document.querySelector('[data-goal-canvas-shell]:not([hidden]) .tree-node[data-select-goal=INTERFACES]')?.getClientRects().length > 0", 15_000);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent"), coreTitle);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), coreOutcome);
+  assert.equal(await rightGoals.evaluate(`document.body.innerText.includes(${JSON.stringify(interfacesTitle)})`), true);
   await click(`${pane(rightId)} [data-tab-pane-close]`);
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 1");
   assert.equal(await evaluate(`document.querySelector('[data-tab-pane]')?.dataset.tabPane`), leftId);
   await waitFor(`document.querySelector('[data-titlebar-tabs][data-chrome-pane=${JSON.stringify(leftId)}] .tab-item[aria-current][data-item-id=CORE]')`);
   assert.equal(await evaluate(`document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]')?.dataset.tabId`), leftCoreTabId);
-  await waitFor(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'`, 15_000);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), coreTitle);
-  assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
+  await leftGoals.waitFor("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'", 15_000);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent"), coreTitle);
+  assert.equal(await leftGoals.evaluate("document.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent"), coreOutcome);
   } catch (error) {
     const state = await command('Runtime.evaluate', { expression: "(()=>({url:location.href,ready:document.readyState,visibility:document.visibilityState,focus:document.hasFocus(),active:document.activeElement?.outerHTML.slice(0,180),surface:document.body?.dataset.desktopSurface,viewport:[innerWidth,innerHeight],panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,focused:p.classList.contains('is-focused'),tabs:[...p.querySelectorAll('.tab-item')].map(t=>({id:t.dataset.tabId,plugin:t.dataset.plugin,kind:t.dataset.tabKind,item:t.dataset.itemId,current:t.hasAttribute('aria-current')})),frameGoal:p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal,shellHidden:p.querySelector('[data-goal-canvas-shell]')?.hidden}))}))()", returnByValue: true }, sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic('T405 Goals beside CORE failed ' + JSON.stringify({ phases, frameEvents, paneReads, state }));
@@ -240,7 +255,8 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
 test("PTG-01 PTG-06 PTG-07 PTG-09 plugins stay on the strip as coloured groups; ⌘-click opens a record in its group", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, goals } = browser;
+  const goalsPaneFrame = await pluginFrameBrowser(t, browser, "goals", undefined, `[data-tab-pane][data-ptg-goals-pane] [data-work-surface="goals"]:not([hidden]) iframe[data-plugin-frame="goals"]`);
   await addProjectPlugin(browser.web, projectId!, "feed");
   await browser.setViewport(1440, 1000);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -259,9 +275,10 @@ test("PTG-01 PTG-06 PTG-07 PTG-09 plugins stay on the strip as coloured groups; 
 
   // PTG-06 a ⌘-click on a Goal in the list opens it in the Goals group and the pane stays on the list.
   // D24 the Goals tree does not pick several, so the ⌘-click is still the tab group's (the other side of the D24 case below).
-  await evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
-  await waitFor("document.querySelector('.tree-node[data-select-goal=\"CORE\"]')?.getClientRects().length > 0");
-  const point = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.tree-node[data-select-goal=\"CORE\"]').getBoundingClientRect(); return { x: r.x + Math.min(40, r.width / 2), y: r.y + r.height / 2 }; })()");
+  await goals.clientReady();
+  await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
+  await goals.waitFor("document.querySelector('.tree-node[data-select-goal=\"CORE\"]')?.getClientRects().length > 0");
+  const point = await goals.point('.tree-node[data-select-goal="CORE"]', 'start');
   for (const type of ["mousePressed", "mouseReleased"] as const) {
     await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1, modifiers: 4 }, sessionId);
   }
@@ -303,12 +320,13 @@ test("PTG-01 PTG-06 PTG-07 PTG-09 plugins stay on the strip as coloured groups; 
     body.dispatchEvent(new DragEvent('dragover', at)); body.dispatchEvent(new DragEvent('drop', at));
   })()`);
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
-  const goalsPaneId = await evaluate<string>("[...document.querySelectorAll('[data-tab-pane]')].find((pane) => pane.querySelector('[data-plugin-group=goals]')).dataset.tabPane");
+  const goalsPaneId = await evaluate<string>("(() => { const p = [...document.querySelectorAll('[data-tab-pane]')].find((pane) => pane.querySelector('[data-plugin-group=goals]')); p.dataset.ptgGoalsPane = 'true'; return p.dataset.tabPane; })()");
   const goalsPaneSelector = `[data-tab-pane=${JSON.stringify(goalsPaneId)}]`;
   const goalsPane = `document.querySelector(${JSON.stringify(goalsPaneSelector)})`;
   await evaluate(`${goalsPane}.querySelector('.tab-item[data-tab-kind=plugin][data-plugin=goals] .tab-item-trigger').click()`);
-  await waitFor(`${goalsPane}.querySelector('[data-record-owner=goals]:not([hidden]) [data-tree-item][data-goal-id=CORE] .tree-node')`, 15_000);
-  await evaluate(`(() => { ${goalsPane}.querySelector('[data-record-owner=goals]:not([hidden]) [data-tree-item][data-goal-id=CORE] .tree-node').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, ctrlKey: true })); })()`);
+  await goalsPaneFrame.clientReady();
+  await goalsPaneFrame.waitFor("document.querySelector('[data-record-owner=goals]:not([hidden]) [data-tree-item][data-goal-id=CORE] .tree-node')", 15_000);
+  await goalsPaneFrame.evaluate("document.querySelector('[data-record-owner=goals]:not([hidden]) [data-tree-item][data-goal-id=CORE] .tree-node').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, ctrlKey: true }))");
   await waitFor(`${goalsPane}.querySelector('[data-plugin-group=goals] .tab-item[data-tab-kind=item][data-item-id=CORE]')`);
   assert.equal(await evaluate(`${goalsPane}.querySelector('[data-plugin-group=goals] .tab-item[aria-current]')?.dataset.tabKind`), "plugin", "the pane stays on the Goals page");
 

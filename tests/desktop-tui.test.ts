@@ -33,7 +33,7 @@ import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from ".
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { pluginDocument, pluginDocuments } from "./fixtures/plugin-documents.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
 const ownerDocument = (html: string, marker: string) => {
@@ -500,18 +500,19 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browserMarkup, /data-directory-panel="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-directory-open="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-plugin-section="sessions"/);
-    assert.match(browser, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
-    assert.match(browser, /data-tree-depth="4"/);
-    assert.match(browser, /data-goal-id="WEB-SCAN-ROW"/);
-    assert.match(browser, /data-tree-depth="5"/);
-    assert.match(browser, /data-goal-id="WEB-SCAN-NEST"/);
-    assert.match(browser, /class="tree-avatar/);
-    assert.match(browser, /class="tree-created/);
-    assert.doesNotMatch(browser, /class="tree-ref"/);
-    assert.match(browser, /data-tree-depth="4"/);
-    assert.match(browser, /data-goal-id="WEB-SCAN-ROW"/);
-    assert.match(browser, /class="tree-avatar/);
-    assert.match(browser, /class="tree-created/);
+    const goalsDoc = pluginDocument(browserMarkup, "goals");
+    assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
+    assert.match(goalsDoc, /data-tree-depth="4"/);
+    assert.match(goalsDoc, /data-goal-id="WEB-SCAN-ROW"/);
+    assert.match(goalsDoc, /data-tree-depth="5"/);
+    assert.match(goalsDoc, /data-goal-id="WEB-SCAN-NEST"/);
+    assert.match(goalsDoc, /class="tree-avatar/);
+    assert.match(goalsDoc, /class="tree-created/);
+    assert.doesNotMatch(goalsDoc, /class="tree-ref"/);
+    assert.match(goalsDoc, /data-tree-depth="4"/);
+    assert.match(goalsDoc, /data-goal-id="WEB-SCAN-ROW"/);
+    assert.match(goalsDoc, /class="tree-avatar/);
+    assert.match(goalsDoc, /class="tree-created/);
     assert.match(browser, /data-desktop-directory="root"/);
     assert.doesNotMatch(browserMarkup, /desktop-directory-root|directory-list-region|data-directory-list-title/);
     assert.doesNotMatch(browser, /directory-home-empty|首页没有条目|点上面的插件/);
@@ -749,7 +750,7 @@ test("the project page works without a desktop shell marker, and the object work
     const noTerminalPane = /data-tui-|class="tui-pane"|pty-client\.js/;
 
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
-    assert.match(browserPage, /data-goal-id="TUI-GOAL"/);
+    assert.match(pluginDocument(browserPage, "goals"), /data-goal-id="TUI-GOAL"/);
     assert.doesNotMatch(browserPage, noTerminalPane);
 
     const index = await webFetch(`${origin}/`);
@@ -864,7 +865,7 @@ test("a compound parent Goal offers no terminal, and the work-terminal routes st
 });
 
 test("Goals plugin starts on the board instead of opening a Goal", () => {
-  assert.match(GOALS_PAGE_SOURCE, /let goalWorkspaceMode = "graph"/);
+  assert.match(GOALS_PAGE_SOURCE, /setWorkspaceMode\("graph", false\)/);
   assert.match(CLIENT_SCRIPT, /if \(!restoredUi\) \{\n      setWorkspaceMode\("graph", false\)/);
   for (const source of [CLIENT_SCRIPT, GOALS_PAGE_SOURCE]) {
     assert.doesNotMatch(source, /visibleGoals\(\)\[0\]/);

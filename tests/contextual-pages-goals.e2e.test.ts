@@ -172,7 +172,7 @@ test("S2 W4-2-08 contextual Pages: the bar recommends another plugin's entry and
 for (const goalId of [undefined, "CORE"]) test(`S2 W4-2-08 W4-2-13 QEA-163 contextual Goals (${goalId ?? "independent"}): selection → draft → refusal → one proposal → completion link → approve persists Goals`, { timeout: 150_000 }, async t => {
   const browser = await openPagesSelection(t, [paragraph(PLAN), paragraph(SECOND)], goalId, "秋季发布笔记：新手引导改版、二十位用户试用与反馈整理的完整计划");
   if (!browser) return;
-  const { evaluate, waitFor, click, navigate, reloadPage, command, sessionId, origin, projectId, source, select, store } = browser;
+  const { evaluate, waitFor, click, navigate, reloadPage, command, sessionId, origin, projectId, source, select, store, goals } = browser;
   await select(0);
   await waitFor(`Boolean(${BUTTON("记成待办")}) && window.focusSeen`, 10_000);
   assert.equal(await evaluate(`[...document.querySelectorAll('${BAR} button')].some(button => button.textContent.trim().startsWith('拆成目标步骤'))`), false, "rules alone put no proposal on a slot of the bar");
@@ -227,45 +227,50 @@ for (const goalId of [undefined, "CORE"]) test(`S2 W4-2-08 W4-2-13 QEA-163 conte
   assert.equal(goalItems.length, 2);
   assert.ok(goalItems.every(item => !before.goals.some(goal => goal.goal_id === item.payload.goal_id)), "submitting a proposal materializes no Goals");
   await navigate(() => click(`[data-card="${card.card_id}"] a[href="${link.href}"]`));
+  await goals.clientReady();
   const entry = `#${proposal.proposal_id}`;
   const form = `${entry} [data-goal-tree-proposal-id="${proposal.proposal_id}"]`;
-  await waitFor(`document.querySelector(${JSON.stringify(entry)})?.open && document.querySelector(${JSON.stringify(form)})?.getBoundingClientRect().width > 0`);
+  await goals.waitFor(`document.querySelector(${JSON.stringify(entry)})?.open && document.querySelector(${JSON.stringify(form)})?.getBoundingClientRect().width > 0`);
+  await waitFor("location.hash === ''");
   assert.equal(await evaluate("location.hash"), "", "the navigation anchor is consumed once");
-  assert.equal(await evaluate(`document.querySelector('#${other.proposal_id}').open`), false, "another pending proposal is not opened");
+  assert.equal(await goals.evaluate(`document.querySelector('#${other.proposal_id}').open`), false, "another pending proposal is not opened");
   if (!goalId) {
     const evidence = join(process.cwd(), ".impeccable/qa/review/contextual-pages-goals");
     await mkdir(evidence, { recursive: true });
     for (const width of [1440, 390]) {
       await command("Emulation.setDeviceMetricsOverride", { width, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
-      await evaluate(`(() => { document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${width === 390 ? '"dark"' : '"light"'}; document.querySelector(${JSON.stringify(entry + " > summary")}).scrollIntoView({ block: "center" }); })()`);
-      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      const theme = width === 390 ? "dark" : "light";
+      await evaluate(`document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)};`);
+      await goals.evaluate(`(() => { document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)}; document.querySelector(${JSON.stringify(entry + " > summary")}).scrollIntoView({ block: "center" }); })()`);
+      await goals.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "the proposal fits the viewport");
+      assert.equal(await goals.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "the proposal fits the Goals frame viewport");
       const capture = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
       await writeFile(join(evidence, `proposal-${width}.png`), Buffer.from(capture.data, "base64"));
-      await evaluate(`document.querySelector(${JSON.stringify(form + " .decision-actions")}).scrollIntoView({ block: "center" })`);
-      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      await goals.evaluate(`document.querySelector(${JSON.stringify(form + " .decision-actions")}).scrollIntoView({ block: "center" })`);
+      await goals.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       const footer = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
       await writeFile(join(evidence, `proposal-actions-${width}.png`), Buffer.from(footer.data, "base64"));
     }
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   }
   const otherForm = `#${other.proposal_id} [data-goal-tree-decision-form]`;
-  await click(`#${other.proposal_id} > summary`);
-  await click(otherForm + ' textarea[name="reason"]');
-  await command("Input.insertText", { text: "另一份计划先保留这段未提交的意见。" }, sessionId);
-  await click(form + ' textarea[name="reason"]');
-  await command("Input.insertText", { text: "确认这两步，按选中的发布计划推进。" }, sessionId);
+  await goals.click(`#${other.proposal_id} > summary`);
+  await goals.click(otherForm + ' textarea[name="reason"]');
+  await goals.frameCommand("Input.insertText", { text: "另一份计划先保留这段未提交的意见。" });
+  await goals.click(form + ' textarea[name="reason"]');
+  await goals.frameCommand("Input.insertText", { text: "确认这两步，按选中的发布计划推进。" });
   await command("Network.enable", {}, sessionId);
   await command("Network.setBlockedURLs", { urls: [origin + `/projects/${projectId}/api/project-approvals/decide`] }, sessionId);
-  await click(form + ' button[value="confirm"]');
-  await waitFor(`!document.querySelector(${JSON.stringify(form + " [data-decision-error]")}).hidden && !document.querySelector(${JSON.stringify(form + ' button[value="confirm"]')}).disabled`);
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(form + ' textarea[name="reason"]')}).value`), "确认这两步，按选中的发布计划推进。");
+  await goals.click(form + ' button[value="confirm"]');
+  await goals.waitFor(`!document.querySelector(${JSON.stringify(form + " [data-decision-error]")}).hidden && !document.querySelector(${JSON.stringify(form + ' button[value="confirm"]')}).disabled`);
+  assert.equal(await goals.evaluate(`document.querySelector(${JSON.stringify(form + ' textarea[name="reason"]')}).value`), "确认这两步，按选中的发布计划推进。");
   assert.deepEqual(boardSnapshot(store, projectId!).goals, before.goals, "a refused approval writes no Goals");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click(form + ' button[value="confirm"]');
-  await waitFor(`!document.querySelector(${JSON.stringify(entry)})`, 15_000);
-  assert.equal(await evaluate(`document.querySelector('#${other.proposal_id}').open`), true, "another proposal stays expanded through the forced refresh");
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(otherForm + ' textarea[name="reason"]')}).value`), "另一份计划先保留这段未提交的意见。", "approving this proposal preserves another proposal's unsubmitted reason");
+  await goals.click(form + ' button[value="confirm"]');
+  await goals.waitFor(`!document.querySelector(${JSON.stringify(entry)})`, 15_000);
+  assert.equal(await goals.evaluate(`document.querySelector('#${other.proposal_id}').open`), true, "another proposal stays expanded through the forced refresh");
+  assert.equal(await goals.evaluate(`document.querySelector(${JSON.stringify(otherForm + ' textarea[name="reason"]')}).value`), "另一份计划先保留这段未提交的意见。", "approving this proposal preserves another proposal's unsubmitted reason");
   const after = boardSnapshot(store, projectId!);
   assert.equal(after.goal_tree_proposals.find(item => item.proposal_id === proposal.proposal_id)?.state, "approved");
   assert.equal(after.goal_tree_proposals.find(item => item.proposal_id === other.proposal_id)?.state, "pending");
@@ -276,13 +281,15 @@ for (const goalId of [undefined, "CORE"]) test(`S2 W4-2-08 W4-2-13 QEA-163 conte
   const collectionApplied = `JSON.parse(document.querySelector('#molis-work-data')?.textContent || "{}").snapshot?.cursor === ${after.cursor} && document.getElementById(${JSON.stringify(other.proposal_id)})`;
   const otherOpen = `document.getElementById(${JSON.stringify(other.proposal_id)})?.open`;
   await reloadPage();
-  await waitFor(collectionApplied, 15_000);
-  assert.equal(await evaluate(otherOpen), true, "the saved proposal stays expanded after the reloaded collection is updated");
+  await goals.clientReady();
+  await goals.waitFor(collectionApplied, 15_000);
+  assert.equal(await goals.evaluate(otherOpen), true, "the saved proposal stays expanded after the reloaded collection is updated");
   assert.deepEqual(boardSnapshot(store, projectId!).goals, after.goals, "approved Goals survive reload without repetition");
   assert.deepEqual(boardSnapshot(store, projectId!).relations, after.relations);
   await navigate(() => command("Page.navigate", { url: origin + `/projects/${projectId}/?openPlugin=goals#missing-proposal` }, sessionId));
-  await waitFor(collectionApplied, 15_000);
-  assert.equal(await evaluate(otherOpen), true, "a missing target preserves the expanded proposal after the collection is updated");
+  await goals.clientReady();
+  await goals.waitFor(collectionApplied, 15_000);
+  assert.equal(await goals.evaluate(otherOpen), true, "a missing target preserves the expanded proposal after the collection is updated");
   assert.deepEqual(boardSnapshot(store, projectId!).goal_tree_proposals, after.goal_tree_proposals);
 
 });

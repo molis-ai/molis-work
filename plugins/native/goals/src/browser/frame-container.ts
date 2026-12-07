@@ -112,7 +112,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   const persist = (goalId: string = curTab) => {
     if (!ready) return;
     persistGoal(goalId);
-    if (new URLSearchParams(host.search ?? "").has("workbenchPane")) return;
+    if (new URLSearchParams(host.search ?? "").has("paneClone")) return;
     try { localStorage.setItem(storageKey(), JSON.stringify({ openFrames: openIds, activeTab: curTab, lastBoardView: lastBoard, frames })); } catch { /* The open frames are kept for this page only. */ }
   };
   const prune = () => {
@@ -466,7 +466,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     // A split pane's Goals page has no item in its URL. The project-level Frame selection
     // may be a Goal open in another pane; its saved board view is the page's view.
     const paneParams = new URLSearchParams(host.search ?? "");
-    if (paneParams.has("workbenchPane") && paneParams.get("panePlugin") === "goals" && !paneParams.has("paneItem")) curTab = lastBoard;
+    if (paneParams.has("paneClone") && paneParams.get("panePlugin") === "goals" && !paneParams.has("paneItem")) curTab = lastBoard;
     prune();
     ready = true;
     sync();

@@ -23,6 +23,7 @@ import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 const artifactId = "report/季度 & <draft>";
 const encodedId = encodeURIComponent(artifactId);
@@ -277,7 +278,7 @@ test("Artifact navigation and export retain the selected catalog Project", async
 test("Goal context embeds explicit exact Artifact relations and refreshes owner state without mutating facts", async (t) => {
   const { store, library, get, surface } = await fixture(t);
   const documentPath = "/goals/V1";
-  const empty = await (await get(documentPath)).text();
+  const empty = pluginDocument(await (await get(documentPath)).text(), "goals");
   assert.doesNotMatch(empty, /artifact-embed|data-placement-input-fixed|<h3>交付物<\/h3>/);
   const first = library.artifacts.commands.registerVersion(registration()).artifact;
   library.artifacts.commands.registerVersion(registration({ version: 2,
@@ -299,7 +300,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const beforeEdges = ledger.query.list(access);
   const beforeArtifacts = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID);
-  const page = await (await get(documentPath)).text();
+  const page = pluginDocument(await (await get(documentPath)).text(), "goals");
   // Deliverables are the card under 「完成要求」; inputs, fixed here, are listed with the Goal's other inputs (五.1, one entry).
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /v2 · 交付物</);
@@ -312,7 +313,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.match(page, /Original report/);
   assert.match(page, /Later report/);
   assert.doesNotMatch(page, /not-for-V1|<script>attack\(\)<\/script>|foreign-project/);
-  const english = await (await get(documentPath, "en")).text();
+  const english = pluginDocument(await (await get(documentPath, "en")).text(), "goals");
   assert.match(english, /<h3>Deliverable<\/h3>/);
   assert.match(english, /Fixed version 1/);
   const opened = await surface(exactPath(1));
@@ -326,11 +327,11 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, artifact_id: artifactId, version: 1,
     actor_id: "report-owner", reason: "Source disconnected" });
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, artifact_id: artifactId, version: 2, actor_id: "report-owner" });
-  const changed = await (await get(documentPath)).text();
+  const changed = pluginDocument(await (await get(documentPath)).text(), "goals");
   assert.match(changed, /固定的第 1 版<\/span><small>这一版现在不可用 · Source disconnected<\/small>/);
   assert.match(changed, /这个版本已归档/);
   ledger.commands.remove(access, "input", "Owner removed the input association");
-  const removed = await (await get(documentPath)).text();
+  const removed = pluginDocument(await (await get(documentPath)).text(), "goals");
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
   assert.match(removed, /v2 · 交付物</);
   const unknown = await get("/goals/missing");

@@ -8,6 +8,7 @@ import { MolisWorkLocalHost, DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-loc
 import { catalogFixtureBoard, openFixtureBoard } from "./fixtures/demo-seed.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // This checks the real browser clipboard, not the automation tool's virtual clipboard.
 test("migrated result reference copies exact text and handles denied clipboard permission without changing facts", { timeout: 60_000 }, async (t) => {
@@ -55,36 +56,29 @@ test("migrated result reference copies exact text and handles denied clipboard p
       const check = () => { if (${expression}) resolve(true); else if (Date.now() >= deadline) reject(new Error('DOM condition timeout; toast=' + document.querySelector('[data-toast]')?.textContent + '; focused=' + document.activeElement?.outerHTML.slice(0,500))); else requestAnimationFrame(check); }; check();
     })`);
   }
-  async function click(selector: string): Promise<void> {
-    const point = await evaluate<{ x: number; y: number }>(`(async () => { const element = document.querySelector(${JSON.stringify(selector)});
-      if (!element) throw new Error('Missing click target'); element.scrollIntoView({block:'center',behavior:'instant'});
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const rect = element.getBoundingClientRect(); if (!rect.width || !rect.height) throw new Error('Hidden click target');
-      const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-      if (!element.contains(hit)) throw new Error('Click target is covered');
-      return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}; })()`);
-    await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
-    await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
-  }
+  const goals = await pluginFrameBrowser(t, { command, on: browser.on.bind(browser), evaluate, sessionId }, "goals");
   await command("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   // V1's records live in its Goal tab's work view, opened by a link that names that view.
   await command("Page.navigate", { url: origin + "/?openPlugin=goals&openItem=V1&openView=work" }, sessionId);
   await command("Page.bringToFront", {}, sessionId);
-  await waitFor("document.readyState === 'complete' && document.querySelector('[data-goal-event-document]') && document.querySelector('[data-goal-node-workspace]')?.getClientRects().length > 0");
-  await click('[data-goal-event-document]:not([hidden]) [data-event-reader="description"]');
-  await waitFor("document.querySelector('[data-event-panel=\"description\"]')?.hidden === false");
+  await waitFor("document.readyState === 'complete'");
+  await goals.clientReady();
+  await goals.waitFor("Boolean(document.querySelector('[data-goal-event-document]') && document.querySelector('[data-goal-node-workspace]')?.getClientRects().length > 0)");
+  await goals.click('[data-goal-event-document]:not([hidden]) [data-event-reader="description"]');
+  await goals.waitFor("document.querySelector('[data-event-panel=\"description\"]')?.hidden === false");
   const copySelector = `[data-copy-value=${JSON.stringify(reference)}]`;
-  await waitFor(`document.querySelector(${JSON.stringify(copySelector)})`);
-  await click(copySelector);
+  await goals.waitFor(`Boolean(document.querySelector(${JSON.stringify(copySelector)}))`);
+  await goals.click(copySelector);
   // VUX-19: the reference answers on itself, only once the clipboard took the text.
-  await waitFor(`document.querySelector(${JSON.stringify(copySelector)}).dataset.copy === 'done'`);
+  await goals.waitFor(`document.querySelector(${JSON.stringify(copySelector)})?.dataset.copy === 'done'`);
   assert.equal(await evaluate("navigator.clipboard.readText()"), reference);
   // No stub replaces navigator.clipboard: reject writes using the browser's real permission boundary.
   await command("Browser.setPermission", { origin, permission: { name: "clipboard-write" }, setting: "denied" });
-  await click(copySelector);
-  await waitFor(`document.querySelector(${JSON.stringify(copySelector)}).dataset.copy === 'failed' && document.querySelector('[data-toast]')?.textContent.includes('无法访问剪贴板')`);
+  await goals.click(copySelector);
+  await goals.waitFor(`document.querySelector(${JSON.stringify(copySelector)})?.dataset.copy === 'failed'`);
+  await waitFor("Boolean(document.querySelector('[data-toast]')?.textContent.includes('无法访问剪贴板'))");
   await command("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   assert.equal(await evaluate("navigator.clipboard.readText()"), reference);
   const after = boardSnapshot(store, DEMO_PROJECT_ID);

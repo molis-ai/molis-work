@@ -13,7 +13,7 @@ import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js"
 // the person chooses whether the Goal follows the original or fixes this version.
 test("「加输入…」 on a Goal takes a document either following the original or as a version fixed now, into one list", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory } = b;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory, goals } = b;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const pages = openPagesStore(homeDirectory, projectId!);
   const [fixed, followed] = (() => {
@@ -25,12 +25,13 @@ test("「加输入…」 on a Goal takes a document either following the origina
   const goal = `/projects/${projectId}/?openPlugin=goals&openItem=V1&openView=work`;
   const open = async () => {
     await navigate(() => command("Page.navigate", { url: origin + goal }, sessionId));
-    await waitFor("Boolean(document.querySelector('[data-goal-view=\"V1\"] [data-goal-materials-entry]'))", 15_000);
-    await click('[data-goal-view="V1"] [data-goal-materials-entry]');
-    await waitFor("[...document.querySelectorAll('[data-goal-inputs] [data-placement-input-add]')].some(button => button.getClientRects().length)", 10_000);
+    await goals.clientReady();
+    await goals.waitFor("Boolean(document.querySelector('[data-goal-view=\"V1\"] [data-goal-materials-entry]'))", 15_000);
+    await goals.click('[data-goal-view="V1"] [data-goal-materials-entry]');
+    await goals.waitFor("[...document.querySelectorAll('[data-goal-inputs] [data-placement-input-add]')].some(button => button.getClientRects().length)", 10_000);
   };
   const add = async (title: string, mode: "live" | "fixed") => {
-    await evaluate("[...document.querySelectorAll('[data-goal-inputs] [data-placement-input-add]')].find(button => button.getClientRects().length).click()");
+    await goals.click("[data-goal-inputs] [data-placement-input-add]");
     await waitFor("document.querySelector('dialog.placement-dialog')?.open === true", 15_000);
     // The project's own items are offered, the documents among them.
     await evaluate(`(() => { const row = [...document.querySelectorAll('dialog.placement-dialog .placement-choice')].find(label => label.querySelector('strong')?.textContent === ${JSON.stringify(title)});
@@ -41,23 +42,24 @@ test("「加输入…」 on a Goal takes a document either following the origina
   };
 
   await open();
-  assert.match(await evaluate<string>("document.querySelector('[data-goal-inputs]').innerText"), /还没有输入|跟着原文|固定的第/);
+  assert.match(await goals.evaluate<string>("document.querySelector('[data-goal-inputs]').innerText"), /还没有输入|跟着原文|固定的第/);
   await add("访谈纪要", "fixed");
   await add("竞品清单", "live");
 
   // After the Goal is read again, both are in one list, each saying which way the Goal takes it.
   await open();
-  await waitFor(`(document.querySelector('[data-goal-inputs]')?.innerText || '').includes('访谈纪要') && (document.querySelector('[data-goal-inputs]')?.innerText || '').includes('竞品清单')`, 15_000);
-  const list = await evaluate<string>("document.querySelector('[data-goal-inputs] .bound-list').innerText");
+  await goals.waitFor(`(document.querySelector('[data-goal-inputs]')?.innerText || '').includes('访谈纪要') && (document.querySelector('[data-goal-inputs]')?.innerText || '').includes('竞品清单')`, 15_000);
+  const list = await goals.evaluate<string>("document.querySelector('[data-goal-inputs] .bound-list').innerText");
   assert.match(list, /访谈纪要[\s\S]*固定的第 1 版|固定的第 1 版[\s\S]*访谈纪要/);
-  assert.equal(await evaluate(`Boolean(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-id="${followed.id}"] [data-placement-input-mode="live"]'))`), true);
-  assert.equal(await evaluate("document.querySelectorAll('[data-goal-inputs] [data-placement-input-fixed]').length"), 1);
-  assert.equal(await evaluate(`Boolean(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-id="${fixed.id}"]'))`), false, "the fixed document is a version, not a followed object");
+  assert.equal(await goals.evaluate(`Boolean(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-id="${followed.id}"] [data-placement-input-mode="live"]'))`), true);
+  assert.equal(await goals.evaluate("document.querySelectorAll('[data-goal-inputs] [data-placement-input-fixed]').length"), 1);
+  assert.equal(await goals.evaluate(`Boolean(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-id="${fixed.id}"]'))`), false, "the fixed document is a version, not a followed object");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await goals.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 
   // A fixed input can be taken off the Goal from the same list; the version stays in the 成果库.
-  await click("[data-goal-inputs] [data-placement-input-fixed] [data-placement-input-remove]");
-  await waitFor("!document.querySelector('[data-goal-inputs] [data-placement-input-fixed]')", 10_000);
+  await goals.click("[data-goal-inputs] [data-placement-input-fixed] [data-placement-input-remove]");
+  await goals.waitFor("!document.querySelector('[data-goal-inputs] [data-placement-input-fixed]')", 10_000);
   const left = await evaluate<{ items: unknown[]; next_cursor: string | null }>(`fetch('/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs').then(r => r.json())`);
   assert.deepEqual([left.items, left.next_cursor], [[], null]);
 });
@@ -74,35 +76,37 @@ test("a proposed input on a Goal reads 待确认 and is accepted or removed from
     } finally { store.close(); }
   };
   const b = await openGoalBrowser(t, "seeded", seed, null); if (!b) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = b;
+  const { command, sessionId, evaluate, navigate, origin, projectId, goals } = b;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const openInputs = async () => {
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals&openItem=V1&openView=work` }, sessionId));
-    await waitFor("Boolean(document.querySelector('[data-goal-view=\"V1\"] [data-goal-materials-entry]'))", 15_000);
-    await click('[data-goal-view="V1"] [data-goal-materials-entry]');
+    await goals.clientReady();
+    await goals.waitFor("Boolean(document.querySelector('[data-goal-view=\"V1\"] [data-goal-materials-entry]'))", 15_000);
+    await goals.click('[data-goal-view="V1"] [data-goal-materials-entry]');
   };
   await openInputs();
   const row = (item: string) => `[data-goal-inputs] [data-placement-input-binding="binding-${item}"]`;
-  await waitFor(`Boolean(document.querySelector('${row("item-accept")} [data-placement-input-accept]')?.getClientRects().length)`, 10_000);
+  await goals.waitFor(`Boolean(document.querySelector('${row("item-accept")} [data-placement-input-accept]')?.getClientRects().length)`, 10_000);
 
   // Pending, in words, with the two controls; never the raw state.
-  assert.equal(await evaluate(`document.querySelector('${row("item-accept")} [data-placement-input-state]').textContent`), "待确认");
-  assert.equal(await evaluate(`document.querySelector('${row("item-accept")} [data-placement-input-accept]').textContent`), "认可这条输入");
-  assert.equal(await evaluate(`document.querySelector('${row("item-accept")} [data-placement-input-release]').textContent`), "移除");
-  assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-goal-inputs]').innerText"), /proposed|confirmed/);
+  assert.equal(await goals.evaluate(`document.querySelector('${row("item-accept")} [data-placement-input-state]').textContent`), "待确认");
+  assert.equal(await goals.evaluate(`document.querySelector('${row("item-accept")} [data-placement-input-accept]').textContent`), "认可这条输入");
+  assert.equal(await goals.evaluate(`document.querySelector('${row("item-accept")} [data-placement-input-release]').textContent`), "移除");
+  assert.doesNotMatch(await goals.evaluate<string>("document.querySelector('[data-goal-inputs]').innerText"), /proposed|confirmed/);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await goals.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 
   // Accepting reads 已确认 in place and takes the controls away.
-  await click(`${row("item-accept")} [data-placement-input-accept]`);
-  await waitFor(`document.querySelector('${row("item-accept")} [data-placement-input-state]')?.textContent === '已确认'`, 10_000);
-  assert.equal(await evaluate(`Boolean(document.querySelector('${row("item-accept")} [data-placement-input-accept], ${row("item-accept")} [data-placement-input-release]'))`), false);
-  assert.equal(await evaluate(`document.querySelector('${row("item-remove")} [data-placement-input-state]').textContent`), "待确认", "the other proposal is untouched");
+  await goals.click(`${row("item-accept")} [data-placement-input-accept]`);
+  await goals.waitFor(`document.querySelector('${row("item-accept")} [data-placement-input-state]')?.textContent === '已确认'`, 10_000);
+  assert.equal(await goals.evaluate(`Boolean(document.querySelector('${row("item-accept")} [data-placement-input-accept], ${row("item-accept")} [data-placement-input-release]'))`), false);
+  assert.equal(await goals.evaluate(`document.querySelector('${row("item-remove")} [data-placement-input-state]').textContent`), "待确认", "the other proposal is untouched");
 
   // Reopen the list and verify the accepted state came back from storage before removing the other proposal.
   await openInputs();
-  await waitFor(`Boolean(document.querySelector('${row("item-accept")} [data-placement-input-state="confirmed"]'))`, 10_000);
-  await click(`${row("item-remove")} [data-placement-input-release]`);
-  await waitFor(`!document.querySelector('${row("item-remove")}')`, 10_000);
+  await goals.waitFor(`Boolean(document.querySelector('${row("item-accept")} [data-placement-input-state="confirmed"]'))`, 10_000);
+  await goals.click(`${row("item-remove")} [data-placement-input-release]`);
+  await goals.waitFor(`!document.querySelector('${row("item-remove")}')`, 10_000);
 
   // The Goal's own record agrees after it is read again.
   const html = await evaluate<string>(`fetch('/projects/${projectId}/api/goals/V1/document').then(r => r.text())`);
@@ -115,7 +119,7 @@ test("a proposed input on a Goal reads 待确认 and is accepted or removed from
 // that version and the Goal keeps only its version, listed with no path and taken off from the same list.
 test("BSH-08 SSC-28 a Goal follows a project-folder file with what was read, and keeps a version the materials service fixed", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded"); if (!b) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory, web } = b;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory, web, goals } = b;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const directory = join(homeDirectory, "goal-folder");
   await mkdir(directory, { recursive: true });
@@ -125,17 +129,18 @@ test("BSH-08 SSC-28 a Goal follows a project-folder file with what was read, and
   const shown = (selector: string) => `Boolean(document.querySelector(${JSON.stringify(selector)})?.getClientRects().length)`;
   const open = async () => {
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals&openItem=V1&openView=work` }, sessionId));
+    await goals.clientReady();
     const item = '[data-goal-view="V1"]:not([hidden])';
     const entry = `${item} [data-goal-materials-entry]:not([hidden] *)`;
     const info = `${item} [data-goal-info]:not([open]) > summary:not([hidden] *)`;
-    await waitFor(`${shown(entry)} || ${shown(info)}`, 15_000);
-    if (!await evaluate(shown(entry))) await click(info);
-    await waitFor(shown(entry));
-    await click(entry);
-    await waitFor("[...document.querySelectorAll('[data-goal-inputs] [data-placement-input-add]')].some(button => button.getClientRects().length)", 10_000);
+    await goals.waitFor(`${shown(entry)} || ${shown(info)}`, 15_000);
+    if (!await goals.evaluate(shown(entry))) await goals.click(info);
+    await goals.waitFor(shown(entry));
+    await goals.click(entry);
+    await goals.waitFor("[...document.querySelectorAll('[data-goal-inputs] [data-placement-input-add]')].some(button => button.getClientRects().length)", 10_000);
   };
   const add = async (title: string, mode: "live" | "fixed") => {
-    await evaluate("[...document.querySelectorAll('[data-goal-inputs] [data-placement-input-add]')].find(button => button.getClientRects().length).click()");
+    await goals.click("[data-goal-inputs] [data-placement-input-add]");
     await waitFor(`[...document.querySelectorAll('dialog.placement-dialog .placement-choice strong')].some(item => item.textContent === ${JSON.stringify(title)})`, 15_000);
     await evaluate(`(() => { const row = [...document.querySelectorAll('dialog.placement-dialog .placement-choice')].find(label => label.querySelector('strong')?.textContent === ${JSON.stringify(title)});
       row.querySelector('input').checked = true;
@@ -158,35 +163,38 @@ test("BSH-08 SSC-28 a Goal follows a project-folder file with what was read, and
   await writeFile(join(directory, "跟进.txt"), "第二版\n");
   await writeFile(join(directory, "定稿.txt"), "后来又改了\n");
   await open();
-  await waitFor("(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-kind=\"workspace_file\"] [data-placement-material-state]')?.textContent ?? '').includes('原文已改动')", 15_000);
-  await waitFor("document.querySelector('[data-goal-inputs] [data-placement-snapshot]')?.dataset.placementFilled === '1'", 10_000);
-  await waitFor("!document.querySelector('[data-goal-inputs] [data-placement-snapshot]').classList.contains('is-gone')", 10_000);
-  assert.equal(await evaluate("document.querySelector('[data-goal-inputs] [data-placement-snapshot] [data-placement-snapshot-state]').textContent"), "");
+  await goals.waitFor("(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-kind=\"workspace_file\"] [data-placement-material-state]')?.textContent ?? '').includes('原文已改动')", 15_000);
+  await goals.waitFor("document.querySelector('[data-goal-inputs] [data-placement-snapshot]')?.dataset.placementFilled === '1'", 10_000);
+  await goals.waitFor("!document.querySelector('[data-goal-inputs] [data-placement-snapshot]').classList.contains('is-gone')", 10_000);
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-inputs] [data-placement-snapshot] [data-placement-snapshot-state]').textContent"), "");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await goals.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 
   // Taken off from the same list; the Goal no longer lists it after it is read again.
-  await click("[data-goal-inputs] [data-placement-snapshot] [data-placement-input-release]");
-  await waitFor("!document.querySelector('[data-goal-inputs] [data-placement-snapshot]')", 10_000);
+  await goals.click("[data-goal-inputs] [data-placement-snapshot] [data-placement-input-release]");
+  await goals.waitFor("!document.querySelector('[data-goal-inputs] [data-placement-snapshot]')", 10_000);
   assert.doesNotMatch(await goalPage(), /data-placement-snapshot=/);
 
   // AC-T4-01: the workbench marks the change, opens the real file, and accepts the reviewed version via the keyboard.
   const review = '[data-goal-view="V1"] [data-event-reader-root]:not([hidden]) [data-source-review-pending="1"] [data-placement-source-review]:not([hidden] *)';
   const reviewShown = shown(review);
-  await waitFor(reviewShown);
-  await click(review);
+  await goals.waitFor(reviewShown);
+  await goals.click(review);
   await click("dialog.placement-dialog [data-placement-source-open]");
   await waitFor("document.querySelector('[data-side-materials-window]')?.textContent === " + JSON.stringify("第二版\n"), 15_000);
   await open();
-  await waitFor(reviewShown);
-  await click(review);
+  await goals.waitFor(reviewShown);
+  await goals.click(review);
+  await waitFor("Boolean(document.querySelector('dialog.placement-dialog [data-placement-confirm]'))", 10_000);
   await evaluate("document.querySelector('dialog.placement-dialog [data-placement-confirm]').focus()");
   for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", {
     type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}),
   }, sessionId);
   await waitFor("!document.querySelector('dialog.placement-dialog') || Boolean(document.querySelector('dialog.placement-dialog [role=alert]')?.textContent)", 15_000);
   assert.equal(await evaluate("document.querySelector('dialog.placement-dialog')?.innerText ?? ''"), "");
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-source-review-pending]'))"), false);
+  await goals.waitFor("!document.querySelector('[data-source-review-pending]')", 10_000);
+  assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-source-review-pending]'))"), false);
   await open();
-  await waitFor("Boolean(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-filled]'))");
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-source-review-pending]'))"), false);
+  await goals.waitFor("Boolean(document.querySelector('[data-goal-inputs] [data-placement-material][data-placement-filled]'))");
+  assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-source-review-pending]'))"), false);
 });

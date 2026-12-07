@@ -36,6 +36,7 @@ export function goalsPagePorts(model: Pick<StagePageModel, "drawing" | "primitiv
 export const goalsStageUiContribution: UiContribution<StagePageModel<GoalsStageData>> = {
   descriptor: { contribution_id: GOALS_STAGE_CONTRIBUTION_ID, kind: "primary-page", label: "Goals", slots: [], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+    { surface_id: "create-dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ...["board-refresh", "board-momentum", "goal-document"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
   ] },
   render({ model, surface }) {
@@ -58,6 +59,7 @@ export const goalsStageUiContribution: UiContribution<StagePageModel<GoalsStageD
     const view: GoalsPageView = { ...data.collection, snapshot, project: context.project, demo: context.demo, route_prefix: model.route_prefix,
       goals: data.collection.goals.map(decorate), archived_goals: data.collection.archived_goals.map(decorate), trashed_goals: data.collection.trashed_goals.map(decorate) };
     const archive = data.selection === "archive", trash = data.selection === "trash";
+    if (surface === "create-dialog") return "";
     if (surface === "board-refresh") return createGoalsWorkbenchStage(page, ports).renderMolisWorkRefreshFragment(view, model.request?.goal_id, archive, trash, model.request?.projection === "collection");
     if (surface === "board-momentum") return page.documents.renderMolisWorkMomentumFragment(view, model.request?.goal_id ?? "", archive ? "archive" : "current") ?? "";
     if (surface === "goal-document") return page.documents.renderGoalDocumentFragment(view, model.request?.goal_id ?? "", data.selection) ?? "";

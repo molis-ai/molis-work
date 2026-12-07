@@ -6,7 +6,7 @@ import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js
 test("RING-01 RING-02 RING-03 RING-04 catalog, lifecycle and Goals states", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
+  const { command, sessionId, evaluate, navigate, waitFor, origin, goals } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#status-ring` }, sessionId));
@@ -78,38 +78,39 @@ test("RING-01 RING-02 RING-03 RING-04 catalog, lifecycle and Goals states", { ti
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${browser.projectId}` }, sessionId));
   await browser.showGoalStageList();
-  await waitFor("document.querySelector('[data-goal-stage-list] .goal-status .mw-state-ring')");
+  await goals.waitFor("document.querySelector('[data-goal-stage-list] .goal-status .mw-state-ring')");
   for (const [view, selector] of [["list", "[data-goal-stage-list]"], ["kanban", ".goal-kanban-card"], ["canvas", ".goal-canvas-node"]]) {
-    await evaluate(`document.querySelector('[data-board-view-tab="${view}"]').click()`);
-    await waitFor(`document.querySelector('${selector} .goal-status .mw-state-ring')?.checkVisibility({ visibilityProperty: true })`);
+    await goals.evaluate(`document.querySelector('[data-board-view-tab="${view}"]').click()`);
+    await goals.waitFor(`document.querySelector('${selector} .goal-status .mw-state-ring')?.checkVisibility({ visibilityProperty: true })`);
     if (view === "kanban") {
       // D0015: cancellation has its own static ring/category, alongside the original six states.
-      assert.equal(await evaluate("document.querySelectorAll('.goal-kanban-column summary .mw-state-ring').length"), 7);
-      assert.equal(await evaluate("document.querySelector('[data-kanban-column=cancelled] summary .mw-state-ring')?.dataset.mwState"), "cancelled");
+      assert.equal(await goals.evaluate("document.querySelectorAll('.goal-kanban-column summary .mw-state-ring').length"), 7);
+      assert.equal(await goals.evaluate("document.querySelector('[data-kanban-column=cancelled] summary .mw-state-ring')?.dataset.mwState"), "cancelled");
     }
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('${selector} .goal-status'), '::before').content`), "none", "the ring replaces the old CSS dot");
+    assert.equal(await goals.evaluate(`getComputedStyle(document.querySelector('${selector} .goal-status'), '::before').content`), "none", "the ring replaces the old CSS dot");
     // RING-08: measure the actual business ring, including old view-specific CSS overrides of its size.
     for (const width of [1440, 390]) {
       await command("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
       const ringSelector = view === "kanban" && width === 390 ? `${selector} > .goal-kanban-status .mw-state-ring` : `${selector} .goal-status .mw-state-ring`;
-      await waitFor(`document.querySelector('${ringSelector}')?.checkVisibility({ visibilityProperty: true })`);
+      await goals.waitFor(`document.querySelector('${ringSelector}')?.checkVisibility({ visibilityProperty: true })`);
       // The canvas retains its camera across window sizes; pan the measured node into view at normal zoom.
-      if (view === "canvas") await evaluate(`(() => {
+      if (view === "canvas") await goals.evaluate(`(() => {
         const ring = document.querySelector('${ringSelector}'), node = ring.closest('[data-graph-node]').getBoundingClientRect();
         const viewport = document.querySelector('[data-graph-viewport]'), box = viewport.getBoundingClientRect();
         viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: node.x + node.width / 2 - box.x - box.width / 2,
           deltaY: node.y + node.height / 2 - box.y - box.height / 2, bubbles: true, cancelable: true }));
       })()`);
       // RING-08 (user 2026-10-22): as tall as the words it sits with (1em + 2px), its stroke at least 1.4px on screen.
-      const size = await evaluate<{ width: number; height: number; words: number; diameter: number; stroke: number }>(`(() => {
+      const size = await goals.evaluate<{ width: number; height: number; words: number; diameter: number; stroke: number }>(`(() => {
         const ring = document.querySelector('${ringSelector}'), box = ring.getBoundingClientRect();
         return { width: box.width, height: box.height, words: parseFloat(getComputedStyle(ring).fontSize), diameter: ring.querySelector('[data-ring-segments]').getBBox().width * box.width / 24,
           stroke: parseFloat(getComputedStyle(ring.querySelector('[data-ring-segments] path')).strokeWidth) * box.width / 24 };
       })()`);
       assert.ok(Math.abs(size.height - size.words - 2) <= 1 && size.width === size.height && size.height >= 13 && size.diameter >= size.width * .7 && size.stroke >= 1.399, `${view} at ${width}: ${JSON.stringify(size)}`);
-      assert.equal(await evaluate(`(() => { const box = document.querySelector('${ringSelector}').getBoundingClientRect();
+      assert.equal(await goals.evaluate(`(() => { const box = document.querySelector('${ringSelector}').getBoundingClientRect();
         return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; })()`), true, "the measured ring is in the visible window");
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+      assert.equal(await goals.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
       const picture = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
       await writeFile(new URL(`../.impeccable/qa/review/status-ring-system/goals-${view}-${width}.png`, import.meta.url), Buffer.from(picture.data, "base64"));
     }

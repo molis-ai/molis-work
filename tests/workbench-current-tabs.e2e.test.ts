@@ -16,6 +16,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 test("W1-18-TAB-FORMAT-01: real item tabs, collapsed user groups and a nested split restore; unsupported stored tabs are discarded instead of converted", { timeout: 120_000 }, async t => {
   const browser = await openAuditBrowser(t, true); if (!browser) return;
   await browser.setViewport(1440, 1000);
+  const paneGoals = await Promise.all([0, 1, 2].map(index => pluginFrameBrowser(t, browser, "goals", undefined, `[data-tab-pane][data-e2e-pane="${index}"] iframe[data-plugin-frame="goals"]`)));
   const paneReads: Array<{ url: string; started: number; finished?: number }> = [];
   const observePane = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
     if (request.method !== "GET" || !request.url?.includes("workbenchPane=")) return;
@@ -25,7 +26,8 @@ test("W1-18-TAB-FORMAT-01: real item tabs, collapsed user groups and a nested sp
   browser.server?.on("request", observePane);
   t.after(() => { browser.server?.off("request", observePane); });
   await browser.click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await browser.waitFor("document.querySelector('.tree-node[data-select-goal=CORE]')?.getClientRects().length > 0", 15_000);
+  await browser.goals.clientReady(15_000);
+  await browser.goals.waitFor("document.querySelector('.tree-node[data-select-goal=CORE]')?.getClientRects().length > 0", 15_000);
   await browser.openGoalFrame('.tree-node[data-select-goal="CORE"]');
   await browser.waitFor("document.querySelector('.tab-item[aria-current][data-item-id=CORE]')");
   await browser.evaluate("document.querySelector('.tab-item[aria-current] .tab-item-trigger').focus()");
@@ -56,7 +58,11 @@ test("W1-18-TAB-FORMAT-01: real item tabs, collapsed user groups and a nested sp
   assert.deepEqual(JSON.parse(await browser.evaluate<string>(`localStorage.getItem(${JSON.stringify(key)})`)), JSON.parse(saved));
   assert.equal(await browser.evaluate("document.querySelector('.tab-item[data-tab-kind=mother], .tab-item[data-preview]')"), null);
   await browser.waitFor("document.querySelectorAll('[data-tab-pane]').length === 3 && document.querySelectorAll('iframe.tab-content-frame').length === 0", 15_000);
-  await browser.waitFor("[...document.querySelectorAll('[data-tab-pane]')].every(pane=>pane.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE')", 15_000);
+  await browser.evaluate("[...document.querySelectorAll('[data-tab-pane]')].forEach((pane, i) => { pane.dataset.e2ePane = String(i); })");
+  await Promise.all(paneGoals.map(async pane => {
+    await pane.clientReady(15_000);
+    await pane.waitFor("document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'", 15_000);
+  }));
 
   for (const change of [
     "tab.kind='mother'", "tab.preview=true", "pane.collapsed=true",
@@ -107,9 +113,10 @@ test("personal Home uses the bottom navigation while Goals retains its current p
   // PTG-01/PTG-07: the current plugin tab replaces the removed location chip.
   await browser.waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-titlebar-tabs] [data-plugin-group=goals] .tab-item[aria-current][data-tab-kind=plugin]')", 15_000);
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(duplicatePrimaryEntry)})`), null);
-  await browser.waitFor("document.querySelector('[data-create-dialog]')?.open === true");
-  await browser.click('[data-create-dialog] [data-close-create]');
-  await browser.waitFor("document.querySelector('[data-create-dialog]')?.open === false");
+  await browser.goals.clientReady(15_000);
+  await browser.goals.waitFor("document.querySelector('[data-create-dialog]')?.open === true");
+  await browser.goals.click('[data-create-dialog] [data-close-create]');
+  await browser.goals.waitFor("document.querySelector('[data-create-dialog]')?.open === false");
   await browser.click('[data-plugin-strip] [data-plugin-id="home"]');
   await browser.waitFor("document.body.dataset.desktopSurface === 'home' && !document.querySelector('[data-titlebar-tabs] [data-plugin=home]')", 15_000);
   // Goals' own page is a tab like any other: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
@@ -155,6 +162,7 @@ test("RAC-2687 old layout and UI caches reset once; a real browser restart resto
     await observeStorage('first process');
     const frameBrowser = () => ({ command: chrome.command.bind(chrome), on: chrome.on.bind(chrome), evaluate: page.evaluate.bind(page), sessionId: page.sessionId });
     const feed = await pluginFrameBrowser(t, frameBrowser(), "feed");
+    const goals = await pluginFrameBrowser(t, frameBrowser(), "goals");
     const prefix = served.origin + "/projects/" + project.project_id + "/";
     const load = async (url: string) => {
       await page.command("Page.enable");
@@ -192,7 +200,8 @@ test("RAC-2687 old layout and UI caches reset once; a real browser restart resto
     assert.deepEqual(await facts(), before);
 
     await load(prefix + "?openPlugin=goals&openItem=CORE&openView=work");
-    await page.wait("document.querySelector('[data-goal-node-workspace]')?.hidden === false");
+    await goals.clientReady(15_000);
+    await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.hidden === false");
     if (await page.evaluate("document.querySelector('[data-plugin-strip] [data-plugin-id=feed]')?.closest('[data-plugin-picker-popover]')?.hidden === true")) {
       await page.click('[data-plugin-picker-toggle]');
     }

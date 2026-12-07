@@ -14,7 +14,7 @@ import { pluginFrameBrowser } from './fixtures/plugin-frame-browser.js';
 for (const [width,height] of [[1440,900],[390,640]]) {
   test(`Project journey ${width}: create Goal, record note, create Feed task, read and process Inbox`, {timeout:90000}, async t => {
     const b=await openGoalBrowser(t,true);if(!b)return;
-    const {command,sessionId,navigate,origin,projectId,evaluate,click,waitFor,showGoalStageList}=b;
+    const {command,sessionId,navigate,origin,projectId,evaluate,click,showGoalStageList,goals}=b;
     const feedView=await pluginFrameBrowser(t,b,'feed'),inbox=await pluginFrameBrowser(t,b,'inbox');
     await addProjectPlugin(b.web, projectId!, 'feed');
     const prefix=`${origin}/projects/${projectId}`;
@@ -23,22 +23,27 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await navigate(()=>command('Page.navigate',{url:prefix+'/'},sessionId));
     const directory=async()=>{if(width<760&&await evaluate("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open') && Boolean(document.querySelector('[data-directory-show]')?.getClientRects().length)"))await click('[data-directory-show]');};
     const plugin=async(id:string)=>{await directory();await click(`[data-plugin-id=${id}]`);if(width<760&&await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"))await click('[data-directory-toggle]');};
-    const fill=async(selector:string,text:string,owner?:typeof feedView)=>{await (owner?owner.click:click)(selector);await command('Input.insertText',{text},sessionId);};
+    const fill=async(selector:string,text:string,owner?:typeof feedView)=>{
+      if(owner){await owner.click(selector);await owner.frameCommand('Input.insertText',{text});}
+      else{await click(selector);await command('Input.insertText',{text},sessionId);}
+    };
     const capture=async(name:string)=>{const dir=`${REVIEW_EVIDENCE}/journeys-v13`;await mkdir(dir,{recursive:true});const shot=await command<{data:string}>('Page.captureScreenshot',{format:'png'},sessionId);await writeFile(`${dir}/${name}-${width}.png`,Buffer.from(shot.data,'base64'));};
     await plugin('goals');
-    await evaluate("document.querySelector('[data-goal-collapse]')?.click()");
+    await goals.clientReady();
+    await goals.evaluate("document.querySelector('[data-goal-collapse]')?.click()");
     await showGoalStageList();
     if(width<760 && await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"))await click('[data-directory-toggle]');
-    await evaluate("document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.click()");
-    await fill('[data-create-form] [name=title]','完成跨页面工作流验收');
-    await fill('[data-create-form] [name=outcome]','创建、记录、阅读与处理可以顺畅连续完成');
-    await navigate(()=>click('[data-create-form] button[type=submit]'));
+    await goals.click('[data-goal-stage-chrome] [data-open-create]');
+    await fill('[data-create-form] [name=title]','完成跨页面工作流验收',goals);
+    await fill('[data-create-form] [name=outcome]','创建、记录、阅读与处理可以顺畅连续完成',goals);
+    await navigate(()=>goals.click('[data-create-form] button[type=submit]'));
+    await goals.clientReady();
     const goalId=boardSnapshot(b.store, DEMO_PROJECT_ID).goals.find(g=>g.title==='完成跨页面工作流验收')!.goal_id;
-    if(await evaluate("document.querySelector('[data-goal-frame-surface]')?.hidden!==false")){
+    if(await goals.evaluate("document.querySelector('[data-goal-frame-surface]')?.hidden!==false")){
       await showGoalStageList();
       await b.openGoalFrame(`[data-select-goal="${goalId}"]`);
     }
-    await waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
+    await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
     assert.equal(boardSnapshot(b.store, DEMO_PROJECT_ID).goals.find(g=>g.goal_id===goalId)?.title,'完成跨页面工作流验收');
     if (width < 760) {
       assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"), false, 'creation opens the new Goal content');
@@ -46,14 +51,15 @@ for (const [width,height] of [[1440,900],[390,640]]) {
       // and a reload returns to the same Goal content.
       assert.equal(await evaluate("Boolean(document.querySelector('[data-plugin-picker-toggle]')?.getClientRects().length)"), true, 'narrow navigation is the bottom-bar plugin picker');
       await b.reloadPage();
-      await waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
+      await goals.clientReady();
+      await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
     }
     await b.openGoalWork(goalId);
-    await click('[data-record-menu] > summary');await click('[data-record-menu] [data-event-form-open=note]');
-    await fill('[data-event-form=note] [name=note]','已经从项目主页创建目标，接下来核对信息处理路径。');
-    await click('[data-event-form=note] button[type=submit]');
-    await waitFor("!document.querySelector('[data-event-form=note]') || document.querySelector('[data-event-form=note]').hidden || document.querySelector('[data-event-form=note]').getClientRects().length===0");
-    await waitFor("document.querySelector('[data-event-timeline]').textContent.includes('已经从项目主页创建目标')");
+    await goals.click('[data-record-menu] > summary');await goals.click('[data-record-menu] [data-event-form-open=note]');
+    await fill('[data-event-form=note] [name=note]','已经从项目主页创建目标，接下来核对信息处理路径。',goals);
+    await goals.click('[data-event-form=note] button[type=submit]');
+    await goals.waitFor("!document.querySelector('[data-event-form=note]') || document.querySelector('[data-event-form=note]').hidden || document.querySelector('[data-event-form=note]').getClientRects().length===0");
+    await goals.waitFor("document.querySelector('[data-event-timeline]').textContent.includes('已经从项目主页创建目标')");
     const app=new GoalProjectApplication(b.store);
     assert.match(JSON.stringify(app.goalEvents.listEvents(DEMO_PROJECT_ID,goalId, {limit: 20})),/已经从项目主页创建目标/);
     await capture('goal-recorded');

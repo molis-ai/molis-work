@@ -6,6 +6,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { goalsManifest, goalsReadRouteOf, goalsPageRouteOf, type GoalsReadRoute } from "@molis-ai/molis-work-plugin-goals";
 import { matchDeclaredPageRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { createGoalsFragmentRenderer, renderGoalsReadRoute, renderGoalsReadRequest, renderGoalsPageRequest, type GoalsReadRenderers } from "@molis-ai/molis-work-plugin-goals/page";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 /** The Host's match of a request, as the Host makes it: one matcher over the plugins' declared page routes (T-116). */
 const matchOf = (path: string) => { const url = new URL(path, "http://fixture.test"); return matchDeclaredPageRoute([goalsManifest], url.pathname, url.searchParams); };
@@ -207,9 +208,10 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
     assert.match(response.headers.get("content-security-policy") ?? "", /default-src/);
     const html = await response.text();
     if (path.endsWith("/CORE")) {
+      const goalsHtml = pluginDocument(html, "goals");
       assert.match(html, /data-board-view="archive"/);
-      assert.match(html, /data-goal-view="CORE"/);
-      assert.doesNotMatch(html, /data-draft-form/);
+      assert.match(goalsHtml, /data-goal-view="CORE"/);
+      assert.doesNotMatch(goalsHtml, /data-draft-form/);
     }
   }
   assert.equal((await fetchProject(origin + "/decisions")).status, 404, "the Goal-era /decisions page is gone");

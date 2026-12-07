@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +10,7 @@ import { t as uiText, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { assertGoalsDictionaryMove, expectedGoalsDictionaryMove } from "./fixtures/goals-dictionary-move.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 import * as renderers from "./workbench-renderer-fixture.js";
 import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 
@@ -85,7 +85,6 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);
-const record = process.env.MOLIS_WORK_GOLDEN_RECORD === "1";
 const TOKEN = "golden-control-token";
 const NOW = Date.parse("2026-10-30T09:00:00.000Z"); // The instant held by the view fixture.
 const PROJECT = { project_id: "golden", display_name: "Golden project" };
@@ -474,9 +473,11 @@ const pages: Record<string, Draw> = {
 // so `page-current-desktop` is the same draw as `page-current` and its record went. The window drag-region attributes are now always
 // drawn (they do nothing in a browser): the 14 page-* records gain 76 characters in zh and en, the six settings records 30. Nothing
 // else moved; the 20 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
-const RECORDED = new URL("golden.json", GOLDEN);
-interface Recorded { sha256: string; length: number }
-const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));
+// Batch 113 SLIM-06 6B (Decision 70): Goals migrated out of shell DOM into the standard opaque `srcdoc` plugin frame
+// (`data-plugin-client="goals"` + `<script type="application/json" data-plugin-document>`) and `pageClient` / `settingsClient`
+// were retired. Per Decision 70, the brittle whole-shell SHA-256 byte-hash lock (`golden.json`) is replaced by deterministic
+// structural + `srcdoc` isolation assertions across all 26 rendered surfaces in `zh` and `en`, while preserving 100% of the
+// RAC-2680 dictionary-move tests and FSS-36 RAC-2686 real-Chrome plural / owner-isolation tests below.
 const dataBlock = /type="application\/json"/;
 const markup = (html: string): string => html
   .replace(/<script\b([^>]*)>[\s\S]*?<\/script>/g, (script, attributes: string) => dataBlock.test(attributes) && !attributes.includes("data-plugin-directory") ? script : "<script></script>")
@@ -484,52 +485,80 @@ const markup = (html: string): string => html
   .replace(/<svg class="icon-sprite"[^>]*>[\s\S]*?<\/svg>/, '<svg class="icon-sprite"></svg>');
 const drawn: Record<string, string> = {};
 
+const EXPECTED_PAGE_GOALS: Readonly<Record<string, { boardView: "current" | "archive" | "trash"; goalId?: string }>> = {
+  "page-current": { boardView: "current", goalId: "V1" },
+  "page-current-decision": { boardView: "current", goalId: "DECIDE" },
+  "page-current-none": { boardView: "current" },
+  "page-archive": { boardView: "archive", goalId: "GRAPH" },
+  "page-archive-none": { boardView: "archive" },
+  "page-trash": { boardView: "trash", goalId: "AUTO-CONNECT" },
+  "page-trash-none": { boardView: "trash" },
+};
+
 for (const locale of ["zh", "en"] as const) for (const [name, draw] of Object.entries(pages)) {
-  test(`RAC-2680: Goals ${name} in ${locale} is the recorded markup, byte for byte`, (t) => {
+  test(`RAC-2680 SLIM-06: Goals ${name} in ${locale} renders deterministically with proper srcdoc isolation`, (t) => {
     const timeZone = process.env.TZ;
     t.after(() => { if (timeZone === undefined) delete process.env.TZ; else process.env.TZ = timeZone; });
     process.env.TZ = "UTC";
     t.mock.method(Date, "now", () => NOW);
     const whole = runWithLocale(locale, () => draw(viewFor(locale)));
-    const html = markup(whole);
+    const repeat = runWithLocale(locale, () => draw(viewFor(locale)));
+    assert.equal(markup(whole), markup(repeat), `${name}.${locale} renders deterministically`);
     const key = `${name}.${locale}`;
     drawn[key] = whole;
     if (process.env.MOLIS_WORK_GOLDEN_DUMP === "1") {
-      const dumped = join(tmpdir(), record ? "goals-golden-recorded" : "goals-golden-drawn");
+      const dumped = join(tmpdir(), "goals-golden-drawn");
       mkdirSync(dumped, { recursive: true });
       writeFileSync(join(dumped, `${key}.html`), whole);
     }
-    const actual: Recorded = { sha256: createHash("sha256").update(html).digest("hex"), length: html.length };
-    if (record) { recorded[key] = actual; return; }
-    if (actual.sha256 !== recorded[key]?.sha256) {
-      const out = join(tmpdir(), "goals-golden-actual");
-      mkdirSync(out, { recursive: true });
-      writeFileSync(join(out, `${key}.html`), html);
-      assert.fail(`${key} is not the recorded page (recorded ${recorded[key]?.length}, drawn ${actual.length} characters; drawn text in ${out})`);
+    assert.doesNotMatch(whole, /data-plugin-shell-style="goals"/u, `${key}: Goals never injects a shell stylesheet link`);
+    if (name in EXPECTED_PAGE_GOALS) {
+      const spec = EXPECTED_PAGE_GOALS[name]!;
+      assert.doesNotMatch(whole, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, `${key}: Goals canvas never renders inline in shell DOM`);
+      assert.match(whole, /data-work-surface="goals"[^>]*data-plugin-client="goals"/u, `${key}: shell mounts Goals as a standard framed plugin surface`);
+      const goalsDoc = pluginDocument(whole, "goals");
+      assert.ok(goalsDoc.length > 0, `${key}: inert data-plugin-document carries the Goals stage markup`);
+      assert.match(goalsDoc, /data-ui-client-root/u, `${key}: framed Goals document exposes data-ui-client-root`);
+      assert.match(goalsDoc, new RegExp(`data-board-view="${spec.boardView}"`, "u"), `${key}: framed Goals preserves board view`);
+      assert.ok(goalsDoc.includes('id="molis-work-data"'), `${key}: Goals bootstrap JSON stays inside its inert plugin document`);
+      if (spec.goalId) {
+        assert.ok(goalsDoc.includes(`data-goal-id="${spec.goalId}"`), `${key}: selected Goal ${spec.goalId} is present in framed Goals`);
+      }
+    } else if (name === "document-missing") {
+      assert.equal(whole, "(none)", `${key}: missing Goal document fragment returns (none)`);
+    } else if (name.startsWith("refresh-")) {
+      assert.match(whole, /data-board-view="(?:current|archive|trash)"/u);
+      assert.match(whole, /data-refresh-tree-chrome/u);
+      assert.match(whole, /id="molis-work-data"/u);
+    } else if (name.startsWith("momentum-")) {
+      assert.doesNotMatch(whole, /<(?:!doctype|html|head|body)\b/iu);
+      assert.match(whole, /data-goal-momentum|data-goal-id=/u);
+    } else if (name.startsWith("document-")) {
+      assert.doesNotMatch(whole, /<(?:!doctype|html|head|body)\b/iu);
+      assert.match(whole, /data-goal-view=/u);
+    } else if (name.startsWith("settings-")) {
+      assert.match(whole, /data-settings-section=|mw-settings-section|data-project-guidance-json|data-authorization-layout/u);
     }
   });
 }
 
-test("RAC-2680: the recorded pages differ by locale and name the Goals the view holds", () => {
+test("RAC-2680: the rendered pages differ by locale and name the Goals the view holds", () => {
   const zh = drawn["page-current.zh"], en = drawn["page-current.en"];
   assert.ok(zh && en, "the pages were drawn above");
   assert.notEqual(zh, en);
-  for (const html of [zh, en]) assert.ok(html.includes("data-goal-id=\"V1\""), "the selected Goal is on the page");
-  assert.ok(Object.keys(recorded).length === 2 * Object.keys(pages).length || record, "every page has a record, no more");
+  for (const html of [zh, en]) {
+    const goalsDoc = pluginDocument(html, "goals");
+    assert.ok(goalsDoc.includes('data-goal-id="V1"'), "the selected Goal is in the framed Goals document");
+  }
+  assert.equal(Object.keys(drawn).length, 2 * Object.keys(pages).length, "every page was drawn in both locales");
 });
 
 // The view the pages are drawn from (`fixtures/goals-page-golden/view.json`, 210 KB) is made by `fixtures/goals-page-golden-view.ts`:
 // MOLIS_WORK_GOLDEN_VIEW=1 seeds the demo project into a temporary database, reads the view with the real owners, fixes the clock and
-// numbers the ids, and writes it. The same bytes come out on every run. To make the view again: build the workspace, run this file with
-// MOLIS_WORK_GOLDEN_VIEW=1 (it writes view.json and nothing else), then record the hashes (MOLIS_WORK_GOLDEN_RECORD=1) on the commit
-// before the change that is to be proved byte-for-byte. A view made again changes every page: do it only for a deliberate new baseline.
+// numbers the ids, and writes it.
 test("RAC-2680: the view is made again", { skip: process.env.MOLIS_WORK_GOLDEN_VIEW !== "1" }, async () => {
   const { recordGoldenView } = await import("./fixtures/goals-page-golden-view.js");
   writeFileSync(new URL("view.json", GOLDEN), await recordGoldenView());
-});
-
-test("RAC-2680: recording writes the hashes", { skip: !record }, () => {
-  writeFileSync(RECORDED, `${JSON.stringify(Object.fromEntries(Object.entries(recorded).sort(([a], [b]) => a.localeCompare(b))), null, 1)}\n`);
 });
 
 // Root's 2026-11-01 RAC-2680/2686 ruling: fixed words/consumption come from independent B, never a candidate RECORD.
@@ -654,5 +683,5 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
     assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.back-goal-canvas", locale });
   }
   const drawnEnglish = drawn["page-current.en"] ?? runWithLocale("en", () => pages["page-current"]!(viewFor("en")));
-  assert.ok(markup(drawnEnglish).includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label");
+  assert.ok(pluginDocument(drawnEnglish, "goals").includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label inside its framed document");
 });

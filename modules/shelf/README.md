@@ -59,7 +59,7 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 - 不变量：
   - 文字编辑必须携带所读完整字节的 SHA-256；`writeCopy` 在同步写入前核对，旧编辑拒绝，不能临保存时重取指纹替旧输入补前提。原导入 hash 不因编辑改变，不能当作当前版本。
   - 不写回原件；原路径只用于事后 Hash 校验，不进 Prompt 或 API。
-  - 架子上的文件只经注入的文件客户端读写（没有 `node:fs` 的路径）；每个逻辑操作是一次 `files.write(run)`，`run` 同步完成、先读现行目录再改，所以同时开始的两个操作不会互相覆盖目录行。`events.jsonl` 按整文件替换追加一行。仍直接用 `node:fs` 的只有两个页面客户端读自己旁边的打包脚本（`surface/client.ts`、`surface/settings-client.ts`）；原件 Hash 的核对经平台读原件（`copy-checks.ts` 的 `assertOriginsUntouched`），不碰路径；另外交给模型的冻结 `input/` 是一条真实目录路径（模型读它），Module 自己不用 fs 去碰它。
+  - 架子上的文件只经注入的文件客户端读写（没有 `node:fs` 的路径）；每个逻辑操作是一次 `files.write(run)`，`run` 同步完成、先读现行目录再改，所以同时开始的两个操作不会互相覆盖目录行。`events.jsonl` 按整文件替换追加一行。仍直接用 `node:fs` 的只有两个不透明 `srcdoc` 帧客户端读自己旁边的打包脚本（`surface/client.ts`、`surface/settings-client.ts`，分别服务侧栏主面与 `workbench.settings` 设置帧，旧壳层 `settingsClient` 已删除）；原件 Hash 的核对经平台读原件（`copy-checks.ts` 的 `assertOriginsUntouched`），不碰路径；另外交给模型的冻结 `input/` 是一条真实目录路径（模型读它），Module 自己不用 fs 去碰它。
   - 不写项目数据库、不自动发布 Artifact；同项目、同成果、同版本再次接收返回已有副本并保留编辑。
   - 平台部件 `system.shelf` 的 [Home 实例](src/surface/part.ts)在启动时、首次查询前调用 [`initializeShelfFiles`](src/shelve.ts)：若 `seeded_sample` 为假且架子为空，放入一份「试用示例.pdf」（真实可抽字的 PDF，由 `src/pdf.ts` 生成，经 `shelveItem` 上架）；读快照不写。这是有意的首次使用引导，不是演示数据：任何材料入库或示例放入后 `seeded_sample` 为真，之后删除、隐藏都不会自动放回；用户可在设置的「使用指南」主动再放一份（动作 `shelf.sample.seed`，经 `seedSample`）；不写项目库。
   - 自动任务只通过注入的 ShelfAiPorts，冻结 input 副本只读；领域模块不启动模型或任何进程。

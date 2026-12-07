@@ -547,7 +547,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const environment = frameEnvironment(port, scope, root, frame);
   const { visible } = environment;
   const refresh = staticFrame
-    ? { subscribe: () => {}, invalidate: () => {} }
+    ? { subscribe: () => {}, setVisible: () => {}, invalidate: () => {} }
     : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
       event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
       () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
@@ -568,6 +568,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const state = () => {
     const shown = visible(); reviews.sync(shown);
     environment.publishState(shown);
+    refresh.setVisible(shown);
   };
   environment.observeState(state);
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
@@ -749,7 +750,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "read-page-fragment") {
       const id = message.id;
       if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
-      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.fragmentRoutes) : null;
+      const allowedRoutes = [...(pack.fragmentRoutes ?? []), ...(pack.pageRoutes ?? [])];
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), allowedRoutes) : null;
       if (!target) {
         if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
         return;
@@ -861,7 +863,14 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
     });
   }
-  scope.listen(root, "molis-work:select-item", event => { const detail = (event as CustomEvent).detail; port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) }); });
+  scope.listen(root, "molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
+    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected) {
+      frame.focus({ preventScroll: true });
+      try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
+    }
+    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) });
+  });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });

@@ -375,15 +375,19 @@ ${TAB_WORKSPACE_CLONES_PART}
             // A plugin page keeps what was open in it. It goes back to its list only after showing one of its tabs,
             // whose item is not the page's, or when asked to (the plugin tab, the plugin's own back).
             const shown = surfaceShows.get(viewPlugin);
+            const intent = openingPluginIntent === viewPlugin ? "open" : "restore";
             if (pane.id === state.focusedPaneId) surfaceShows.set(viewPlugin, "page");
-            if (shown === "page") { if (returning) restoreScroll(node); }
-            else if (!isClone && !unchanged) {
-              applyPluginDefault(viewPlugin, node);
+            if (shown === "page") {
+              if (returning) restoreScroll(node);
+              if (!unchanged) selectItem(node, null, readView(pane.id), intent);
+            } else if (!isClone && !unchanged) {
+              applyPluginDefault(viewPlugin, node, intent);
               // First showing since the page loaded: reopen what was open before the reload.
               // A walk through history decides the record itself; otherwise returning from a tab shows the list.
               if (shown === undefined) reopenRecord(viewPlugin); else if (!historyLock) forgetRecord(viewPlugin);
+            } else if (!unchanged) {
+              selectItem(node, null, readView(pane.id), intent);
             }
-            if (!unchanged) selectItem(node, null, readView(pane.id));
           }
         }
       }

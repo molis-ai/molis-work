@@ -129,13 +129,33 @@ export function pageRefresh(context: RefreshContext) {
     parts().bindGoalEventDocument();
   };
 
+  const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
   const readPage = async (refreshGoalId: string, collectionOnly: boolean, signal?: AbortSignal) => {
     const collectionPath = trashView ? "/trash" : archiveView ? "/archive" : "/";
+    const pagePath = refreshGoalId ? goalPageBase() + encodeURIComponent(refreshGoalId) : route(collectionPath);
     const compactRefreshPath = route("/api/board/refresh?view=" + documentCollection +
       (collectionOnly ? "&projection=collection" : refreshGoalId ? "&goal_id=" + encodeURIComponent(refreshGoalId) : ""));
-    const res = await readPageFragment(compactRefreshPath, { signal });
-    if (!res.ok) throw new Error(globalThis.t.text("goals.page-refresh.update-failed"));
-    return { parsed: new DOMParser().parseFromString(res.text, "text/html"), collectionPath };
+    let text: string | null = null;
+    for (const path of collectionOnly ? [compactRefreshPath] : [compactRefreshPath, pagePath, route(collectionPath)]) {
+      const res = await readPageFragment(path, { signal });
+      if (res.ok) { text = res.text; break; }
+    }
+    if (text === null) throw new Error(globalThis.t.text("goals.page-refresh.update-failed"));
+    let parsed = new DOMParser().parseFromString(text, "text/html");
+    if (!parsed.querySelector("#molis-work-data")) {
+      let embedded = parsed.querySelector('iframe[data-plugin-frame="goals"]')?.getAttribute("srcdoc") ?? null;
+      if (!embedded) {
+        const script = parsed.querySelector('[data-work-surface="goals"] > script[data-plugin-document]')?.textContent;
+        if (script) {
+          try {
+            const decoded = JSON.parse(script) as unknown;
+            if (typeof decoded === "string") embedded = decoded;
+          } catch { /* unreadable embedded plugin document keeps outer parsed DOM */ }
+        }
+      }
+      if (embedded) parsed = new DOMParser().parseFromString(embedded, "text/html");
+    }
+    return { parsed, collectionPath };
   };
 
   /** Puts a refreshed page in place: the Goals lists always, the open Goal's document unless only the lists were read. */
@@ -143,7 +163,18 @@ export function pageRefresh(context: RefreshContext) {
     const p = parts();
     const ui = readUiState();
     const treePosition = treeScroll?.scrollTop ?? 0;
+    const existingReceipt = document.querySelector<HTMLElement>("[data-decision-receipt]");
+    const receiptFocused = Boolean(existingReceipt && document.activeElement === existingReceipt);
     goalRefresh.apply();
+    if (existingReceipt && !existingReceipt.isConnected) {
+      const receiptHost = document.querySelector("[data-goal-decision-panel]") || document.querySelector("[data-goal-event-document]");
+      if (receiptHost) {
+        const anchor = receiptHost.querySelector(".mw-detail-header, .goal-workspace-hero");
+        if (anchor) anchor.after(existingReceipt);
+        else receiptHost.prepend(existingReceipt);
+        if (receiptFocused) existingReceipt.focus({ preventScroll: true });
+      }
+    }
     page.state = nextState;
     goalData.textContent = JSON.stringify(page.state).replaceAll("<", "\\u003c");
     if (!applyCollectionOnly) {
@@ -152,7 +183,7 @@ export function pageRefresh(context: RefreshContext) {
     }
     const refreshedGraph = p.graphElement();
     if (stage && refreshedGraph?.dataset.loaded === "true") {
-      if (workspace.dataset.workspaceMode === "graph") void p.loadGoalGraph(true, signal);
+      if (workspace.dataset.workspaceMode === "graph" || goalStageVisible()) void p.loadGoalGraph(true, signal);
       else refreshedGraph.dataset.loaded = "false";
     }
     if (applyCollectionOnly) {

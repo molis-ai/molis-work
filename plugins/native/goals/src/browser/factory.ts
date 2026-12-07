@@ -1,4 +1,5 @@
 import type { UiPluginClientHost, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { dialogsClient } from "./dialogs.js";
 import { documentClient } from "./document.js";
@@ -88,6 +89,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   const signal = scope.signal;
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
   const boardView = root.dataset.boardView || "current";
+  document.body.classList.add("immersive-workbench");
   document.body.dataset.desktopShell = "true";
   document.body.dataset.boardView = boardView;
 
@@ -272,7 +274,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     momentum.rememberMomentumGoal();
     host.recordSelected?.(goalId, item.goal.title || goalId);
     tree.selectTreeGoal(goalId);
-    host.setTitle?.(item.goal.title + " · Molis Work");
+    host.setTitle?.(item.goal.title);
     if (resetScroll) documentPane.scrollTop = 0;
     return true;
   };
@@ -439,8 +441,8 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     },
   });
 
-  const showGoalWork = (goalId: string, title?: string): boolean => {
-    activeTabItemId = goalId;
+  const showGoalWork = (goalId: string, title?: string, asTabItem = true): boolean => {
+    activeTabItemId = asTabItem ? goalId : null;
     frameContainer?.releaseFrame();
     declareGoal(goalId, title);
     const known = applySelection(goalId, false);
@@ -453,6 +455,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       });
     } else if (shown === goalId) {
       workFrame?.syncGoalMode();
+      requestAnimationFrame(refresh.catchUp);
     }
     setWorkspaceMode("focus", false);
     labelCollapse("goals.chrome.back-goal-canvas")?.setAttribute("title", globalThis.t.text("goals.chrome.back-goal-canvas"));
@@ -480,7 +483,6 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     else if (boardViewChoice === "kanban") frameContainer?.showKanban();
     else frameContainer?.restoreBoard();
     setWorkspaceMode("graph", false);
-    if (!collectionView && !visibleGoals().length && !q("dialog[open]")) dialogs.openCreate();
   };
 
   const maybeOpenEmptyCreate = () => {
@@ -544,17 +546,32 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     const relationSubmit = relation.handleGoalRelationSubmit(submittedForm, event);
     if (relationSubmit) await relationSubmit;
   }, { signal });
+  let pendingListSelect: string | null = null;
   document.addEventListener("click", (event) => {
     const target = elementOf(event);
     if (!target) return;
     if (target.closest("[data-goal-collapse]")) {
-      host.setItemView?.(undefined);
+      if (activeTabItemId) host.setItemView?.(undefined);
       return;
     }
     const copyTrigger = target.closest<HTMLElement>("[data-copy-value]");
     if (copyTrigger) {
       const value = copyTrigger.dataset.copyValue || "";
-      if (value) void host.copyText(value);
+      if (value) {
+        const copyFn = (window as Window & {
+          molisCopy?: (button: HTMLElement, text: string, labels?: { done?: string; failed?: string }) => Promise<boolean>;
+        }).molisCopy;
+        if (copyFn) {
+          void copyFn(copyTrigger, value, {
+            done: globalThis.t.text("goals.factory.copied"),
+            failed: globalThis.t.text("goals.factory.could-not-copy"),
+          }).then((ok) => {
+            if (!ok) showToast(globalThis.t.text("goals.factory.clipboard-unavailable-copy-manually"), true);
+          });
+        } else {
+          void host.copyText(value).catch(() => showToast(globalThis.t.text("goals.factory.clipboard-unavailable-copy-manually"), true));
+        }
+      }
       return;
     }
     const hashAnchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
@@ -576,12 +593,28 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     if (momentum.handleMomentumNavigationClick(target)) return;
     if (momentum.handleMomentumSelectionClick(target, event)) return;
     if (momentum.handleMomentumZoomClick(target)) return;
+    const surfaceLink = target.closest<HTMLElement>("[data-work-surface-link]");
+    if (surfaceLink) {
+      event.preventDefault();
+      const surface = surfaceLink.dataset.workSurfaceLink;
+      if (surface) host.openPlugin(surface);
+      return;
+    }
     const goalLink = target.closest<HTMLElement>("[data-select-goal]");
     if (goalLink) {
       const goalId = goalLink.dataset.selectGoal || "";
       if (goalLink.closest("[data-goal-stage-list]")) {
-        if (Number(event.detail) > 1) frameContainer?.openFrame(goalId);
-        else void navigation.selectGoal(goalId);
+        if (Number(event.detail) > 1) {
+          pendingListSelect = null;
+          frameContainer?.openFrame(goalId);
+        } else if (!activeTabItemId || (workSurface && !workSurface.hidden)) {
+          pendingListSelect = goalId;
+          queueMicrotask(() => {
+            if (pendingListSelect !== goalId) return;
+            pendingListSelect = null;
+            void navigation.selectGoal(goalId);
+          });
+        }
         return;
       }
       const title = goalLink.textContent?.trim() || titleForGoal(goalId);
@@ -620,7 +653,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   }, { signal });
 
   root.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string } | undefined>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string } | undefined>).detail;
     if (!detail) return;
     event.preventDefault();
     if (detail.panel === "create-dialog") {
@@ -633,16 +666,46 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       else showGoalFrameView(detail.itemId);
       return;
     }
-    showBoard(detail.view);
+    const explicitBoardView = detail.view === "list" || detail.view === "canvas" || detail.view === "kanban";
+    const keepingExpandedWork = !activeTabItemId && !explicitBoardView && detail.intent !== "reset"
+      && Boolean(workSurface && !workSurface.hidden) && root.dataset.workspaceMode === "focus";
+    if (keepingExpandedWork) return;
+    showBoard(explicitBoardView ? detail.view : undefined);
+    if (detail.intent === "open") maybeOpenEmptyCreate();
   }, { signal });
 
   if (host.onOpenRecord) {
-    scope.own(host.onOpenRecord((request) => {
+    scope.own(host.onOpenRecord(async (request, recordSignal) => {
       const goalId = request.id;
       if (!goalId) return false;
-      const known = visibleGoals().some((item) => item.goal.goal_id === goalId);
-      if (!known) return false;
-      showGoalWork(goalId);
+      const item = visibleGoals().find((entry) => entry.goal.goal_id === goalId);
+      if (!item) return false;
+      if (collectionView) showGoalWork(goalId, item.goal.title);
+      else showGoalFrameView(goalId, item.goal.title);
+      const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const mark = (needle: string): boolean => {
+        if (!markRecordText(root, needle, { signal: recordSignal })) return false;
+        const lower = needle.trim().toLowerCase();
+        document.documentElement.dataset.searchHit = lower;
+        const clear = () => { if (document.documentElement.dataset.searchHit === lower) delete document.documentElement.dataset.searchHit; };
+        recordSignal.addEventListener("abort", clear, { once: true });
+        setTimeout(clear, 6000);
+        return true;
+      };
+      if (request.text) {
+        await nextFrame();
+        if (recordSignal.aborted) return false;
+        if (!mark(request.text)) {
+          showGoalWork(goalId, item.goal.title);
+          const shown = documentPane.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView;
+          if (shown !== goalId) await loadGoalDocument(goalId);
+          if (recordSignal.aborted) return false;
+          workFrame?.syncGoalMode();
+          await nextFrame();
+          if (recordSignal.aborted) return false;
+          mark(request.text);
+        }
+      }
       requestAnimationFrame(() => q('[data-tree-item][data-goal-id="' + CSS.escape(goalId) + '"]')?.scrollIntoView({ block: "nearest" }));
       return true;
     }));
@@ -671,16 +734,25 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   scope.whenVisible(() => {
     frameContainer?.sync();
     requestAnimationFrame(refresh.catchUp);
-    maybeOpenEmptyCreate();
     return undefined;
   });
 
   relation.updateRelationPreviews();
   relation.updateAllRelationFormPreviews();
   eventDocument.bindGoalEventDocument();
+  const initialGoalId = root.dataset.initialGoalId || page.selected;
+  let restoredFocus = false;
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null") as SavedGoalUi | null;
-    if (saved && typeof saved === "object") applyUiState(saved);
+    if (saved && typeof saved === "object") {
+      if (saved.workspaceMode === "focus" && typeof saved.selected === "string" && saved.selected
+        && (!directGoalRequested || saved.selected === initialGoalId)
+        && visibleGoals().some((item) => item.goal.goal_id === saved.selected)) {
+        page.selected = saved.selected;
+        restoredFocus = true;
+      }
+      applyUiState(saved);
+    }
   } catch { /* unreadable saved state keeps defaults */ }
   panels.openEventReaderFromHash();
   const initialFactor = panels.goalFactorFromHash();
@@ -694,11 +766,14 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     if (collectionView || paneView === "work") showGoalWork(paneItem);
     else showGoalFrameView(paneItem);
   } else if (directGoalRequested && page.selected) {
-    if (collectionView) showGoalWork(page.selected);
+    if (restoredFocus) showGoalWork(page.selected, undefined, false);
+    else if (collectionView) showGoalWork(page.selected);
     else showGoalFrameView(page.selected);
   } else if (collectionView && page.selected) {
     declareGoal(page.selected);
     applySelection(page.selected, false);
+  } else if (restoredFocus && page.selected) {
+    showGoalWork(page.selected, undefined, false);
   } else {
     showBoard();
   }

@@ -66,19 +66,20 @@ test("POLISH-76 POLISH-78 POLISH-79 POLISH-80 POLISH-81 POLISH-83 PEQ-07 RAC-603
     await b.waitFor(`document.querySelector(${JSON.stringify(START)})?.checkVisibility()`, 15_000);
     assert.match(await b.evaluate<string>(`document.querySelector(${JSON.stringify(START)}).getAttribute('aria-label')`), /^在 .+ 里新建$/u);
     await b.click(START);
-    await b.waitFor("document.querySelector('[data-create-dialog]')?.open", 15_000);
+    await b.goals.clientReady(15_000);
+    await b.goals.waitFor("document.querySelector('[data-create-dialog]')?.open", 15_000);
   };
   await begin_();
-  await b.click('[data-create-dialog] [data-close-create]');
-  await b.waitFor("!document.querySelector('[data-create-dialog]').open");
+  await b.goals.click('[data-create-dialog] [data-close-create]');
+  await b.goals.waitFor("!document.querySelector('[data-create-dialog]').open");
   assert.equal((await rows()).length, 0, "opening and cancelling the real form write no Goal");
   await begin_();
-  await b.evaluate(`(() => {
+  await b.goals.evaluate(`(() => {
     const form = document.querySelector('[data-create-form]');
     form.elements.title.value = 'Homepage object · a long title with real values';
     form.elements.title.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await b.navigate(() => b.click('[data-create-form] [type="submit"]'));
+  await b.navigate(() => b.goals.click('[data-create-form] [type="submit"]'));
   assert.match(await b.evaluate<string>("location.pathname"), /\/goals\//u);
   const made = await rows();
   assert.equal(made.length, 1, "one submit creates one Goal");

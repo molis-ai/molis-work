@@ -10,6 +10,7 @@ import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop"
 import type { MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 test("RAC-2682 Goals owns the canvas markup and the shell has no Goals renderer import", () => {
   const shell = readFileSync(new URL("../apps/workbench/src/shell-page-renderer.ts", import.meta.url), "utf8");
@@ -101,13 +102,15 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const pageResponse = await fetch(`${served.origin}/projects/${project.project_id}/goals/${goal.goal_id}`);
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();
-  assert.equal((html.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
+  const goalsHtml = pluginDocument(html, "goals");
+  assert.doesNotMatch(html, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, "SLIM-06: Goals stage stays inside its inert plugin document, never inline in shell DOM");
+  assert.equal((goalsHtml.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
   assert.match(html, /<title>Declared stage selection · Molis Work<\/title>/);
   assert.match(html, /data-desktop-surface="goals"/);
   assert.match(html, /data-board-view="current"/);
   const chip = (page: string, goalId: string) => page.match(new RegExp('data-goal-id="' + goalId + '"[^>]*>[\\s\\S]*?class="mw-presentation mw-presentation--chip"([\\s\\S]*?)</div>', "u"))?.[1] ?? "";
-  assert.match(chip(html, subjects[0]!.id), /等你决定|Needs your decision/u);
-  assert.match(chip(html, subjects[1]!.id), /等你验收|Needs your acceptance/u);
+  assert.match(chip(goalsHtml, subjects[0]!.id), /等你决定|Needs your decision/u);
+  assert.match(chip(goalsHtml, subjects[1]!.id), /等你验收|Needs your acceptance/u);
   // The criterion's words are on the platform's requirement list (contract-design §10).
   const listed = await served.host.withProject(project.reference, runtime => goalApplicationOf(runtime).acceptanceView(project.project_id, goal.goal_id));
   const requirement = listed.requirements.find(row => row.statement === "Check the new result");
@@ -117,6 +120,6 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const refreshed = await fetch(`${served.origin}/projects/${project.project_id}/api/board/refresh?goal_id=${subjects[0]!.id}`);
   assert.equal(refreshed.status, 200);
   assert.match(chip(await refreshed.text(), goal.goal_id), /等你决定|Needs your decision/u, "the refresh reads the new state of a now unselected Goal");
-  const at = (marker: string) => { const found = html.indexOf(marker); assert.ok(found >= 0, marker); return found; };
-  assert.ok(at('id="molis-work-data"') < at('/assets/molis-work-workbench.js'));
+  assert.ok(goalsHtml.includes('id="molis-work-data"'), "Goals bootstrap stays inside its inert plugin document");
+  assert.ok(html.indexOf('data-plugin-document') < html.indexOf('/assets/molis-work-workbench.js'));
 });

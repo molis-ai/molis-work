@@ -271,6 +271,7 @@ test("WBR-21 QHR-01 QEA-164: a real background Home refresh keeps the current ro
 test("SCS-11 POLISH-83: a start pressed on the start page in an older focused split cannot open Goals in the other pane", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
+  const otherGoals = await pluginFrameBrowser(t, b, "goals", undefined, '[data-tab-pane][data-e2e-other] iframe[data-plugin-frame="goals"]');
   const start = startOf("goals");
   const go = () => b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId));
   await b.setViewport(1440, 960);
@@ -285,7 +286,7 @@ test("SCS-11 POLISH-83: a start pressed on the start page in an older focused sp
   await b.click('[data-plugin-picker-toggle]');
   await b.waitFor(visible(start));
   const from = await b.evaluate<string>(`${homePane}.dataset.tabPane`);
-  const other = await b.evaluate<string>(`[...document.querySelectorAll('[data-tab-pane]')].find(pane=>pane.dataset.tabPane!==${JSON.stringify(from)}).dataset.tabPane`);
+  const other = await b.evaluate<string>(`(() => { const pane = [...document.querySelectorAll('[data-tab-pane]')].find(pane=>pane.dataset.tabPane!==${JSON.stringify(from)}); pane.dataset.e2eOther = 'true'; return pane.dataset.tabPane; })()`);
   const otherTab = '[data-tab-pane="' + other + '"] [data-tab-id][data-plugin="goals"]';
   await b.evaluate(`(() => {
     const previous=window.fetch;
@@ -305,6 +306,7 @@ test("SCS-11 POLISH-83: a start pressed on the start page in an older focused sp
   await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
   assert.equal(await b.evaluate(`${homePane}?.dataset.tabPane`), from, "the stale reply did not navigate its own Home pane either");
   assert.equal(await b.evaluate("!document.querySelector('[data-create-dialog]')?.open"), true);
+  assert.equal(await otherGoals.evaluate("!document.querySelector('[data-create-dialog]')?.open"), true);
 });
 
 test("WBR-21: the retired website shortcut entry does not delete its saved data", { timeout: 45_000 }, async t => {

@@ -458,17 +458,19 @@ test("PFG-22 ⌘\\ in a Pages document clears the selection's formatting and lea
 test("07-AUDIT a record gone in a pane page marks its tab only after the page takes the report", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { evaluate, waitFor, click, command, sessionId, navigate, origin, projectId } = browser;
+  const { evaluate, waitFor, click, command, sessionId, navigate, origin, projectId, goals } = browser;
   const LAYOUT = "[data-workspace-layout]";
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home' && document.querySelector('[data-layout-open]')", 15_000);
   // One Goal record, opened from its canvas as a tab.
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-board-view-tab=canvas]')", 15_000);
-  await evaluate("document.querySelector('[data-board-view-tab=canvas]').click()");
-  await waitFor("document.querySelector('[data-graph-node][data-goal-id=CORE] [data-graph-frame]')", 15_000);
-  await evaluate("document.querySelector('[data-graph-node][data-goal-id=CORE] [data-graph-frame]').click()");
+  await waitFor("document.body.dataset.desktopSurface === 'goals'", 15_000);
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-board-view-tab=canvas]')", 15_000);
+  await goals.evaluate("document.querySelector('[data-board-view-tab=canvas]').click()");
+  await goals.waitFor("document.querySelector('[data-graph-node][data-goal-id=CORE] [data-graph-frame]')", 15_000);
+  await goals.evaluate("document.querySelector('[data-graph-node][data-goal-id=CORE] [data-graph-frame]').click()");
   await waitFor("document.querySelector('[data-titlebar-tabs] .tab-item[data-plugin=goals][data-item-id=CORE][aria-current]')", 15_000);
   // Moved to the right side: its content is the workbench's pane page (another document) with no tab drawn there.
   await click("[data-layout-open]");

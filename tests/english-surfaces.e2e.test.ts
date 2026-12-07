@@ -37,7 +37,10 @@ test("VUX-40: Goals statuses, Jelly's fixed category and the Git and Diff pages 
   assert.ok(projectId);
   const output = projectDefaultOf(await readProjectDirectories(browser.web, projectId)).canonical_path;
   await assert.rejects(stat(output), { code: "ENOENT" });
-  const views = Object.fromEntries(await Promise.all(["jelly", "git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, browser, id)])));
+  const views: Record<string, Pick<typeof browser, "evaluate" | "waitFor">> = {
+    goals: browser.goals,
+    ...Object.fromEntries(await Promise.all(["jelly", "git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, browser, id)]))),
+  };
   let active: Pick<typeof browser, "evaluate" | "waitFor"> = browser;
   const evaluate: typeof browser.evaluate = (...args) => active.evaluate(...args);
   const waitFor: typeof browser.waitFor = (...args) => active.waitFor(...args);
@@ -203,7 +206,10 @@ const HAN_IN_MARKUP = (url: string, selector: string, own = "") => `(async () =>
 test("VUX-40: the Coding page, its own script's words and Coding settings speak English in English", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { navigate, command, sessionId, origin, projectId } = browser;
-  const views = Object.fromEntries(await Promise.all(["jelly", "git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, browser, id)])));
+  const views: Record<string, Pick<typeof browser, "evaluate" | "waitFor">> = {
+    goals: browser.goals,
+    ...Object.fromEntries(await Promise.all(["jelly", "git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, browser, id)]))),
+  };
   let active: Pick<typeof browser, "evaluate" | "waitFor"> = browser;
   const evaluate: typeof browser.evaluate = (...args) => active.evaluate(...args);
   const waitFor: typeof browser.waitFor = (...args) => active.waitFor(...args);

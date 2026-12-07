@@ -382,12 +382,17 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
     await owner.delete(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(owner, projectId) });
     await b.evaluate(`document.querySelector('[data-tab-pane="${goalPane}"] .tab-item[data-tab-kind=plugin][data-plugin=goals] .tab-item-trigger').click()`);
   } finally { await barrier.close(); }
-  await goalChild.waitFor("!document.querySelector('[data-goal-frame-surface]:not([hidden])')");
-  await goalChild.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  await b.waitFor("!document.querySelector('[data-tab-pane][data-t403-goal-pane] [data-work-surface=goals][data-pane-key=\"goals:item:CORE\"]:not([hidden])')");
+  await goalChild.waitFor("document.body.hidden || !document.querySelector('[data-goal-frame-surface]:not([hidden])')");
+  await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
   assert.deepEqual(await stored(), before, "source withdrawal and a target switch discard the late add without changing the original Goal");
   await b.reloadPage();
-  await b.goals.waitFor(`!!localStorage.getItem('molis-work-frame-container:${projectId}:goal:CORE')`);
-  assert.deepEqual(await b.goals.evaluate(`JSON.parse(localStorage.getItem('molis-work-frame-container:${projectId}:goal:CORE'))`), before, "the successful native drop retains its exact reference and position after reload");
+  const persisted = await b.evaluate<{ camera: { x: number; y: number; z: number }; expanded: string; blocks: Array<{ id: string; kind: string; itemId: string; title: string; x: number; y: number }> }>(`(() => {
+    const suffix=${JSON.stringify(":molis-work-frame-container:" + projectId + ":goal:CORE")};
+    const key=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).find(k=>k&&k.startsWith('molis-plugin-page:')&&k.endsWith(suffix));
+    return key ? JSON.parse(localStorage.getItem(key)) : null;
+  })()`);
+  assert.deepEqual(persisted, before, "the successful native drop retains its exact reference and position after reload");
 });
 
 test("Goal Frames use outer tabs, preserve references, and isolate project state", { timeout: 90_000 }, async (t) => {

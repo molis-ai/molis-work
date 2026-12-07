@@ -564,7 +564,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     } : assertCurrent;
     try {
       if (installId === null) {
-        if (entry.definition.execution === "sandbox" && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
+        if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
         await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
         assertCurrent?.();
         const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));

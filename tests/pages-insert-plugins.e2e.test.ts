@@ -12,7 +12,7 @@ async function openEditor(t: TestContext, texts: string[]) {
   if (!b) return null;
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/` }, b.sessionId));
   await b.evaluate(`new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='/assets/molis-work-pages-editor.js';
+    const script=document.createElement('script');script.src='/assets/molis-work-plugins/pages.js';
     script.onload=resolve;script.onerror=()=>reject(new Error('Editor asset failed to load'));document.head.append(script);
   })`);
   await b.evaluate(`Promise.all(['/assets/molis-work-workbench.css','/assets/molis-work-plugins/pages.css'].map(href=>new Promise((resolve,reject)=>{

@@ -2,7 +2,6 @@ import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -589,8 +588,9 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   const client = deferredSurfaceClients().find(row => row.id === "pages");
   assert.equal(client?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.equal(client.bundle, "pages");
-  assert.ok(client.assets.includes("/assets/molis-work-pages-editor.js"));
-  assert.ok(pluginWorkbenchClientAsset("pages"), "Pages' client is served on its own");
+  assert.deepEqual(client.assets, []);
+  const served = pluginWorkbenchClientAsset("pages");
+  assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
   const contents = pluginDocuments(owner).join("\n");
   const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
   assert.match(pages, /还没有文档/);
@@ -617,7 +617,7 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
 });
 
 test("编辑器内核是 IIFE，不是 tsc 的 ESM", () => {
-  const source = readFileSync(createRequire(import.meta.url).resolve("@molis-ai/molis-work-plugin-pages/editor"), "utf8");
+  const source = PAGES_CLIENT_FACTORY_SCRIPT;
   assert.match(source, /\bMolisWorkPagesEditor\b/);
   assert.match(source, /\bmount\b/);
   assert.match(source, /hoverHandlePlugin/);

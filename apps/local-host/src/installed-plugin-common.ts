@@ -5,7 +5,7 @@
  */
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
-import { isPendingUninstall, sameInstalledRelease } from './installed-release.js';
+import { isInstalledPackage, isPendingUninstall, sameInstalledRelease } from './installed-release.js';
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
 import { onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
@@ -17,7 +17,7 @@ import type { PluginPackageStore } from './plugin-package-store.js';
 type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition']>;
 
 /** A row a package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
-export const isInstalledPackage = (record: Pick<PluginInstanceRecord, 'execution'>): boolean => record.execution === 'sandbox';
+export { isInstalledPackage };
 
 /**
  * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the

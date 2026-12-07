@@ -3,7 +3,7 @@ import type { TestContext } from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { datasetManifest } from "@molis-ai/molis-work-plugin-dataset";
 import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -25,15 +25,21 @@ export function registerProbe(t: TestContext, body: () => unknown, started: (con
   assert.ok(base.pinned_rows);
   const library = { ...base, schema: schema(base.schema) };
   const manifest = { ...datasetManifest, databases: { partition: library }, actions: [...datasetManifest.actions ?? [], probeAction] };
-  registrations[index] = { ...original, manifest, project_runtime: { ...runtime, create() {
-    const definition = runtime.create();
-    return { ...definition, manifest, async start(context) {
-      const contribution = await definition.start(context);
+  registrations[index] = { ...original, manifest };
+  const origStart = PluginHostExecutor.prototype.start;
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== datasetManifest.plugin_uuid) return origStart.call(this, definition, context);
+    const inner = definition.start;
+    definition.start = async sessionContext => {
+      definition.start = inner;
+      const contribution = await inner.call(definition, sessionContext);
       assert.equal(contribution.kind, "app");
-      started(context);
+      started(sessionContext);
       return { ...contribution, actions: [...contribution.actions ?? [], bindActionHandler(probeAction, body)] };
-    } };
-  } } };
+    };
+    try { return await origStart.call(this, definition, context); }
+    finally { definition.start = inner; }
+  });
   t.after(() => { registrations[index] = original; });
   return manifest;
 }

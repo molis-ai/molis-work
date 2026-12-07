@@ -13,7 +13,7 @@ import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/serv
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import { isPendingUninstall, type InstalledRelease } from './installed-release.js';
+import { isInstalledPackage, isPendingUninstall, type InstalledRelease } from './installed-release.js';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
 import { agentPromptInstallPreviews, type AgentPromptInstallPreview } from './agent-prompt-install-preview.js';
@@ -392,7 +392,7 @@ export class PluginInstallService {
     const inHome = runtime_scope === 'home' && !isPersonalSkillPack(held.pkg.manifest);
     const id = held.pkg.manifest.plugin_uuid;
     const entries = inHome ? await (this.ports.homeInstalled?.() ?? []) : await this.ports.installed(held.project_id);
-    const present = entries.find(item => item.record.plugin_id === id && (!inHome || item.record.execution === 'sandbox'));
+    const present = entries.find(item => item.record.plugin_id === id && (!inHome || isInstalledPackage(item.record)));
     const stored = this.ports.packages.record(id);
     assertCleanupFinished(stored);
     assertCleanupFinished(present?.record);
@@ -475,12 +475,12 @@ export class PluginInstallService {
    * shown with that recovery code instead of its permissions.
    */
   private assertPackageReadable(entry: InstalledPluginEntry): void {
-    if (entry.record.execution !== 'sandbox' || entry.manifest?.kind !== 'app') return;
+    if (!isInstalledPackage(entry.record) || entry.manifest?.kind !== 'app') return;
     this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest);
   }
 
   private localeReaderFor(entry: InstalledPluginEntry) {
-    if (entry.record.execution !== 'sandbox') return registeredInstallationText(entry.record);
+    if (!isInstalledPackage(entry.record)) return registeredInstallationText(entry.record);
     try {
       return this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest).packaged.localePacks ?? null;
     } catch {

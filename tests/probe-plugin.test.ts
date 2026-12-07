@@ -64,14 +64,15 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
       "outside the probe's package only the generator's two files, the three manifests and the lockfile change");
     run(repository, process.execPath, ["scripts/generate-plugin-registry.mjs", "--check"]);
     for (const project of [PROBE, "apps/workbench", "apps/local-host"]) build(repository, project);
+    run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
 
     mkdirSync(home);
     const first = phase(repository, home, "first");
     assert.equal(first.created, 201);
     assert.deepEqual(first.before_enable, { discovered: [], route: 403 }, "not enabled in the project: no actions and the route is refused");
     assert.equal(first.enable, 200);
-    assert.deepEqual({ ...first.installation, install_id: undefined, manifest_digest: undefined }, { install_id: undefined, state: "running", error: null, manifest_digest: undefined, execution: "host" },
-      "each project's supervisor starts it from its registration, in the Host's own process");
+    assert.deepEqual({ ...first.installation, install_id: undefined, manifest_digest: undefined }, { install_id: undefined, state: "running", error: null, manifest_digest: undefined, execution: "sandbox" },
+      "each project's supervisor starts it from its registration, in the single confined ExtensionHost");
     assert.ok(first.installation.manifest_digest, "the installation records its manifest digest");
     assert.deepEqual(first.discovered, ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.remove", "probe.search.entries"]);
     assert.deepEqual(first.create_route, { status: 200, title: "first probe note" });
@@ -86,6 +87,7 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     const manifest = path.join(repository, PROBE, "src/manifest.ts");
     writeFileSync(manifest, readFileSync(manifest, "utf8").replace('name: "Probe"', 'name: "Probe (rebuilt)"'));
     build(repository, PROBE);
+    run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
     const after = phase(repository, home, "after-upgrade", first.project_id, first.database_path);
     assert.deepEqual(after.notes_after_upgrade, ["kept probe note"], "the upgrade keeps its data");
     assert.notEqual(after.installation.manifest_digest, first.installation.manifest_digest, "the installation moved onto the rebuilt Manifest");

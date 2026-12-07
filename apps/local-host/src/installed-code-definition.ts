@@ -12,9 +12,17 @@
  * Stopping an instance waits for the plugin's own stop hook as long as the Host waits for any plugin's (`PLUGIN_STOP_HOOK_MS`, BL-367),
  * then ends its worker whatever the hook did: a hook that hangs holds up no stop, uninstall or upgrade.
  */
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginContribution, type PluginDefinition, type PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
+import {
+  PLUGIN_PACKAGE_FILES, pluginErrors,
+  type PartitionSyncContext, type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
+} from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import { buildEventContract } from '@molis-ai/molis-work-plugin-runtime';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
+import { BUILTIN_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import { awaitPluginStopHook } from './plugin-stop-hook.js';
@@ -24,6 +32,33 @@ export interface CodeDefinitionPorts {
   host(): Promise<ExtensionHost>;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
+}
+
+/** Static pre-start metadata written by `scripts/build-builtin-plugins.mjs` beside each bundled built-in `index.mjs`. */
+interface BuiltinCodeMeta {
+  readonly plugin_uuid: string;
+  readonly entry_sha256: string;
+  readonly has_partition_sync: boolean;
+  readonly has_health: boolean;
+  readonly has_event_types: boolean;
+  readonly agent_prompts?: readonly AgentPromptText[];
+  readonly agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  readonly agent_skills?: readonly AgentSkillDefinition[];
+  readonly instructions?: readonly InstructionPrompt[];
+  readonly methods?: readonly PluginMethodDefinition[];
+}
+
+interface ExtensionCodeSpec {
+  readonly manifest: PluginManifest;
+  readonly entry: string;
+  readonly packageDigest?: string;
+  readonly agent_prompts?: readonly AgentPromptText[];
+  readonly agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  readonly agent_skills?: readonly AgentSkillDefinition[];
+  readonly instructions?: readonly InstructionPrompt[];
+  readonly methods?: readonly PluginMethodDefinition[];
+  readonly hasPartitionSync?: boolean;
+  readonly hasHealth?: boolean;
 }
 
 interface Instance {
@@ -43,8 +78,8 @@ const isPlain = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const at = (root: unknown, path: Path): unknown => path.reduce<unknown>((value, step) => (value as Record<string | number, unknown> | undefined)?.[step], root);
 
-export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PluginDefinition {
-  const packaged = release.packaged, manifest = packaged.manifest, entry = join(release.directory, PLUGIN_PACKAGE_FILES.entry);
+function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PluginDefinition & { preparePartitionSync?: () => Promise<void> } {
+  const { manifest, entry } = spec;
   const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
   // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
   const own = `${manifest.plugin_uuid}/${++serial}`;
@@ -53,15 +88,24 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
   /** What each running instance holds of the Agent declarations, withdrawn when it stops. */
   const held = new WeakMap<Instance, (() => void) | undefined>();
   let host: ExtensionHost | undefined, latest: PluginDefinition | undefined;
+  const passiveKey = `${own}/partition-sync`;
+  let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
   // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
   const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!host?.running(instance.key);
+
+  function verifyEventTypes(loaded: PluginDefinition): void {
+    if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) {
+      buildEventContract({ ...loaded, manifest });
+    }
+  }
 
   async function load(instance: Instance): Promise<void> {
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     host ??= await ports.host();
     const loaded = await host.load(instance.key, entry, about);
     try {
+      verifyEventTypes(loaded);
       const contribution = await loaded.start(instance.context);
       // Stopped while its code was starting again: the worker it started is not kept.
       if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
@@ -104,16 +148,59 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
     return fn as (...args: unknown[]) => unknown;
   }
 
-  const bodies = packageAgentBodies(release);
-  const definition: PluginDefinition = {
+  // Pre-start event_types proxies allow `buildEventContract` to pass before the worker loads; `verifyEventTypes` rechecks the worker's
+  // real validators on load, and every `validate(payload)` call delegates to the live worker's validator.
+  const declaredEventTypes: readonly PluginEventType[] | undefined = manifest.events?.publishes?.length
+    ? manifest.events.publishes.map(declared => ({
+        event_type_id: declared.event_type_id,
+        type_version: declared.type_version,
+        validate(payload: unknown) {
+          const validator = latest?.event_types?.find(item => item.event_type_id === declared.event_type_id && item.type_version === declared.type_version);
+          if (!validator) throw pluginErrors.event_type_missing(`发布事件 ${declared.event_type_id}@${declared.type_version} 没有对应的类型校验器`);
+          return validator.validate(payload);
+        },
+      }))
+    : undefined;
+
+  const definition: PluginDefinition & { preparePartitionSync?: () => Promise<void> } = {
     manifest,
     execution: 'sandbox',
-    package_digest: release.digest,
-    ...bodies,
-    // What the code declares besides its contribution is read from the code last loaded: the Runtime reads it once the instance started.
-    get event_types() { return latest?.event_types; },
-    get instructions() { return latest?.instructions; },
-    get agent_skills() { return latest?.agent_skills; },
+    ...(spec.packageDigest !== undefined ? { package_digest: spec.packageDigest } : {}),
+    ...(spec.agent_prompts !== undefined ? { agent_prompts: spec.agent_prompts } : {}),
+    ...(spec.agent_prompt_names !== undefined ? { agent_prompt_names: spec.agent_prompt_names } : {}),
+    ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
+    // Static metadata (when shipped) is visible before `start()`; live code overrides after load.
+    get event_types() { return latest?.event_types ?? declaredEventTypes; },
+    get instructions() { return latest?.instructions ?? spec.instructions; },
+    get agent_skills() { return latest?.agent_skills ?? spec.agent_skills; },
+
+    ...(spec.hasPartitionSync ? {
+      async preparePartitionSync(): Promise<void> {
+        if (passiveLoaded && host?.running(passiveKey)) return;
+        passiveLoading ??= (async () => {
+          host ??= await ports.host();
+          if (passiveLoaded && host.running(passiveKey)) return;
+          passiveLoaded = await host.load(passiveKey, entry, about, { passive: true });
+        })().finally(() => { passiveLoading = undefined; });
+        return passiveLoading;
+      },
+      partitionSync(context: PartitionSyncContext) {
+        const target = (passiveLoaded && host?.running(passiveKey) ? passiveLoaded : undefined)
+          ?? [...instances.values()].find(live)?.loaded;
+        if (!target?.partitionSync) throw pluginStopped(manifest.plugin_uuid);
+        return target.partitionSync(context);
+      },
+    } : {}),
+
+    ...(spec.hasHealth ? {
+      async health(context: PluginStartContext) {
+        const instance = instances.get(keyOf(context));
+        if (!instance || instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        if (!live(instance)) await restarted(instance);
+        if (!instance.loaded?.health) return { ok: true, message: 'ok' };
+        return instance.loaded.health(context);
+      },
+    } : {}),
 
     async start(context) {
       const key = keyOf(context);
@@ -128,6 +215,7 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
         // The code is loaded before the Agent declarations are held: what it declares is what is held.
         const loaded = await host.load(key, entry, about);
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        verifyEventTypes(loaded);
         latest = loaded;
         withdraw = ports.hold?.(definition, context.install_id);
         const contribution = await loaded.start(context);
@@ -166,4 +254,37 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
     },
   };
   return definition;
+}
+
+export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PluginDefinition {
+  const bodies = packageAgentBodies(release);
+  return extensionCodeDefinition({
+    manifest: release.packaged.manifest,
+    entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
+    packageDigest: release.digest,
+    ...bodies,
+  }, ports);
+}
+
+/**
+ * A shipped built-in plugin definition executed inside the exact same confined `ExtensionHost` process as installed packages (113-5 ②,
+ * SLIM-07 / C-10). Its bundle and static pre-start metadata live in `BUILTIN_PLUGINS_DIRECTORY/<plugin_uuid>/`.
+ */
+export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefinitionPorts, builtinsDirectory = BUILTIN_PLUGINS_DIRECTORY): PluginDefinition {
+  const directory = join(builtinsDirectory, manifest.plugin_uuid);
+  const meta = JSON.parse(readFileSync(join(directory, 'meta.json'), 'utf8')) as BuiltinCodeMeta;
+  if (meta.plugin_uuid !== manifest.plugin_uuid) {
+    throw pluginErrors.declaration_invalid(`内置插件包 ${manifest.plugin_uuid} 元数据不匹配`);
+  }
+  return extensionCodeDefinition({
+    manifest,
+    entry: join(directory, 'index.mjs'),
+    ...(meta.agent_prompts !== undefined ? { agent_prompts: meta.agent_prompts } : {}),
+    ...(meta.agent_prompt_names !== undefined ? { agent_prompt_names: meta.agent_prompt_names } : {}),
+    ...(meta.agent_skills !== undefined ? { agent_skills: meta.agent_skills } : {}),
+    ...(meta.instructions !== undefined ? { instructions: meta.instructions } : {}),
+    ...(meta.methods !== undefined ? { methods: meta.methods } : {}),
+    hasPartitionSync: meta.has_partition_sync,
+    hasHealth: meta.has_health,
+  }, ports);
 }

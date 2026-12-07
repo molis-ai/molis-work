@@ -559,10 +559,10 @@ test("S-reserved-host-prefix a package whose text_prefix is one of the platform'
       manifest.ui = { ...manifest.ui, locales };
     }, { pluginId });
     const results: Record<string, string> = {};
-    for (const prefix of ["workbench", "im-ui", "shelf", "plugin-builder"]) {
+    for (const prefix of ["workbench", "shelf", "plugin-builder"]) {
       results[prefix] = await h.service.preview({ bundle: keyed(prefix, PACKAGE_PLUGIN_ID) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     }
-    assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict", "im-ui": "plugin.id_namespace_conflict",
+    assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict",
       shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
     // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
     await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), { message: /ui\.locales\.text_prefix 不能是 common/u });
@@ -840,14 +840,21 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// S-extension-host-isolation: only macOS confines the ExtensionHost (Seatbelt); elsewhere it does not start (`extensionHostLaunch`). Runs on
-// every platform: the platform is set to one without Seatbelt for this test, so the refusal is checked on Linux CI as on a Mac. The start
-// failure is recorded and the install taken back, as the retired sandbox's `sandbox.unsupported_platform` was.
-test("SEC: off macOS a code package is refused with extension_host.unsupported_platform, and nothing of it is installed or started", async t => {
+// S-extension-host-isolation: macOS confines the ExtensionHost with Seatbelt + Node `--permission`, and Linux (User 2026-12-06 Approval #19)
+// confines it with Node `--permission` + `--no-addons` + empty env; every other platform (e.g. `win32`) fails closed with
+// `extension_host.unsupported_platform` so no code package is installed or started.
+test("SEC: on unsupported platforms a code package is refused with extension_host.unsupported_platform, while linux uses confined Node args", async t => {
   const h = await installedPackageHost();
   t.after(h.close);
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  try {
+    const linuxLaunch = await extensionHostLaunch(extensionHostCodeRoots(h.home));
+    assert.ok(linuxLaunch.args.includes("--permission"), "linux launch enables Node --permission");
+    assert.ok(linuxLaunch.args.includes("--no-addons"), "linux launch disables native addons");
+    assert.ok(linuxLaunch.args.some(arg => arg.startsWith("--allow-fs-read=")), "linux launch restricts reads to code roots");
+  } finally { Object.defineProperty(process, "platform", platform); }
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {
     await assert.rejects(extensionHostLaunch(extensionHostCodeRoots(h.home)), refused("extension_host.unsupported_platform"));
     await assert.rejects(h.install(codeBundle(packageAuthor())), refused("actions.execution_failed"));

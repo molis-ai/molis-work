@@ -5,6 +5,7 @@ import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/s
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
+import { isInstalledPackage } from "../installed-release.js";
 import { readHomePluginInstallations } from "../home-plugin-store.js";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
@@ -192,7 +193,7 @@ export function activeSkillScenePlugins(
   const activeThirdParty = installations
     .filter((item): item is ActiveSceneInstallation & { manifest: PluginManifest & { memory_scene: string } } => {
       const { record, manifest, recoveryCode } = item;
-      if (record.execution !== "sandbox" || record.state !== "running" || recoveryCode) return false;
+      if (!isInstalledPackage(record) || record.state !== "running" || recoveryCode) return false;
       return Boolean(manifest && isPluginSceneName(manifest.memory_scene));
     })
     .sort((left, right) =>

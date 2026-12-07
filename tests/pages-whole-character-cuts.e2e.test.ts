@@ -122,7 +122,7 @@ test("RAC-2268/RAC-2269: the draft handed to the Assistant and a block note's su
   const { command, sessionId, navigate, origin } = browser;
   await navigate(() => command("Page.navigate", { url: `${origin}/` }, sessionId));
   await browser.waitFor("document.readyState === 'complete'");
-  await browser.evaluate(`Promise.all([new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/molis-work-pages-editor.js';script.onload=resolve;script.onerror=reject;document.head.append(script)})]).then(()=>undefined)`);
+  await browser.evaluate(`Promise.all([new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/molis-work-plugins/pages.js';script.onload=resolve;script.onerror=reject;document.head.append(script)})]).then(()=>undefined)`);
   // 99,999 characters then one 🟢: 100,001 UTF-16 units, over the Assistant's stricter 100,000-unit bound; a unit cut ends on its first half.
   const draftText = "字".repeat(99999) + wide;
   const noteText = "字".repeat(99) + wide + "尾巴";

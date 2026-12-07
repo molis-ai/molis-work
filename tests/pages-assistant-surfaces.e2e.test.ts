@@ -201,7 +201,7 @@ test("PAS-01 PAS-02 PAS-06 PAS-07: real Pages sidebar follows the active documen
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/side/pages/comments` }, sessionId));
   await pages.waitFor("typeof window.MolisWorkPagesEditor?.mountComments === 'function'");
   assert.equal(await pages.evaluate("document.querySelector('[data-comment-title]')?.textContent"), "选择一篇文档");
-  assert.equal(await pages.evaluate("document.querySelectorAll('script[src$=\"/assets/molis-work-pages-editor.js\"]').length"), 1);
+  assert.equal(await pages.evaluate("document.querySelectorAll('script[src$=\"/assets/molis-work-plugins/pages.js\"]').length"), 1);
   await checkListRecovery(browser, a.id, pages);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages&openItem=${a.id}` }, sessionId));
   await pages.waitFor("document.querySelector('[data-pages-title]')?.value === '讨论中的发布计划'");

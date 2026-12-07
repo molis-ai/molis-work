@@ -9,6 +9,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { isInstalledPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { installedStageSurface } from "./installed-stage-section.js";
@@ -43,7 +44,7 @@ export interface HomeDirectoryEntry {
 /** Locate the reader's own stage, or the actual stage of its registered dual native owner. */
 export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entry: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
   if (!open) return undefined;
-  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && entry.record.execution !== "sandbox"
+  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && !isInstalledPackage(entry.record)
     && item.plugin.plugin_id === entry.plugin.plugin_id);
   const route = stage?.route;
   if (!stage || !route || stage.record.state !== "running") return undefined;
@@ -115,7 +116,7 @@ export const UNSTARTED_GENERATION = "unstarted";
 function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
   return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid,
     publisher_id: manifest.publisher.publisher_id, manifest_digest: pluginManifestDigest(manifest),
-    deployment: "local", selected_entrypoint: "", grants: [], execution: "host", state: "disabled", recovery_count: 0,
+    deployment: "local", selected_entrypoint: "", grants: [], execution: "sandbox", state: "disabled", recovery_count: 0,
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }
 
@@ -134,9 +135,9 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
+    const sandbox = isInstalledPackage(record);
     const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id
-      && record.execution !== "sandbox");
-    const sandbox = record.execution === "sandbox";
+      && !sandbox);
     // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
     // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
     const fixture = !builtin && !sandbox && !HOST_CODE_OWNERS.ids.has(id) && project

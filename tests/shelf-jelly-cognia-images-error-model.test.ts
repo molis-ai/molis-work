@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import * as shelfModule from "@molis-ai/molis-work-module-shelf";
@@ -116,10 +117,28 @@ async function failingShelfRuntime(t: TestContext) {
   };
 }
 
-/** W5-01-IMGPORT-03: migrated errors cross their actual Runtime action and route. */
+/** W5-01-IMGPORT-03: migrated errors cross their actual Runtime action and route (including ExtensionHost IPC round-trip). */
+function failPluginAction(t: TestContext, pluginUuid: string, capabilityId: string, getFailure: () => unknown) {
+  const origStart = PluginHostExecutor.prototype.start;
+  return t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== pluginUuid) return origStart.call(this, definition, context);
+    const result = await origStart.call(this, definition, context);
+    if (result.contribution.kind !== "app" || !result.contribution.actions) return result;
+    return {
+      ...result,
+      contribution: {
+        ...result.contribution,
+        actions: result.contribution.actions.map(action => action.capability_id === capabilityId
+          ? { ...action, async handle(...args: Parameters<typeof action.handle>) { const failure = getFailure(); if (failure !== undefined) throw failure; return action.handle(...args); } }
+          : action),
+      },
+    };
+  });
+}
+
 async function failingMigratedRuntime(_owner: "images", t: TestContext) {
   let failure: unknown;
-  const method = t.mock.method(imagesPlugin.ImagesService.prototype, "start", async () => { throw failure; });
+  const method = failPluginAction(t, imagesPlugin.imagesManifest.plugin_uuid, imagesPlugin.imagesActions.start.capability_id, () => failure);
   const f = await serveHomeRuntime(t, { completeText: async () => { throw failure; } });
   const root = `/projects/${(await f.project("图片错误回归", ["images"])).project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`;
   const input = { request_id: "error-parity", connection_id: "chosen", prompt: "画" };
@@ -140,9 +159,9 @@ async function failingMigratedRuntime(_owner: "images", t: TestContext) {
 
 /** RAC-40: error parity traverses Cognia's actual Runtime and SDK route binding, in the personal space it is added to (batch 108). */
 async function failingCogniaRuntime(t: TestContext) {
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/domains`;
   let failure: unknown;
-  const method = t.mock.method(cogniaPlugin.CogniaStore.prototype, "createDomain", () => { throw failure; });
+  const method = failPluginAction(t, cogniaPlugin.cogniaManifest.plugin_uuid, cogniaPlugin.cogniaActions.createDomain.capability_id, () => failure);
+  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/domains`;
   const send = async (method: string, path: string, payload?: string): Promise<Answer> => {
     const response = await f.request(path, { method, raw: payload });
     const text = await response.text(); return { status: response.status, text, body: JSON.parse(text) as Record<string, unknown> };

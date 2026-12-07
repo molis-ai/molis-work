@@ -4,6 +4,7 @@ import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@m
 import { pluginManifestDigest, readPluginReleaseManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixtureDeclarationsFor } from "./home-side.js";
+import { isInstalledPackage } from "./installed-release.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { shippedParts } from "./plugin-registry.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -65,7 +66,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     const archived = manifest && hasRelease(manifest, record) ? manifest : readPluginReleaseManifest(db, record);
     // A plugin of the Host's build runs over its record at the build's Manifest whatever release the record holds (followHostBuild,
     // docs/releases/POLICY.md §7), so its declared actions are the build's; a built-in release left by an earlier build is not refused.
-    const sandboxed = record.execution === "sandbox";
+    const sandboxed = isInstalledPackage(record);
     const followed = !sandboxed ? planned : undefined;
     const source = followed ?? (archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined);
     if (source && (source.kind !== "app" || source.actions?.length || !sandboxed)) {

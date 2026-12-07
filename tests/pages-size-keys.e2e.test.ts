@@ -17,7 +17,7 @@ async function mount(t: TestContext) {
   if (!b) return;
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/` }, b.sessionId));
   await b.evaluate(`Promise.all([
-    new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/molis-work-pages-editor.js';script.onload=resolve;script.onerror=reject;document.head.append(script)}),
+    new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/molis-work-plugins/pages.js';script.onload=resolve;script.onerror=reject;document.head.append(script)}),
     Promise.all(['/assets/molis-work-workbench.css','/assets/molis-work-plugins/pages.css'].map(href=>new Promise((resolve,reject)=>{const css=document.createElement('link');css.rel='stylesheet';css.href=href;css.onload=resolve;css.onerror=reject;document.head.append(css)})))
   ]).then(()=>undefined)`);
   // A 400 × 100 picture, drawn here so it passes the editor's own image check.

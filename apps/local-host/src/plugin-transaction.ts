@@ -8,6 +8,12 @@ interface Transaction {
   readonly hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">;
 }
 const active = new WeakMap<PluginDatabaseTransaction | PluginProjectRowTransaction, Transaction>();
+const ownerAliases = new WeakMap<PluginDatabase, PluginDatabase>();
+
+/** Link a wrapped `PluginDatabase` facade (e.g. `withArtifactRootStore`) to the original database owner that opens its transactions. */
+export function aliasPluginDatabaseOwner(alias: PluginDatabase, original: PluginDatabase): void {
+  ownerAliases.set(alias, ownerAliases.get(original) ?? original);
+}
 
 /**
  * Only the database owner opens this binding, for the lifetime of its synchronous write body. The before- and after-commit effects are the
@@ -26,8 +32,9 @@ export function bindPluginTransaction(handle: PluginDatabaseTransaction, owner: 
 export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDatabaseTransaction | PluginProjectRowTransaction,
   write: (afterCommit: AfterCommit, check: () => void, beforeCommit: AfterCommit) => T): T {
   const transaction = active.get(handle);
+  const resolvedOwner = ownerAliases.get(owner) ?? owner;
   const check = () => {
-    if (!transaction || transaction.owner !== owner || active.get(handle) !== transaction) {
+    if (!transaction || transaction.owner !== resolvedOwner || active.get(handle) !== transaction) {
       throw new ActionError("actions.forbidden", "需要此插件当前项目库中仍在执行的事务");
     }
     transaction.check();

@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, rm, access } from "node:fs/promises";
 import path from "node:path";
-import { homeAgentDefinitions, pluginAgentRegistration, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, pluginAgentRegistration, PluginHostExecutor, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -55,10 +55,13 @@ function registerCodingAgent(home:string,install_id:string){
  * so no stand-in of Coding's UUID can run beside it in the same project.
  */
 function keepCodingStarts(t:TestContext){
- const started=new Map<string,PluginStartContext>(),runtime=codingRegistration.project_runtime!,create=runtime.create;
- t.mock.method(runtime,"create",()=>{
-  const definition=create();
-  return {...definition,start(context:PluginStartContext){started.set(context.project_id??"",context);return definition.start.call(definition,context);}};
+ const started=new Map<string,PluginStartContext>(),origStart=PluginHostExecutor.prototype.start;
+ t.mock.method(PluginHostExecutor.prototype,"start",async function(this:PluginHostExecutor,definition:Parameters<PluginHostExecutor["start"]>[0],context:Parameters<PluginHostExecutor["start"]>[1]){
+  if(definition.manifest.plugin_uuid!==codingRegistration.manifest.plugin_uuid)return origStart.call(this,definition,context);
+  const inner=definition.start;
+  definition.start=async sessionContext=>{definition.start=inner;started.set(sessionContext.project_id??"",sessionContext);return inner.call(definition,sessionContext);};
+  try{return await origStart.call(this,definition,context);}
+  finally{definition.start=inner;}
  });
  return started;
 }

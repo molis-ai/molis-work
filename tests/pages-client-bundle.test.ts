@@ -56,11 +56,14 @@ test("RAC-159 the Pages page's client is typed browser code bundled by esbuild, 
   assert.ok(root.devDependencies.esbuild, "the root declares esbuild");
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
   assert.doesNotThrow(() => new Function(`return ${PAGES_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
+  const clientOnly = readFileSync("plugins/native/pages/dist/pages-client.js", "utf8").trim();
+  assert.match(clientOnly, /^\(host\) => \{/u);
+  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /globalThis\.MolisWorkPagesEditor = MolisWorkPagesEditor; return \(host\) => \{/u);
   for (const mark of ["data-assistant-context", "molis:surface-focus", "molis:context-tools", "molis-work:select-item", "data-pages-back", "pages.error.no-project"]) {
     assert.ok(PAGES_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "requests go through molisWorkRequest and the plugin id comes from the host");
+  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders/u, "requests go through molisWorkRequest");
+  assert.doesNotMatch(clientOnly, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "the page client itself carries no plugin id; it comes from the host");
 });
 
 test("RAC-916-L4 the comment side client only needs its plugin route and ships both oversize outcomes", () => {
@@ -70,9 +73,8 @@ test("RAC-916-L4 the comment side client only needs its plugin route and ships b
   assert.ok(mount);
   assert.doesNotMatch(mount, /\broute:/u);
   assert.match(mount, /pluginRoute:/u);
-  const commentsBundle = readFileSync(new URL(import.meta.resolve("@molis-ai/molis-work-plugin-pages/editor")), "utf8");
   for (const key of ["pages.comments.draft-too-long", "pages.comments.saved-offer-too-long"]) {
-    assert.ok(commentsBundle.includes(key), `the shipped editor/comments bundle carries ${key}`);
+    assert.ok(PAGES_CLIENT_FACTORY_SCRIPT.includes(key), `the shipped Pages client/editor bundle carries ${key}`);
     assertPageWords("pages", [key]);
   }
 });

@@ -1,4 +1,5 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { isInstalledPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity } from "./installed-stage-identity.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
@@ -183,7 +184,7 @@ async function discoverDynamicSettingsPlugins(
             if (record.state !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
             registered.add(record.install_id);
             const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
-            const localePacks = record.execution === "sandbox"
+            const localePacks = isInstalledPackage(record)
               ? installedHost?.releaseFor(record.plugin_id)?.packaged.localePacks ?? null
               : registeredInstallationText(record);
             register(manifest, "project", record, () => platform.runtime.get(record.install_id), localePacks);

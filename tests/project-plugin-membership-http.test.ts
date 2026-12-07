@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { runningPluginPlatform, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, runningPluginPlatform, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -184,11 +184,17 @@ test("SPC-C08 revoking the original browser session while the membership write w
 });
 
 function failingScheduleStart(t: TestContext, fail: () => void) {
-  const declaration = schedule.project_runtime!;
-  const create = declaration.create;
-  t.mock.method(declaration, "create", () => {
-    const definition = create();
-    return { ...definition, async start(context: Parameters<typeof definition.start>[0]) { fail(); return definition.start(context); } };
+  const origStart = PluginHostExecutor.prototype.start;
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== schedule.manifest.plugin_uuid) return origStart.call(this, definition, context);
+    const inner = definition.start;
+    definition.start = async sessionContext => {
+      definition.start = inner;
+      fail();
+      return inner.call(definition, sessionContext);
+    };
+    try { return await origStart.call(this, definition, context); }
+    finally { definition.start = inner; }
   });
 }
 

@@ -3,6 +3,7 @@ import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryWordResolver } from "../ui-text-provider.js";
+import { isInstalledPackage } from "../installed-release.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
@@ -86,7 +87,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       if (availability.available && missing) availability = { available: false, reason: "requires_unmet", detail: missing.reason };
       const registered = definitions.installation(record.plugin_id, record.install_id);
       let bodies = registered?.methods ?? [];
-      const sandboxed = record.execution === "sandbox";
+      const sandboxed = isInstalledPackage(record);
       // The scope's own Skills are the package under its reserved UUID, whoever made it (decision 70: the UUID is the identity); who may
       // change one is the permission service's answer at the editor (`asset:edit:skill:<id>`).
       const authoredHere = record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope];

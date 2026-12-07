@@ -135,7 +135,7 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept);
     const first = await at.installation();
     assert.ok(first);
-    assert.deepEqual({ state: first.state, manifest_digest: first.manifest_digest, execution: first.execution }, { state: "running", manifest_digest: build, execution: "host" });
+    assert.deepEqual({ state: first.state, manifest_digest: first.manifest_digest, execution: first.execution }, { state: "running", manifest_digest: build, execution: "sandbox" });
 
     // Taken out of the project: its routes and actions there are refused; a personal plugin's installation keeps running, a project plugin's stops.
     assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.removed_by ?? plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);

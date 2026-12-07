@@ -38,6 +38,13 @@ export class ActionError extends Error {
     if (options.text_key) this.text_key = options.text_key;
     if (options.text_args) this.text_args = options.text_args;
   }
+
+  /** Recognize ActionErrors rebuilt across bundled plugin realms and the ExtensionHost IPC boundary. */
+  static [Symbol.hasInstance](this: { readonly prototype: object }, value: unknown): boolean {
+    if (!(value instanceof Error)) return false;
+    if (Object.prototype.isPrototypeOf.call(this.prototype, value)) return true;
+    return this === ActionError && value.name === "ActionError" && typeof (value as { code?: unknown }).code === "string";
+  }
 }
 
 const [K_INVALID, K_FORBIDDEN, K_NOT_FOUND, K_CONFLICT, K_TOO_LARGE, K_RATE_LIMITED, K_CANCELLED, K_INTERNAL, K_UPSTREAM, K_UNAVAILABLE, K_TIMEOUT] = ACTION_ERROR_KIND_NAMES;

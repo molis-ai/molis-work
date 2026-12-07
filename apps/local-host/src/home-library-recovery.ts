@@ -7,6 +7,7 @@ import {
   type RollbackLibrary, type SqliteDatabase, type StorageOwner, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { isInstalledPackage } from "./installed-release.js";
 import { partitionOfDatabasePath, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { artifactRowLibraryDeclarations, type ArtifactRowLibraryDeclaration } from "./artifact-row-library-declarations.js";
 import { projectRollbackSidecars, assertArtifactProjectIdentity, wrongArtifactSpace } from "./artifact-row-storage-policy.js";
@@ -63,7 +64,7 @@ export function recoverHomeLibraryTransactions(home: string, owner: StorageOwner
       const file = owners.get(peer.path), manifest = file?.declaration.manifest;
       if (!manifest || file.partitionId !== id
         // A per-partition plugin's installation is the Home's (batch 107): its record is in the Home install table, not the project's.
-        || !homeInstallRecords().some(record => record.execution === "host" && record.state !== "uninstalled"
+        || !homeInstallRecords().some(record => !isInstalledPackage(record) && record.state !== "uninstalled"
         && record.plugin_id === manifest.plugin_uuid)) throw pendingSqliteRecovery();
     } };
   });

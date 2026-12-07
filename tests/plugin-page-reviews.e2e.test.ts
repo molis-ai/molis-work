@@ -6,13 +6,49 @@ import { join } from "node:path";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+
+// Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
+// hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
+const REVIEW_MESSAGE_GATE = `(() => {
+  const nativePost = MessagePort.prototype.postMessage;
+  const gate = window.__reviewGate = { mode: "pass", held: [], reviewShownHeld: 0, port: null };
+  MessagePort.prototype.postMessage = function (value, ...rest) {
+    if (gate.mode === "hold-layout" && value?.type === "review-layout" && value.box) {
+      gate.held.push([this, value]);
+      return;
+    }
+    if (gate.mode === "hold-all" && value?.type?.startsWith("review-")) {
+      if (value.type === "review-show") gate.reviewShownHeld++;
+      gate.held.push([this, value]);
+      return;
+    }
+    return nativePost.call(this, value, ...rest);
+  };
+  window.releaseReviewLayout = () => {
+    gate.mode = "pass";
+    for (const [port, value] of gate.held.splice(0)) nativePost.call(port, value);
+  };
+  window.releaseReviewShow = () => {
+    gate.mode = "pass";
+    const held = gate.held.splice(0);
+    const shown = held.find(([, v]) => v?.type === "review-show");
+    for (const [port, value] of held) nativePost.call(port, value);
+    if (shown) {
+      const [port, msg] = shown;
+      window.closePersistentSlot = () => nativePost.call(port, { type: "review-close", id: 7 });
+      nativePost.call(port, { type: "review-show", id: 7, query: msg.query });
+      nativePost.call(port, { type: "review-layout", id: 7, box: { x: 8, y: 8, width: 280, height: 120 } });
+    }
+  };
+})();`;
 
 // GITREF-02 QEA-133: real Host confirmation, refusal, index and commit, including an already prepared review through two Settings covers.
 // Batch 109-2: the review kinds and the Git operations are the Git plugin's (`services.vcs`, plugin review kinds); the card is still drawn
 // only in the Host's slot, never in the plugin's frame, and only the person's real click in the Host's own dialog decides it.
 for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git"] }); if (!browser) return;
+  await pluginFrameInitScript(t, browser, REVIEW_MESSAGE_GATE);
   const child = await pluginFrameBrowser(t, browser, "git");
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
@@ -96,44 +132,19 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     // geometry, not an owner-page lifecycle transition; it must not suppress the authoritative review read.
     await browser.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')");
     browser.server.on("request", request => { if (request.method === "GET" && request.url?.includes("/api/agent/reviews")) reviewReads++; });
-    await child.evaluate(`(() => {
-      const post=MessagePort.prototype.postMessage, held=[];
-      window.releaseReviewLayout=()=>{MessagePort.prototype.postMessage=post;for(const [port,value] of held)post.call(port,value);};
-      MessagePort.prototype.postMessage=function(value,...rest){
-        if(value?.type==='review-layout' && value.box){held.push([this,value]);return;}
-        return post.call(this,value,...rest);
-      };
-    })()`);
+    await child.evaluate(`window.__reviewGate.held.length = 0; window.__reviewGate.mode = "hold-layout";`);
   }
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && !document.querySelector('[data-git-commit]').disabled");
   await child.evaluate("const field=document.querySelector('[data-git-commit-message]');field.value='reviewed commit';field.dispatchEvent(new Event('input',{bubbles:true}))");
   const visibleApprove = "[...document.querySelectorAll('[data-host-review-slot]')].some(s => !s.hidden && getComputedStyle(s).visibility !== 'hidden' && s.getBoundingClientRect().height > 0 && s.querySelector('[data-agent-review-approve]'))";
   if (!holdLayout) {
     // Requesting a review while covered by settings waits until the frame returns to view, and hiding/showing again restores an active slot.
-    await child.evaluate(`(() => {
-      const post=MessagePort.prototype.postMessage, held=[];
-      window.releaseReviewShow=()=>{
-        MessagePort.prototype.postMessage=post;
-        const shown=held.find(([,v])=>v?.type==='review-show');
-        for(const [port,value] of held)post.call(port,value);
-        if(shown){
-          const [port,msg]=shown;
-          window.closePersistentSlot=()=>post.call(port,{type:'review-close',id:7});
-          post.call(port,{type:'review-show',id:7,query:msg.query});
-          post.call(port,{type:'review-layout',id:7,box:{x:8,y:8,width:280,height:120}});
-        }
-      };
-      window.reviewShownHeld=0;
-      MessagePort.prototype.postMessage=function(value,...rest){
-        if(value?.type?.startsWith('review-')){if(value.type==='review-show')window.reviewShownHeld++;held.push([this,value]);return;}
-        return post.call(this,value,...rest);
-      };
-    })()`);
+    await child.evaluate(`window.__reviewGate.held.length = 0; window.__reviewGate.reviewShownHeld = 0; window.__reviewGate.mode = "hold-all";`);
     await child.click("[data-git-commit]");
     // The commit's own review has opened the result region. A held review-show alone does not say so: a refresh still running
     // shows the workspace's reviews too, and a page covered before the Host answers the commit leaves its result closed (#2429's
     // merge-queue run, shard 2/8).
-    await child.waitFor("window.reviewShownHeld > 0 && !document.querySelector('[data-git-results]').hidden");
+    await child.waitFor("window.__reviewGate.reviewShownHeld > 0 && !document.querySelector('[data-git-results]').hidden");
     await browser.click(".navigator-project-settings");
     await browser.waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive==='project-settings'");
     await child.waitFor("document.body.hidden");

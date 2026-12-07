@@ -82,7 +82,7 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
         empty.textContent = uiText.text("common.file-picker.no-match");
         popup.append(empty);
       }
-      for (const file of found.slice(0, 12)) {
+      for (const file of found) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "mw-menu__item";

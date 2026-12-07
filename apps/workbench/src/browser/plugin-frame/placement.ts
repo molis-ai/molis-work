@@ -316,7 +316,7 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
     }
     if (message.type === "placement-materials-sync") {
       const keptMat = new Set<number>();
-      for (const spec of (message.materials || []).slice(0, 128)) {
+      for (const spec of Array.isArray(message.materials) ? message.materials : []) {
         if (!Number.isSafeInteger(spec.id) || spec.id <= 0) continue;
         keptMat.add(spec.id);
         if (!mirrorMaterials.has(spec.id)) {
@@ -342,7 +342,7 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       for (const [id, entry] of [...mirrorMaterials]) if (!keptMat.has(id)) { entry.node.remove(); mirrorMaterials.delete(id); }
 
       const keptSnap = new Set<number>();
-      for (const spec of (message.snapshots || []).slice(0, 128)) {
+      for (const spec of Array.isArray(message.snapshots) ? message.snapshots : []) {
         if (!Number.isSafeInteger(spec.id) || spec.id <= 0) continue;
         keptSnap.add(spec.id);
         if (!mirrorSnapshots.has(spec.id)) {

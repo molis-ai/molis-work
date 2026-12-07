@@ -59,7 +59,6 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
 }
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
-const MAX_PRINT_HTML_CHARS = 5 * 1024 * 1024;
 const FORBIDDEN_PRINT_TAGS = new Set([
   "meta", "base", "iframe", "frame", "frameset", "object", "embed", "applet",
   "script", "noscript", "template", "link", "portal", "noembed", "noframes",
@@ -126,9 +125,8 @@ function scrubPrintNode(node: Node): void {
  * into the scriptless print document, and prepend our restrictive CSP as the sole `<meta>` directive.
  */
 export function sanitizePrintHtml(html: string): string {
-  const bounded = html.slice(0, MAX_PRINT_HTML_CHARS);
   if (typeof DOMParser === "function") {
-    const doc = new DOMParser().parseFromString(bounded, "text/html");
+    const doc = new DOMParser().parseFromString(html, "text/html");
     scrubPrintNode(doc.documentElement);
     const lang = doc.documentElement.getAttribute("lang");
     const dir = doc.documentElement.getAttribute("dir");
@@ -137,7 +135,7 @@ export function sanitizePrintHtml(html: string): string {
     const body = doc.body ? doc.body.innerHTML : "";
     return `<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PRINT_DOCUMENT_CSP}">${head}</head><body>${body}</body></html>`;
   }
-  let stripped = bounded;
+  let stripped = html;
   let previous: string;
   do {
     previous = stripped;
@@ -151,7 +149,6 @@ export function sanitizePrintHtml(html: string): string {
 
 export function printPageDocument(html: string, scope: FrameScope): void {
   scope.assertCurrent();
-  if (html.length > MAX_PRINT_HTML_CHARS) return;
   activePrintCleanup.get(scope)?.();
   const frame = document.createElement("iframe");
   // This is a scriptless print document, not the plugin execution frame. Same-origin lets the trusted parent

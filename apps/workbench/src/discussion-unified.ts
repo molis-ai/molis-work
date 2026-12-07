@@ -227,6 +227,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
 .mw-disc-object-choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}
+.mw-disc-search-error{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:var(--r-row,8px);background:var(--surface);color:var(--danger);font-size:var(--type-note-size,12px)}
 `;
 
 /**
@@ -819,7 +820,19 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
             });
             return btn;
           }) : [el("p", "mw-disc-empty", say("object-search-empty"))]));
-        } catch { /* aborted or failed */ }
+        } catch {
+          if (controller.signal.aborted) return;
+          const row = el("div", "mw-disc-search-error");
+          row.setAttribute("role", "alert");
+          row.dataset.imObjectSearchError = "";
+          const note = el("span", "", say("object-search-failed"));
+          const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
+          retry.type = "button";
+          retry.dataset.imObjectSearchRetry = "";
+          retry.addEventListener("click", () => { void runObjectSearch(); });
+          row.append(note, retry);
+          objectChoices.replaceChildren(row);
+        }
       };
       objectQuery.addEventListener("input", () => {
         clearTimeout(searchTimer);

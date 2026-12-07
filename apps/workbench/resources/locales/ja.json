@@ -9173,6 +9173,7 @@
     "workbench.discussion.name-save": "議論に参加",
     "workbench.discussion.new-topic": "新しいトピック",
     "workbench.discussion.object-search-empty": "一致するオブジェクトがありません",
+    "workbench.discussion.object-search-failed": "オブジェクトを検索できませんでした。もう一度お試しください。",
     "workbench.discussion.object-search-placeholder": "プロジェクトのオブジェクトを検索",
     "workbench.discussion.quoting": "{author} を引用：{text}",
     "workbench.discussion.reply-quote": "引用",

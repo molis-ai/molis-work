@@ -349,10 +349,10 @@ test("B27-FF04 Feed preserves a filter, source selection, and source draft after
   assert.deepEqual(await state(), original);
   const requests = await b.evaluate<number>("feedListRequests");
   t.diagnostic(JSON.stringify({ failedRequests, requests, feedback }));
-  // The failed refresh asks once and is not retried behind the person's back. The recovered one is a parameterized page
-  // (`readInputPageDocument`): it reads its owner page before and after the list, so exactly two page reads, no more.
+  // The failed refresh asks once and is not retried behind the person's back. The recovered parameterized page
+  // (`readInputPageDocument`) validates its grant via `plugin-page-check` before the stage fetch and reads its owner page once after.
   assert.equal(failedRequests, 1);
-  assert.equal(requests - failedRequests, 2);
+  assert.equal(requests - failedRequests, 1);
   assert.equal(feedback.length, 1);
   assert.equal(feedback[0]![1], true);
   assert.match(feedback[0]![0], /你填的内容都保留着.*重试/);

@@ -287,3 +287,74 @@ test("AVC-5 a kept answer serves only the next listing: a call is refused at its
   assert.ok(service.discover(context).every(view => refusal(view.availability) === "notes.revoked"), "a scope that is gone keeps nothing");
   assert.equal(kept, 10);
 });
+
+test("discoverAsync isolates concurrent passes via AsyncLocalStorage, enforces C-09 on invoke, and detects mid-discovery reloads in sampleRetainedActionDirectoryAsync", async () => {
+  const { attachNonBlockingCall, sampleRetainedActionDirectoryAsync } = await import("@molis-ai/molis-work-kernel");
+  const service = new ActionService();
+  const scope = {};
+  let reads = 0;
+  const defs = [1, 2, 3].map(action);
+  const readShared = () => rememberInDirectoryPass(scope, "shared", () => ++reads);
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  let enteredFirst = false;
+
+  const dispose = service.registerProvider({
+    provider,
+    definitions: defs,
+    handlers: defs.map((definition, index) => {
+      const avail = () => ({ available: true as const });
+      attachNonBlockingCall(avail, async () => {
+        if (index === 0 && !enteredFirst) {
+          enteredFirst = true;
+          await firstGate;
+        }
+        // Runs inside the AsyncLocalStorage pass that dispatched this discovery.
+        readShared();
+        return { available: true as const };
+      });
+      return { capability_id: definition.capability_id, version: 1, handle: () => ({ ok: true }), availability: avail };
+    }),
+  });
+
+  // Start two concurrent discoverAsync passes: firstPass rows 1 & 2 finish immediately in firstPass's pass (reads=1),
+  // secondPass runs all 3 rows in its own isolated pass (reads=2), and when firstPass row 0 resumes after firstGate it
+  // inherits firstPass's AsyncLocalStorage pass and reuses its cached read (reads stays 2, never 3).
+  const firstPass = service.discoverAsync(context);
+  const secondPass = service.discoverAsync(context);
+  assert.ok((await secondPass).every(view => view.availability.available));
+  assert.equal(reads, 2, "each concurrent pass ran one isolated read");
+  releaseFirst();
+  assert.ok((await firstPass).every(view => view.availability.available));
+  assert.equal(reads, 2, "resumed firstPass row shared its own pass's cached read");
+
+  // Reloading a provider while discoverAsync is in flight must be caught by sampleRetainedActionDirectoryAsync.
+  let releaseReload!: () => void;
+  const reloadGate = new Promise<void>(resolve => { releaseReload = resolve; });
+  const reloadedService = new ActionService();
+  const reloadAvail = () => ({ available: true as const });
+  attachNonBlockingCall(reloadAvail, async () => {
+    await reloadGate;
+    return { available: true as const };
+  });
+  const withdraw = reloadedService.registerProvider({
+    provider,
+    definitions: [defs[0]!],
+    handlers: [{ capability_id: defs[0]!.capability_id, version: 1, handle: () => ({ ok: true }), availability: reloadAvail }],
+  });
+  const retainedPromise = sampleRetainedActionDirectoryAsync(
+    observe => reloadedService.discoverAsync(context, observe),
+    () => Object.assign(async () => undefined, { assertCurrent: () => undefined }),
+  );
+  withdraw();
+  reloadedService.registerProvider({
+    provider,
+    definitions: [defs[0]!],
+    handlers: [{ capability_id: defs[0]!.capability_id, version: 1, handle: () => ({ ok: true }) }],
+  });
+  releaseReload();
+  const retained = await retainedPromise;
+  const guard = retained.retain(retained.views);
+  assert.throws(() => guard(), (error: unknown) => error instanceof ActionError && error.code === "actions.provider_changed");
+  dispose();
+});

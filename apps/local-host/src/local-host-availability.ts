@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectory, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectoryAsync, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
@@ -46,19 +46,19 @@ export class HostAvailability {
   ) {}
 
   async discover(caller: ActionCallContext, select?: ActionSelection): Promise<ActionView[]> {
-    const views = this.actionService.discover(caller, undefined, select);
+    const views = await this.actionService.discoverAsync(caller, undefined, select);
     return this.views(caller, views, select ? undefined : views);
   }
 
   async discoverOne(caller: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
-    const view = this.actionService.discoverOne(caller, reference);
+    const view = await this.actionService.discoverOneAsync(caller, reference);
     if (!view || (reference.provider_id && view.provider.provider_id !== reference.provider_id)) return undefined;
     const [resolved] = await this.views(caller, [view]);
     return resolved;
   }
 
   async discoverRetained(caller: ActionCallContext, retain: NonNullable<ActionExecutionContext["retainAuthority"]>): Promise<RetainedActionDirectory> {
-    const sample = sampleRetainedActionDirectory(observe => this.actionService.discover(caller, observe), retain);
+    const sample = await sampleRetainedActionDirectoryAsync(observe => this.actionService.discoverAsync(caller, observe), retain);
     const views = await this.views(caller, sample.views, sample.views);
     const original = new Map(views.map((view, index) => [view, sample.views[index]!]));
     const select = (selected: readonly ActionView[]) => selected.map(view => {
@@ -104,7 +104,7 @@ export class HostAvailability {
     for (const reference of view.action.required_actions ?? []) {
       let dependency: ActionView | undefined;
       try {
-        dependency = firstAction(reference);
+        dependency = await firstAction(reference);
       } catch (error) {
         // Named without its provider where several hold it: this row is unavailable, the directory still answers (W1-f).
         if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
@@ -120,7 +120,7 @@ export class HostAvailability {
     if (view.action.required_roles?.length) {
       const roles = view.action.required_roles;
       const byProvider = new Map<string, Map<number, ActionView>>();
-      for (const candidate of dependencies.withRoles(roles)) {
+      for (const candidate of await dependencies.withRoles(roles)) {
         roles.forEach((role, index) => {
           if (candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type) {
             const group = byProvider.get(candidate.provider.provider_id) ?? new Map();
@@ -152,7 +152,7 @@ export class HostAvailability {
     // The requiring provider's own scene when it registers one of this identity; else the only one in scope, or an ambiguity said as one.
     const named = this.actionService.requiredScene(caller, view.provider.provider_id, view.action.required_scene);
     let scene: ActionSceneView | undefined;
-    try { scene = dependencies.scene(named); } catch (error) {
+    try { scene = await dependencies.scene(named); } catch (error) {
       if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
       throw error;
     }
@@ -168,17 +168,17 @@ export class HostAvailability {
     const states = await Promise.all(bindings.map(async (binding, index) => {
       const subCollector = bindingCollectors?.[index];
       if (!binding.availability.available) return binding.availability;
-      const fn = firstAction(binding.function);
+      const fn = await firstAction(binding.function);
       // The binding's own availability already says when its rule was deleted (`usages`); reaching here, it is gone from this caller's view.
       if (!fn) return sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_missing" });
       const fnState = await this.resolve(caller, fn, path, policy, dependencies, subCollector);
       if (!fnState.available) return fnState;
       if (scene.definition.recommendation_source === "subject-offers") {
         const keys = judgmentRecommendationKeys(fn) ?? [];
-        const choices = dependencies.choices().filter(choice => keys.includes(choice.key));
+        const choices = (await dependencies.choices()).filter(choice => keys.includes(choice.key));
         for (const choice of choices) for (const reference of [choice.source, choice.action]) {
           // The offer pins its exact provider, so this finds that provider's row or none.
-          const dependency = firstAction(reference);
+          const dependency = await firstAction(reference);
           if (!dependency || dependency.provider.provider_id !== reference.provider_id) return { available: false as const, code: "actions.binding_invalid", reason: "推荐动作已不可访问" };
           const available = await this.resolve(caller, dependency, path, policy, dependencies, subCollector);
           if (!available.available) return available;
@@ -206,7 +206,7 @@ export class HostAvailability {
     const definition = this.capabilities.descriptor(capability, caller.project_id, callerSees(caller));
     if (!definition?.action || !definition.action_provider) return;
     admitPluginCall(caller, definition.action);
-    const availability = this.capabilities.availability(caller, definition);
+    const availability = await this.capabilities.availabilityAsync(caller, definition);
     if (!availability.available) {
       // Off in this project is the Host's own answer about the project, given before authority as the project's list gives it below
       // (BL-088): a per-partition plugin's stand-in in a project that does not enable it says so itself. Any other refusal is the
@@ -262,12 +262,12 @@ export class HostAvailability {
       const node = plan.actions[i]!;
       if (this.capabilities.descriptor(node.descriptor, caller.project_id) !== node.descriptor
         || this.capabilities.registrationToken(node.descriptor) !== node.token) return false;
-      if (!this.capabilities.availability(caller, node.descriptor).available) return false;
+      if (!(await this.capabilities.availabilityAsync(caller, node.descriptor)).available) return false;
       const policyState = await this.options.actionAvailability?.(caller, node.view);
       if (policyState && !policyState.available) return false;
     }
     for (const sceneNode of plan.scenes) {
-      const sceneView = this.actionService.sceneViewOne(caller, sceneNode.reference);
+      const sceneView = await this.actionService.sceneViewOneAsync(caller, sceneNode.reference);
       if (!sceneView?.availability.available) return false;
       const sceneState = await this.options.sceneAvailability?.(caller, sceneView) ?? sceneView.availability;
       if (!sceneState.available) return false;
@@ -299,34 +299,38 @@ type RequiredRole = NonNullable<ActionView["action"]["required_roles"]>[number];
  * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
  */
 function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[]): DiscoveryPass {
-  let actions = snapshot, first: ReturnType<typeof actionDirectoryLookup> | undefined;
-  let choices: SubjectOfferChoiceView[] | undefined;
-  const actionMatches = new Map<string, ActionView | undefined>();
+  let actions: readonly ActionView[] | Promise<readonly ActionView[]> | undefined = snapshot;
+  let first: ((reference: ActionReference) => ActionView | undefined | Promise<ActionView | undefined>) | undefined;
+  let choices: readonly SubjectOfferChoiceView[] | Promise<readonly SubjectOfferChoiceView[]> | undefined;
+  const actionMatches = new Map<string, Promise<ActionView | undefined>>();
   const bindings = new Map<string, Promise<ActionSceneUsage[]>>();
-  const sceneMatches = new Map<string, ActionSceneView | undefined>();
-  const directory = () => actions ??= service.discover(caller);
+  const sceneMatches = new Map<string, Promise<ActionSceneView | undefined>>();
+  const directory = () => actions ??= service.discoverAsync(caller);
   // A role is matched by its input and output types alone, so only rows of those types are projected (with their availability), never the
   // whole directory; the rows keep the directory's order. The full snapshot answers when there is one.
-  const roleRows = new Map<string, readonly ActionView[]>();
+  const roleRows = new Map<string, Promise<readonly ActionView[]>>();
   const withRoles = (roles: readonly RequiredRole[]) => {
     const fits = (action: ActionView["action"]) => roles.some(role => action.input_type === role.input_type && action.output_type === role.output_type);
-    if (actions) return actions.filter(view => fits(view.action));
+    if (Array.isArray(actions)) return actions.filter(view => fits(view.action));
+    if (actions) return (actions as Promise<readonly ActionView[]>).then(rows => rows.filter(view => fits(view.action)));
     const key = JSON.stringify(roles.map(role => [role.input_type, role.output_type]));
     let rows = roleRows.get(key);
-    if (!rows) roleRows.set(key, rows = service.discover(caller, undefined, definition => fits(definition.action)));
+    if (!rows) roleRows.set(key, rows = service.discoverAsync(caller, undefined, definition => fits(definition.action)));
     return rows;
   };
   return {
     actions: () => first ??= snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
       const key = actionKey(reference);
-      if (!actionMatches.has(key)) actionMatches.set(key, service.discoverForProviderCheck(caller, reference));
-      return actionMatches.get(key);
+      let row = actionMatches.get(key);
+      if (!row) actionMatches.set(key, row = service.discoverForProviderCheckAsync(caller, reference));
+      return row;
     },
     withRoles,
     scene: reference => {
       const key = sceneKey(reference);
-      if (!sceneMatches.has(key)) sceneMatches.set(key, service.sceneViewOne(caller, reference));
-      return sceneMatches.get(key);
+      let row = sceneMatches.get(key);
+      if (!row) sceneMatches.set(key, row = service.sceneViewOneAsync(caller, reference));
+      return row;
     },
     bindings: reference => {
       const key = sceneKey(reference);
@@ -334,7 +338,7 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
       if (!rows) { rows = service.usages(caller, undefined, reference).then(usages => usages.filter(binding => binding.enabled)); bindings.set(key, rows); }
       return rows;
     },
-    choices: () => choices ??= subjectOfferChoices(directory()),
+    choices: () => choices ??= (Array.isArray(actions) ? subjectOfferChoices(actions) : Promise.resolve(directory()).then(subjectOfferChoices)),
   };
 }
 

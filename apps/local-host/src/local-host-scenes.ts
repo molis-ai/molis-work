@@ -51,8 +51,8 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         availability: scene.availability.available ? policy ?? scene.availability : scene.availability };
     }));
   };
-  const scenes = (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
-    withPolicy(caller, host.actionService.discoverScenes(caller, judgment, sceneRef), loadDirectory, judgment);
+  const scenes = async (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
+    withPolicy(caller, await host.actionService.discoverScenesAsync(caller, judgment, sceneRef), loadDirectory, judgment);
   /**
    * `use: { run: binding_id }` checks a saved binding about to run and refuses it as the kernel's usages, describe and `runScene` do:
    * a missing judgment takes the binding's own usage answer (the one place that asks the rule's owner whether it was deleted,
@@ -64,7 +64,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
     judgment?: ActionReference,
     use: "bind" | "configure" | { readonly run: string } = "bind",
   ) => {
-    const raw = host.actionService.sceneViewOne(caller, sceneRef, judgment);
+    const raw = await host.actionService.sceneViewOneAsync(caller, sceneRef, judgment);
     const scene = raw ? (await withPolicy(caller, [raw], () => host.discoverActions(caller), judgment))[0] : undefined;
     if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
     const availability = use === "configure" ? scene.configuration_availability : scene.availability;
@@ -83,7 +83,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       const bound = await prepare(caller);
       let directory: Promise<ActionView[]> | undefined;
       const loadDirectory = () => directory ??= host.discoverActions(bound);
-      return Promise.all(host.actionService.discoverScenesFor(bound, judgments, selection)
+      return Promise.all((await host.actionService.discoverScenesForAsync(bound, judgments, selection))
         .map((rows, index) => withPolicy(bound, rows, loadDirectory, judgments[index])));
     },
     usages: async (caller, judgment) => {

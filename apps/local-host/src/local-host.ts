@@ -225,7 +225,7 @@ export class LocalHost<Runtime> {
     const bound = snapshotCaller(caller);
     if (project && prepareRuntime) await this.withRuntime(project, () => undefined);
     caller.signal?.throwIfAborted();
-    return this.availability.views(bound, this.actionService.inspect(bound));
+    return this.availability.views(bound, await this.actionService.inspectAsync(bound));
   }
 
   /** `step`: composition-only. The calls a scene run makes are part of that run and take its place on the line. */

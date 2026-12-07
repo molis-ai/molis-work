@@ -71,8 +71,8 @@ export interface JellyStores {
 type ProjectionDatabase = OverviewRowsWriter & Pick<PluginDatabaseTransaction, "all">;
 
 /** Roll the occurrences of every recurring series in one transaction. */
-export function rollJellySeriesOverview(db: ProjectionDatabase): void {
-  for (const row of db.all("SELECT * FROM jelly_series ORDER BY start_date, id")) writeJellySeriesOverview(db, decodeJellyRow("series", row));
+export function rollJellySeriesOverview(db: ProjectionDatabase, nowMs = Date.now()): void {
+  for (const row of db.all("SELECT * FROM jelly_series ORDER BY start_date, id")) writeJellySeriesOverview(db, decodeJellyRow("series", row), nowMs);
 }
 
 /** Project local and replicated changes in the same transaction as the business row. */

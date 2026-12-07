@@ -55,9 +55,9 @@ export function jellyWindowPending(due: PluginDueClient): boolean {
   return false;
 }
 /** Re-arm on committed calendar writes, including a first series received while the partition sleeps. Keep overdue work until its delivery. */
-export function armJellyWindow(database: Pick<OverviewRowsWriter, "get">, due: PluginDueClient | undefined, advancing = false): void {
+export function armJellyWindow(database: Pick<OverviewRowsWriter, "get">, due: PluginDueClient | undefined, advancing = false, nowMs = Date.now()): void {
   if (!due) return;
-  const now = new Date(), today = now.toISOString().slice(0, 10);
+  const now = new Date(nowMs), today = now.toISOString().slice(0, 10);
   const pending = jellyWindowPending(due);
   if (!jellyWindowNeeded(database, today)) {
     if (pending) due.cancel(OVERVIEW_REFRESH_ENTRY_KEY);
@@ -75,8 +75,8 @@ export function removeJellySeriesOverview(db: OverviewRowsWriter, id: string): v
 }
 
 /** Expand in civil dates; the calendar owner already handles deleted, moved, completed and multi-day occurrences. */
-export function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySeries): void {
-  const now = Date.now();
+export function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySeries, nowMs = Date.now()): void {
+  const now = nowMs;
   const localDay = new Intl.DateTimeFormat(undefined, { calendar: "iso8601", numberingSystem: "latn", timeZone: series.time_zone, year: "numeric", month: "2-digit", day: "2-digit" });
   const dayAt = (instant: number) => {
     const parts = Object.fromEntries(localDay.formatToParts(instant).map(part => [part.type, part.value]));

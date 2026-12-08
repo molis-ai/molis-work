@@ -13,7 +13,7 @@ import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MAN
 import { modelConnectionUsages, modelConnectionUsagesHandler } from "../model-connection-usages.js";
 import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provider-switch.js";
 import { webSearchActions, webSearchHandlers } from "../web-search-actions.js";
-import { checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, pluginSlotScope, resolveApiConnection, targetScope, verifyEnabledConnection } from "./access.js";
+import { checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, pinnedToAnother, pluginSlotScope, resolveApiConnection, targetScope, verifyEnabledConnection } from "./access.js";
 import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
 import { CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, serviceHasRecordReader, supportsConnectorRecords } from "./directory.js";
 import { startMcpConnection } from "./mcp-transport.js";
@@ -447,7 +447,7 @@ const binding = { service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" },
 const result = { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] };
 
 export const pluginSlotErrors = defineErrorCodes("connector.plugin_slots", { installation_missing: "not_found", slot_undeclared: "invalid", project_required: "invalid",
-  usage_missing: "not_found", switch_failed: "conflict" });
+  usage_missing: "not_found", connection_pinned: "forbidden", switch_failed: "conflict" });
 
 /** What the platform knows about the plugins and projects a slot belongs to. */
 export interface PluginSlotDirectory {
@@ -510,9 +510,10 @@ function recordScope(caller: ActionCallContext, input: RecordInput): string {
   return targetScope({ install_id: input.install_id, project_id: caller.project_id, record_key: input.record_key });
 }
 
-function assertSlotSwitchTarget(home: string, store: ConnectorConnectionStore, connectionId: string): void {
+function assertSlotSwitchTarget(home: string, store: ConnectorConnectionStore, connectionId: string, installId: string): void {
   const now = store.get(connectionId);
   if (!now || shownState(home, now, store.state(now), lastConnectorCheck(store, connectionId)) !== "connected") throw connectionSwitchErrors.target_unavailable("要换成的账号现在不可用，请先连好它");
+  if (pinnedToAnother(store, connectionId, installId)) throw pluginSlotErrors.connection_pinned("要换成的账号是为另一个插件建的");
 }
 
 export function connectorPluginSlotHandlers(home: string, directory: PluginSlotDirectory = noInstallations): ActionHandlerBinding[] {
@@ -534,7 +535,7 @@ export function connectorPluginSlotHandlers(home: string, directory: PluginSlotD
       await caller.beforeEffect();
       withConnectorConnections(home, store => {
         if (input.connection_id === null) return store.unbind(scope, input.plugin_id, input.slot_id);
-        if (input.expected_connection_id !== undefined) assertSlotSwitchTarget(home, store, input.connection_id);
+        if (input.expected_connection_id !== undefined) assertSlotSwitchTarget(home, store, input.connection_id, input.install_id);
         store.bind({ expectedConnectionId: input.expected_connection_id, scopeId: scope, pluginId: input.plugin_id, slotId: input.slot_id, serviceId: input.service_id, connectionId: input.connection_id });
       });
       return { connection: bound(home, input, scope) };
@@ -607,12 +608,14 @@ export function connectorPluginSlotSwitchHandler(home: string, directory: Plugin
   return bindActionHandler(connectorPluginSlotSwitch, async (input, caller) => {
     const { to } = switchTarget(home, input.from_connection_id, input.to_connection_id);
     const found = slotUses(home, caller, input.from_connection_id), uses = found?.uses ?? new Map<string, SlotUse>();
+    const pinned = withConnectorConnections(home, store => new Set([...uses.values()].filter(use => pinnedToAnother(store, to.connection_id, use.install_id)).map(use => use.usage_id)));
     const result: ConnectorUsagesSwitchResult = { switched: [], refused: [] }, ready: SlotUse[] = [];
     for (const usage_id of input.usage_ids ?? [...uses.keys()]) {
       const use = uses.get(usage_id);
       try {
         if (!use) throw pluginSlotErrors.usage_missing("这个账号没有这处使用位置");
         if (use.project_id !== undefined && use.project_id !== caller.project_id) throw pluginSlotErrors.project_required("按记录绑定的账号要在它所在的项目里换");
+        if (pinned.has(usage_id)) throw pluginSlotErrors.connection_pinned("要换成的账号是为另一个插件建的");
         await assertDeclared(directory, caller, { ...use, service_id: to.service_id }, use.project_id === undefined ? "installation" : "per_record");
         ready.push(use);
       } catch (error) { caller.signal?.throwIfAborted(); result.refused.push({ usage_id, code: refusalCode(error, pluginSlotErrors.switch_failed) }); }
@@ -620,10 +623,10 @@ export function connectorPluginSlotSwitchHandler(home: string, directory: Plugin
     for (const use of ready) {
       await caller.beforeEffect();
       try {
-        // Asked again at the write, in the one open this use takes: the account switched to may have been disconnected or marked (S-70)
-        // meanwhile, and the slot may have been bound to something else.
+        // Asked again at the write, in the one open this use takes: the account switched to may have been disconnected, marked (S-70)
+        // or pinned to another package meanwhile, and the slot may have been bound to something else.
         withConnectorConnections(home, store => {
-          assertSlotSwitchTarget(home, store, to.connection_id);
+          assertSlotSwitchTarget(home, store, to.connection_id, use.install_id);
           let switched = false;
           for (const scope of use.scopes) {
             if (store.binding(scope, use.plugin_id, use.slot_id)?.connection_id !== input.from_connection_id) continue;

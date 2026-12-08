@@ -356,8 +356,11 @@ test('X-2a S-extension-host-isolation what the Host hands an installed plugin is
   const report = await operate(client, caller, await operationsOf(client, caller, SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
   assert.deepEqual(report.found, [], 'no connection or statement in what the plugin was handed');
   assert.ok(report.services.includes('database'), `the walk reached database (${report.services.join(', ')})`);
-  await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, code: SURFACE_WALK, scope: 'home', actions: walk })),
-    (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
+  // A5-1 (#74): an external code package declaring `runtime.scope: "home"` installs into Personal Space and still runs confined
+  // inside the ExtensionHost (never the in-process Home executor), receiving only functions and plain data.
+  await install(codePackage(HOME_SURFACE_ID, { permissions, code: SURFACE_WALK, scope: 'home', actions: walk }));
+  const homeReport = await operate(client, caller, await operationsOf(client, caller, HOME_SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
+  assert.deepEqual(homeReport.found, [], 'a personal-space external code package also receives no Host connection or statement');
 });
 
 const OVERVIEW_ID = 'e4b1c7d2-6a3f-4e58-9b07-1d2c3a4f5e68';

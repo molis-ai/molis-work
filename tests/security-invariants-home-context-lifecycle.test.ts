@@ -108,7 +108,7 @@ for (const stop of ["subject", "host"] as const) {
       ? await import("@molis-ai/molis-work-app-desktop").then(desktop => desktop.withMolisWorkProjectCatalog({ homeDirectory: resident.home }, catalog => ({ projects: catalog.listProjects(), events: catalog.listRuntimeContextBindingEvents() })))
       : await resident.catalog({ homeDirectory: resident.home }, catalog => ({ projects: catalog.listProjects(), events: catalog.listRuntimeContextBindingEvents() }));
     assert.deepEqual(after, before);
-    assert.deepEqual(readdirSync(join(resident.home, "projects")).filter(name => !/^catalog\.db(?:-wal|-shm|-journal)?$/u.test(name)), [], "no staging or promoted project directory survives the cancelled publication");
+    assert.deepEqual(readdirSync(join(resident.home, "projects")).filter(name => name !== "personal" && !/^catalog\.db(?:-wal|-shm|-journal)?$/u.test(name)), [], "no staging or promoted project directory survives the cancelled publication");
     if (stop === "host") {
       const peer = await peers.start(join(resident.home, "agent-runtime"));
       assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();

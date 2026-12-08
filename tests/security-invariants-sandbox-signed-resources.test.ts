@@ -222,8 +222,12 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   assert.equal(content(), pluginPackageDigest(relabeled.payload));
   assert.deepEqual([replaced.install_id, replaced.installation_generation], [original.install_id, original.installation_generation], "a confirmed author-label change keeps the installation and its generation");
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }], "the same UUID still reads its own library");
+  // A5-1 (#74): an external code package declaring `runtime.scope: "home"` installs into Personal Space and runs per partition
+  // with its own partition library (never a library under `<home>`).
   const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });
-  await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
+  const homePreview = await r.install(homeScoped);
+  assert.equal(homePreview.runtime_scope, "home");
+  assert.equal(existsSync(libraryUnder(r.h.home, idFor("home"))), false, "a personal-space package keeps its library per partition, never in Home");
   // Nor does a package get a library in the Home (`SLIM-05` deleted `databases.home`): raw manifests declaring `databases.home` are refused.
   const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { (manifest as unknown as Record<string, unknown>).databases = { home: { ...manifest.databases!.partition! } }; });
   await assert.rejects(r.install(homeLibrary), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.manifest_invalid"].includes(error.code ?? ""));
@@ -233,7 +237,7 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   await assert.rejects(r.install(unsignedPartitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), { code: "plugin.manifest_invalid", message: /ATTACH DATABASE/u });
   assert.equal(existsSync("/tmp/forbidden"), false);
   await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("foreign"), schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });
-  for (const id of [idFor("home"), idFor("bad"), idFor("foreign")]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);
+  for (const id of [idFor("bad"), idFor("foreign")]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
 });
 

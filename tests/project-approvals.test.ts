@@ -142,8 +142,7 @@ test("APR-19: project rules keep history and revision, cannot be weakened by an 
     p1.change({ kind: "set", scope, requires_person, expected_revision, reason }, person.actor_id, at, current);
   const project = { kind: "project_default" } as const;
   let policy = await make(project, true, first.revision);
-  // SUP-07 / P1-05: single-user approval rule updates succeed without stale expected_revision CAS blocking.
-  policy = await make(project, true, first.revision);
+  await assert.rejects(make(project, false, first.revision), { code: "actions.conflict" });
   const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
   policy = await make(object, false, policy.revision);
@@ -162,7 +161,7 @@ test("APR-19: project rules keep history and revision, cannot be weakened by an 
   assert.equal(approvalRequiresPerson(after, object, [parent]), false);
   assert.equal(withdrawn.reason, "original");
   assert.deepEqual([withdrawn.revision, withdrawn.changed_by, withdrawn.change_reason], [2, person.actor_id, "user removed"]);
-  assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 2);
+  assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 1);
 });
 
 test("APR-17/18: the action gateway only spends the original proof once and rechecks it at the actual write", async t => {

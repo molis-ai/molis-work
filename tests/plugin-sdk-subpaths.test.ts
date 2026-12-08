@@ -191,7 +191,8 @@ test("SLIM-20-L1s redaction work grows with the input even when private key deli
       const start = process.cpuUsage();
       const result = redactSecrets(input);
       const elapsed = process.cpuUsage(start);
-      assert.equal(result, input);
+      // C-02: truncated/unmatched PEM private key opener is redacted to end of text while keeping linear O(N) scan work.
+      assert.equal(result, "[REDACTED PRIVATE KEY]");
       samples.push(elapsed.user + elapsed.system);
     }
     return samples.sort((a, b) => a - b)[2]!;
@@ -200,5 +201,5 @@ test("SLIM-20-L1s redaction work grows with the input even when private key deli
   const small = cost(sample(256)), large = cost(sample(2048));
   assert.ok(large < small * 20 + 1000, `8x input used ${small} → ${large} μs`);
   const end = marker.replace("BEGIN", "END");
-  assert.equal(redactSecrets([marker, marker, "body", end, marker].join("\n")), "[REDACTED PRIVATE KEY]\n" + marker);
+  assert.equal(redactSecrets([marker, marker, "body", end, marker].join("\n")), "[REDACTED PRIVATE KEY]\n[REDACTED PRIVATE KEY]");
 });

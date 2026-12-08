@@ -500,9 +500,16 @@ test("S-predecessor-read writes zero grants on failed, refused, or cancelled ins
   assert.equal((await allGrantsFor(midCancelUuid)).some(row => row.capability === capability.readPredecessor(PREDECESSOR_UUID)), false);
   assert.equal(reloadCalls, 0);
 
-  // 4. Home-scoped code package is refused (S-80) with zero packages and zero grants.
-  await assert.rejects(() => failingInstall.preview({ bundle: makeBundle(homeCodeUuid, { runtime: { scope: "home" } }) }, who),
-    (error: unknown) => (error as { code?: string })?.code === "plugin.home_scope_unavailable");
+  // 4. A personal-space (`runtime.scope: "home"`, A5-1 / #74) code package previews cleanly, and a failed confirm writes zero packages and zero grants (S-80, C-09);
+  //    an invalid self-supersedes package is refused at preview before any package or grant is written.
+  const homePreview = await failingInstall.preview({ bundle: makeBundle(homeCodeUuid, { runtime: { scope: "home" } }) }, who);
+  assert.equal(homePreview.runtime_scope, "home");
+  await assert.rejects(() => failingInstall.confirm({ preview_id: homePreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, person),
+    /boom: plugin startup conflict/);
+  assert.deepEqual(await allGrantsFor(homeCodeUuid), []);
+  assert.equal(packages.releasesOf(homeCodeUuid).length, 0);
+  await assert.rejects(() => failingInstall.preview({ bundle: makeBundle(homeCodeUuid, { supersedes: homeCodeUuid }) }, who),
+    (error: unknown) => (error as { code?: string })?.code === "plugin.manifest_invalid");
   assert.deepEqual(await allGrantsFor(homeCodeUuid), []);
   assert.equal(packages.releasesOf(homeCodeUuid).length, 0);
 

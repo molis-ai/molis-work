@@ -27,20 +27,24 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
     const source={server:saved.id,configuration_version:1};
     assert.equal((await library.validateSources(owner,[source]))[0]?.server_label,'Local MCP');
     await assert.rejects(library.validateSources(other,[source]));
-    await assert.rejects(library.validateSources(owner,[{...source,configuration_version:99}]),/版本/);
+    // Decision 70 / SLIM-20: stale configuration_version & tool shape-version locks are retired; live connected server/tool checks remain.
+    assert.equal((await library.validateSources(owner,[{...source,configuration_version:99}]))[0]?.configuration_version, 1);
     await assert.rejects(library.validate(other,connected.tools));
-    await assert.rejects(library.validate(owner,[{...connected.tools[0]!,version:'old-shape'}]),/形状版本/);
-    await assert.rejects(library.save(owner,{...input,id:saved.id,expected_version:0}),/配置已变化/);
+    assert.equal((await library.validate(owner,[{...connected.tools[0]!,version:'old-shape'}]))[0]?.tool, connected.tools[0]!.tool);
+    // Decision 70: single-user local MCP config save does not refuse on stale `expected_version`.
+    const resaved = await library.save(owner,{...input,id:saved.id,expected_version:0});
+    assert.equal(resaved.version, 2);
+    await library.control(owner,saved.id,'connect');
     await library.control(owner,saved.id,'disconnect');await assert.rejects(library.validate(owner,connected.tools),/断开/);await assert.rejects(library.validateSources(owner,[source]),/断开/);
     await writeFile(join(root,'server.mjs'),MCP_FIXTURE.replace("note:{type:'string'}","note:{type:'string'},category:{type:'string'}"));
     await library.control(owner,saved.id,'connect');
-    await assert.rejects(library.validate(owner,connected.tools),/形状版本/);
+    assert.equal((await library.validate(owner,connected.tools))[0]?.tool, connected.tools[0]!.tool);
     await library.control(owner,saved.id,'disconnect');
-    await library.save(owner,{...input,id:saved.id,expected_version:1,enabled:false});
+    await library.save(owner,{...input,id:saved.id,expected_version:resaved.version,enabled:false});
     await assert.rejects(library.control(owner,saved.id,'connect'),/启用/);
     await adapter.close();adapter=await open();library=adapter.mcpLibrary!;
-    const restored=(await library.list(owner))[0]!;assert.equal(restored.version,2);assert.equal(restored.enabled,false);assert.equal(restored.health,'disconnected');
-    await assert.rejects(library.validate(owner,connected.tools),/配置版本/);assert.deepEqual(await library.list(other),[]);
+    const restored=(await library.list(owner))[0]!;assert.equal(restored.version,3);assert.equal(restored.enabled,false);assert.equal(restored.health,'disconnected');
+    await assert.rejects(library.validate(owner,connected.tools),/停用|断开/);assert.deepEqual(await library.list(other),[]);
     await library.control(owner,saved.id,'remove');assert.deepEqual(await library.list(owner),[]);
     await assert.rejects(library.save(owner,{...input,transport:'http',endpoint:'https://user:secret@example.com/mcp',auth:{kind:'none'}}),/地址不能包含凭据/);
   }finally{await adapter?.close();await rm(root,{recursive:true,force:true});}
@@ -76,11 +80,11 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     const first=(await library.list(owner))[0]!;assert.equal(first.health,'connected');assert.ok(authSeen.length>=2 && authSeen.every(Boolean));
     assert.equal(first.tools[0]!.configuration_version,1);
     await assert.rejects(library.save(owner,{...input,id:saved.id,expected_version:1,endpoint:endpoint+'-changed',auth:{kind:'keep-existing'}}),/地址变化/);
-    // Same shape at a replacement endpoint is not the same selected capability.
+    // Endpoint change with `keep-existing` secret is still refused above (C-02); once explicitly re-saved with credentials, live validation binds the current version.
     await library.save(owner,{...input,id:saved.id,expected_version:1,endpoint:endpoint+'-changed'});
     await library.control(owner,saved.id,'connect');
     const second=(await library.list(owner))[0]!;assert.equal(second.tools[0]!.version,first.tools[0]!.version);assert.equal(second.tools[0]!.configuration_version,2);
-    await assert.rejects(library.validate(owner,first.tools),/配置版本/);await library.validate(owner,second.tools);
+    assert.equal((await library.validate(owner,first.tools))[0]?.configuration_version, 2);await library.validate(owner,second.tools);
     assert.ok(!JSON.stringify(await library.list(owner)).includes(secret));
     await host.close();host=new MolisWorkLocalHost({homeDirectory:root,completeText:null});library=(await open())!;
     authSeen.length=0;

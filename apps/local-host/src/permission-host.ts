@@ -402,9 +402,9 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
     if (!permissions) return false;
     const effect = hostServiceEffect(permission);
     if (effect === undefined) {
-      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions) still flow through UPS
-      // with `requiredPermissions` so disabled/revoked plugins (`C-09`) and explicit denies are never bypassed, while intersecting
-      // with `record.grants` so in-place grant narrowing (`S-15`) can only narrow.
+      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions) still check `record.grants`
+      // (preserving in-place grant narrowing `S-15`) and flow through UPS so disabled/revoked plugins (`C-09`) and explicit denies
+      // are never bypassed.
       if (!record.grants.includes(permission)) return false;
       const principal = { kind: "plugin", plugin_uuid: record.plugin_id } as const;
       const ask = (scope: PermissionScope) => permissions.check({
@@ -413,7 +413,6 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
         caller: { principal, project_id: space },
         capability: capability.service(permission),
         effect: "read",
-        requiredPermissions: [permission],
       });
       const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
       if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
@@ -508,7 +507,7 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
     const checkedPlugins = plugin !== undefined
       ? (own ? [] : [plugin])
-      : pagePlugin !== undefined && (isIrreversible(definition.action.effect) || requiredPermissions !== undefined)
+      : pagePlugin !== undefined && isIrreversible(definition.action.effect)
         ? [...new Set([pagePlugin, ...through])].filter(id => id !== provider.plugin_id)
         : [];
     if (checkedPlugins.length === 0) return true;

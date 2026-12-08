@@ -716,7 +716,9 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   );
   assert.equal(cogniaArtifactRead.ok, false, "plugin without artifacts:read cannot read artifact frame-block");
 
-  // 2. Goals declares `artifacts:read` and starts enabled in the project: both artifact and stage reads succeed while granted.
+  // 2. Goals declares `artifacts:read` (not `feed:read`): artifact reads succeed while granted,
+  //    but Feed stage reads are refused under U-01 (external private-account Feed requires explicit `feed:read`),
+  //    and denying `service:artifacts:read` in UPS immediately blocks the next artifact read (C-09).
   const goals = await pluginFrameBrowser(t, browser, "goals");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=goals` }, browser.sessionId));
   await browser.surfaceReady("goals");
@@ -725,10 +727,11 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' })`);
   assert.match(artifactHtml, /example\.note|Secret frame artifact/, "Goals with active artifacts:read reads artifact block");
 
-  const stageHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} })`);
-  assert.match(stageHtml, /Feed block/, "Goals reads Feed stage block under scope_default");
+  const goalsFeedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(goalsFeedStageRead.ok, false, "Goals without explicit feed:read is refused Feed stage block under U-01");
 
-  // 3. Revoke/deny `service:artifacts:read` and `action:feed.items.reader` for Goals in UnifiedPermissionService -> both refused (C-09/C-11).
   const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
   const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
   const permissions = browser.localHost!.permissions!.service;
@@ -739,20 +742,32 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     origin: "explicit_grant",
     effect: "deny",
   });
-  await permissions.recordGrant(me, {
-    scope: { kind: "partition", partitionId: projectId },
-    subjectKey: pluginSubjectKey(goalsUuid),
-    capability: capability.action("feed.items.reader"),
-    origin: "explicit_grant",
-    effect: "deny",
-  });
 
   const revokedArtifactRead = await goals.evaluate<{ ok: boolean; error?: string }>(
     `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
   );
   assert.equal(revokedArtifactRead.ok, false, "revoked artifacts:read immediately blocks artifact frame-block read (C-09)");
 
-  const revokedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
+  // 3. Inbox explicitly declares `feed:read` (auto-enabled as Feed's companion): Feed stage read succeeds while granted,
+  //    and denying `action:feed.items.reader` for Inbox in UPS immediately blocks the next stage read (C-09/C-11).
+  const inbox = await pluginFrameBrowser(t, browser, "inbox");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=inbox` }, browser.sessionId));
+  await browser.surfaceReady("inbox");
+  await inbox.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
+
+  const stageHtml = await inbox.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} })`);
+  assert.match(stageHtml, /Feed block/, "Inbox with explicit feed:read reads Feed stage block");
+
+  const inboxUuid = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1";
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(inboxUuid),
+    capability: capability.action("feed.items.reader"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+
+  const revokedStageRead = await inbox.evaluate<{ ok: boolean; error?: string }>(
     `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: 'feed', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
   );
   assert.equal(revokedStageRead.ok, false, "denied feed.items.reader immediately blocks stage frame-block read (C-09/C-11)");

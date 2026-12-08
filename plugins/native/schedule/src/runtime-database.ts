@@ -8,7 +8,7 @@ import type {
   PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { writeScheduleRunRows } from "./missed-runs.js";
+import { syncScheduleRunRows } from "./missed-runs.js";
 import {
   applyScheduleDueChanges,
   createOwnScheduleJobs,
@@ -133,7 +133,7 @@ export function scheduleRuntimeDatabase(
         try {
           const value = operation();
           requireSynchronous(value);
-          writeScheduleRunRows(overviewRows(transaction), db, schedule.list(), options.now?.() ?? Date.now());
+          syncScheduleRunRows(transaction, overviewRows(transaction), db, schedule.list(), options.now?.() ?? Date.now());
           return {
             value,
             dueChanges: state.dueChanges,

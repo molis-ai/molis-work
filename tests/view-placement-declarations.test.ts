@@ -111,7 +111,7 @@ const readAction = (over: Part = {}, id = "notes.snapshot") => ({ capability_id:
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const settingsView = (over: Part = {}, actions: unknown[] = [readAction()]) =>
   placed({ slot: "settings", settings_data: { action: "notes.snapshot" }, ...over }, [...CREATES, ...actions]);
-const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";
+const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
 
 const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a settings view that names a read action of its own for the person", manifest: settingsView(), expected: "" },
@@ -120,7 +120,7 @@ const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown
   { rule: "settings_data without an action", manifest: settingsView({ settings_data: {} }), expected: "视图 main 的 settings_data 必须写明 action" },
   { rule: "settings_data that is not an object", manifest: settingsView({ settings_data: "notes.snapshot" }), expected: "视图 main 的 settings_data 必须写明 action" },
   { rule: "an action the Manifest does not have", manifest: settingsView({ settings_data: { action: "notes.other" } }),
-    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
+    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
   { rule: "a command", manifest: settingsView({}, [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
   { rule: "a query that writes", manifest: settingsView({}, [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: settingsView({}, [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },

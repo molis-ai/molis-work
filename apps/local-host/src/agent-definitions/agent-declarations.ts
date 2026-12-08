@@ -81,6 +81,10 @@ export class AgentDeclarations {
     return this.db.prepare("SELECT install_id, registration FROM install_declarations ORDER BY updated_at, install_id").all()
       .map(row => ({ install_id: String(row.install_id), registration: JSON.parse(String(row.registration)) as AgentDefinitionRegistration }));
   }
+
+  close(): void {
+    if (this.db.isOpen) this.db.close();
+  }
 }
 
 /** A remembered declaration as the register shows it while its installation does not run: visible and editable, never called. */

@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
-import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, describeSqliteSchema, idempotentSqliteSchema, onHeldHomeSqliteReleased, storageErrors, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
+import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, describeSqliteSchema, idempotentSqliteSchema, storageErrors, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
 
 /**
  * The Home's 4 unified SQLite blocks (`SLIM-05`):
@@ -338,23 +338,6 @@ export function withHomeTransaction<T>(home: string, tables: HomeTables, work: (
   return withHomeDatabase<T>(home, tables, ({ writer }) => homeTransaction<T>(writer, () => work(writer), tables.owner) as HomeDatabaseResult<T>);
 }
 
-/** Long-lived block handles opened via `openHomeBlockDatabase`, tracked so `releaseHeldHomeSqlite(home)` closes them before relinquishing Home ownership (`C-12`). */
-const blockHandles = new Map<string, Set<WeakRef<DatabaseSync>>>();
-
-onHeldHomeSqliteReleased(covers => {
-  for (const [homeKey, refs] of [...blockHandles]) {
-    if (!covers(homeKey)) continue;
-    blockHandles.delete(homeKey);
-    for (const ref of refs) {
-      const db = ref.deref();
-      if (db?.isOpen) {
-        try { db.close(); } catch { /* already closed */ }
-        Object.defineProperty(db, "close", { value: () => {}, configurable: true });
-      }
-    }
-  }
-});
-
 /**
  * Opens a dedicated WAL + synchronous=NORMAL connection to `<home>/<tables.block>/<tables.block>.db`, ensuring `tables`
  * and all registered tables of that block exist idempotently. Used by long-lived platform store handles whose callers
@@ -366,19 +349,10 @@ export function openHomeBlockDatabase(home: string, tables: HomeTables): Databas
   const entry = listed.find(known => sameTables(known, tables));
   const refusal = entry ? refused.get(entry) : undefined;
   if (refusal !== undefined) throw refusal;
-  const db = openHomeSqliteDatabase(home, tables.block, db => {
+  return openHomeSqliteDatabase(home, tables.block, db => {
     db.exec("PRAGMA foreign_keys = ON;");
     if (!hasAllRegisteredObjects(tables.block, db)) db.exec(idempotentSqliteSchema(acceptedSchema(tables.block)));
   }, { journalMode: "wal", synchronous: "NORMAL", busyTimeoutMs: 5000 });
-  const key = canonicalHome(home);
-  let refs = blockHandles.get(key);
-  if (!refs) blockHandles.set(key, refs = new Set());
-  else for (const ref of refs) {
-    const held = ref.deref();
-    if (!held || !held.isOpen) refs.delete(ref);
-  }
-  refs.add(new WeakRef(db));
-  return db;
 }
 
 /** Opens an existing Home block read-only (`C-11` space checked) without creating the file; returns `undefined` if absent. */

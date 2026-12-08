@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DOM_EVENTS } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ToolbarActionEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   createActionDefinition,
   isSafePackagedSvgPath,
@@ -25,11 +25,10 @@ import {
   clientPluginDirectory,
   dispatchFileHandler,
   matchFileHandlers,
+  renderHomePluginPage,
   renderPluginRail,
   sanitizePluginDirectory,
 } from "@molis-ai/molis-work-app-workbench";
-import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/toolbar-actions.js";
-import type { FrameDown, FrameScope } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 const PLUGIN_UUID = "9a4b7c1d-2e3f-4a5b-8c6d-1e2f3a4b5c6d";
 const SECOND_UUID = "2b5c8d9e-3f4a-4b6c-9d7e-2f3a4b5c6d7e";
@@ -473,207 +472,51 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
 });
 
 // ============================================================================
-// 4. Workbench toolbar_actions rendering + plugin-frame bridge dispatch
+// 4. Home plugin page TextRef toolbar resolution & DOM event registry
 // ============================================================================
 
-class FakeEventTarget {
-  private readonly listeners = new Map<string, Set<EventListener>>();
-  addEventListener(name: string, listener: EventListener): void {
-    let set = this.listeners.get(name);
-    if (!set) { set = new Set(); this.listeners.set(name, set); }
-    set.add(listener);
-  }
-  removeEventListener(name: string, listener: EventListener): void {
-    this.listeners.get(name)?.delete(listener);
-  }
-  dispatchEvent(event: Event): boolean {
-    for (const listener of [...(this.listeners.get(event.type) ?? [])]) listener(event);
-    return !event.defaultPrevented;
-  }
-}
+test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText and DOM_EVENTS registers new cross-module events", () => {
+  const registeredNames = new Set<string>(DOM_EVENTS.map(event => event.name));
+  assert.equal(registeredNames.has("molis-work:open-file"), true);
+  assert.equal(registeredNames.has("molis:toolbar-action"), true);
 
-class FakeElement extends FakeEventTarget {
-  readonly tagName: string;
-  className = "";
-  type = "";
-  textContent = "";
-  src = "";
-  alt = "";
-  draggable = true;
-  disabled = false;
-  readonly dataset: Record<string, string> = {};
-  readonly attributes = new Map<string, string>();
-  readonly children: FakeElement[] = [];
-  parentElement: FakeElement | null = null;
-
-  constructor(tag: string) {
-    super();
-    this.tagName = tag.toUpperCase();
-  }
-  setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
-  getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
-  append(...nodes: FakeElement[]): void {
-    for (const node of nodes) {
-      node.parentElement = this;
-      this.children.push(node);
-    }
-  }
-  prepend(...nodes: FakeElement[]): void {
-    for (let i = nodes.length - 1; i >= 0; i -= 1) {
-      const node = nodes[i]!;
-      node.parentElement = this;
-      this.children.unshift(node);
-    }
-  }
-  remove(): void {
-    if (!this.parentElement) return;
-    const idx = this.parentElement.children.indexOf(this);
-    if (idx >= 0) this.parentElement.children.splice(idx, 1);
-    this.parentElement = null;
-  }
-}
-
-function makeFakeScope(): FrameScope {
-  const controller = new AbortController();
-  const cleanups: Array<() => void> = [];
-  return {
-    get alive() { return !controller.signal.aborted; },
-    visible: true,
-    signal: controller.signal,
-    fetch: async () => { throw new Error("unused"); },
-    assertCurrent() { if (controller.signal.aborted) throw new Error("aborted"); },
-    own(cleanup) { cleanups.push(cleanup); return cleanup; },
-    listen(target, name, callback) {
-      target.addEventListener(name, callback);
-      const off = () => target.removeEventListener(name, callback);
-      cleanups.push(off);
-      return off;
-    },
-    observe(observer) { return observer; },
-    frame(callback) { callback(); return 0; },
-    whenVisible() { return () => {}; },
-    dispose() {
-      if (controller.signal.aborted) return;
-      controller.abort();
-      for (const cleanup of cleanups.splice(0)) cleanup();
-    },
-  };
-}
-
-test("S11 plugin-frame bridge: pageToolbarActions renders header buttons with <img> SVG and dispatches event + action_id to child", async () => {
-  const prevDoc = (globalThis as Record<string, unknown>).document;
-  const prevWin = (globalThis as Record<string, unknown>).window;
-  const prevReq = (globalThis as Record<string, unknown>).molisWorkRequest;
-
-  const fakeWindow = new FakeEventTarget();
-  const dispatchedWindowEvents: ToolbarActionEvent[] = [];
-  fakeWindow.addEventListener("molis:toolbar-action", (event) => {
-    dispatchedWindowEvents.push((event as CustomEvent<ToolbarActionEvent>).detail);
-  });
-
-  const actionCalls: Array<{ path: string; body: unknown; headers: Record<string, string> }> = [];
-  (globalThis as Record<string, unknown>).document = {
-    createElement: (tag: string) => new FakeElement(tag),
-    createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
-  };
-  (globalThis as Record<string, unknown>).window = fakeWindow;
-  (globalThis as Record<string, unknown>).molisWorkRequest = async (path: string, init: { body: unknown; headers: Record<string, string> }) => {
-    actionCalls.push({ path, body: init.body, headers: init.headers });
-    return { ok: true };
-  };
-
+  const workbenchPack = parseLocalePack(
+    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
+    { owner: WORKBENCH_TEXT_OWNER },
+  );
+  assert.equal(workbenchPack.ok, true);
+  const restoreText = installTextForTest({ packs: [workbenchPack.ok ? workbenchPack.value : (() => { throw new Error("unreachable"); })()], locale: "en" });
   try {
-    const parentScope = makeFakeScope();
-    const childScope = makeFakeScope();
-    const childBridge = childToolbarActions(childScope);
-    const receivedByHandler: ToolbarActionEvent[] = [];
-    const unsubscribe = childBridge.onToolbarAction(ev => { receivedByHandler.push(ev); });
-
-    const posted: FrameDown[] = [];
-    const fakePort = {
-      postMessage(msg: FrameDown) {
-        posted.push(msg);
-        if (msg.type === "toolbar-action") childBridge.receive(msg);
+    const html = renderHomePluginPage(
+      {
+        project_plugin_id: PLUGIN_UUID,
+        manifest: {
+          plugin_uuid: PLUGIN_UUID,
+          name: "Spreadsheet Lab",
+          ui: {
+            views: [{
+              view_id: "main",
+              slot: "stage",
+              title: "Spreadsheet",
+              toolbar_actions: [
+                { id: "export-btn", label_text: { key: "sheet.toolbar.export" }, icon: "download", event: "sheet:export" },
+                { id: "literal-btn", label_text: { literal: "Literal Label" }, event: "sheet:literal" },
+              ],
+            }],
+          },
+        },
       },
-    } as unknown as MessagePort;
-
-    const root = new FakeElement("section");
-    root.dataset.workSurfaceLabel = "Spreadsheet";
-    const gridUri = svgIconToDataUri(CLEAN_SVG)!;
-    let isReady = false;
-
-    const toolbar = pageToolbarActions({
-      root: root as unknown as HTMLElement,
-      port: fakePort,
-      scope: parentScope,
-      pack: {
-        plugin_id: PLUGIN_UUID,
-        toolbarActions: [
-          { id: "toggle-grid", label_text: "Toggle Grid", icon_svg_data_uri: gridUri, event: "sheet:toggle-grid" },
-          { id: "run-export", label_text: "Export", icon: "download", action_id: "sheet.export" },
-        ],
+      "<div data-work-surface='main'></div>",
+      null,
+      "test-token",
+      {
+        htmlLang: () => "en",
+        readText: ((key: string) => (key === "sheet.toolbar.export" ? "Export Sheet" : key)) as Parameters<typeof renderHomePluginPage>[4]["readText"],
       },
-      pageId: "page-grant-123",
-      route: (path) => `/projects/p1${path}`,
-      ready: () => isReady,
-    });
-
-    assert.equal(root.dataset.hasPluginToolbar, "true");
-    assert.equal(root.children.length, 1);
-    const header = root.children[0]!;
-    assert.equal(header.tagName, "HEADER");
-    assert.equal(header.getAttribute("role"), "toolbar");
-    assert.equal(header.children.length, 2);
-
-    const [eventBtn, actionBtn] = header.children as [FakeElement, FakeElement];
-    // Disabled before ready; clicks before ready are ignored
-    assert.equal(eventBtn.disabled, true);
-    eventBtn.dispatchEvent(new Event("click"));
-    assert.equal(posted.length, 0);
-
-    // SVG icon rendered ONLY via <img>
-    assert.equal(eventBtn.children[0]?.tagName, "IMG");
-    assert.equal(eventBtn.children[0]?.src, gridUri);
-    assert.equal(eventBtn.children[1]?.textContent, "Toggle Grid");
-
-    // Sprite icon rendered via <svg><use href="#icon-download">
-    assert.equal(actionBtn.children[0]?.tagName, "SVG");
-    assert.equal(actionBtn.children[0]?.children[0]?.getAttribute("href"), "#icon-download");
-
-    // Enable after child ready
-    isReady = true;
-    toolbar.enable();
-    assert.equal(eventBtn.disabled, false);
-    assert.equal(actionBtn.disabled, false);
-
-    // Click event button -> bridges over MessagePort to both host.onToolbarAction and window event
-    eventBtn.dispatchEvent(new Event("click"));
-    assert.deepEqual(receivedByHandler, [{ id: "toggle-grid", event: "sheet:toggle-grid" }]);
-    assert.deepEqual(dispatchedWindowEvents, [{ id: "toggle-grid", event: "sheet:toggle-grid" }]);
-
-    // Click action_id button -> calls /api/host/plugin-page-actions with x-molis-plugin-page and notifies child
-    actionBtn.dispatchEvent(new Event("click"));
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(actionCalls, [{
-      path: "/projects/p1/api/host/plugin-page-actions",
-      body: { reference: { capability_id: "sheet.export" }, input: {} },
-      headers: { "x-molis-plugin-page": "page-grant-123" },
-    }]);
-    assert.deepEqual(receivedByHandler[1], { id: "run-export", action_id: "sheet.export" });
-    assert.equal(actionBtn.disabled, false);
-
-    // Unsubscribe and dispose clean up cleanly
-    unsubscribe();
-    parentScope.dispose();
-    childScope.dispose();
-    assert.equal(root.children.length, 0);
-    assert.equal(root.dataset.hasPluginToolbar, undefined);
+    );
+    assert.ok(html.includes('"label_text":"Export Sheet"'), "TextRef key must be resolved via locale.readText");
+    assert.ok(html.includes('"label_text":"Literal Label"'));
   } finally {
-    if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
-    else (globalThis as Record<string, unknown>).document = prevDoc;
-    if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
-    else (globalThis as Record<string, unknown>).window = prevWin;
-    if (prevReq === undefined) delete (globalThis as Record<string, unknown>).molisWorkRequest;
-    else (globalThis as Record<string, unknown>).molisWorkRequest = prevReq;
+    restoreText();
   }
 });

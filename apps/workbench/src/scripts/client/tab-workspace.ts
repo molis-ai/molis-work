@@ -894,7 +894,8 @@ ${TAB_WORKSPACE_DRAG_PART}
     let surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
     if (!surfaceEl?.dataset.pluginPage) {
       openPlugin(chosen.surface_id);
-      await host.prepareSurface?.(surfaceEl, "open");
+      surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+      if (surfaceEl) await host.prepareSurface?.(surfaceEl, "open");
       surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
     }
     const pageId = surfaceEl?.dataset.pluginPage;

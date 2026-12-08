@@ -70,11 +70,15 @@ const within = (path: string, root: string) => {
   return step === "" || (step !== ".." && !step.startsWith(".." + sep) && !isAbsolute(step));
 };
 
+function canonicalRoot(target: string): string {
+  try { return realpathSync(target); } catch { return normalize(target); }
+}
+
+/** Directories that remain denied even when a plugin has approved `local:files` (C-03 hard floor). */
 function protectedLocalRoots(home?: string): string[] {
-  const real = (path: string) => { try { return realpathSync(path); } catch { return normalize(path); } };
   const roots = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")];
   if (home) roots.push(home);
-  return [...new Set(roots.map(real))];
+  return [...new Set(roots.map(canonicalRoot))];
 }
 
 /**
@@ -158,15 +162,32 @@ export function seatbeltProfile(paths: {
   readonly protectedPaths?: readonly string[];
 }): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
-  const roots = paths.roots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
+  const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
+  const roots = canonicalRoots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
+  const protectedCanonical = paths.protectedPaths?.length ? [...new Set(paths.protectedPaths.map(canonicalRoot))] : undefined;
+  // Node's ESM loader `lstat`s ancestor directories along a code root (e.g. `<home>` on the way to `<home>/plugin-packages/...`).
+  // Allow only `file-read-metadata` on those exact ancestor directories while keeping directory listings, file reads, stats of
+  // sibling entries, and all writes inside protected roots denied (`C-03`).
+  const ancestorMetadata = new Set<string>();
+  if (paths.localAccess?.files && protectedCanonical?.length) {
+    for (const root of canonicalRoots) {
+      for (let dir = dirname(root); ; dir = dirname(dir)) {
+        if (protectedCanonical.some(p => within(dir, p))) ancestorMetadata.add(dir);
+        if (dir === dirname(dir)) break;
+      }
+    }
+  }
   const fileRules = paths.localAccess?.files
     ? [
         "(allow file-read*)",
         "(allow file-write*)",
         // C-03 hard floor: secret directories and the Molis Work Home remain denied even when `local:files` is granted;
-        // code roots (`plugin-packages/`) stay readable immediately afterwards.
-        ...(paths.protectedPaths?.length
-          ? [`(deny file-read* file-write* ${paths.protectedPaths.map(p => `(subpath ${JSON.stringify(p)})`).join(" ")})`]
+        // canonicalized code roots (`plugin-packages/`) stay readable immediately afterwards so symlinked paths (e.g. `/var` -> `/private/var`) match.
+        ...(protectedCanonical?.length
+          ? [`(deny file-read* file-write* ${protectedCanonical.map(p => `(subpath ${JSON.stringify(p)})`).join(" ")})`]
+          : []),
+        ...(ancestorMetadata.size
+          ? [`(allow file-read-metadata ${[...ancestorMetadata].map(dir => `(literal ${JSON.stringify(dir)})`).join(" ")})`]
           : []),
         `(allow file-read* ${literals} ${roots})`,
       ].join("\n")
@@ -178,8 +199,9 @@ export function seatbeltProfile(paths: {
       ].join("\n");
   const networkRules = paths.localAccess?.network
     ? [
+        // macOS Seatbelt SBPL `(remote ip ...)` only accepts `*` or `localhost` (rejects IPv4 literals like 169.254.169.254);
+        // keep outbound allowed with inbound denied here while Host/SSRF layers enforce cloud-metadata blocking.
         "(allow network-outbound)",
-        '(deny network-outbound (remote ip "169.254.169.254:*"))',
         "(deny network-inbound)",
       ].join("\n")
     : "(deny network*)";

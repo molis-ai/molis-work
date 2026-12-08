@@ -4,6 +4,7 @@
   "locale": "en",
   "messages": {
     "common.plugin-manifest.unknown-agent-field": "The agent ignores this field. Check its name if you intended to use it.",
+    "common.plugin-manifest.unknown-field": "This field is not recognized and is ignored. Check its name if you intended to use it.",
     "common.plugin-manifest.unknown-sync-field": "Sync ignores this field. Check its name if you intended to use it.",
     "common.plugin-refresh.query-invalidates": "Queries do not refresh views on success. Put invalidates on the command that changes the data.",
     "common.plugin-refresh.unsubscribed-trigger": "This event won’t trigger a refresh. Add it to events.subscribes or choose a host event from HOST_EVENT_TYPES.",

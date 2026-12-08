@@ -4,6 +4,7 @@
   "locale": "zh",
   "messages": {
     "common.plugin-manifest.unknown-agent-field": "助理会忽略这个字段。如果希望它生效，可以核对字段名。",
+    "common.plugin-manifest.unknown-field": "平台不识别这个字段，运行时会忽略它。如果希望它生效，可以核对字段名。",
     "common.plugin-manifest.unknown-sync-field": "同步会忽略这个字段。如果希望它生效，可以核对字段名。",
     "common.plugin-refresh.query-invalidates": "查询成功后不会自动刷新。可以把 invalidates 移到更新数据的命令上。",
     "common.plugin-refresh.unsubscribed-trigger": "这个事件不会触发刷新。可以在 events.subscribes 里订阅它，或选用 HOST_EVENT_TYPES 里的平台事件。",

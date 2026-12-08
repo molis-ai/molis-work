@@ -81,7 +81,7 @@ function evolutionFieldAdvisories(manifest: Record<string, unknown>): ManifestAd
     if (!isRecord(value)) return;
     for (const key of Object.keys(value)) {
       if (!fields.has(key)) notes.push({ code: "unknown-evolution-field", file: PLUGIN_PACKAGE_FILES.manifest,
-        path: `${path}.${key}`, message: { owner: PLATFORM_TEXT_OWNER, key: "common.plugin-manifest.unknown-agent-field" } });
+        path: `${path}.${key}`, message: { owner: PLATFORM_TEXT_OWNER, key: "common.plugin-manifest.unknown-field" } });
     }
   };
   const smFields = new Set(["machine_id", "version", "states", "initial", "terminal"]);

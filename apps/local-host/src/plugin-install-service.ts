@@ -455,10 +455,10 @@ export class PluginInstallService {
         assertCurrent();
         try { await this.ports.recordInstallConsent(held.pkg.manifest, runtime_scope === 'home' ? null : held.project_id, caller); }
         catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
-        if (held.pkg.manifest.supersedes && this.ports.reloadInstalled) {
+        if ((held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && this.ports.reloadInstalled) {
           assertCurrent();
           try { await this.ports.reloadInstalled(held.project_id, held.pkg.manifest.plugin_uuid); }
-          catch (error) { hostLog.warn("plugins", "predecessor_reload_failed", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+          catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
         }
       }
       return result;

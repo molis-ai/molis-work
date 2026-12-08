@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { promisify } from "node:util";
 import {
   ActionError,
   actionErrorFromAvailability,
@@ -13,6 +15,7 @@ import {
   type ActionClient,
   type ActionAvailability,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { inspectThinkingChoice } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginDefinition, PluginExecutionControl, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,6 +23,7 @@ import {
   assertJsonMatches,
   collectPagesSync,
   finishCursorPage,
+  manifestAdvisories,
   pageByKey,
   parsePluginManifest,
 } from "@molis-ai/molis-work-plugin-sdk";
@@ -60,6 +64,7 @@ import { createPluginProject, packPluginProject } from "@molis-ai/molis-work-plu
 import { openTestHome } from "./fixtures/test-home.js";
 import { mac, ref } from "./fixtures/home-sandbox.js";
 
+const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 test("P0-07 P2-10: create --kind app escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { ...mac, timeout: 120_000 }, async t => {
@@ -514,4 +519,210 @@ test("P1-12 P1-15 P1-18 P1-19 P2-*: MCP annotations, Postel JSON Schema, refresh
     assert.notEqual(words.name, PERMISSION_WORDS.platform.name, `${perm} should have a dedicated plain-language key`);
     assert.notEqual(words.name, PERMISSION_WORDS.own.name, `${perm} should not fall back to plugin-own key`);
   }
+
+  // Non-agent manifest evolution advisories use generic `common.plugin-manifest.unknown-field` (not agent-specific text).
+  const evoNotes = manifestAdvisories({
+    ...baseManifest,
+    ui: { contributions: [], locales: { default: "en", available: ["en"], future_flag: true } },
+  });
+  const evo = evoNotes.find(note => note.code === "unknown-evolution-field" && note.path === "ui.locales.future_flag");
+  assert.ok(evo, "unknown evolution field advisory emitted");
+  assert.equal(evo.message.key, "common.plugin-manifest.unknown-field");
+});
+
+test("P1-07 macOS Seatbelt: real sandbox-exec runs local_access.network cleanly and local_access.files canonicalizes symlinked roots while enforcing C-03 Home floor", { ...mac, timeout: 60_000 }, async t => {
+  // Keep raw non-canonical tmpdir path (on macOS `/var/folders/...` symlinks to `/private/var/folders/...`) to test canonicalization.
+  const base = await mkdtemp(join(tmpdir(), "molis-1131-seatbelt-"));
+  const external = await mkdtemp(join(tmpdir(), "molis-1131-ext-"));
+  t.after(async () => {
+    await rm(base, { recursive: true, force: true });
+    await rm(external, { recursive: true, force: true });
+  });
+  const home = join(base, "home");
+  const pkgDir = join(home, "plugin-packages");
+  await mkdir(pkgDir, { recursive: true });
+  await writeFile(join(pkgDir, "ok.txt"), "pkg-ok");
+  await writeFile(join(home, "secret.db"), "top-secret");
+  const extFile = join(external, "user-note.txt");
+  await writeFile(extFile, "before");
+
+  // 1. local_access: { network: true } must compile and execute under real macOS /usr/bin/sandbox-exec without SBPL syntax error.
+  const netLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { network: true }, home });
+  assert.equal(netLaunch.command, "/usr/bin/sandbox-exec");
+  const netProfile = netLaunch.args[1]!;
+  const netNode = netLaunch.args[2]!;
+  const netRun = await execFileAsync("/usr/bin/sandbox-exec", ["-p", netProfile, netNode, "-e", "console.log('net-ok')"], { env: {} });
+  assert.equal(netRun.stdout.trim(), "net-ok");
+
+  // 2. local_access: { files: true } with non-canonical `/var/...` root: reads pkgDir, reads/writes external file, denies Home read & write (C-03).
+  const filesLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { files: true }, home });
+  assert.equal(filesLaunch.command, "/usr/bin/sandbox-exec");
+  const filesProfile = filesLaunch.args[1]!;
+  const filesNode = filesLaunch.args[2]!;
+  const probeScript = `
+    const fs = require("node:fs");
+    const out = {};
+    out.pkg = fs.readFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "utf8");
+    out.extRead = fs.readFileSync(${JSON.stringify(extFile)}, "utf8");
+    fs.writeFileSync(${JSON.stringify(extFile)}, "after-write");
+    out.extAfter = fs.readFileSync(${JSON.stringify(extFile)}, "utf8");
+    try { fs.readFileSync(${JSON.stringify(join(home, "secret.db"))}, "utf8"); out.secretRead = "ALLOWED"; }
+    catch (e) { out.secretRead = e.code; }
+    try { fs.writeFileSync(${JSON.stringify(join(home, "secret-write.db"))}, "nope"); out.secretWrite = "ALLOWED"; }
+    catch (e) { out.secretWrite = e.code; }
+    console.log(JSON.stringify(out));
+  `;
+  const filesRun = await execFileAsync("/usr/bin/sandbox-exec", ["-p", filesProfile, filesNode, "-e", probeScript], { env: {} });
+  const parsed = JSON.parse(filesRun.stdout.trim()) as Record<string, string>;
+  assert.equal(parsed.pkg, "pkg-ok", "canonicalized plugin-packages root stays readable");
+  assert.equal(parsed.extRead, "before");
+  assert.equal(parsed.extAfter, "after-write");
+  assert.equal(parsed.secretRead, "EPERM", "C-03: Home directory read denied under local_access.files");
+  assert.equal(parsed.secretWrite, "EPERM", "C-03: Home directory write denied under local_access.files");
+});
+
+test("P1-07 C-09: project-scoped external plugin receives granted local_access.files via recordInstallConsent and reloads to confined ExtensionHost on UPS revocation", { ...mac, timeout: 120_000 }, async t => {
+  const work = await mkdtemp(join(tmpdir(), "molis-1131-local-access-e2e-"));
+  const external = await mkdtemp(join(tmpdir(), "molis-1131-local-access-ext-"));
+  t.after(async () => {
+    await rm(work, { recursive: true, force: true });
+    await rm(external, { recursive: true, force: true });
+  });
+  const extFile = join(external, "plugin-out.txt");
+  const pluginDir = join(work, "local-files-app");
+  const pluginId = "6d36c7a4-4f10-4b22-9f4e-7c54e5d19b02";
+  await mkdir(join(pluginDir, "locales"), { recursive: true });
+  const manifest = parsePluginManifest({
+    plugin_uuid: pluginId,
+    name: "Local Files Probe",
+    kind: "app",
+    publisher: { publisher_id: "local" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [],
+    local_access: { files: true, reason_text: { literal: "Write exported reports to local files" } },
+    actions: [{
+      capability_id: `${pluginId}.probe`,
+      operation: "command",
+      action: {
+        title: "Probe file access",
+        description: "Test writing an external file and reading a Home file.",
+        kind: "operation",
+        effect: "local_write",
+        scope: "project",
+        audiences: ["user"],
+        permissions: [],
+        subject_kinds: [],
+        input_schema: {
+          type: "object",
+          properties: { external_path: { type: "string" }, home_secret_path: { type: "string" } },
+          required: ["external_path", "home_secret_path"],
+        },
+        output_schema: {
+          type: "object",
+          properties: {
+            wrote_external: { type: "boolean" },
+            external_error: { type: "string" },
+            home_secret_error: { type: "string" },
+          },
+          required: ["wrote_external"],
+        },
+      },
+    }],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  });
+  await writeFile(join(pluginDir, "manifest.json"), JSON.stringify(manifest, null, 2));
+  await writeFile(join(pluginDir, "index.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
+import { definePlugin, bindActionHandler } from "@molis-ai/molis-work-plugin-sdk";
+import manifest from "./manifest.json" with { type: "json" };
+
+export default definePlugin({
+  manifest,
+  async start() {
+    const probe = manifest.actions[0];
+    return {
+      kind: "app",
+      actions: [
+        bindActionHandler(probe, input => {
+          let wrote_external = false;
+          let external_error = "";
+          try {
+            writeFileSync(input.external_path, "written-by-plugin");
+            wrote_external = readFileSync(input.external_path, "utf8") === "written-by-plugin";
+          } catch (error) {
+            external_error = error?.code ?? String(error);
+          }
+          let home_secret_error = "";
+          try {
+            readFileSync(input.home_secret_path, "utf8");
+            home_secret_error = "ALLOWED";
+          } catch (error) {
+            home_secret_error = error?.code ?? String(error);
+          }
+          return { wrote_external, ...(external_error ? { external_error } : {}), ...(home_secret_error ? { home_secret_error } : {}) };
+        }),
+      ],
+    };
+  },
+});
+`);
+
+  const bundle = await packPluginProject(pluginDir, join(work, "local-files-app.bundle.json"));
+  const home = await openTestHome(t);
+  const homeSecret = join(home.home, "secret-check.txt");
+  await writeFile(homeSecret, "home-secret");
+  const project = await home.createProject("Local Access Space");
+  const person: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: project.project_id,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS],
+    user_action: { source: "management", conversation_ref: "e2e", message_ref: "install-local-files" },
+  };
+  const client = home.host.actionClient(project.reference);
+  const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const probeRef = { capability_id: `${pluginId}.probe`, provider_id: pluginId };
+  const granted = await client.invoke(person, probeRef, { external_path: extFile, home_secret_path: homeSecret }) as {
+    wrote_external: boolean;
+    external_error?: string;
+    home_secret_error?: string;
+  };
+  assert.equal(granted.wrote_external, true, `expected granted local:files to write external file, got: ${JSON.stringify(granted)}`);
+  assert.equal(await readFile(extFile, "utf8"), "written-by-plugin");
+  assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
+
+  // Revoke `local:files` via UPS: installed-plugin-host must reload the plugin onto the confined ExtensionHost.
+  const perms = home.host.permissions!.service;
+  const grants = (await perms.listGrants(person, {
+    scopeKey: permissionScopeKey({ kind: "home" }),
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: pluginId }),
+    capabilityPrefix: capability.localFiles,
+  })).items;
+  assert.ok(grants.length >= 1, "recordInstallConsent stored a lasting local:files grant in UPS");
+  for (const grant of grants) {
+    await perms.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant.grantId);
+  }
+
+  // Wait briefly for the async reload triggered by `onRevoked` to settle back onto the confined ExtensionHost.
+  const deadline = Date.now() + 15_000;
+  let afterRevoke: { wrote_external: boolean; external_error?: string } | undefined;
+  while (Date.now() < deadline) {
+    try {
+      afterRevoke = await client.invoke(person, probeRef, { external_path: join(external, "after-revoke.txt"), home_secret_path: homeSecret }) as {
+        wrote_external: boolean;
+        external_error?: string;
+      };
+      if (afterRevoke.wrote_external === false) break;
+    } catch {
+      // Transiently unavailable while stopping elevated worker and starting confined worker.
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(afterRevoke, "plugin returned online on confined ExtensionHost after local:files revocation");
+  assert.equal(afterRevoke.wrote_external, false, `expected revoked plugin to lose external write access, got: ${JSON.stringify(afterRevoke)}`);
+  assert.ok(afterRevoke.external_error === "ERR_ACCESS_DENIED" || afterRevoke.external_error === "EPERM", afterRevoke.external_error);
 });

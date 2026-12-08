@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -174,6 +174,67 @@ test("MEM-V0-A4-L Coding second-side failure retains canonical archive and expli
   assert.equal((await change(false, work.id)).session.runtime_session_id, work.ref.session_id);
   assert.equal((await lifecycle.read(work.ref)).view.state, "active");
   assert.equal((await f.call<{ items: Array<RecordView & { execution_state: string }> }>(f.project.project_id, coding + "/sessions?archived=false&page_size=1")).body.items[0]?.execution_state, "active");
+});
+
+test("MEM-V0-A4-L Coding archive tolerates concurrent post-end follow settlement while rejecting a concurrent round start", { timeout: 60_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("已检查。")), work = await codingRound(f), change = person(f);
+  const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!;
+  const codingDbPath = join(dirname(f.project.database_path), "libraries", "4195638c-0ef3-4d89-9f95-e97baad5e8c8.db");
+  const readRowState = () => {
+    const db = new DatabaseSync(codingDbPath, { readOnly: true });
+    try { return (db.prepare("SELECT state FROM coding_sessions WHERE session_id = ?").get(work.id) as { state?: string } | undefined)?.state; }
+    finally { db.close(); }
+  };
+  const readOriginal = lifecycle.read.bind(lifecycle);
+  let pauseRead: (() => Promise<void>) | undefined;
+  t.mock.method(lifecycle, "read", async (ref: AgentSessionRef) => {
+    const result = await readOriginal(ref);
+    await pauseRead?.();
+    return result;
+  });
+  // 1. Hold the first archive right at `agent.readSessionLifecycle` until the real background `follow` job commits `state = 'done'` to SQLite.
+  pauseRead = async () => {
+    pauseRead = undefined;
+    await untilSetup(async () => readRowState() === "done" ? true : undefined, "background follow settles Coding session state to done");
+  };
+  const archived = await change(true, work.id);
+  assert.equal(archived.session.archived, true);
+  assert.equal((await readOriginal(work.ref)).view.state, "archived");
+  assert.equal((await change(false, work.id)).session.archived, false);
+
+  // 2. On a fresh active session, hold archive at `agent.readSessionLifecycle` while a real concurrent round start (`coding.runs.start`,
+  // scheduling: "concurrent") enters `busy.add(work2.id)` and reaches `collaboration.read(project, work2.ref.session_id)`: archive must reject
+  // with `coding.lifecycle_conflict`, and the concurrent round completes cleanly.
+  const work2 = await codingRound(f);
+  const collab = adapter.collaboration!;
+  const collabRead = collab.read.bind(collab);
+  const busyEntered = Promise.withResolvers<void>(), releaseStart = Promise.withResolvers<void>();
+  t.after(() => releaseStart.resolve());
+  t.mock.method(collab, "read", async (projectId: string, sessionId?: string) => {
+    const views = await collabRead(projectId, sessionId);
+    if (sessionId === work2.ref.session_id) { busyEntered.resolve(); await releaseStart.promise; }
+    return views;
+  });
+  let concurrentStart: Promise<{ status: number; body: { run: { ref: AgentRunRef } } }> | undefined;
+  pauseRead = async () => {
+    pauseRead = undefined;
+    concurrentStart = f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, coding + `/sessions/${work2.id}/runs`, {
+      task: "并发开始新一轮。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+    });
+    await busyEntered.promise;
+  };
+  try {
+    await assert.rejects(change(true, work2.id), { code: "coding.lifecycle_conflict" });
+  } finally {
+    releaseStart.resolve();
+  }
+  assert.ok(concurrentStart, "concurrent run request started");
+  const started = await concurrentStart;
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+  assert.equal((await readOriginal(work2.ref)).view.state, "active");
+  const listed = await f.call<{ items: RecordView[] }>(f.project.project_id, coding + "/sessions?archived=false&page_size=10");
+  assert.equal(listed.body.items.find(one => one.session_id === work2.id)?.archived, false);
 });
 
 test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports second-side failure without compensation", { timeout: 60_000 }, async t => {

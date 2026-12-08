@@ -29,10 +29,15 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   }
   // One session after the other: each recorded state is its own write, and the writes keep the order the sessions are listed in.
   const describe = async (record: CodingSessionRecord) => {
+    const guard = () => {
+      const current = execution.sessions.get(projectId, record.session_id);
+      if (a.busy.has(record.session_id) || current.archived !== record.archived
+        || current.updated_at !== record.updated_at || current.runtime_session_id !== record.runtime_session_id
+        || current.state !== record.state) throw new Error("Session changed during observation");
+    };
     const write = async () => {
       await beforeWrite();
-      const current = execution.sessions.get(projectId, record.session_id);
-      if (current.updated_at !== record.updated_at || current.runtime_session_id !== record.runtime_session_id || current.state !== record.state) throw new Error("Session changed during observation");
+      guard();
     };
     const background_unreadable = backgroundUnreadable.has(record.runtime_id);
     let checkpointBusy = false, steps = execution.sessions.stepsOf(record.session_id);
@@ -41,7 +46,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     const status = record.runtime_session_id ? statuses.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
     const active = status && !("error" in status) && status.latest_phase && !isTerminalAgentPhase(status.latest_phase);
     if (wait && !active) {
-      if (record.state !== "queued") record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "queued", record.updated_at) : { ...record, state: "queued" };
+      if (record.state !== "queued") record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "queued", record.updated_at, guard) : { ...record, state: "queued" };
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
@@ -52,11 +57,11 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         const read = status.steps ?? null;
         if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, record.session_id, read); steps = read; }
         const next = status.recovery ? "reconcile-required" : status.latest_phase ? sessionState({ phase: status.latest_phase }) : "idle";
-        if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at) : { ...record, state: next };
+        if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
       } else if (record.state !== "reconcile-required") {
         // One unreadable ledger must not hide other sessions or make the
         // directory call completed work safe to continue.
-        record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "reconcile-required", record.updated_at) : { ...record, state: "reconcile-required" };
+        record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "reconcile-required", record.updated_at, guard) : { ...record, state: "reconcile-required" };
       }
     }
     return { ...record, background_unreadable, checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };

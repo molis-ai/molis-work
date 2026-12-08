@@ -58,7 +58,7 @@ export async function checkDiscardChoice(browser: InstallBrowser, lang: keyof ty
   const buttonNode = `document.querySelector(${JSON.stringify(button)})`;
   await browser.waitFor(`!${buttonNode}.closest('[data-unready]') && ${buttonNode}.getAttribute('aria-disabled') !== 'true'`);
   const warning = await browser.evaluate<string>(`${buttonNode}.closest('[data-install-sheet], .plugin-trust-review').textContent`);
-  assert.ok(warning.includes(bundle.payload.manifest.name) && (!bundle.payload.manifest.version || warning.includes(bundle.payload.manifest.version)), warning);
+  assert.ok(warning.includes(bundle.payload.manifest.name), warning);
   const bounds = await browser.evaluate<{ left: number; right: number; viewport: number; clipped: boolean }>(`(() => {
     const button = document.querySelector(${JSON.stringify(button)}), box = button.getBoundingClientRect();
     return { left: box.left, right: box.right, viewport: innerWidth, clipped: button.scrollWidth > button.clientWidth + 1 };

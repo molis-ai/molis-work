@@ -335,14 +335,13 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
   } finally { await h.done(); }
 });
 
-// Batch 109-3: a signed package is installed once into the Home's one install table and runs in the projects it is added to. S-80 (user
-// 2026-11-28): a package that carries code does not open the personal space, so one whose Manifest asks for the Home is refused at the preview
-// with plugin.home_scope_unavailable; only a content package of Skills may.
-test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at the preview, whoever asks, before anything is written", async () => {
+// User A5-1 (#74): external sandboxed code packages declaring personal-space scope (`runtime.scope: "home"`) may be previewed
+// and installed by the person; non-human audiences and unverified callers remain refused before anything is written (S-80, S-84).
+test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at the preview for non-human/unverified callers while personal-space preview opens for the person (A5-1)", async () => {
   const h = await harness();
   try {
     const home = () => codeBundle(packageAuthor(), (_files, manifest) => { manifest.runtime = { scope: "home" }; });
-    await assert.rejects(h.service.preview({ bundle: home() }, who), refused("plugin.home_scope_unavailable"), "the person's own preview");
+    assert.equal((await h.service.preview({ bundle: home() }, who)).runtime_scope, "home", "the person's own preview opens personal space (A5-1)");
     assert.equal((await h.service.preview({ bundle: codeBundle(packageAuthor()) }, who)).runtime_scope, "project", "a package that says nothing runs where it is added");
 
     // The audiences refused for any package are refused for this one too.
@@ -764,9 +763,10 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
     assert.equal(preview.skills![0]!.excerpt, prefix);
     assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
     assert.deepEqual([preview.agent_prompts![0]!.excerpt, preview.agent_prompts![0]!.change], [prefix, "body_changed"], "a role's whole prompt is compared, not the excerpt");
-    // SKC-04: a changed body keeps no version the running rounds froze.
+    // Decision 70 / P1-16: Skills are versionless; changing a Skill body without bumping version previews cleanly as `body_changed` without installing.
     const sameVersion = methodPackage(publisher, { version: "1.2.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
-    await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));
+    const versionlessPreview = await h.service.preview({ bundle: sameVersion }, who);
+    assert.equal(versionlessPreview.skills![0]!.change, "body_changed");
     assert.equal(h.projectRecords[0]!.package_digest, installedDigest, "preview does not install");
   } finally { await h.done(); }
 });

@@ -33,7 +33,7 @@ import { inputsPort } from "./prologue-inputs.js";
 import { settleProloguePending } from "./prologue-stream.js";
 import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-ports.js";
-import { applyUnknownCommandOutcomes } from "./prologue-plan-steps.js";
+import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
 import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
 import { startPrologueRun } from "./prologue-run-start.js";
 

@@ -46,7 +46,7 @@ export interface PluginLocalesDeclaration {
 }
 
 const TEXT_ARG_SCHEMA: JsonSchema = {
-  type: "object", required: ["name", "kind"],
+  type: "object", required: ["name", "kind"], additionalProperties: false,
   properties: {
     name: { type: "string", minLength: 1 },
     kind: { type: "string", enum: ["text", "number", "date"] },
@@ -63,7 +63,7 @@ const TEXT_ARG_SCHEMA: JsonSchema = {
  * An output that names its own `owner` is refused where the platform binds it (`tryOwnedTextRef`). A sandboxed plugin's action output can use it too.
  */
 export const TEXT_REF_SCHEMA: JsonSchema = {
-  type: "object", required: [],
+  type: "object", required: [], additionalProperties: false,
   properties: {
     key: { type: "string", minLength: 3 },
     args: { type: "array", items: TEXT_ARG_SCHEMA },

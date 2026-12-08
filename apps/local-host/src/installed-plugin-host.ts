@@ -21,12 +21,15 @@ import type { PartitionMembershipRead } from './project-plugin-enablement.js';
 import { createPluginPlatform, type PluginPlatform, type PluginPlatformOptions } from './plugin-platform.js';
 import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
-import { hasStoredPackage, isPendingUninstall, isPersonalSkillPack, sameInstalledRelease, type InstalledPackageControl, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
+import { hasStoredPackage, isPendingUninstall, isPersonalScopePackage, sameInstalledRelease, type InstalledPackageControl, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
 import { installedLifecycle, onlyOne, uninstallInstalledRecord, type InstalledLifecycleContext, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import { isPackageReadFailure, RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import { homeExtensionHost } from './extension-host/home-extension-host.js';
+import type { LocalAccessPolicy } from './extension-host/launch.js';
+import { activePermissionService, hasHomePermissionStore, homePermissionServiceFor } from './permission-host.js';
+import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 
 export interface InstalledPluginHostOptions {
@@ -134,7 +137,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const personalRow = (row: PluginInstanceRecord) => {
     const key = JSON.stringify([row.plugin_id, row.package_digest, row.manifest_digest]);
     let personal = personalReleases.get(key);
-    if (personal === undefined) personalReleases.set(key, personal = isPersonalSkillPack(packages.installedManifest(row)));
+    if (personal === undefined) personalReleases.set(key, personal = isPersonalScopePackage(packages.installedManifest(row)));
     return personal;
   };
   const personalPack = (pluginId: string) => {
@@ -194,8 +197,25 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const withdraw = (pluginId: string) => integrations.detach(pluginId);
   // A package's actions are registered by the Runtime when its instance starts, as any plugin's; an integration package's sources join the Home's registry here.
   const expose = async (release: InstalledRelease): Promise<void> => { if (release.packaged.manifest.kind === 'integration') await integrations.attach(release); };
+  const resolveLocalAccess = async (manifest: PluginManifest): Promise<LocalAccessPolicy | undefined> => {
+    const declared = manifest.local_access;
+    if (!declared?.files && !declared?.network) return undefined;
+    const service = activePermissionService(homeDirectory) ?? (hasHomePermissionStore(homeDirectory) ? homePermissionServiceFor(homeDirectory) : undefined);
+    if (!service) return undefined;
+    const caller = { principal: { kind: "plugin" as const, plugin_uuid: manifest.plugin_uuid }, project_id: null };
+    const subject = { kind: "plugin" as const, pluginUuid: manifest.plugin_uuid };
+    const scope = { kind: "home" as const };
+    const files = declared.files
+      ? (await service.check({ scope, subject, caller, capability: capability.localFiles, effect: "local_write" })).verdict === "allow"
+      : false;
+    const network = declared.network
+      ? (await service.check({ scope, subject, caller, capability: capability.localNetwork, effect: "external_send" })).verdict === "allow"
+      : false;
+    return files || network ? { ...(files ? { files: true } : {}), ...(network ? { network: true } : {}) } : undefined;
+  };
   const { definition, forget: forgetDefinitions } = installedDefinitions({
-    extensionHost: () => homeExtensionHost(homeDirectory),
+    extensionHost: localAccess => homeExtensionHost(homeDirectory, localAccess),
+    localAccess: resolveLocalAccess,
     holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platformNow(definition.manifest.plugin_uuid).runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
@@ -242,6 +262,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       });
     }
     await platform.closeCoordination().catch(error => { failures.push(error); });
+    unwatchLocalAccess?.();
     privateStorage.close();
     live.delete(reloading);
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
@@ -279,6 +300,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       await stopHere(pluginId);
       try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
     } };
+  const permissionService = activePermissionService(homeDirectory);
+  const unwatchLocalAccess = permissionService?.onRevoked(event => {
+    if (closed) return;
+    if (event.capability !== capability.localFiles && event.capability !== capability.localNetwork) return;
+    if (!event.subjectKey.startsWith('plugin:')) return;
+    const pluginId = event.subjectKey.slice('plugin:'.length);
+    if (!owned.has(pluginId)) return;
+    void reloading.reload(pluginId).catch(error => hostLog.warn("plugins", "local_access_revoke_reload_failed", error, { plugin_id: pluginId }));
+  });
   /**
    * An installation taken off from another partition goes here too, by the Runtime's own uninstall of its tombstone: without the Host's clean-up
    * it writes nothing and runs this partition's executor clean-up (what the installation was granted and kept here), and the Runtime here lets
@@ -363,7 +393,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
         const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged.manifest;
         const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state !== 'uninstalled');
-        const wasPersonal = standing && isPersonalSkillPack(packages.installedManifest(standing));
+        const wasPersonal = standing && isPersonalScopePackage(packages.installedManifest(standing));
         const elsewhere = !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
         try {
@@ -375,7 +405,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
           } else {
             await lifecycle(standing ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
           }
-          if (wasPersonal && !isPersonalSkillPack(next)) await onlyHere?.(pluginId);
+          if (wasPersonal && !isPersonalScopePackage(next)) await onlyHere?.(pluginId);
           await enableHere?.(pluginId);
           if (here) here = new Set([...here, pluginId]);
         } finally { installing.delete(pluginId); }

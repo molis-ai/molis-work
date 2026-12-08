@@ -3,12 +3,7 @@ import { defineErrorCodes } from "./action-errors.js";
 /** Current Runtime and authoring refusals; the transport classification remains the prior default 400. */
 export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   capability_denied: "invalid",
-  /** A capability the package did not declare or was not granted (47-1: the platform's, formerly the studio's `plugin_builder.` code). */
-  capability_refused: "invalid",
-  /** A capability the package declares that this Home cannot give right now (47-1, formerly `plugin_builder.`). */
-  capability_unavailable: "invalid",
   consent_required: "invalid",
-  consent_revoked: "invalid",
   consent_unknown: "not_found",
   contribution_kind_invalid: "invalid",
   contribution_unredeemed: "invalid",

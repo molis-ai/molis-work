@@ -14,7 +14,7 @@ import type {
 } from "../contract/signals.js";
 
 type Row = Record<string, unknown>;
-const signalErrors = defineErrorCodes("signals", { not_found: "invalid", invalid_draft: "invalid" });
+const signalErrors = defineErrorCodes("signals", { not_found: "invalid" });
 
 /** The signal tables, as one current schema; the host composes them into the project database baseline. */
 export const SIGNALS_SCHEMA_SQL = `

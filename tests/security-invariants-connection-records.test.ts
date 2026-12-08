@@ -287,9 +287,11 @@ test("S-71 RAC-348 only the person binds a record's account, in the project they
     const reauth = store.createToken({ serviceId: "github", displayName: "Pending login", token: BEARER_VALUE, authMethod: "oauth" });
     return { pinned, reauth };
   });
-  await assert.rejects(bind(unsuitable.pinned.connection_id, winner), code("connector.plugin_slots.connection_pinned"));
+  // P2-01 (#70): the person may reuse a connected account across plugins; an unavailable/pending-reauth account is still refused.
   await assert.rejects(bind(unsuitable.reauth.connection_id, winner), code("connector.switch.target_unavailable"));
   assert.equal((await raceRead()).connection?.connection_id, winner);
+  assert.equal((await bind(unsuitable.pinned.connection_id, winner)).connection?.connection_id, unsuitable.pinned.connection_id);
+  assert.equal((await bind(winner, unsuitable.pinned.connection_id)).connection?.connection_id, winner);
   await client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, record_key: "race", connection_id: null });
   await assert.rejects(bind(loser, winner), code("connector.plugin_bindings.account_bound"));
   assert.equal((await raceRead()).connection, null);

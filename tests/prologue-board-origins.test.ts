@@ -38,7 +38,7 @@ test("RCPT-350/351 a supplement is not a step until the person adds it; the roun
     round += 1; requests.push(messages.slice(-600));
     if (round === 1) {
       const system = JSON.stringify(body.system);
-      place = { board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! };
+      place = { board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! };
       await held;
       return sse({ tool: { name: "board-read", input: { board: place.board } } }, round);
     }

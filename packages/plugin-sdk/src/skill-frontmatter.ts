@@ -45,7 +45,7 @@ export function skillDeclarationFromFrontmatter(markdown: string, options: Skill
   const text = (key: string) => { const value = fields.get(key); return value === undefined ? undefined : typeof value === "string" ? value : String(value); };
   const description = text("description"), summary = text("summary") ?? (description === undefined ? undefined : cutHead(description, SUMMARY_UNITS));
   const declaration: AgentSkillDeclaration = {
-    skill_id, version: options.version ?? (fields.get("version") as number | undefined) ?? 1, name: skill_id, summary: summary ?? "",
+    skill_id, ...(options.version !== undefined ? { version: options.version } : typeof fields.get("version") === "number" ? { version: fields.get("version") as number } : {}), name: skill_id, summary: summary ?? "",
     tools: listOf(fields.get("tools")) ?? [],
     ...optional("description", description), ...optional("when_to_use", text("when_to_use")), ...optional("when_not_to_use", text("when_not_to_use")),
     ...optional("applies_to", (fields.get("applies_to") as AgentSkillDeclaration["applies_to"]) ?? options.applies_to),

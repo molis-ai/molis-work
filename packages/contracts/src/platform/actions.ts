@@ -496,6 +496,22 @@ export type ActionAvailability = { readonly available: true } | {
   readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
+/** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */
+export function actionErrorFromAvailability(
+  availability: Extract<ActionAvailability, { readonly available: false }>,
+  fallback?: { readonly code?: string; readonly reason?: string },
+): ActionError {
+  return new ActionError(
+    availability.code || fallback?.code || "actions.unavailable",
+    availability.reason || fallback?.reason || "原能力已不可用",
+    {
+      ...(availability.kind !== undefined ? { kind: availability.kind } : {}),
+      ...(availability.text_key !== undefined ? { text_key: availability.text_key } : {}),
+      ...(availability.text_args !== undefined ? { text_args: availability.text_args } : {}),
+    },
+  );
+}
+
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**

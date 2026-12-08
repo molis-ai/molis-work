@@ -10,7 +10,7 @@ import { skillTranslationPath } from "./skill-declarations.js";
 /** One Skill's body as the package ships it, read and checked against its declaration. */
 export interface PackagedSkillBody {
   skill_id: string;
-  version: number;
+  version?: number;
   body: string;
   /** The declared translations (`locales`), by language. */
   body_by_locale?: Readonly<Record<string, string>>;
@@ -45,7 +45,7 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
         if (typeof text === "string") translated[locale] = text;
         else say(path, text.reason);
       }
-      if (typeof body === "string") bodies.push({ skill_id: skill.skill_id, version: skill.version, body, ...(skill.locales?.length ? { body_by_locale: translated } : {}) });
+      if (typeof body === "string") bodies.push({ skill_id: skill.skill_id, ...(skill.version !== undefined ? { version: skill.version } : {}), body, ...(skill.locales?.length ? { body_by_locale: translated } : {}) });
       else say(skill.body, body.reason);
     }
     for (const resource of skill.resources ?? []) {

@@ -123,7 +123,6 @@ export class SkillAuthoringService {
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (!current && held.length >= SKILL_LIMITS.skillsPerPackage) throw skillErrors.authored_full(`这个范围里自己写的技能已有 ${SKILL_LIMITS.skillsPerPackage} 个，先删掉不用的`);
     // Removed Skills can still have drafts and usage records after their package bytes are gone.
     const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), fields);
     this.assertMayEdit(declaration.skill_id, caller);

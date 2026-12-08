@@ -8,13 +8,13 @@ const TYPES: ReadonlySet<string> = new Set(WORK_EXECUTOR_ROLES.flatMap(name => [
 const roleOf = (action: Record<string, unknown>) => workExecutorRoleOf(action as { input_type?: string; output_type?: string });
 
 /** One definition: a role action has both of its role's types and schemas, the role's operation and kind, project scope, and `user` among its audiences. */
-export function workExecutorDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string): string[] {
+export function workExecutorDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: (actual: unknown, expected: Record<string, unknown>, input: boolean) => boolean): string[] {
   if (!TYPES.has(String(action.input_type)) && !TYPES.has(String(action.output_type))) return [];
   const name = roleOf(action), contract = name ? WORK_EXECUTOR_PROTOCOL[name] : null;
   // The Assistant calls every role as the local person; a role closed to `user` could never be called.
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!contract || operation !== contract.operation || action.kind !== (contract.operation === "query" ? "query" : "operation") || action.scope !== "project" || !openToUser
-    || canonical(action.input_schema) !== canonical(contract.input_schema) || canonical(action.output_schema) !== canonical(contract.output_schema)) {
+    || !fits(action.input_schema, contract.input_schema as Record<string, unknown>, true) || !fits(action.output_schema, contract.output_schema as Record<string, unknown>, false)) {
     return [`能力 ${key} 没有兑现工作执行方协议 v1：需要同一角色的输入输出类型与规范 schema、与角色一致的查询或命令、项目范围，并对本机用户开放`];
   }
   return [];

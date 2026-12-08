@@ -59,8 +59,11 @@ export class PluginRuntime implements PluginRuntimeApi {
   private readonly contributions = new OfferedContributions(installId => this.contexts.get(installId)?.context);
   private readonly contexts = new Map<string, ReturnType<typeof createActivationContext>>();
   private readonly locks = new InstallLocks();
-  /** Concurrent `start` calls share one attempt and therefore one registration. */
-  private readonly starting = new Map<string, Promise<PluginLifecycleReceipt>>();
+  /** Concurrent `start` calls share one attempt with caller-verified authority and ref-counted cancellation. */
+  private readonly starting = new Map<string, {
+    readonly promise: Promise<PluginLifecycleReceipt>;
+    readonly waiters: Set<{ readonly control?: Parameters<PluginRuntimeApi["start"]>[1]; failed?: boolean; error?: unknown }>;
+  }>();
   private readonly actionDisposers = new Map<string, () => void>(); private readonly startedAt: string;
 
   /** Guarded: every lifecycle state this Runtime writes is a declared step of `PLUGIN_LIFECYCLE_MACHINE`. */
@@ -276,17 +279,72 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   start(installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
     control?.assertCurrent?.();
-    const pending = this.starting.get(installId);
-    if (pending && !control?.beforeEffect) return pending;
-    const attempt = this.locks.run(installId, () => this.startOnce(installId, control));
-    this.starting.set(installId, attempt);
-    // Drop the shared attempt before callers resume, so a start that follows
-    // `await start()` is a new call and can report an honest replay.
-    const clear = () => {
-      if (this.starting.get(installId) === attempt) this.starting.delete(installId);
-    };
-    void attempt.then(clear, clear);
-    return attempt;
+    if (control?.beforeEffect) {
+      return Promise.resolve(control.beforeEffect()).then(() => {
+        control.assertCurrent?.();
+        return this.joinOrStart(installId, control);
+      });
+    }
+    return this.joinOrStart(installId, control);
+  }
+
+  private joinOrStart(installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
+    const waiter: { readonly control?: Parameters<PluginRuntimeApi["start"]>[1]; failed?: boolean; error?: unknown } = { control };
+    let shared = this.starting.get(installId);
+    if (!shared) {
+      const waiters = new Set<typeof waiter>([waiter]);
+      const sharedControl: NonNullable<Parameters<PluginRuntimeApi["start"]>[1]> = {
+        assertCurrent: () => {
+          let lastError: unknown;
+          let hadError = false;
+          for (const current of [...waiters]) {
+            try { current.control?.assertCurrent?.(); }
+            catch (error) { current.failed = true; current.error = error; waiters.delete(current); lastError = error; hadError = true; }
+          }
+          if (waiters.size === 0 && hadError) throw lastError;
+        },
+        beforeEffect: async () => {
+          let lastError: unknown;
+          let hadError = false;
+          for (const current of [...waiters]) {
+            try {
+              if (current.control?.beforeEffect) await current.control.beforeEffect();
+              current.control?.assertCurrent?.();
+            } catch (error) {
+              current.failed = true;
+              current.error = error;
+              waiters.delete(current);
+              lastError = error;
+              hadError = true;
+            }
+          }
+          if (waiters.size === 0 && hadError) throw lastError;
+        },
+      };
+      const attempt = this.locks.run(installId, () => this.startOnce(installId, sharedControl));
+      shared = { promise: attempt, waiters };
+      this.starting.set(installId, shared);
+      // Drop the shared attempt before callers resume, so a start that follows
+      // `await start()` is a new call and can report an honest replay.
+      const clear = () => {
+        if (this.starting.get(installId) === shared) this.starting.delete(installId);
+      };
+      void attempt.then(clear, clear);
+    } else {
+      shared.waiters.add(waiter);
+    }
+    return shared.promise.then(
+      receipt => {
+        shared!.waiters.delete(waiter);
+        if (waiter.failed) throw waiter.error;
+        return receipt;
+      },
+      error => {
+        shared!.waiters.delete(waiter);
+        if (waiter.failed) throw waiter.error;
+        throw error;
+      },
+    );
   }
 
   /** A user stop disables, also a crashed or never-started install, whose crash stays on the record; Host shutdown retains an enabled install in the startable installed state. */

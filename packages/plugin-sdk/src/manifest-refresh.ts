@@ -41,7 +41,7 @@ const strings = (value: unknown) => list(value, string);
 
 function refresh(value: unknown) {
   return fields(value, {
-    interval_ms: interval => typeof interval === "number" && !Number.isNaN(interval) ? Math.min(interval, MAX_TIMER_MS) : undefined,
+    interval_ms: interval => typeof interval === "number" && Number.isFinite(interval) && interval > 0 ? Math.min(interval, MAX_TIMER_MS) : undefined,
     revalidate_on_visible: boolean,
     revalidate_on_focus: boolean,
     triggers: strings,

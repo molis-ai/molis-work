@@ -13,21 +13,26 @@ import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@moli
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { homeSqlitePath, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { createPluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // `molis-work plugin dev` lists the 成果 versions the run's plugin published. A personal 成果 belongs to the Home's person whoever
 // produced it (specs/artifact-positioning, 2026-10-07), so the run is told apart by the producing actor in `created_by`, not by owner.
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
+async function scaffoldIntegrationSample(sample: string): Promise<string> {
+  const created = await createPluginProject({ directory: sample, kind: "integration" });
+  mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
+  symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
+  symlinkSync(join(root, "packages/contracts"), join(sample, "node_modules/@molis-ai/molis-work-contracts"), "dir");
+  return created.plugin_id;
+}
+
 test("W3-07-6-01: plugin dev lists the 成果 versions the plugin published although the person owns them", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-artifacts-"));
   try {
-    // The repository sample, with the workspace SDK where `npm install` would put the packed one.
     const sample = join(directory, "sample");
-    mkdirSync(sample);
-    for (const file of ["index.mjs", "manifest.json", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(sample, file), { recursive: true });
-    mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
-    symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
+    await scaffoldIntegrationSample(sample);
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
       grants: manifest.permissions.map(value => value.permission) });
@@ -50,13 +55,13 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-undeclared-"));
   try {
     const sample = join(directory, "sample");
-    mkdirSync(sample);
-    for (const file of ["index.mjs", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(sample, file), { recursive: true });
-    const manifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8")) as { permissions: Array<{ permission: string }>; artifacts: { produces: unknown[] } };
+    const pluginId = await scaffoldIntegrationSample(sample);
+    const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }>; artifacts: { produces: Array<{ artifact_type_id: string; schema_version: number }> } };
+    const produced = manifest.artifacts.produces[0]!;
+    const source = readFileSync(join(sample, "index.mjs"), "utf8");
+    writeFileSync(join(sample, "index.mjs"), source.replace("const resultType = manifest.artifacts.produces[0];", `const resultType = ${JSON.stringify(produced)};`));
     manifest.artifacts.produces = [];
     writeFileSync(join(sample, "manifest.json"), JSON.stringify(manifest));
-    mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
-    symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
       grants: manifest.permissions.map(value => value.permission) });
     await assert.rejects(run(), { code: "artifacts.plugin_incompatible", message: "Manifest 未声明生产此成果 type/schema" });
@@ -69,7 +74,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
       // The run's installation is kept in the development state's Home install table (batch 109), not in its library.
       const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "home"));
       const installed = (() => {
-        try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9"); } finally { installs.close(); }
+        try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === pluginId); } finally { installs.close(); }
       })();
       assert.equal(installed.length, 1);
       assert.equal(installed[0].state, "uninstalled");
@@ -78,16 +83,13 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// Public Host ports with real SQLite owners, ActionService, private storage and the repository sample. No simulated declaration
+// Public Host ports with real SQLite owners, ActionService, private storage and a real integration scaffold. No simulated declaration
 // view: every new test receives the view made by runPluginDevelopment for the installation it actually creates.
-function developmentRig(directory: string, failure?: "start" | "stop") {
+async function developmentRig(directory: string, failure?: "start" | "stop") {
   let store: LocalProjectDatabase | undefined;
   try {
     const sample = join(directory, "sample");
-    mkdirSync(sample);
-    for (const file of ["index.mjs", "manifest.json", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(sample, file), { recursive: true });
-    mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
-    symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
+    await scaffoldIntegrationSample(sample);
     if (failure) {
       const file = join(sample, "index.mjs"), source = readFileSync(file, "utf8");
       const needle = failure === "start" ? "async start(context) {" : "definePlugin({";
@@ -118,7 +120,7 @@ function developmentRig(directory: string, failure?: "start" | "stop") {
 
 test("W3-07-6-01 A3-DEV-02: the real development installation view makes the version owner refuse undeclared types", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-dev-owner-layer-"));
-  const rig = developmentRig(directory);
+  const rig = await developmentRig(directory);
   let bound = 0, released = 0;
   const write = (type: string, id: string) => rig.versions.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID,
     actor_id: rig.options.actor_id, artifact_id: id, version: 1, artifact_type_id: type, schema_version: 1,
@@ -166,7 +168,7 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
 
 test("W3-07-6-01 A3-DEV-03: a throwing binding callback preserves its error and uninstalls before any plugin effects", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-dev-bind-failure-"));
-  const rig = developmentRig(directory), expected = new Error("development installation binding failed");
+  const rig = await developmentRig(directory), expected = new Error("development installation binding failed");
   let captured: Parameters<NonNullable<Parameters<typeof runPluginDevelopment>[1]["bindInstallation"]>>[0] | undefined;
   try {
     await assert.rejects(runPluginDevelopment(rig.input, { ...rig.options, bindInstallation: view => {
@@ -192,7 +194,7 @@ test("W3-07-6-01 A3-DEV-03: a throwing binding callback preserves its error and 
 for (const failure of [undefined, "start", "stop"] as const) {
   test(`W3-07-6-01 A3-DEV-03: uninstall precedes one release on ${failure ?? "success"}`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "molis-dev-release-order-"));
-    const rig = developmentRig(directory, failure), order: string[] = [];
+    const rig = await developmentRig(directory, failure), order: string[] = [];
     try {
       const result = runPluginDevelopment(rig.input, { ...rig.options, bindInstallation: view => {
         order.push(`bind:${rig.repository.list()[0].state}`);

@@ -20,7 +20,11 @@ export async function runRefreshAction(lifetime: AbortSignal, request: PageActio
   const slots = running.get(lifetime) ?? new Map<string, Call[]>();
   running.set(lifetime, slots);
   const value = await new Promise<unknown>((resolve, reject) => {
-    const call: Call = { input, request: { ...request, signal }, invoke, resolve, reject };
+    const onAbort = () => reject(signal.reason);
+    const doneResolve = (result: unknown) => { signal.removeEventListener("abort", onAbort); resolve(result); };
+    const doneReject = (error: unknown) => { signal.removeEventListener("abort", onAbort); reject(error); };
+    signal.addEventListener("abort", onAbort, { once: true });
+    const call: Call = { input, request: { ...request, signal }, invoke, resolve: doneResolve, reject: doneReject };
     const pending = slots.get(key);
     if (pending) { pending.push(call); return; }
     const queue: Call[] = []; slots.set(key, queue);
@@ -28,20 +32,67 @@ export async function runRefreshAction(lifetime: AbortSignal, request: PageActio
       let group = [call];
       try {
         while (group.length) {
-          const live = group.filter(entry => !entry.request.signal.aborted);
-          for (const entry of group) if (entry.request.signal.aborted) entry.reject(entry.request.signal.reason);
-          const next = live.at(-1);
-          if (next) {
+          // Verify every caller's signal and `beforeEffect()` before merging its subjects so a revoked or cancelled caller
+          // never widens or aborts another caller's refresh (C-09).
+          const verified: Call[] = [];
+          for (const entry of group) {
+            if (entry.request.signal.aborted) {
+              entry.reject(entry.request.signal.reason);
+              continue;
+            }
             try {
-              const merged = live.map(entry => entry.input).reduce((a, b) => {
+              await entry.request.beforeEffect();
+              entry.request.signal.throwIfAborted();
+              verified.push(entry);
+            } catch (error) {
+              entry.reject(error);
+            }
+          }
+          const next = verified.at(-1);
+          if (next) {
+            // Ref-counted cancellation: abort the shared refresh only when every remaining caller in the batch aborts.
+            const shared = new AbortController();
+            const unbind: Array<() => void> = [];
+            let remaining = verified.length;
+            const onCallerAbort = (entry: Call) => () => {
+              remaining -= 1;
+              if (remaining <= 0 && !shared.signal.aborted) shared.abort(entry.request.signal.reason);
+            };
+            for (const entry of verified) {
+              const handler = onCallerAbort(entry);
+              if (entry.request.signal.aborted) handler();
+              else {
+                entry.request.signal.addEventListener("abort", handler, { once: true });
+                unbind.push(() => entry.request.signal.removeEventListener("abort", handler));
+              }
+            }
+            try {
+              const merged = verified.map(entry => entry.input).reduce((a, b) => {
                 const { subjects } = mergeInvalidateTargets(a, b);
                 return { trigger: b.trigger, topics: b.topics, ...(subjects ? { subjects } : {}) };
               });
-              await next.request.beforeEffect(); next.request.signal.throwIfAborted();
-              const output = await next.invoke({ ...next.request, input: merged });
-              next.request.signal.throwIfAborted();
-              for (const entry of live) { if (entry.request.signal.aborted) entry.reject(entry.request.signal.reason); else entry.resolve(output); }
-            } catch (error) { for (const entry of live) entry.reject(error); }
+              const sharedBeforeEffect = async () => {
+                let anyOk = false;
+                let lastError: unknown;
+                for (const entry of verified) {
+                  if (entry.request.signal.aborted) continue;
+                  try { await entry.request.beforeEffect(); anyOk = true; }
+                  catch (error) { lastError = error; }
+                }
+                if (!anyOk) throw lastError ?? shared.signal.reason ?? new ActionError("actions.cancelled", "刷新已取消");
+              };
+              const output = await next.invoke({ ...next.request, signal: shared.signal, beforeEffect: sharedBeforeEffect, input: merged });
+              for (const entry of verified) {
+                if (entry.request.signal.aborted) entry.reject(entry.request.signal.reason);
+                else entry.resolve(output);
+              }
+            } catch (error) {
+              for (const entry of verified) {
+                entry.reject(entry.request.signal.aborted ? entry.request.signal.reason : error);
+              }
+            } finally {
+              for (const off of unbind) off();
+            }
           }
           group = queue.splice(0);
         }

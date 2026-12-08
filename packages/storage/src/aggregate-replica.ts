@@ -72,7 +72,6 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
    */
   const received=(key:string,value:unknown)=>{
     const {projectId,id,definition:d}=decode(key);
-    size(value);
     const wire=splitFields(value,['format','spaceId','project','record','children'],invalid),envelope=wire.fields;
     const project=splitFields(envelope.project,['id','title'],invalid),named=project.fields;
     if(envelope.format!==1||envelope.spaceId!==context.spaceId||named.id!==projectId||typeof named.title!=='string'||named.title.length>120)invalid();
@@ -126,7 +125,7 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
       const value=records(d,id,row);
       d.validate(value);
       const envelope=withExtras(d,{format:1,spaceId:context.spaceId,project:{id:projectId,title:project.title},...value},extrasOf(key));
-      size(envelope);return envelope;
+      return envelope;
     },
     apply(key:string,value:unknown) {
       const {projectId,id,definition:d}=decode(key);context.project(projectId);
@@ -180,5 +179,4 @@ function present(fields:Partial<Record<string,unknown>>):PortableRow {
   return fields as PortableRow;
 }
 function put(target:Record<string,unknown>,key:string,value:unknown){Object.defineProperty(target,key,{value,enumerable:true,writable:true,configurable:true});}
-function size(value:unknown){if(Buffer.byteLength(JSON.stringify(value))>100000000)throw syncError("limit",'此资产超过账号容量上限（100 MB），原数据仍保留在本机');}
 function invalid():never{throw syncError("invalid",'同步资产格式不合法');}

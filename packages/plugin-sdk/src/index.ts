@@ -16,7 +16,8 @@ export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest } from "./manifest.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
-export { bindPresentationOverviewHandler, collectPages, pageByKey, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
+export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
+export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./page-cursor.js";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectContentPlugin } from "./content-plugin.js";
@@ -74,7 +75,7 @@ export { bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from
 export { subjectContextAction, subjectContextInput, subjectContextProblems, subjectContextText } from "./subject-context.js";
 export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./page-routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
-export { ActionError, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
+export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, isCodedFailure, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
 export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";

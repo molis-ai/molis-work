@@ -35,14 +35,16 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const { localHost } = context;
   const pluginId = typeof body.plugin_id === "string" ? body.plugin_id : undefined;
   if (target_slot_id === "workbench.settings") {
-    const entry = pluginId === undefined ? undefined : (builtinPluginByManifestId(pluginId) ?? hostSurfaceByManifestId(pluginId));
-    const contribution = entry?.workbench?.contributions.find(item => item.descriptor.contribution_id === contribution_id
-      && item.descriptor.kind === "settings-page"
-      && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
-    if (!entry || !contribution) throw new ActionError("actions.forbidden", "原设置页实例不可用");
-    const settingsView = (entry.manifest.ui.views ?? []).find(view => view.slot === "settings"
-      && (view.contribution_id ?? entry.manifest.plugin_uuid + "." + view.view_id) === contribution_id);
-    if (hostSurfaceByManifestId(pluginId!)) {
+    const hostSurface = pluginId === undefined ? undefined : hostSurfaceByManifestId(pluginId);
+    const builtinEntry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId);
+    const entry = builtinEntry ?? hostSurface;
+    if (hostSurface) {
+      const contribution = hostSurface.workbench?.contributions.find(item => item.descriptor.contribution_id === contribution_id
+        && item.descriptor.kind === "settings-page"
+        && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
+      if (!contribution) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+      const settingsView = (hostSurface.manifest.ui.views ?? []).find(view => view.slot === "settings"
+        && (view.contribution_id ?? hostSurface.manifest.plugin_uuid + "." + view.view_id) === contribution_id);
       const shelf = localHost.shelf;
       if (!shelf || shelf.manifest.plugin_uuid !== pluginId) throw new ActionError("actions.forbidden", "原设置页实例不可用");
       return {
@@ -62,10 +64,26 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
     const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
     const platform = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
     const record = platform?.runtime.list().find(item => item.plugin_id === pluginId && item.state === "running");
-    if (!project || !platform || !record) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+    const manifest = entry?.manifest ?? (pluginId !== undefined ? platform?.supervisor.manifest(pluginId) : undefined);
+    if (!project || !platform || !record || !manifest) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+    const settingsView = (manifest.ui.views ?? []).find(view => view.slot === "settings"
+      && (view.contribution_id ?? manifest.plugin_uuid + "." + view.view_id) === contribution_id);
+    if (entry) {
+      const contribution = entry.workbench?.contributions.find(item => item.descriptor.contribution_id === contribution_id
+        && item.descriptor.kind === "settings-page"
+        && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
+      if (!contribution) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+    } else {
+      const liveContribution = platform.supervisor.contribution(pluginId!);
+      const liveMatch = liveContribution?.kind === "app" && liveContribution.views?.some(item =>
+        item.descriptor.contribution_id === contribution_id
+        && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
+      const manifestMatch = Boolean(settingsView && typeof surface === "string" && (surface === settingsView.view_id || surface === "settings"));
+      if (!liveMatch && !manifestMatch) throw new ActionError("actions.forbidden", "原设置页实例不可用");
+    }
     return {
       view_id: settingsView?.view_id,
-      project_key: entry.project_plugin_id,
+      project_key: entry?.project_plugin_id ?? manifest.plugin_uuid,
       install_id: record.install_id,
       installation_generation: record.installation_generation,
       project_id: project.project_id,

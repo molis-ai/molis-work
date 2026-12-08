@@ -1,7 +1,7 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishCursorPage, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
-export const pageFields = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
+export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageResult = { next_cursor: pageFields.cursor };
 export const DEFAULT_PAGE_SIZE = 50;
 
@@ -22,10 +22,9 @@ export function pageWindow(request: PageRequest, invalid: (message: string) => E
       throw invalid(t.text("ppt.list.invalid-cursor"));
     after = [key[0], key[1]];
   }
-  return { size, after };
+  return { size: Math.min(size, Number.MAX_SAFE_INTEGER - 1), after };
 }
 
 export function finishPage<T>(items: T[], size: number, key: (item: T) => readonly [string, string]): Page<T> {
-  if (items.length <= size) return { items, next_cursor: null };
-  return { items: items.slice(0, size), next_cursor: JSON.stringify(key(items[size - 1]!)) };
+  return finishCursorPage(items, size, last => JSON.stringify(key(last)));
 }

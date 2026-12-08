@@ -22,7 +22,7 @@ type Body = { system: unknown; messages: Array<{ role: string; content: string |
 const bodyOf = (init: RequestInit): Body => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
 const opening = (message: Body["messages"][number]) => typeof message.content === "string" ? message.content : message.content.map(block => block.text ?? block.content ?? "").join("");
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 /** The latest tool result the round was given. */
 const lastResult = (body: Body) => JSON.stringify([...body.messages].reverse().find(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_result")) ?? "");
 const until = async (what: string, check: () => boolean | Promise<boolean>, ms = 20_000) => {

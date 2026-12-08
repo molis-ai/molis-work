@@ -139,7 +139,10 @@ function matchValue(schema: JsonSchema, value: unknown, fail: JsonSchemaFailure,
       const record = value as Record<string, unknown>;
       for (const key of schema.required!) if (!Object.hasOwn(record, key)) mismatch(`missing ${key}`);
       for (const key of Object.keys(record)) {
-        if (!Object.hasOwn(schema.properties!, key)) mismatch(`unexpected property ${key}`);
+        if (!Object.hasOwn(schema.properties!, key)) {
+          if (schema.additionalProperties === false) mismatch(`unexpected property ${key}`);
+          continue;
+        }
         matchValue(schema.properties![key]!, record[key], fail, `${path}.${key}`);
       }
       break;

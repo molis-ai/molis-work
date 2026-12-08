@@ -303,7 +303,6 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.equal(review.at, at);
   assert.equal(review.focus, "看备选供应商回复了没有");
   assert.equal(review.result, null);
-  assert.equal(review.reads, null, "per-task read grants were removed in batch 113 P3a (D-23 space-default read)");
 
   const later = new Date(Date.now() + 7_200_000).toISOString();
   const moved = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at: later });
@@ -352,31 +351,22 @@ test("RISK-08 a review that found nothing new, one that failed, and one paused b
   const base = { task_id: "t", title: "供应商延期", instructions: "看", run_at: "2026-11-01T01:00:00.000Z", last_error: null };
   const now = Date.parse("2026-11-02T00:00:00.000Z");
   const quiet = toRiskReview({ ...base, enabled: false, last_run_at: "2026-11-01T01:00:05.000Z",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, [], now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, now);
   assert.equal(quiet.state, "done");
   assert.deepEqual(quiet.result, { text: "没有变化。", important: false, at: "y" });
   assert.equal(quiet.failure, null);
   const failed = toRiskReview({ ...base, enabled: false, last_run_at: null, last_error: "模型没接上",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "system", text: "到点了，但这一轮没跑成：模型没接上", important: false, created_at: "y" }] }, null, now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "system", text: "到点了，但这一轮没跑成：模型没接上", important: false, created_at: "y" }] }, now);
   assert.equal(failed.state, "done");
   assert.equal(failed.result, null);
   assert.match(failed.failure ?? "", /没跑成/);
-  assert.equal(failed.reads, null, "the platform could not say what it may read: unknown, not none");
-  const otherGrant = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: true, last_run_at: null, turns: [] },
-    [{ task_id: "t", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", group_id: "feed", status: "granted" }] }], now);
-  assert.equal(otherGrant.reads?.risk, "none", "another plugin's grant does not read the risk");
-  const ownGrant = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: true, last_run_at: null, turns: [] },
-    [{ task_id: "t", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe", group_id: "risk", status: "granted" }] }], now);
-  assert.equal(ownGrant.reads?.risk, "granted");
-  const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, [], now);
+  const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(paused.state, "paused");
-  const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, [], now);
+  const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(pausedPast.state, "paused", "switched off and left past its time without a round is paused, not reviewed");
   // Ran once, rescheduled a week out, then paused: still paused (it can resume and be cancelled), not done.
   const pausedAfterRun = toRiskReview({ ...base, run_at: "2026-11-08T01:00:00.000Z", enabled: false, last_run_at: "2026-11-01T01:00:05.000Z",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, [], now);
+    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "assistant", text: "没有变化。", important: false, created_at: "y" }] }, now);
   assert.equal(pausedAfterRun.state, "paused");
   assert.deepEqual(pausedAfterRun.result, { text: "没有变化。", important: false, at: "y" }, "the earlier round's result stays shown");
 });

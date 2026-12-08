@@ -1,6 +1,5 @@
 ---
 name: domain-app-product
-version: 2
 summary: "兼容历史 app task context 的产品完整性检查。"
 description: "兼容历史 app task context 的产品完整性检查。领域；适用于：通用应用产品。要拆解这类目标、排出依赖和完成证据时使用。"
 when_to_use: "要把「通用 App」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"

@@ -5,8 +5,7 @@ import { prepareInferenceCredential, type PrologueCredentialBridge } from "./pro
 import { createPrologueInference } from "./prologue-inference.js";
 import { withDispatchControl } from "./prologue-dispatch.js";
 import { createSessionMessages } from "./prologue-messages.js";
-import { createPrologueTaskBoards } from "./prologue-taskboard.js";
-import { applyUnknownCommandOutcomes, mergeReconciledSteps, shape, type PlanPlace, type ReconciledStepMap } from "./prologue-plan-steps.js";
+import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeReconciledSteps, shape, type PlanPlace, type ReconciledStepMap } from "./prologue-confirmed-plan.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 import { createPrologueWaits } from "./prologue-waits.js";
@@ -78,7 +77,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
   });
-  const stepBoards = createPrologueTaskBoards(runtime, boards, async run => {
+  const stepBoards = createConfirmedPlanBoards(runtime, boards, async run => {
     const saved = await index.read(run.session_id), attempt = saved?.attempts.find(item => item.run_id === run.run_id);
     if (!attempt || !saved) return undefined;
     const mergedReconciled: ReconciledStepMap | undefined = attempt.plan_revision !== undefined

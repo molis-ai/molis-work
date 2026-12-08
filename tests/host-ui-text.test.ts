@@ -88,16 +88,19 @@ test("FSS-69 a nested runWithLocale and a runBackgroundWork end their language t
   assert.deepEqual(answers, ["保存", "Save", "保存", "Save", "保存", "Save", "保存", "Save"]);
 });
 
-test("FSS-60 t checks the in-process prefix, while say reads only the exact bound owner", () => {
+test("FSS-60 A-22: non-platform plugins may share a text prefix while platform prefixes stay protected and say reads exact bound owner", () => {
   const a = "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.notes", b = "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes";
   const scope = (id: string) => ({ install_id: id, installation_generation: "copied" });
   const sourceA = scope(a), sourceB = scope(b);
   const words = (id: string, title: string) => reader(id, [pack(id, "en", { "notes.main.title": title })]);
   const first = registerPluginText(words(a, "A notes"), { t: true, activation: sourceA });
+  const second = registerPluginText(words(b, "B notes"), { t: true, activation: sourceB });
   try {
-    assert.throws(() => registerPluginText(words(b, "B notes"), { t: true, activation: sourceB }), { code: "ui.text_owner_conflict" });
-    assert.equal(pluginTextReader(sourceB), null, "the refused owner left nothing behind");
-  } finally { first(); }
+    assert.ok(pluginTextReader(sourceA));
+    assert.ok(pluginTextReader(sourceB));
+    const squatter = scope("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.workbench");
+    assert.throws(() => registerPluginText(reader("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.workbench", [pack("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.workbench", "en", { "workbench.title": "Fake" })]), { t: true, activation: squatter }), { code: "ui.text_owner_conflict" });
+  } finally { second(); first(); }
   const withdrawA = registerPluginText(words(a, "A notes"), { t: false, activation: sourceA });
   const withdrawB = registerPluginText(words(b, "B notes"), { t: false, activation: sourceB });
   const read = (owner: string) => say.text({ owner, key: "notes.main.title", fallback: "No active source" });

@@ -33,5 +33,14 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-preview-body{font-size:13px;color:var(--muted)}
 .as-preview-actions{display:flex;flex-wrap:wrap;gap:6px}
 .as-preview-output{margin:0;padding:10px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--rail);color:var(--ink);font-size:12px;overflow:auto;max-height:220px;white-space:pre-wrap;word-break:break-word}
+/* Batch 114 Slot #5: preserved Plugin Studio motion keyframes (113.md K-line forward slot #5). */
+@keyframes as-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+@keyframes as-arrive{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes as-wired{0%,70%{opacity:1}100%{opacity:0}}
+@keyframes as-click{50%{transform:scale(.78)}}
+@keyframes as-pop{from{transform:scale(0)}to{transform:none}}
+@keyframes as-rise{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes as-wiring{50%{outline-color:transparent}}
+@media (prefers-reduced-motion:reduce){.as-shell *{animation:none!important;transition:none!important}}
 @container plugin-stage (max-width: 720px){.as-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.as-rail{border-inline-end:none;border-bottom:1px solid var(--line);max-height:220px}}
 `;

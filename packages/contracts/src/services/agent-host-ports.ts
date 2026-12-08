@@ -77,6 +77,13 @@ export interface AgentMcpLibrary {
 export interface AgentMcpToolDescriptor extends Required<Pick<AgentMcpToolRef, "server" | "tool" | "version" | "configuration_version" | "server_label">> {
   description: string;
   input_schema: Record<string, unknown>;
+  /** Upstream MCP ToolAnnotations passed through verbatim when declared by the server (#47). */
+  annotations?: {
+    readonly readOnlyHint?: boolean;
+    readonly destructiveHint?: boolean;
+    readonly idempotentHint?: boolean;
+    readonly openWorldHint?: boolean;
+  };
 }
 
 /** What the external tool returned; untrusted data, never instructions. */

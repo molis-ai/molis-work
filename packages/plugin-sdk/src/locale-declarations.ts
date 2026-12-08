@@ -31,13 +31,11 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 
 function localeListProblems(declared: unknown): string[] {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales 必须为对象"];
-  const { default: defaultLocale, available, text_prefix, ...rest } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
-  const stray = Object.keys(rest)[0];
+  const { default: defaultLocale, available, text_prefix } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
   const prefixProblem = text_prefix === undefined
     ? "text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title）"
     : textPrefixProblem(text_prefix);
   return [
-    ...(stray === undefined ? [] : [`ui.locales 只能写 default、available、text_prefix，不认识 ${stray.slice(0, 40)}`]),
     ...(prefixProblem === null ? [] : [`ui.locales.${prefixProblem}`]),
     ...(Array.isArray(available) ? [...availableProblems(available), ...defaultProblems(defaultLocale, available)] : ["ui.locales.available 必须为数组"]),
   ];

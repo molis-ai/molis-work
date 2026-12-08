@@ -210,27 +210,37 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
       const cursor = pageCursor(["text", "text"], readerId, ["attention", home, projectId, ...collection]);
       const start = cursor.decode(request?.cursor);
       const items: PluginAttentionEntryRecord[] = [], unavailable: string[] = [];
+      let lastKey: readonly [string, string] | null = null;
+      let hasMore = false;
       for (const owner of owners) {
         if (start && compare(owner.owner_plugin_uuid, start[0]) < 0) continue;
         let after = start && owner.owner_plugin_uuid === start[0] ? start[1] : null;
-        const full = withOwnerRows(owner, rows => {
+        const status = withOwnerRows(owner, rows => {
           for (;;) {
-            const batch = rows.page(after, size);
+            const batch = rows.page(after, size + 1);
             for (const row of batch) {
-              after = String(row.entry_id);
+              const id = String(row.entry_id);
+              after = id;
               const record = recordOf(owner, row);
-              if (record && include(record, owner)) items.push(record);
-              if (items.length === size) return true;
+              if (!record || !include(record, owner)) continue;
+              if (items.length === size) return "more" as const;
+              items.push(record);
+              lastKey = [owner.owner_plugin_uuid, id];
             }
-            if (batch.length < size) return false;
+            if (batch.length < size + 1) return "done" as const;
           }
-        }, false);
-        if (full === null) unavailable.push(owner.owner_plugin_uuid);
-        else if (full) {
-          return { items, next_cursor: cursor.encode(owner.owner_plugin_uuid, after!), ...unavailable.length ? { unavailable } : {} };
+        }, "done" as const);
+        if (status === null) unavailable.push(owner.owner_plugin_uuid);
+        else if (status === "more") {
+          hasMore = true;
+          break;
         }
       }
-      return { items, next_cursor: null, ...unavailable.length ? { unavailable } : {} };
+      return {
+        items,
+        next_cursor: hasMore && lastKey ? cursor.encode(lastKey[0], lastKey[1]) : null,
+        ...unavailable.length ? { unavailable } : {},
+      };
     },
     get(reference) {
       const owner = ownerOf(reference.owner_plugin_uuid);

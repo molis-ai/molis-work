@@ -133,15 +133,22 @@ async function heldRound(t: import("node:test").TestContext, models: Record<stri
   return { ...f, handle, release: () => answered.resolve() };
 }
 
-test("PA-24: a switch the round cannot carry is refused and changes nothing — prompt cache across formats, an effort the target is not marked for, a model that is not available", { timeout: 30_000 }, async t => {
+test("PA-24: a switch the round cannot carry is refused and changes nothing — required prompt cache across formats, an effort the target is not marked for, a model that is not available; best-effort degrades across formats (D-53)", { timeout: 30_000 }, async t => {
   const chat = model("chat", { protocol: "openai-compatible", endpoint: "https://1.1.1.3/v1/chat/completions" });
-  const cached = await heldRound(t, { small: model("small", { prompt_cache: "best-effort" }), chat });
-  await assert.rejects(cached.adapter.control(cached.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /开着提示缓存，只能换同一种接口格式/);
-  await assert.rejects(cached.adapter.control(cached.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "missing" }), /所选模型不可用/);
-  assert.equal((await cached.adapter.read(cached.handle.ref)).model_switch, undefined);
-  cached.release();
-  assert.equal((await cached.settle(cached.handle.ref)).phase, "completed");
-  assert.equal(cached.requests.length, 1, "nothing went to another model");
+  const required = await heldRound(t, { small: model("small", { prompt_cache: "required" }), chat });
+  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /开着提示缓存，只能换同一种接口格式/);
+  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "missing" }), /所选模型不可用/);
+  assert.equal((await required.adapter.read(required.handle.ref)).model_switch, undefined);
+  required.release();
+  assert.equal((await required.settle(required.handle.ref)).phase, "completed");
+  assert.equal(required.requests.length, 1, "nothing went to another model");
+
+  const bestEffort = await heldRound(t, { small: model("small", { prompt_cache: "best-effort" }), chat });
+  await bestEffort.adapter.control(bestEffort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" });
+  assert.deepEqual((await bestEffort.adapter.read(bestEffort.handle.ref)).model_switch, { requested: "chat" });
+  await bestEffort.adapter.control(bestEffort.handle.ref, { kind: "stop" });
+  bestEffort.release();
+  await bestEffort.settle(bestEffort.handle.ref);
 
   const effort = await heldRound(t, { small: model("small", { reasoning_effort: true }), plain: model("plain") }, { reasoning_effort: "medium" });
   await assert.rejects(effort.adapter.control(effort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "plain" }), /没有标注「plain」可调思考力度/);

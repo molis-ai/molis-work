@@ -156,7 +156,7 @@ export interface SkillCatalogEntry {
  */
 export interface SkillInstallPreview {
   skill_id: string;
-  version: number;
+  version?: number;
   name: string;
   description: string;
   when_to_use?: string;
@@ -509,7 +509,7 @@ export const SKILL_INSTALL_PREVIEW_SCHEMA: ActionSchema = object({
   user_invocable: { type: "boolean" }, argument_hint: text, native_only_reason: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
   runs_scripts: { type: "boolean" }, connector_categories: { type: "array", items: text }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   change: { enum: ["added", "body_changed", "resources_changed", "removed"] }, state,
-}, ["skill_id", "version", "name", "description", "applies_to", "user_invocable", "tools", "resources", "runs_scripts", "connector_categories", "excerpt", "state"]);
+}, ["skill_id", "name", "description", "applies_to", "user_invocable", "tools", "resources", "runs_scripts", "connector_categories", "excerpt", "state"]);
 
 const bodyResult = { oneOf: [
   object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: true }, name: text, body: { type: "string", maxLength: SKILL_LIMITS.bodyChars } }),
@@ -564,8 +564,8 @@ export const skillImportActions = {
   confirm: { capability_id: "skills.import.confirm", operation: "command", action: { ...person, permissions: [...person.permissions, PLUGIN_INSTALL_WRITE],
     title: "确认从本机导入技能", description: "把预览里选中的技能做成一个包（SKILL.md 没写给谁用的，按本人在 applies_to 里为它选的；写了的照它自己的，不能改），装进这个项目（scope 为 project）或个人空间（home）。导入的是此刻的固定拷贝，原目录之后的改动不影响它；装上不等于启用。预览用过一次就作废。",
     input_schema: inputSchemaFor<SkillImportConfirmRequest>()(object({ preview_id: { type: "string", minLength: 1, maxLength: 80 },
-      skill_ids: { type: "array", minItems: 1, maxItems: SKILL_LIMITS.skillsPerPackage, uniqueItems: true, items: id }, scope,
-      applies_to: { type: "array", maxItems: SKILL_LIMITS.skillsPerPackage, items: object({ skill_id: id, applies_to: appliesTo }) } }, ["preview_id", "skill_ids", "scope"])),
+      skill_ids: { type: "array", minItems: 1, uniqueItems: true, items: id }, scope,
+      applies_to: { type: "array", items: object({ skill_id: id, applies_to: appliesTo }) } }, ["preview_id", "skill_ids", "scope"])),
     output_schema: object({ plugin_id: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
 };
 

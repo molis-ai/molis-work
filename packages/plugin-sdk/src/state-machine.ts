@@ -36,8 +36,7 @@ export interface StateMachine<TState extends string, TEvent extends string> {
   apply(port: StateMachinePort<TState>, input: { readonly expectedFrom: TState; readonly event: TEvent }): Promise<TState>;
 }
 
-const isTrigger = (value: unknown) => isRecord(value) && Object.keys(value).every(key => key === "capability_id")
-  && isId(value.capability_id);
+const isTrigger = (value: unknown) => isRecord(value) && isId(value.capability_id);
 
 function checkedTransitions<TState extends string, TEvent extends string>(
   definition: StateMachineDefinition<TState, TEvent>, declaration: StateMachineDeclaration<TState>,
@@ -58,7 +57,7 @@ function checkedTransitions<TState extends string, TEvent extends string>(
   for (const [event, edge] of rows) {
     if (!stateMachineLocalId(event) || !isRecord(edge) || !states.has(edge.to) || !Array.isArray(edge.from)
       || edge.from.length < 1 || edge.from.length > states.size || new Set(edge.from).size !== edge.from.length
-      || Object.keys(edge).some(key => !["from", "to", "trigger"].includes(key)) || (edge.trigger !== undefined && !isTrigger(edge.trigger)))
+      || (edge.trigger !== undefined && !isTrigger(edge.trigger)))
       return fail("含不合法的转换定义");
     for (const state of edge.from) {
       if (!states.has(state) || terminal.has(state)) return fail("的转换须从已声明的非终态出发");

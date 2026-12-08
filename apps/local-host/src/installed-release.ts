@@ -52,11 +52,17 @@ export const hasStoredPackage = (record: { readonly package_digest?: string } | 
 
 /**
  * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
- * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects
- * included. A package with code that declares the Home scope is still refused (`plugin.home_scope_unavailable`).
+ * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects included.
  */
 export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'kind' | 'runtime'> | undefined): boolean =>
   manifest?.kind === 'content' && manifest.runtime?.scope === 'home';
+
+/**
+ * Any personal-space package (`runtime.scope === 'home'`, user A5-1 / #74): both content Skill packs and external sandboxed code
+ * packages installed into Personal Space become active across all projects while remaining switchable per partition.
+ */
+export const isPersonalScopePackage = (manifest: Pick<PluginManifest, 'runtime'> | undefined): boolean =>
+  manifest?.runtime?.scope === 'home';
 
 /** Repair input for a stored package whose kept files on disk are missing or damaged. */
 export type InstalledPackageRepair = { plugin_id: string; expected_installation: SurfaceInstallationRef; bundle?: unknown };

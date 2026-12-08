@@ -318,7 +318,7 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "conforming methods", manifest: declarationManifest({ methods: [method()] }), expected: "" },
   { rule: "methods that are not a list", manifest: declarationManifest({ methods: {} }), expected: "方法声明必须是列表" },
   { rule: "a method with a bad id", manifest: declarationManifest({ methods: [method({ skill_id: "Bad Id" })] }), expected: "方法声明不合法" },
-  { rule: "a method with version 0", manifest: declarationManifest({ methods: [method({ version: 0 })] }), expected: "方法声明不合法" },
+  { rule: "a versionless method parses cleanly (Decision 70 / P1-16)", manifest: declarationManifest({ methods: [method({ version: undefined })] }), expected: "" },
   { rule: "a method twice", manifest: declarationManifest({ methods: [method(), method()] }), expected: "方法重复：summarize" },
   { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称（80 字以内）" },
   { rule: "a method with a name over 80 characters", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "方法 summarize 需要名称（80 字以内）" },

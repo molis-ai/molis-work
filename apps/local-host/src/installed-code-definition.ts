@@ -24,14 +24,16 @@ import { buildEventContract, definitionOrigin, type PluginLocaleReader } from '@
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { nonBlockingStub } from './extension-host/peer.js';
-import { BUILTIN_PLUGINS_DIRECTORY } from './extension-host/launch.js';
+import { BUILTIN_PLUGINS_DIRECTORY, type LocalAccessPolicy } from './extension-host/launch.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import { awaitPluginStopHook } from './plugin-stop-hook.js';
 
 export interface CodeDefinitionPorts {
-  /** The Home's ExtensionHost. */
-  host(): Promise<ExtensionHost>;
+  /** The Home's ExtensionHost (optionally for an approved `local_access` tier). */
+  host(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
+  /** Resolve approved `local_access` (`local:files`/`local:network`) from `UnifiedPermissionService`, when declared. */
+  localAccess?(manifest: PluginManifest): Promise<LocalAccessPolicy | undefined>;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
 }
@@ -69,6 +71,7 @@ interface Instance {
   readonly context: PluginStartContext;
   /** Counts the loads of this instance's code: a function from an earlier load finds its counterpart in the current one. */
   generation: number;
+  host?: ExtensionHost;
   loaded?: PluginDefinition;
   contribution?: PluginContribution;
   restarting?: Promise<void>;
@@ -90,12 +93,20 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   const instances = new Map<string, Instance>();
   /** What each running instance holds of the Agent declarations, withdrawn when it stops. */
   const held = new WeakMap<Instance, (() => void) | undefined>();
-  let host: ExtensionHost | undefined, latest: PluginDefinition | undefined;
+  let latest: PluginDefinition | undefined;
+  let passiveHost: ExtensionHost | undefined;
   const passiveKey = `${own}/partition-sync`;
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
+  const resolveHost = async (): Promise<ExtensionHost> => {
+    const access = manifest.local_access?.files || manifest.local_access?.network
+      ? await ports.localAccess?.(manifest)
+      : undefined;
+    return ports.host(access);
+  };
+
   // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
-  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!host?.running(instance.key);
+  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!instance.host?.running(instance.key);
 
   function verifyEventTypes(loaded: PluginDefinition): void {
     if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) {
@@ -105,8 +116,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   async function load(instance: Instance): Promise<void> {
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-    host ??= await ports.host();
-    const loaded = await host.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
+    const activeHost = await resolveHost();
+    if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+    instance.host = activeHost;
+    const loaded = await activeHost.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
     try {
       verifyEventTypes(loaded);
       const contribution = await loaded.start(instance.context);
@@ -117,7 +130,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       instance.contribution = contribution;
     } catch (error) {
       // The worker under this key is this load's, unless the instance was stopped and started anew: that worker is the new instance's.
-      if ((instances.get(instance.key) ?? instance) === instance && host.running(instance.key)) host.unload(instance.key);
+      if ((instances.get(instance.key) ?? instance) === instance && activeHost.running(instance.key)) activeHost.unload(instance.key);
       throw error;
     }
   }
@@ -187,16 +200,16 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
     ...(spec.hasPartitionSync ? {
       async preparePartitionSync(): Promise<void> {
-        if (passiveLoaded && host?.running(passiveKey)) return;
+        if (passiveLoaded && passiveHost?.running(passiveKey)) return;
         passiveLoading ??= (async () => {
-          host ??= await ports.host();
-          if (passiveLoaded && host.running(passiveKey)) return;
-          passiveLoaded = await host.load(passiveKey, entry, about, { passive: true });
+          passiveHost ??= await ports.host();
+          if (passiveLoaded && passiveHost.running(passiveKey)) return;
+          passiveLoaded = await passiveHost.load(passiveKey, entry, about, { passive: true });
         })().finally(() => { passiveLoading = undefined; });
         return passiveLoading;
       },
       partitionSync(context: PartitionSyncContext) {
-        const target = (passiveLoaded && host?.running(passiveKey) ? passiveLoaded : undefined)
+        const target = (passiveLoaded && passiveHost?.running(passiveKey) ? passiveLoaded : undefined)
           ?? [...instances.values()].find(live)?.loaded;
         if (!target?.partitionSync) throw pluginStopped(manifest.plugin_uuid);
         return target.partitionSync(context);
@@ -220,11 +233,12 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       instances.set(key, instance);
       let withdraw: (() => void) | undefined;
       try {
-        host ??= await ports.host();
+        const activeHost = await resolveHost();
         // Stopped while the Host was being reached: no worker was loaded for it yet, and none is.
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        instance.host = activeHost;
         // The code is loaded before the Agent declarations are held: what it declares is what is held.
-        const loaded = await host.load(key, entry, about, spec.passive ? { passive: true } : undefined);
+        const loaded = await activeHost.load(key, entry, about, spec.passive ? { passive: true } : undefined);
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         verifyEventTypes(loaded);
         latest = loaded;
@@ -243,7 +257,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         }
         instances.delete(key);
         instance.stopped = true;
-        if (host?.running(key)) host.unload(key);
+        if (instance.host?.running(key)) instance.host.unload(key);
         withdraw?.();
         throw error;
       }
@@ -258,7 +272,11 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       // The worker's own stop hook, waited for as an in-process one is; the worker ends after it, or once the Host stops waiting.
       try { if (running) await awaitPluginStopHook({ ...instance.loaded!, manifest }, context, context.project_id ? 'project' : 'home', 'host'); }
       finally {
-        if (host?.running(instance.key)) host.unload(instance.key);
+        if (instance.host?.running(instance.key)) instance.host.unload(instance.key);
+        if (instances.size === 0 && passiveHost?.running(passiveKey)) {
+          passiveHost.unload(passiveKey);
+          passiveLoaded = undefined;
+        }
         held.get(instance)?.();
         held.delete(instance);
       }
@@ -273,6 +291,7 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
     manifest: release.packaged.manifest,
     entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
     packageDigest: release.digest,
+    hasPartitionSync: Boolean(release.packaged.manifest.sync?.collections?.length),
     ...bodies,
   }, ports);
 }
@@ -313,7 +332,9 @@ export interface InstalledDefinitionPorts {
   /** Hold verified Agent declarations while an instance runs. */
   holdAgentDefinitions?(definition: PluginDefinition, installId: string): (() => void) | undefined;
   /** The Home's ExtensionHost, where every code package runs alongside shipped built-ins. */
-  extensionHost?(): Promise<ExtensionHost>;
+  extensionHost?(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
+  /** Resolve approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService`. */
+  localAccess?(manifest: PluginManifest): Promise<LocalAccessPolicy | undefined>;
 }
 
 /** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */
@@ -340,7 +361,7 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
       else {
         if (!release.packaged.code) throw new Error('只运行代码包或内容包格式的插件');
         if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
-        value = codePackageDefinition(release, { host: ports.extensionHost, hold: ports.holdAgentDefinitions });
+        value = codePackageDefinition(release, { host: ports.extensionHost, ...(ports.localAccess ? { localAccess: ports.localAccess } : {}), hold: ports.holdAgentDefinitions });
       }
       installedWords.set(value, release.packaged.localePacks ?? null);
       definitions.set(releaseDefinitionKey(release), { pluginId: release.pluginId, value });

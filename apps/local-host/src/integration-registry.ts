@@ -441,6 +441,12 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     },
   });
 
+  let stopPromise: Promise<void> | null = null;
+  const stopOnce = (): Promise<void> => {
+    stopPromise ??= Promise.resolve(definition.stop?.(context)).then(() => {});
+    return stopPromise;
+  };
+
   const startNow = async (): Promise<PluginIntegrationContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     try {
@@ -448,7 +454,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
       assertContributionMatchesManifest(manifest, started);
       if (started.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
       if (!live) {
-        await definition.stop?.(context).catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
+        await stopOnce().catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
         throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
       }
       contribution = started;
@@ -456,7 +462,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     } catch (error) {
       contribution = null;
       if (live) {
-        await definition.stop?.(context).catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
+        await stopOnce().catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
       }
       throw error;
     }
@@ -487,9 +493,11 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     ensureContribution,
     async end() {
       live = false;
-      const hadStarted = contribution !== null || starting !== null;
+      const inFlight = starting;
+      if (inFlight) await inFlight.catch(() => {});
+      const hadStarted = contribution !== null || inFlight !== null;
       contribution = null;
-      if (hadStarted) await definition.stop?.(context);
+      if (hadStarted) await stopOnce();
     },
   };
 }

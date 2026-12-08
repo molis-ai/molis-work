@@ -25,7 +25,7 @@ export interface ContentPackageDraft {
 }
 
 export interface PluginPackagePayload {
-  manifest: Omit<PluginManifest, "version"> & { version?: string };
+  manifest: PluginManifest;
   files: PluginPackageFile[];
 }
 

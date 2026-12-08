@@ -9,7 +9,8 @@ const SCOPES = ["partition"] as const;
 const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission"]);
 /** A partition's own library may declare what a project's deletion says of it. */
 const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "deletion"]);
-const PARTITION_SCHEMA_LIMITS = { bytes: 256 * 1024, statements: 128 } as const;
+/** [L5] Physical/DoS bounds for plugin library schema declarations (`databases.partition.schema`). */
+export const PARTITION_SCHEMA_LIMITS = Object.freeze({ bytes: 256 * 1024, statements: 128 });
 const SQL_NAME = String.raw`(?:Q|[A-Za-z_\u0080-\u{10FFFF}][\w$\u0080-\u{10FFFF}]*)`;
 const PARTITION_CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${SQL_NAME}\s*\(`, "iu");
 const PARTITION_CREATE_INDEX = new RegExp(String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?${SQL_NAME}\s+ON\s+${SQL_NAME}\s*\(`, "iu");
@@ -41,8 +42,8 @@ function declarationProblems(declaration: unknown, permissions: ReadonlySet<stri
   return problems;
 }
 
-/** Pure lexical SQL safety check for `databases.partition.schema` (mirrors plugin-runtime's `assertPluginHomeSchema`). */
-function partitionSchemaProblems(path: string, schema: string): string[] {
+/** Pure lexical SQL safety check for `databases.partition.schema` (shared SSOT with `plugin-runtime`). */
+export function partitionSchemaProblems(path: string, schema: string): string[] {
   if (new TextEncoder().encode(schema).byteLength > PARTITION_SCHEMA_LIMITS.bytes) {
     return [`${path}.schema 最多 ${PARTITION_SCHEMA_LIMITS.bytes} 个 UTF-8 字节`];
   }

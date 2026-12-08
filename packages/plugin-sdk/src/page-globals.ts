@@ -395,8 +395,19 @@ export interface OptimisticToggleOptions {
   readonly onRollback?: (error: unknown) => void;
 }
 
+/** Shared motion helpers (`window.molisCraft`, presentation only). */
+export interface MolisCraft {
+  celebrate(mark: Element): void;
+  land(node: Element | null, variant?: "field"): void;
+  turn(node: Element | null, back?: boolean): void;
+  ask(node: Element | null): void;
+  carry<T = unknown>(from: Element | null, change: () => T): T | void;
+}
+
 declare global {
   interface Window {
+    /** Shared Soft Workbench motion moments (`celebrate`, `land`, `turn`, `ask`, `carry`); presentation only. */
+    molisCraft?: MolisCraft;
     /** `window.molisComposer(root, options)`: the unified input in `root`; mounting the same root again lets the last one go first. */
     molisComposer?: (root: HTMLElement, options: ComposerOptions) => ComposerHandle;
     /** `window.molisPicture(opener, picture)`: one picture larger in the board's dialog, named by its title; closing it gives focus back to `opener`. */

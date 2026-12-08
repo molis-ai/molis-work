@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createTextReader, inspectLocaleSet, parseLocalePack, platformTextOwner, pluginTextOwner, refuseSharedTextPrefix, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, inspectLocaleSet, parseLocalePack, platformTextOwner, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagePack } from "./fixtures/page-text.js";
 
@@ -55,14 +55,12 @@ test("RAC-751 a current Manifest accepts locale files and rejects each retired i
   }
 });
 
-test("RAC-752 plugin text validation checks both languages and refuses a second owner with the same key prefix", () => {
+test("RAC-752 plugin text validation checks both languages", () => {
   const zh = checked("zh", { [TITLE]: "笔记", [COUNT]: "共 {count} 条" });
   const en = checked("en", { [TITLE]: "Notes", [COUNT]: { plural_arg: "count", forms: { one: "{count} item", other: "{count} items" } } });
   assert.deepEqual(inspectLocaleSet([zh, en], { default: "zh" }), []);
   const wrong = checked("en", { [TITLE]: "Notes", [COUNT]: "{total} notes" });
   assert.ok(inspectLocaleSet([zh, wrong], { default: "zh" }).some(problem => problem.blocking && problem.key === COUNT));
-  assert.throws(() => refuseSharedTextPrefix(OWNER, platformTextOwner("com.other.notes")), /notes/u);
-  assert.doesNotThrow(() => refuseSharedTextPrefix(OWNER, WORDS));
 });
 
 test("RAC-753 RAC-754 a reader answers only from the authorized owner’s supplied packs", () => {

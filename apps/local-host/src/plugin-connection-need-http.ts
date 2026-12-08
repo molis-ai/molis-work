@@ -9,7 +9,6 @@ import { lastConnectorCheck, withConnectorConnections } from "./connectors/store
 import { listConnectorSettingsCards } from "./connectors/directory.js";
 import { connectorManagementActions } from "./connectors/actions.js";
 import { connectorPluginSlotActions, connectorPluginSlotSwitch } from "./connectors/actions.js";
-import { pinnedToAnother } from "./connectors/access.js";
 import { shownState } from "./connectors/store.js";
 import { connectorSetupAction } from "./connectors/actions.js";
 import { checkCandidateKey, rememberCandidateCheck } from "./connectors/access.js";
@@ -95,11 +94,11 @@ async function bound(home: string, client: BoundActionClient, target: Resolved):
     : await client.invoke(connectorPluginSlotActions.readRecord, { ...slot, record_key: target.record_key })).connection;
 }
 
-/** An account the person may put on a slot here: this service's, connected now, and not made for another installation's package (T-134). */
+/** An account the person may put on a slot here: this service's and connected now (user decision #70 allows human cross-plugin reuse; target_origin pin remains enforced on send). */
 function assertUsable(home: string, target: Resolved & { kind: "slot" }, connectionId: string): void {
   const usable = withConnectorConnections(home, store => {
     const connection = store.get(connectionId);
-    if (!connection || connection.service_id !== target.slot.service_id || pinnedToAnother(store, connectionId, target.install_id)
+    if (!connection || connection.service_id !== target.slot.service_id
       || shownState(home, connection, store.state(connection), lastConnectorCheck(store, connectionId)) !== "connected")
       return false;
     return true;

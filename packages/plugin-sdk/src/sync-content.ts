@@ -1,4 +1,5 @@
 import {transferSyncParts} from './sync-parts.js';
+import { constants as bufferConstants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { deflateRaw, deflateRawSync, inflateRaw } from 'node:zlib';
 import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -7,7 +8,9 @@ import { syncError } from './sync-errors.js';
 
 const deflate = promisify(deflateRaw);
 const inflate = promisify(inflateRaw);
-const PART = 1024 * 1024, MAX = 100000000, INLINE = 64 * 1024, COMPRESS_MIN = 4 * 1024;
+const PART = 1024 * 1024, INLINE = 64 * 1024, COMPRESS_MIN = 4 * 1024;
+/** [L5] Physical V8 single-Buffer ceiling (`buffer.constants.MAX_LENGTH`); account quota is enforced dynamically by the sync server. */
+const V8_MAX_BUFFER_BYTES = bufferConstants.MAX_LENGTH;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', '同步内容格式无效');
@@ -15,7 +18,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 function reference(value: unknown): SyncBlobReference {
   const ref = object(value);
-  if (Object.keys(ref).length !== 2 || typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest) || !Number.isSafeInteger(ref.size) || Number(ref.size) < 1 || Number(ref.size) > MAX) throw syncError('invalid', '同步内容引用无效');
+  if (Object.keys(ref).length !== 2 || typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest) || !Number.isSafeInteger(ref.size) || Number(ref.size) < 1) throw syncError('invalid', '同步内容引用无效');
   return { digest: ref.digest, size: Number(ref.size) };
 }
 async function inflateBounded(compressed: Uint8Array, expectedSize: number, expectedDigest: string): Promise<Buffer> {
@@ -43,12 +46,11 @@ export function createSyncJsonContent(options: SyncJsonContentOptions): SyncCont
   function* project(key:string, input:unknown):Generator<Buffer, ReturnType<SyncContentCodec['encode']>, Buffer>{
     keyCheck(key); const blobs = new Map<string, SyncBlobSource>();
     const put = (bytes: Uint8Array): SyncBlobReference => {
-      options.authorize(); if (!bytes.byteLength || bytes.byteLength > MAX) throw syncError('limit', '同步内容超过账号容量上限');
+      options.authorize(); if (!bytes.byteLength) throw syncError('invalid', '同步内容不能为空');
       const ref = { digest: hash(bytes), size: bytes.byteLength }; blobs.set(ref.digest, { ...ref, bytes }); return ref;
     };
     const value = options.project ? options.project(key, structuredClone(input), put) : input;
     const bytes = Buffer.from(JSON.stringify(value));
-    if (bytes.length > MAX) throw syncError('limit', '同步内容超过账号容量上限');
     const rawDigest = hash(bytes);
     const mustEnvelope = (value !== null && typeof value === 'object' && Object.hasOwn(value, 'sync_content'))
       || options.restore !== undefined;
@@ -128,7 +130,7 @@ export function createSyncJsonContent(options: SyncJsonContentOptions): SyncCont
       }
       const wire = object(input), keys = Object.keys(wire).sort().join(',');
       if (wire.sync_content !== 1 || wire.spaceId !== options.spaceId || wire.key !== key) throw syncError('scope', '同步内容与空间或资产不匹配');
-      if (!Number.isSafeInteger(wire.size) || Number(wire.size) < 1 || Number(wire.size) > MAX || typeof wire.digest !== 'string' || !/^[a-f0-9]{64}$/.test(wire.digest)) throw syncError('invalid', '同步分块清单无效');
+      if (!Number.isSafeInteger(wire.size) || Number(wire.size) < 1 || Number(wire.size) > V8_MAX_BUFFER_BYTES || typeof wire.digest !== 'string' || !/^[a-f0-9]{64}$/.test(wire.digest)) throw syncError('invalid', '同步分块清单无效');
       const checked = async (ref: SyncBlobReference) => {
         options.authorize(); const expected = reference(ref), bytes = await read(expected); options.authorize();
         if (bytes.byteLength !== expected.size || hash(bytes) !== expected.digest) throw syncError('invalid', '同步内容完整性校验失败'); return bytes;

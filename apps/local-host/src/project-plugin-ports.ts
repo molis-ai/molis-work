@@ -1,4 +1,4 @@
-import { hasStoredPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-release.js';
+import { hasStoredPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { registeredInstallationManifest } from "./ui-text-provider.js";
@@ -386,7 +386,7 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
   const rows = personalSpacePluginRows(home, keptFor);
   if (!rows.length) return rows;
   const membership = await readPartitionPluginMembershipSet(home, PERSONAL_SPACE_PROJECT_ID);
-  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, { membership, isPersonalSkill: isPersonalSkillPack(manifest) }));
+  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, { membership, isPersonalSkill: isPersonalScopePackage(manifest) }));
 }
 
 /** A personal-space read includes installations with a library per partition. Their install record lives in the same Home table. */

@@ -35,7 +35,7 @@ export const todoPrompts: readonly AgentPromptText[] = [
  */
 export const todoSkills: readonly PluginMethodDefinition[] = [
   {
-    skill_id: "todo-organize", version: 2, name: "整理待办",
+    skill_id: "todo-organize", name: "整理待办",
     summary: "从用户给的材料里找出要用户推进的事，与已有待办比对，存成等用户确认的整理结果；也用于“看看有没有遗漏的待办”（读最近新来的材料，不只看已有待办）和“这封邮件影响哪些安排”。",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
     description: "用户要从邮件、文件、会议记录、网页或当前页面里找出该做的事，或问“最近有没有遗漏的待办”“这封邮件会影响哪些安排”时用；结果先交给用户确认，不直接加进待办。",
@@ -45,7 +45,7 @@ export const todoSkills: readonly PluginMethodDefinition[] = [
     ...methodBody("todo-organize"),
   },
   {
-    skill_id: "todo-advance", version: 2, name: "推进待办",
+    skill_id: "todo-advance", name: "推进待办",
     summary: "用户让你推进、跟进或帮忙做一件待办时用：弄清下一步和卡在哪里，能做的先做成草稿（会自动显示在这件待办上）；状态只提议、不擅改。",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
     description: "用户说“帮我推进这件事”“跟进一下”“这件怎么办”，或把一件待办交给助理处理时用；先弄清下一步和卡点，能做的先做成草稿，状态只提议、不擅自改。",

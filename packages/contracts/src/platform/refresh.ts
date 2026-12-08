@@ -105,3 +105,33 @@ export function pageSize(value: unknown, defaultSize: number): number {
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "page_size");
   return size;
 }
+
+/** Finish a `size + 1` page fetch cleanly: never crashes on empty rows and emits `next_cursor` only when a row past `size` exists. */
+export function finishCursorPage<T>(rows: readonly T[], size: number, encodeLast: (last: T) => string): Page<T> {
+  const validSize = pageSize(size, size);
+  const more = rows.length > validSize;
+  const items = more ? rows.slice(0, validSize) : [...rows];
+  const last = items.at(-1);
+  return { items, next_cursor: more && last !== undefined ? encodeLast(last) : null };
+}
+
+/** Synchronously collect all pages with cycle protection and optional AbortSignal checks. */
+export function collectPagesSync<T>(
+  read: (cursor?: string) => Page<T>,
+  options?: { readonly signal?: AbortSignal },
+): T[] {
+  const items: T[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    options?.signal?.throwIfAborted();
+    const page = read(cursor);
+    items.push(...page.items);
+    if (page.next_cursor === null) return items;
+    if (typeof page.next_cursor !== "string" || !page.next_cursor || seen.has(page.next_cursor)) {
+      throw new ActionError("actions.output_invalid", "next_cursor");
+    }
+    seen.add(page.next_cursor);
+    cursor = page.next_cursor;
+  }
+}

@@ -265,7 +265,10 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     let first = true;
     const armInterval = () => {
       clearInterval(timer);
-      timer = view?.refresh?.interval_ms === undefined ? undefined : setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(view.refresh.interval_ms, 2 ** 31 - 1));
+      const ms = view?.refresh?.interval_ms;
+      timer = typeof ms === "number" && Number.isFinite(ms) && ms > 0
+        ? setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(ms, 2 ** 31 - 1))
+        : undefined;
     };
     const setShown = (next: boolean) => {
       if (next === shown) return;

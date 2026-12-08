@@ -1,4 +1,5 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishCursorPage } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
 import { feedErrors } from "./contract/feed.js";
 
@@ -8,12 +9,11 @@ export const pageFields = { cursor: cursorSchema, page_size: { type: "integer", 
 export function pageSize(request: PageRequest): number {
   const size = request.page_size ?? FEED_PAGE_SIZE;
   if (!Number.isSafeInteger(size) || size < 1) throw feedErrors.invalid_transition("分页大小无效");
-  return size;
+  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
 }
 
 export function pageOf<T>(rows: T[], size: number, key: (row: T) => string): Page<T> {
-  if (rows.length <= size) return { items: rows, next_cursor: null };
-  return { items: rows.slice(0, size), next_cursor: key(rows[size - 1]!) };
+  return finishCursorPage(rows, size, key);
 }
 
 export function cursorPair(cursor: string): [string, string] {

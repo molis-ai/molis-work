@@ -17,7 +17,6 @@ export function isOwnedCatalogOwner(owner: string | null | undefined): boolean {
 const hostCatalogErrors = defineErrorCodes("catalog", {
   project_recovery_unsupported_schema: "invalid",
   unknown_database: "invalid",
-  unsupported_schema: "invalid",
   database_invalid: "invalid",
   delete_confirmation_required: "invalid",
   project_terminal_live: "conflict",

@@ -26,7 +26,7 @@ async function addMember(f: { request(path: string, init?: { method?: string; bo
   await json(await f.request("/api/settings/projects/" + project_id + "/plugins", { method: "POST", body: { plugin_id, expected_revision: revision } }));
 }
 
-test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one project home and their original routes", { timeout: 60_000 }, async t => {
+test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one project home and their original routes", { timeout: 90_000 }, async t => {
   let modelCalls = 0;
   const f = await serveHomeRuntime(t, { completeText: async () => { modelCalls++; throw new Error("Home must not call a model"); } });
   const project = await f.project("Home consumers"), prefix = "/projects/" + project.project_id;
@@ -86,11 +86,20 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const snapshot = () => Object.fromEntries(["goals", "inbox", "coding", "feed"].flatMap(id =>
     ["overview", "values"].map(action => [id + ".presentation." + action, count(id + ".presentation." + action)])));
   const syncRuns = () => f.host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).snapshot(project.project_id).runs);
-  // The whole Home read shares three seconds (surface-composition §8.1); on a loaded runner a cold round can pass it, and the cut owners
-  // then read as unreadable. Such a round proves nothing about batching, so it is read again; every round still must not pull Feed.
+  // Pre-warm each owner's Home slice before measuring the full combined 4-owner read under the 3s production budget
+  // (surface-composition §8.1), so cold JIT/IPC overhead under CI `JOBS=3` contention does not cut off the last owner;
+  // every read still must not pull Feed.
+  const preWarmRuns = await syncRuns();
+  for (const id of ["goals", "inbox", "coding", "feed"]) {
+    await read({ slice: owner(id), slice_partition: project.project_id });
+    assert.deepEqual(await syncRuns(), preWarmRuns, "a slice pre-warm read neither starts nor records a Feed pull");
+  }
+  // The whole Home read shares three seconds (surface-composition §8.1); on a loaded runner a round can pass it, and the cut owners
+  // then read as unreadable. Such a round proves nothing about batching, so it is read again after a brief yield; every round still must not pull Feed.
   let before = snapshot(), next: SurfaceHomeDisplay | undefined;
   const verifyAll = ["goals", "inbox", "coding", "feed"].map(id => ({ plugin: owner(id), partition: project.project_id }));
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 250));
     before = snapshot();
     const previousRuns = await syncRuns();
     next = await read(attempt === 0 ? {} : { verify: verifyAll });

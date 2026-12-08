@@ -34,10 +34,10 @@ test("however many pages poll the Coding directory at once, one read runs and at
     provider: { provider_id: "agent-host-status-fixture", title: "Agent 宿主", kind: "system" },
     definitions: [agent.readSessionStatuses],
     handlers: [{ ...agent.readSessionStatuses, handle: async (caller, input) => {
-      // Keep the activation's 5s background `observe` job (which declares only `artifact:read` + `storage:private`,
-      // without `model:read`) from racing this polling-only test on slow CI hosts; HTTP `/state` polls carry the
-      // installation's full permissions and still execute every status read and projection assertion in full.
-      if (!caller.permissions.includes("model:read")) {
+      // Keep the activation's 5s background `observe` job (a writable background job with `query_only: undefined`)
+      // from racing this polling-only test on slow CI hosts; HTTP `/state` polls run inside the read-only `coding.state`
+      // query (`query_only: true`) and still execute every status read and projection assertion in full.
+      if (!caller.query_only) {
         await new Promise<never>((_resolve, reject) => {
           if (caller.signal?.aborted) { reject(caller.signal.reason); return; }
           caller.signal?.addEventListener("abort", () => reject(caller.signal!.reason), { once: true });

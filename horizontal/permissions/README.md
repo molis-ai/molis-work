@@ -1,20 +1,85 @@
-# 项目审批
+# 统一权限服务与项目审批
 
-项目审批拥有平台可信决定记录与项目审批规则。合同见[授权需求 §3.6](../../specs/agent-approval/spec.md#36-可信决定)。
+`@molis-ai/molis-work-service-permissions` 是 Molis Work 唯一的权限与可信决定服务层：一方面实现全仓唯一的 `UnifiedPermissionService`（`createPermissionService`，持久化于 `home/home.db` 的 `permission_grants` 表并在内存建立索引，供同步判定与撤权订阅）；另一方面拥有平台可信用户决定记录（`ProjectTrustedDecision`）与项目审批规则。
+
+## `UnifiedPermissionService` 合同与裁决顺序
+
+合同定义在 `@molis-ai/molis-work-contracts/platform/permissions`，宿主通过 `apps/local-host/src/permission-host.ts` 构造唯一实例（仅宿主内部使用，不交给插件；无 Home 的隔离入口使用本包 `memoryPermissionDatabase()`）。
+
+### 唯一裁决顺序（`check(request)`，纯同步、不碰盘）
+
+0. **硬安全底线（`C-02..C-07`、`C-11` 跨账号或未勾选跨空间）** → 拒绝。
+1. **本人手动撤销 / 显式拒绝、插件已停用（`C-09`）、或向只读目录写入** → 拒绝；通过后，本人直接操作（`isDirectHuman`）放行（未确认的 `C-08` 不可逆操作除外）。
+2. **已存长期授权（`lasting`）或行为即授权（`action_as_grant`）** → 放行。
+3. **同作用域跨能力默认放行（`scope_default`）**：同一已启用分区内，插件、工具、技能与已连接 MCP 之间的 `read` / `local_write` 默认放行。
+   - **A2 例外（`U-01`）**：同分区其他插件读取外部私密账号的 Feed 条目时，**不适用 `scope_default`**，必须显式声明 Feed 读取权限。
+4. **目录两层轻模型与项目信任档位**：文件写入仅看项目文件夹是否已由本人设为可读写（`dir:write:<dir_id>`），只读目录一律拒写（`C-03`）；目录内命令按项目信任档位（`trust:workspace-auto` 放行，`cautious` 询问）。
+5. **不可逆外部副作用（`external_send` / `destructive`，`C-08`）**：无第 2 步授权时触发审批，默认推荐长期放行。
+
+### 关键语义规则
+
+- **默认长期有效与卸载不清权**：除本人显式选「仅允许本次（`once`）」或手动撤销外，一切授权长期有效，跨会话、跨重启与跨升级保持。**停用与卸载仅撤运行期注册并触发 `onRevoked`（`C-09`），绝不清理 `UnifiedPermissionService` 的长期授权**；同 UUID 重装平滑续用。通过 `patchToggle` 关闭的 `local:*`、`service:*` 或单项 `action:*` 写为同键显式拒绝，仅本人重新打开开关（`ui_toggle`）才解除。
+- **用户自有资产统一修改权 `asset:edit:<kind>:<id>`**：Skill、Character、Memory 与判断规则（`EDITABLE_ASSET_KINDS`）彻底去版本锁、保存即生效，谁能修改统一查 `asset:edit:<kind>:<id>`：
+  - 默认仅限本人与本人显式授予的主体；
+  - 对 `ASSET_MANAGE_PERMISSIONS` 登记的资产（`judgment-rule` → `functions:manage`），持有管理许可的已启用插件可新建、修改、停用（`via: "manage_permission"`），删除仅限本人界面操作且正在使用的规则改成未填完时拒存；
+  - 对 `ASSISTANT_ON_REQUEST` 登记的作用（`memory` 的 `destructive`，即 `memory.erase` 抹除敏感段），本人直接开口时仅对当前空间的 `assistant` 主体放行（`via: "assistant_on_request"`），插件、工作流、MCP 与委托子任务均拒绝。
+- **审批点「不允许」只拒本次**：审批卡点击「不允许 / Deny」仅拒绝当前这一次请求，**绝不写入持久 `deny` 规则**波及后续同类请求；持久收回权限统一走「设置 › 权限与放行」手动撤销（仅提供撤销，不设改窄）。
+- **公网只读工具免审批**：公开网页抓取、网页搜索与语音转写归类为 `read` 效果，不弹人工审批，但仍严格执行 `C-04` SSRF 边界与联网总开关。
+- **不可逆 UI 操作「记住」同站点长期有效**：侧栏浏览器或桌面操控批准不可逆操作并勾选「记住」后，同站点/应用同类操作长期有效（不降级为仅本次）；文件上传仅由显式点名上传的批准覆盖。
+- **个人空间跨空间特例**：普通项目空间默认互相隔离；仅个人空间可在空间配置中打开 `space:cross` 并勾选允许使用的项目（`space:use:<partitionId>`），取消勾选即时触发 `onRevoked`（`C-09`）。
+
+## 跨时间服务极薄接线模板（Good vs Bad）
+
+定时任务、后台任务、工作流、同步、MCP 池等任何跨时间或延迟执行服务，统一经 `check / recordGrant / onRevoked`（或 `revocationSignal`）三口接入 `UnifiedPermissionService`，**严禁**私建平行的 `*-authority.ts`、`*-policy.ts`、`*-grants.ts`、权限快照或人工 TTL 倒计时。
+
+**Good（唯一推荐写法：同步查、行为落账、订阅撤权即时止写）**：
+
+```ts
+// 1. 派发与写盘前同步判定（零磁盘 I/O，始终读最新授权）
+const decision = permissions.check({
+  caller,
+  scope: { kind: "partition", partitionId },
+  capability: capabilities.action(capabilityId),
+  effect,
+});
+if (!decision.allowed) throw actionsErrors.forbidden(decision.reason);
+
+// 2. 本人明确批准或自然意图操作时落账（默认 lasting）
+await permissions.recordGrant(caller, {
+  scope: { kind: "partition", partitionId },
+  subject,
+  capability: capabilities.action(capabilityId),
+  lifespan: "lasting", // 仅本人选「仅本次」才传 "once"
+});
+
+// 3. 长任务 / 挂起连接订阅撤权信号，撤权瞬间中止（C-09）
+const stop = permissions.revocationSignal(
+  { scope: { kind: "partition", partitionId }, subjectKey },
+  requestSignal,
+);
+// 或 permissions.onRevoked((event) => { if (matches(event)) abortInFlight(); });
+```
+
+**Bad（严禁出现的反模式）**：
+
+```ts
+// 反例 1：私建平行授权表或缓存快照并在等待后沿用旧快照
+const cachedGrant = { allowed: true, expiresAt: Date.now() + 30 * 60_000 }; // ❌ 禁止 TTL 与私有权限账本
+
+// 反例 2：卸载插件或点击「不允许」时擅自写持久拒绝或清空授权
+await permissions.revokeAllForPlugin(pluginUuid); // ❌ 卸载不得清理长期授权
+```
 
 ## 开发要求
 
-The permissions page supplies its authenticated caller to `listGrants`. Each page checks direct human access and binds its opaque cursor to the reader and filters.
-
-- 负责：已提交的本人决定、项目审批规则、版本与原记录引用。
-- 负责（113-3）：统一权限服务 `createPermissionService`，即合同 `UnifiedPermissionService` 的唯一实现。长期授权存在 `permissions` 库，并在内存里建索引，`check` 同步判定、不碰盘。宿主才知道的事经构造期端口回答：`host`（`PermissionHost`：启用状态、插件安装授权里持有的 Manifest 许可、需要碰文件系统的地板）和 `callEnded`。修改权 `asset:edit:<种类>:<id>` 默认只放本人与本人授予的调用方；种类在 contracts 的通用表 `ASSET_MANAGE_PERMISSIONS` 里有管理许可时（现只有判断规则 → `functions:manage`，用户决定 #103），持有该许可的已启用插件也放行（`via: manage_permission`），在启用与明确拒绝之后、默认拒之前判。同一位置还有一张通用表 `ASSISTANT_ON_REQUEST`：本人开口要助理做的、表里给该种类列出的作用（现只有记忆的 `destructive`，即抹掉一段内容，用户决定 61 与 2026-12-05 答复「助理直接抹」），只对 `assistant` 主体、只在调用所在空间放行（`via: assistant_on_request`），插件、工作流、MCP、任务等其他主体照旧拒。判定顺序、写方法只认本人、接线计划见 [接线与授权写入者](../../specs/slimming-and-unified-permissions/permission-wiring-and-grant-writers.md)。写入是一笔事务：中途失败整笔回滚，内存索引标为过期、下次从库重读；撤权通知只在提交之后发。宿主里的唯一实例由 `apps/local-host/src/permission-host.ts` 构造（P3 第一刀），只在宿主内部用，不交给插件、不进公开合同。没有 Home 的宿主（开发者入口、独立评审、不带 Home 的 MCP 服务）用本包的 `memoryPermissionDatabase()`：同一张表放在内存里、宿主关闭即没，规则与地板不变；库由本包开，App 组装层不直接碰 `node:sqlite`。
-- Turned off stays off (batch 113 P3, U8): when the person turns off local file or network access, a held platform service (`service:*`), or one single action (`action:<capability_id>`) through `patchToggle`, it is stored as an explicit deny in the same `permission_grants` records, not a separate ledger. Only that item is refused; every other action in the space still passes on `scope_default`, so it never becomes a per-item allowlist. Uninstall, reinstall, re-enable and install consent do not clear it; only the person turning it back on (`ui_toggle`) lifts it and returns to the space default. Only the person writes it (C-05): AI, plugins, MCP and workflows are refused and store nothing.
-- 不负责：业务对象、待审版本和物化结果。这些事实由动作提供方保存。
-- 公开入口：`@molis-ai/molis-work-service-permissions`。项目库结构随宿主项目库基线创建。
+- 负责：全仓唯一的 `UnifiedPermissionService` 实现（`createPermissionService`，持久化于 `home/home.db` 的 `permission_grants` 并带内存索引与撤权通知），以及已提交的本人可信决定记录、项目审批规则、版本与原记录引用（`listGrants` 核验直接本人访问并绑定不透明分页游标）。
+- 不负责：业务对象、待审版本与物化结果（归各自动作提供方）；平行权限缓存或自定义 TTL 授权账本。
+- 公开入口：`@molis-ai/molis-work-service-permissions`（`src/index.ts`，经 `dist` 导出）；项目审批库表随宿主项目库基线创建，权限表经 `PERMISSIONS_HOME_TABLES` 登记于 `home/home.db`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
 - 不变量：
-  - 只接受 Host 已核实的项目、动作、安装、入口和操作者。决定记录与业务写入共用项目库事务。
-  - 同步记录与入口审计字段均不能签发许可。
-  - 决定的业务结果只按提供方 Manifest 同步集合里的 `approval_outcomes`（结果所在分区、表与列）由平台自己读、算摘要并冻结在决定记录上（`outcomes.ts`，第 44B 批）；不跑插件代码，同步时按同一摘要核对。
-- 改动后必跑：`node scripts/run-tests.mjs --jobs 1 tests/project-approvals.test.ts`。
-- 相关手册：[合同变更](../../docs/system/CONTRACT-CHANGES.md)、[可信决定](../../specs/agent-approval/spec.md#36-可信决定)。
+  - 单一裁决主人与只认本人写（`C-05`）：所有权限判定走 `UnifiedPermissionService.check`，写方法（`recordGrant`、`recordActionGrant`、`patchToggle`、`revoke`、`setDirectoryAccess`、`setProjectTrustTier`）只接受受保护的直接本人调用（`isDirectHuman`），AI、插件、工作流与 MCP 写入一律拒绝；写入事务中途失败整笔回滚并标索引过期，撤权通知仅在提交后派发。
+  - 默认长期有效与 `C-09` 即时止写：授权默认长期有效且卸载重装不清理；手动撤销或 `patchToggle(false)` 即时通知 `onRevoked` / `revocationSignal`，阻断后续业务写入；审批点「不允许」只拒单次，不写持久 `deny`。
+  - 资产修改、只读工具、站点记住与 A2 边界：`asset:edit:<kind>:<id>` 取代版本锁；网页抓取/搜索/转写按 `read` 免审批（守 `C-04`）；UI 不可逆操作勾选「记住」同站点长期有效（上传仅点名上传批准覆盖）；同分区插件读取外部私密账号 Feed 条目须显式声明 Feed 读取权限，不走 `scope_default`（A2 `U-01`）。
+  - 项目可信决定只接受 Host 已核实的项目、动作、安装、入口和操作者，决定记录与业务写入共用项目库事务；同步记录与入口审计字段均不能签发许可；决定的业务结果只按提供方 Manifest 同步集合里的 `approval_outcomes`（`outcomes.ts`）读取摘要并冻结，不跑插件代码。
+- 改动后必跑：`node scripts/run-tests.mjs --jobs 1 tests/project-approvals.test.ts tests/permission-matrix.test.ts`
+- 相关手册：[docs/system/SECURITY-INVARIANTS.md](../../docs/system/SECURITY-INVARIANTS.md)、[docs/system/CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md)、[可信决定](../../specs/agent-approval/spec.md#36-可信决定)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

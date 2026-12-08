@@ -999,7 +999,7 @@ flowchart LR
 
 | 批次／子项 | 调整内容 | 文件 |
 | --- | --- | --- |
-| `114` | **维持**「全部前置合入后开工、专项中间不停」。实际开工点：`121-3`（另等 `121-2`、`117-6`、`122-3`，连带 `116-4`、`117-2`～`117-6`、`120-3`、`122-2`、`125-3`）与 `123-5`（另等 `123-4`、`119-5`）合入之后；用户知悉，不改成按步等、不拆 `121-3` | [114](batches/114.md) |
+| `114` | **2026-12-04 当时维持**「全部前置合入后开工」；**2026-12-06／12-08 已由[决定 86](decisions.md#decision-86) ③ 与[决定 87](decisions.md#decision-87) 正式修订**：`114-1` 在真实底座前置（`113` + `91B-0` + `127-1` + `62-4A` + `62-4B-1` + `W0-P`）合入后即可提前开工，按 `127-1` 骨架先行开发、`127-3` 成员技能合入后平滑接入并在 `114-8` 收官前对齐 `127` 全量，不再等待 `121-3`/`123-5` | [114](batches/114.md) |
 | `REL-4-D`（原 `SRV-8-A`） | M1 首发带自动更新：整项移入发行批，等 `REL-2`、`REL-4-B`、`REL-4-C` 与用户备齐的更新源地址和更新包签名密钥；`REL-5` 验收加「预发布包演练旧包 → 新包 → 退回」；`SRV-8` 留 `SRV-8-B` ∥ `SRV-8-C` | [REL-4](batches/rel-4.md#rel-4-item-4)、[SRV-8](batches/srv-8.md)、[REL-5](batches/rel-5.md) |
 | `REL-4-C`（新增） | 平台自有库的轻量结构变更步骤与协议版本标记，等 `90`、`113`、`REL-4-A`、`REL-4-B`；`SRV-1-3` 的跨版本协商用它的协议版本标记 | [REL-4](batches/rel-4.md#rel-4-item-3) |
 | `125-3` | 前置由 `125-2` 改为 `125-1`（与 `125-2` 可并行）；决定 79 `A2` 链 `125-3 → 122-2 → 121-2` 与 `125-3 → 117-4 → 125-4` 顺序不变，只是不再被待办整理拖住；同时承接原 `56-1` 的角标协议 | [125](batches/125.md#batch-125-item-3) |
@@ -1022,11 +1022,11 @@ flowchart LR
 
 <a id="deps-2026-12-04-open"></a>
 
-**遗留**（2026-12-05 按[决定 84](decisions.md#decision-84) 全量法医级复查后，除 `113` 内部一条维持由 113 统筹自理外，其余 16 条后 113 遗留均已逐项结清并落入下节[12-05 决定 84](#deps-2026-12-05-rework-slicing)）：
+**遗留**（2026-12-05 按[决定 84](decisions.md#decision-84) 结清 16 条后 113 项；2026-12-08 按[决定 87](decisions.md#decision-87) `A3` 结清最后 1 条 `113` 内部项，**本表全部 17 项已 100% 闭环**）：
 
 | 涉及 | 问题 | 现状与结清去处 |
 | --- | --- | --- |
-| `113` 内部 | G 线合入时点、交付表与并行波次谁优先、`S18` 不做与 `SLIM-20`「落地 `S01..S22`」的口径（待核） | **保留待核（决定 84 严守零触碰 `113`）**，仍由 113 统筹结清 |
+| `113` 内部 | G 线合入时点、交付表与并行波次谁优先、`S18` 不做与 `SLIM-20`「落地 `S01..S22`」的口径 | **已结清（2026-12-08 [决定 87](decisions.md#decision-87) · `A3`）**：`113` 已合入 `main` 且 `113.1` 收官；`S18` 保持决定 77（取消对象工作终端层、不设 `work_terminals`，助理终端归 `117-10`）；`S01..S22` 经 `A3` 最终定案（补齐实现 `file_handlers`/`ui.icon` 清洗 SVG/`toolbar_actions` 3 块、确认其余 7 项由既有平权角色与合同块覆盖，`s22-manifest-protocol-design.md` 已并入[总规范 §5.7.4](../../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景)并删除） |
 | `REL-4-B`、`73-B`、`SRV-8-B`（原 `D-57` 主人不清） | `D-57` 热备＋`clonefile` 快照主人不清；`REL-4-B` 跳过名单沿用旧名 | **已结清（决定 84 · R-19/M-05）**：全仓唯一复用现役 `apps/local-host/src/home-backup.ts`，`73-B → REL-4-B`，`REL-4-B` 跳过名单同步 `113-4` 布局 |
 | `105-1` 与 `113-3` | 命令放行、删哈希自动作废等重叠；`105` 表格行未重划 | **已结清（决定 84 · R-09）**：`105-1` 开工先剥离 `113-3` 已合重叠项，`agent-review.ts:159` 仅做 ≤30 行焦点/草稿止血 |
 | `115-6` 与 `117-7`、`117-10` | `sessions` 9→3 收敛与 PTY 合流无先后 | **已结清（决定 84 · R-18）**：`sessions` 9→3 归主人 `115-6` 并加边 `115-6 → 117-7`，`115-6` 不碰 PTY（留 `117-10` 独占） |
@@ -1119,7 +1119,7 @@ flowchart LR
 
 | 专项 / 共享枢纽 | 决定 86 规范拆解（真独立小 PR vs 同 Hub 单线小 PR） | 纠正的决定 85 假并行 / 跨专项撞车 |
 | --- | --- | --- |
-| **`114`（创作台）** | 独立小 PR 拆出：**`114-3a`**（安装预演 UI，`plugin-install-*.ts`，与 `114-2` 并行；**`114-3b`** 评测集放 `114-2` 后）、**`114-5a`**（`archive-safety.ts` 进 `W0-P`，分享导入导出为独立小 PR）、**`114-5b/5c/7B`**（按单个样例插件/内容技能包独立小 PR）；核心 `horizontal/plugin-studio/src/` 与 `plugin-studio-*.ts` 走单主人顺序小 PR **`114-1`（由 `W0-P` `character-star-dispatch.ts` 解耦，不再等 `117-2`）→ `114-2` → `114-4` → `114-6`（等 `118-2` `adopt.ts` 与 `122-3`）→ `114-8/9`** | 纠正决定 85 中 `114-2 ∥ 114-4` 与 `114-5 ∥ 114-6` 实为同改 13 文件 `plugin-studio/src/` 的假并行，并解除 `114-1` 对 `117-2` 的隐性阻塞 |
+| **`114`（创作台）** | 独立小 PR 拆出：**`114-3a`**（安装预演 UI，`plugin-install-*.ts`，与 `114-2` 并行；**`114-3b`** 评测集放 `114-2` 后）、**`114-5a`**（`archive-safety.ts` 进 `W0-P`，分享导入导出为独立小 PR）、**`114-5b/5c/7B`**（按单个样例插件/内容技能包独立小 PR）；核心 `horizontal/plugin-studio/src/` 与 `plugin-studio-*.ts` 走单主人顺序小 PR **`114-1`（由 `113`+`91B-0`+`127-1`+`62-4A`+`62-4B-1`+`W0-P` 解锁，按 `127-1` 骨架起步、`127-3` 成员技能合入后平滑接入、不再等 `117-2`）→ `114-2` → `114-4` → `114-6`（等 `118-2` `adopt.ts` 与 `122-3`）→ `114-8/9`（`114-8` 收官前对齐 `127` 全量）** | 纠正决定 85 中 `114-2 ∥ 114-4` 与 `114-5 ∥ 114-6` 实为同改 13 文件 `plugin-studio/src/` 的假并行，并解除 `114-1` 对 `117-2` 的隐性阻塞 |
 | **`115`（Coding）** | 独立小 PR 拆出：**`115-9`**（`plugins/native/git/` 全程独立并行小 PR）与 **`115-6 → 117-10 → 115-12`**（`horizontal/sessions/` + 统一 PTY 宿主单链）；`plugins/native/coding/src/` 核心走单主人顺序/栈式聚焦小 PR（**`115-2 → 115-2A`** 先落底座，再叠 `115-3`/`115-4`［含 `assistant-browser-handback.ts`］/`115-5`/`115-10`/`115-7`/`115-8`/`115-11`） | 纠正决定 85 中 `115` Track A (`115-2/2A/3/7/8`) ∥ Track B (`115-5/10/11`) ∥ `115-4` 实为同改 `coding/src/{manifest,plugin,routes,start-round,taskboard,ui,workbench-client,plans}.ts` 的严重撞车 |
 | **`116`（记忆）** | 独立记忆泳道聚焦小 PR（`116-2 → 116-3 → 116-4 → 116-5`），侧边抽屉走 `W0-P` `AssistantDrawerSlot` 槽位，`116-4` 读 `sessions` 排 `115-6` 后 | 不再直踩 `assistant-*.ts` 主逻辑 |
 | **`117`（个人助理）** | 独立小 PR 拆出：**`117-3`**（每日简报技能包 `plugins/content/`）与 **`117-10`**（3→1 PTY 宿主与删 `character-native-execution.ts`，并入 `sessions` 单链）；`apps/local-host/src/assistant/*` 核心走单主人顺序聚焦小 PR（`117-2 → 117-4/5/6/7/8`） | 防止 8 个专项同时编辑 `apps/local-host/src/assistant/*` 与 `assistant-*.ts` |
@@ -1128,7 +1128,7 @@ flowchart LR
 | **`120`（输入与回执）** | 拆 2 条独立功能线：**语音输入（`120-2`，归桌面原生单链）** ∥ **对话回执（`120-3 → 120-4` 走 `W0-P` `ReceiptPresenter` / 叠 `assistant-*`，加 `120-5` 按单插件独立小 PR）** | `120-2` Swift helper 与回执 UI 零重叠 |
 | **`121` ＋ `122`（智能呈现与主线）** | 合并为单一外壳卡叠单链聚焦小 PR：**`125-3a`（通知宿主+铃铛）→ `122-2`（`mainline`+5→1 `AttentionStore`）→ `121-2`（5→1 `AgentReviewCard`+`ReconcileRecoveryPanel`+`ActionCard`+`surfaces`+`acceptance`）→ `121-3`＋`122-3/4`**；`121-4` 按单插件独立小 PR | 消灭 `121-2` 与 `122-2` 在 `attention.ts`、`agent-review*.ts`、`ui-host`、`surfaces` 上的耦合碰撞 |
 | **`123`（文稿与数据）** | 按单插件彻底拆开并行小 PR：**`123-2`**（拆 `dataset/` → `form/` 2 张单插件小 PR）∥ **`123-3a`**（`ppt/`）∥ **`123-3b`**（`pages/`）∥ **`123-4`**（`workflows/`，紧接 `124-3b` 与 `123-2` 后）；**`123-5`**（AI 溯源+`home_relations`）在 `123-3a/3b` 与 `125-2` 后按索引＋单插件小 PR 落地 | 保护 `workflows/` 严格 `124-3b → 123-4` 与 `todo/` 严格 `125-2 → 123-5`，释放 `dataset`/`ppt`/`pages` 真并行 |
-| **`124`（资料与连接器）** | 拆出四条真并行独立功能小 PR：**`124-4`**（离线旧版 Office worker）、**`124-2(非 feed)`**（`connector-host` + MCP）、**`124-5`**（`official-integrations/` Gmail/YouTube，另等 `119-5`）、**`124-3b`**（`plugins/native/workflows/`）；`plugins/native/feed/src/` 归单一顺序链：**`125-4` → `124-3a` → `124-2(feed)` → `124-6`（按单插件拆 `cognia/` 独立并行 ∥ `goals/` + `feed/` 顺序小 PR）** | 彻底化解 `124-2`、`124-3a`、`124-6`、`125-3`、`125-4` 5 路共踩 `plugins/native/feed/src/` 的严重撞车与 3 插件大包 |
+| **`124`（资料与连接器）** | 拆出四条真并行独立功能小 PR：**`124-4`**（离线旧版 Office worker）、**`124-2(非 feed)`**（`apps/local-host/src/connectors/` + MCP）、**`124-5`**（`official-integrations/` Gmail/YouTube，另等 `119-5`）、**`124-3b`**（`plugins/native/workflows/`）；`plugins/native/feed/src/` 归单一顺序链：**`125-4` → `124-3a` → `124-2(feed)` → `124-6`（按单插件拆 `cognia/` 独立并行 ∥ `goals/` + `feed/` 顺序小 PR）** | 彻底化解 `124-2`、`124-3a`、`124-6`、`125-3`、`125-4` 5 路共踩 `plugins/native/feed/src/` 的严重撞车与 3 插件大包 |
 | **`125`（日程待办与提醒）** | 拆出 **`125-2`**（`plugins/native/todo/` 全程独立并行小 PR）、**`125-3a`**（通知宿主+铃铛+既有平台能力渠道注册，归外壳链首棒）、**`125-3b`**（macOS 通知/Dock，归统一桌面原生链）＋ **既有内置插件渠道注册按单插件独立小 PR**；`schedule/`+`jelly/`+`horizontal/scheduler/` 走单线 **`125-4`**（单主人线内栈式拆 3 聚焦小 PR：`scheduler` 5 类重复 → `jelly` 日历+`schedule` 瘦身 → `feed/source-scheduler`+`assistant-followups`）→ **`125-3`（`schedule`/`feed` 通知切换小 PR）** → **`125-5`** | 纠正决定 85 中 `125-3 ∥ 125-4` 同改 `plugins/native/schedule/src/` 与 `plugins/native/feed/src/` 的隐蔽撞车，并保持全量既有平台与插件通知渠道覆盖零漏项 |
 | **`126`（外观与语言）** | **`126-2`** 独立外观小 PR 线（`91B-0` 后即跑，独占 `horizontal/appearance/`、`design-system` 与 `appearance-*`）；`126-3` 为非阻断走查验收（缺陷回流各自单插件/主人小 PR） | 零文件碰撞 |
 | **统一桌面原生接线链（`LANE-DESKTOP`：`apps/desktop/adapters/tauri/src/main.rs` ＋ `src-tauri/`）** | 全部触及桌面端 Rust/Tauri 的批次（底座 `127-4b`/`65-0`、产品 `120-2` → `125-3b` → `119-6`、发行 `REL-2-FINAL`/`REL-3-A`/`REL-4-B`/`REL-4-D`）**各自独立 `.rs`/Swift 叶子文件可并行写，但 `main.rs`、`Cargo.toml`、`tauri.conf.json`、`runtime-capabilities/default.json` 接线严格走统一单主人栈式顺序链** | 根除产品原生 PR、底座 Rust PR 与发行批 Rust PR 在 `main.rs`/`Cargo.toml`/`tauri.conf.json` 上互相撞车与踢出 macOS CI |

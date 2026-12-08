@@ -2,7 +2,7 @@
 
 Always identify the single owner of persistent state first. Store state in a column or field inside your plugin's own partition library; pages and other consumers read the value returned by the owner. Public platform states live in the [Platform State Vocabulary](../../docs/platform/STATE-VOCABULARY.md), while internal platform workflows stay inside their owning packages.
 
-**Opt-in declaration (Decision 70):** `state_machines` is **not** required for every plugin. Simple record tables, notes, preferences, or CRUD plugins should omit `state_machines` completely. Declare a state machine only when an object has genuine multi-step lifecycle transitions, multi-party collaboration, or guarded transitions that must refuse invalid jumps (Goals uses the same mechanism).
+**Opt-in declaration:** `state_machines` is **not** required for every plugin. Simple record tables, notes, preferences, or CRUD plugins should omit `state_machines` completely. Declare a state machine only when an object has genuine multi-step lifecycle transitions, multi-party collaboration, or guarded transitions that must refuse invalid jumps (Goals uses the same mechanism).
 
 ## Declare States in the Manifest
 
@@ -31,11 +31,11 @@ const state_machines = [collection.describe()];
 
 Transitions may only reference declared states. Terminal states have no outgoing edges; non-terminal states each have at least one outgoing edge. Use `next` or `assert` to reject illegal transitions (`state_machines.transition_invalid`) and `family` to read the ring family.
 
-Commit state changes via CAS against the prior state in your library. You can call `apply` passing `caller.beforeEffect` and your own `compareAndSet`: it computes the target state, runs `beforeEffect()` to verify ongoing authority/cancellation, and commits atomically against the same object ID and prior state/revision. Routes, scheduled tasks, and UI write actions all go through the same handler. Optional `trigger` metadata names a triggering action reference without granting call permission (catalog and `UnifiedPermissionService` govern authorization).
+Guard multi-actor state transitions atomically against the prior state in your library: `apply` computes the target state, runs `caller.beforeEffect()` to enforce `C-09` ongoing authority and cancellation, and commits the state transition atomically against the expected prior state (distinguish guarded state-machine transitions and multi-device sync `C-12` from ordinary single-user content saves, which merge cleanly rather than rejecting on CAS; see [continuity.md](continuity.md)). Routes, scheduled tasks, and UI write actions all go through the same handler. Optional `trigger` metadata names a triggering action reference without granting call permission (catalog and `UnifiedPermissionService` govern authorization).
 
 ## Evolving Saved State
 
-All plugins (built-in, Studio-authored, and installed alike—Decision 70 removed plugin versions, signed-package tiers, and library `upgrades` engines) evolve their state machines and partition libraries in place on the current v1 structure; during pre-release development, wipe and rebuild local dev Homes with zero migrations (`docs/system/CONTRACT-CHANGES.md`). When a library change is genuinely incompatible, ship it as a new plugin with a new `plugin_uuid` and a fresh partition library (leaving the old plugin and its library intact as a backup). Publishing and cross-project placement always read the source object's live state and revision, and keep logs in the owner's own partition library.
+All plugins (built-in, Studio-authored, and installed alike — plugin versions, signed-package tiers, and library `upgrades` engines are retired) evolve their state machines and partition libraries in place on the current v1 structure; during pre-release development, wipe and rebuild local dev Homes with zero migrations (`docs/system/CONTRACT-CHANGES.md`). When a library change is genuinely incompatible, ship it as a new plugin with a new `plugin_uuid` and a fresh partition library (leaving the old plugin and its library intact as a backup). Publishing and cross-project placement always read the source object's live state and revision, and keep logs in the owner's own partition library.
 
 ## Startup Registration and Queries
 

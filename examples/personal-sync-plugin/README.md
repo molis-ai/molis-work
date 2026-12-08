@@ -11,6 +11,6 @@
 样例显式实现必需的 `SyncDocumentOwner.authorizeKey`：复核当前激活、`storage:private` 授权与笔记键格式，不读取附件或生成快照，也不要求记录当前存在，因此正常墓碑仍可接收。便笺没有项目作用域；项目型作者应在该回调中检查当前记录及传入保留正文的项目权限。公共 SDK 把此能力提供给 Runtime，并在冻结上传、冲突、恢复版本及其列表中再次检查，缺少声明不会默认放行。
 
 
-独立开发和分发：在干净目录只复制本目录源文件，安装已构建的公共 SDK/Contracts 包，然后执行 `npm run build`、`npm pack`。没有 TypeScript、Host、Storage 或 Prologue 依赖；Node 自带类型擦除生成 `plugin.js`，Manifest 从唯一 PluginDefinition 导出。归档只包含执行入口、Manifest 和说明，不包含仓库或开发状态。安装仍需 Host 的正常包校验、身份与用户授权；本地打包不等于正式签名发布。
+独立开发和分发：在干净目录只复制本目录源文件，安装已构建的公共 SDK/Contracts 包，然后执行 `npm run build`、`npm pack`。没有 TypeScript、Host、Storage 或 Prologue 依赖；Node 自带类型擦除生成 `plugin.js`，Manifest 从唯一 PluginDefinition 导出。归档只包含执行入口、Manifest 和说明，不包含仓库或开发状态。安装仍需 Host 的正常包校验、唯一 UUID 身份与用户授权（无运行期签名与插件版本号）；本地打包不等于上架分发。
 
 读取动作是 `com.example.personal-notes.read`，输入 `{id}`；保存动作是 `com.example.personal-notes.change`，输入 `{id,expected,value}`，其中笔记为 `{text,attachment}`、不存在为 null、附件为原字节的 base64。比较原内容后同次 CAS 写入，旧编辑拒绝；调用者身份来自当前 Home。动作只面向用户，不增加 Agent/MCP 授权。每次 `start` 的处理器捕获该次文档，不借用另一 Home 的全局数据。`createPersonalNotesSample` 的 edit/read 仅是本地测试门面，分发使用默认 PluginDefinition。

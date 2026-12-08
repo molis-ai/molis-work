@@ -2,9 +2,8 @@
 /**
  * 创建或重建 Molis Work 自带的可再生演示项目。
  *
- * 这个脚本保留给仓库开发和截图流程；产品用户应优先使用：
- *   molis-work demo create --confirm
- *   molis-work demo reset --confirm
+ * 这个脚本保留给仓库开发和截图流程；CLI 的 `demo` 子命令已退役，
+ * 产品用户请在 Web 工作台中新建项目，或在开发态使用 `./Start.sh --env dev`。
  */
 import os from "node:os";
 import path from "node:path";

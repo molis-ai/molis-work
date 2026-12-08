@@ -8,9 +8,7 @@ Host 在运行时备份经 Host 在线完成（常驻宿主内部网关 `POST /a
 
 输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
 
-`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致；换机器或换路径不是恢复，是 113-6 的导入。还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，快照里的库与现在这个版本的存储格式一致（旧版本做的备份不升级，`host.home_restore.version_mismatch`），任何一项不过都在改动 Home 之前拒绝。通过后把完整副本暂存在 Home 内，在 `agent-runtime/.molis-home-restore.json` 写持久日志，再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。
-
-恢复中途中断时，所有入口以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover`，它把恢复向前完成，不会回滚。没有回滚命令。
+`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（换机器或换路径属于导入，不是恢复），还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，并用本 Home 当前密钥验证密文；任何一项不过都在改动 Home 之前拒绝。通过后在 Home 内临时暂存（`.molis-home-restore-stage-<id>`），再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。没有回滚命令；若恢复未完成可先检查 Home 状态后重新执行 `home restore`。
 
 恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：项目默认位置（`outputs/`）里的文件和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
 
@@ -49,7 +47,7 @@ pnpm build
 
 ## CLI
 
-公开 CLI 顶层提供本体安装、常驻服务、demo、安全卸载、插件管理、`molis-work home snapshot` 备份、`molis-work home restore` 恢复与中断续接与 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
+公开 CLI 顶层提供本体安装（`install`）、常驻服务（`service`）、安全卸载（`uninstall`）、插件管理（`plugin`）、Home 快照与恢复（`molis-work home snapshot`、`restore`、`originals`）以及 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
 
 ```text
 review-request | review-decide
@@ -60,8 +58,6 @@ review-request | review-decide
 每条 v1 命令用 `--project <项目 ID 或名称>` 指明这个 Home 里的项目（从目录库找到它的库；先按 ID 找，同名的多个项目一律拒绝并列出各自的 ID），或用 `--db PATH` 指明项目数据库并在 JSON 中带当前项目的 `project_id`；没有默认路径。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
 
 插件作者的四条命令（`molis-work plugin create`、`dev`、`pack`、`install`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`pack` 边查边打包，也查 Manifest `ui.locales` 声明的语言文件，挡得住的失败、只提示的放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
-
-`molis-work demo remove --confirm` 先问这个 Home 的常驻服务：常驻服务应答时，由它的删除服务来删（项目里的终端还开着就拒绝，和设置页一样；删除记在本机这个人名下），地址按环境变量 `MOLIS_WORK_WEB_URL` > Home 的 `run/endpoint.json` > `http://127.0.0.1:4173` 找（与桌面、启动器同一套）。Home 里没有控制令牌、或那个地址没人应答，命令才在自己的进程里删；应答的是别的 Home 的服务、或终端还开着，命令报错退出，示例项目原样保留。`molis-work uninstall` 先停掉常驻服务，再在自己的进程里清示例项目。
 
 `molis-work plugin pack` 打包时检查 Manifest、文件和声明，声明了 `state_machines` 时输出相应机器清单；只读源码目录，不启动插件。写法见[状态机 Skill](../skills/molis-plugin-dev/state-machine.md)。
 

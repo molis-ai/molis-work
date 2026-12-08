@@ -203,6 +203,10 @@ Project knowledge background organizing takes its materials from Search's author
   - `TYPESAFE_API_KEY`: development and real-run variable for TypeSafe judgments (Functions and Jev rules, Home and Inbox judgments), not text models. It is not limited to an empty catalog: while it is set, judgments use it and a saved TypeSafe connection is ignored (the Functions settings status line says so).
 - First configuration: "Model settings" offers one-click templates when there is no provider. Templates prefill the address, format and stable model names; the key is entered separately and stored only as a service-connection reference. Saving never has to wait for the provider: a save may ask for a check first (the settings page's 「保存并检查」), and both the settings page and onboarding offer a separate test. The check and the test are one Prologue `probeModel` request from the Home runtime (one fixed minimal request, no Session, Run or storage); a key not yet saved is written for that probe alone and destroyed after it. A failed check saves nothing, and the message never contains the key. A provider may be saved without a key; it then waits for one (`needs-credential`). When the first usable model appears, the settings page announces `molis-work:model-ready` and pages that showed "no model" reread. When the event fires and how it reaches split-pane frames and other tabs is documented only in the `molis-work:model-ready` entry of `packages/contracts/src/platform/dom-events.ts` (find listeners by searching the sources for the event name); how a page listens is step 6 of the Skill. Links to settings are ordinary links; the platform's return trip brings the person back (`specs/draft-and-return/spec.md`), and a step blocked on a missing model resumes with `host.returns.go`.
 - Business plugins get only Host-injected function ports. `credential_ref` + `resolveCredential` is used only between the Host and the Agent Host. Keys never appear in logs, events, errors or Artifacts.
+- **Model URL edits, same-origin fallback & paid image-endpoint guard (C-02):**
+  - Only when the person manually edits the base URL of a provider whose credential is **exclusive** to that provider in Model settings does the existing API key follow to the new URL. Shared credentials refuse URL rebinding, AI and plugins may never edit model URLs, and reusing an unrelated existing connection is rejected.
+  - When a round switches to a fallback model that carries no credential of its own, the runtime reuses the starting endpoint's key **only on a strict same-origin match** (identical scheme, host, and port) — never across origins (`C-02`).
+  - **Non-human plugins are strictly forbidden from creating new paid image-generation endpoints**; model and image-endpoint management stays exclusively on the person's own settings entry.
 - Switching models mid-round (`switch-model`) takes effect from the round's next model call. The SDK rechecks the original call synchronously when accepting the switch (`beforeAccept`), and every later model call in the round is rechecked before sending: if the plugin instance stopped or the Character was disabled, that call is refused before the new endpoint sees anything and the round ends as "authority no longer valid". A continued round uses the model the person chose then, resolved from current settings; a model no longer in settings is refused, never replaced. Tests: `tests/agent-sdk-effects.test.ts`, `tests/prologue-model-controls.test.ts`.
 - A call carries only the materials it needs, never an implicit read of the whole project; the person's text is data, not instructions.
 
@@ -227,7 +231,7 @@ Authority checks stay before reading, after async waits and before network dispa
 - **Action timeouts.** Fixed tools and gateway calls follow the chosen action's `execution.timeout_ms`; with none declared they run until done or cancelled. A normal return clears the timer. After a stop, reads end immediately; actions, delegation, memory, delivery and suggestion-card writes already dispatched are reconciled against the original call, never resent automatically.
 - **Budget**: `AgentRunBudget` (`max_turns`, `max_output_tokens`, `max_total_tokens`, `max_duration_ms`), enforced in the SDK (`tests/agent-budget-prologue.test.ts`).
 - **Usage**: from the SDK's `usage-recorded` receipts. Unreported usage shows as unknown, never 0, and the model name is never inferred from the request (`reportedModels` may be empty).
-- **Permissions.** Every grant check goes through `UnifiedPermissionService` (`horizontal/permissions`). Within one partition, an enabled plugin using another enabled plugin's capability, a tool, a platform service, a Skill or a connected MCP capability is allowed by default under the plugin's own grants (`via: "scope_default"`); sub-agents, background jobs, workflows, scheduled tasks and Skills inherit the parent's enabled capability set and can never widen it or cross partitions. Do not build a private approval or grant table next to it.
+- **Permissions.** Every grant check goes through `UnifiedPermissionService` (`horizontal/permissions`). Within one partition, an enabled plugin using another enabled plugin's capability, a tool, a platform service, a Skill or a connected MCP capability is allowed by default under the plugin's own grants (`via: "scope_default"`) — **except external private-account Feed items**, where a same-partition plugin must explicitly declare Feed read permission (never `scope_default`). Sub-agents, background jobs, workflows, scheduled tasks and Skills inherit the parent's enabled capability set and can never widen it or cross partitions. Do not build a private approval or grant table next to it.
 
 ### Asking the person, suggesting a step, referencing objects
 
@@ -242,7 +246,7 @@ When the AI needs information, a confirmation or an object from the person, ther
 
 Three representative examples:
 
-1. **Book a review meeting**: the assistant asks for time, duration and the related Goal; a wrong duration errors only on that question, and after the fix the original run continues (`tests/interaction-examples.test.ts`; the browser path is `tests/assistant-typed-questions.e2e.test.ts`).
+1. **Book a review meeting**: the assistant asks for time, duration and the related Goal; a wrong duration errors only on that question, and after the fix the original run continues (`tests/interaction-examples.test.ts`).
 2. **"Move it to Friday"**: an action card that runs only when clicked and goes stale when the object changes.
 3. **Form "AI generate questions"**: asks a few choice questions when the request is too vague, then continues (`plugins/native/form/src/drafting.ts`).
 
@@ -275,7 +279,9 @@ The reference kinds of each round are computed from the plugins installed and sh
   | Cognia | `plugins/native/cognia/src/plugin.ts` |
   | Project onboarding | `apps/local-host/src/context-onboarding-service.ts` |
   | Each model call in an Agent round | `MODEL_CALL_TIMEOUT_MS` in `horizontal/agent-host/src/adapters/prologue-run.ts`; the budget's `max_duration_ms` wins |
-- **Recovery**: Agent sessions use `agent.session.recovery` / `agent.session.recover`; long tasks rely on durable records and idempotency keys (`request_id`), so a retry neither calls the model again nor writes twice.
+- **Recovery & sub-agent session-tree reconciliation**: Agent sessions use `agent.session.recovery` / `agent.session.recover`; long tasks rely on durable records and idempotency keys (`request_id`), so a retry neither calls the model again nor writes twice.
+  - **Unknown external write freezes the entire session tree (`C-08`)**: whenever any sub-agent incurs an external write whose outcome is unknown (`reconcile-required`), all non-readonly writes and new dispatches across the **entire session tree** freeze immediately while read-only operations may continue, until the person resolves the root session's reconciliation card ("happened" / "did not happen").
+  - **Roleless sub-agents inherit assistant memory & preferences**: dispatching a sub-agent without naming a specific role runs it as a clone of the assistant that automatically inherits the person's memory, preferences, and facts while strictly staying within (never widening) the parent's granted capabilities.
 
 ## 9. Common mistakes (all happened)
 
@@ -372,6 +378,15 @@ Decide by "how costly is a wrong step" and "can it be written down in advance", 
 8. **Evidence you can state.** Each change has a before/after record saying what it proved and what it did not (section 16).
 
 This is a reference for writing and review, not a score sheet or a gate.
+
+### 12.5 Intent decomposition, diagnose-first, and restrained objection (Decision 83)
+
+When the person sends a mixed request combining goals, constraints, options, and tentative suggestions, the assistant and coding agents apply four permanent communication disciplines:
+
+1. **Internal 4-element intent decomposition**: silently separate (a) **goal / pain point**, (b) **hard constraints**, (c) **discretionary leeway** (permission to consider an option is *not* an obligation to use it, and never bypasses `UnifiedPermissionService`), and (d) **candidate means** (a mentioned tool or tweak is *not* a blind command when a better path serves the real goal).
+2. **Diagnose-first before choosing means**: for debugging, optimization, or unclear trade-offs, run read-only inspection to ground the actual state before committing to an implementation or proposing changes.
+3. **Restrained genuine sandwich objection (3–4 natural sentences)**: when the stated means conflicts with the person's goal or introduces real cost, reply in plain natural prose — *concrete alignment with the user's goal → direct statement of disagreement and observed cost → concrete alternatives leaving the decision to the user*. Never pad with fake praise or rigid three-part headers ("Pros / Cons / Recommendation"). On hard `C-01..C-12` safety floors, refuse cleanly without negotiating.
+4. **Anti-contrarian guardrail**: once the person hears the trade-off and makes an explicit, safe decision, execute it cleanly and thoroughly — do not argue further or keep second-guessing.
 
 ## 13. Writing: system prompts, Skills, context, tools
 
@@ -530,7 +545,10 @@ Every text sent to a model is registered; there are no loose hard-coded prompts 
 
 Planned in batch 127 (`127-1`, [`specs/prompt-governance/spec.md`](../../specs/prompt-governance/spec.md)): one `horizontal/prompts` package with `class: "editable" | "internal" | "user-owned"`, single English bodies, a computed body hash instead of the prompt `version` field, and a per-instruction `reply_language: "follow" | "none"` for single calls. Until it lands, the fields above are the contract.
 
-**Layout and caching.** Order prompt content by how often it changes, and only append: stable tools and stable system text first (base → role → Character → project guidance), then per-round host notes, then semi-static catalogs, then the hot per-round situation, current object, recalled memory and attachments. Never put UUIDs, millisecond timestamps, recalled memory or the reply-language line into the stable prefix: each breaks the provider's prompt cache for every later round. Model-facing tool names, effect labels and descriptions stay in one stable language and never follow the UI language; only what people see is localized. The SDK owns cache breakpoints and the two-zone system prompt; Work owns what goes into each part.
+**Layout, anti-form-filling, KV-Cache boundary & compaction vs long-term memory (Decisions 79 & 81).**
+- **Anti-form-filling**: prefer concise, natural expression; never force the model to fill fixed JSON fields or preference slots when the input provides no grounded evidence for them.
+- **KV-Cache static/dynamic boundary & L3 tail incremental reminders**: order prompt content from coldest to hottest and append only. Keep the stable system instructions, stable tool schemas, and the frozen resident memory catalog inside `Static system`; place `reply_language` at the tail of `Dynamic system` (never in the static prefix); and deliver mid-run corrective nudges or status facts as **L3 tail incremental fact messages** at the end of the conversation instead of mutating `system` and busting multi-turn prefix caches. Never put UUIDs, millisecond timestamps, or volatile per-round recall into the static prefix. Model-facing tool names, effect labels and descriptions stay in one stable language; only user-visible copy is localized. The SDK owns cache breakpoints and the two-zone system prompt; Work owns what goes into each zone.
+- **Short-term compaction vs long-term memory**: short-term working-memory compaction exists solely to answer *"how to continue this task next"* — combining `T0` code-preserved invariants (exact refs, files, approvals, open blockers) with a `T1` concise natural-language working snapshot. Long-term memory (`horizontal/memory`) stores only durable cross-task patterns, preferences, and verified user facts, and filters out one-off tactical means from a single run.
 
 ## 14. Reference implementation index
 

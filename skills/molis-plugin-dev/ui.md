@@ -21,7 +21,7 @@ All plugins (official built-in, Studio-authored, and externally installed) share
 - **Flash-free deterministic feedback**: Use `window.molisBusy` (`250ms` silent threshold), `window.molisAutosave`, `window.molisOptimisticToggle`, and `window.molisListTransition` / `window.molisReflow`.
 - **Single toast style**: Use `.mw-toast` (`renderToast`) with `data-mw-state="done|failed"` (`is-error` subtle shake) and `.mw-toast__action` for Undo/next step; position with `inset-inline: 0; margin-inline: auto` (not `transform`) without overriding colors, radius, or motion.
 - **Reuse shared mechanisms** (all built into workbench, plugin frames, and side views):
-  - **Scrollbars**: Hidden globally by one design-system rule — never write `scrollbar-width`, `scrollbar-color`, or `::-webkit-scrollbar` (`tests/scrollbars-hidden.test.ts`).
+  - **Scrollbars**: Hidden globally by one design-system rule — do not override `scrollbar-width`, `scrollbar-color`, or `::-webkit-scrollbar`.
   - **Overflow fade**: Mark horizontally scrollable bars with `data-overflow-fade`.
   - **Copy**: `window.molisCopy(btn, text, { done, failed })` switches only after real clipboard write without width jitter.
   - **Screen-reader announcements**: `window.molisAnnounce(text, { urgent })` (short outcome line; `urgent` only for failures; never keep private live regions).
@@ -32,7 +32,8 @@ All plugins (official built-in, Studio-authored, and externally installed) share
 - **In-place streaming code blocks**: `window.molisStreamText(container, html, { reveal, grow })` paired with `growCodeTokens` (`@molis-ai/molis-work-plugin-sdk/highlight`) recolors only from the changed line onward.
 - **Sanitize & redact foreign text**: Render untrusted external text via `renderRichText` / `richPlainText` (`@molis-ai/molis-work-plugin-sdk/rich-text`, declaring peers `micromark`, `micromark-extension-gfm`, `sanitize-html`) and pass through `redactSecrets` before displaying or sending to a model.
 - **Narrow & keyboard/touch accessibility**: Touch targets `≥ 44px`; hover-revealed row actions must also trigger on `:focus-within` and stay visible under `@media (hover: none)`; non-Tab controls declare `aria-keyshortcuts`.
-- **Non-Interference & Studio Advanced Settings (Decision 70)**: Craft rules guide development and Studio's configurable Builder prompt — never runtime install/save/render blockers.
+- **Non-Interference & Studio Advanced Settings**: Craft rules guide development and Studio's configurable Builder prompt — never runtime install/save/render blockers.
+- **Site-wide chat & quick-capture keyboard rule**: Every chat, discussion, or quick-capture input across the app and plugins uses **Enter to send / Shift+Enter for newline**, guarded against IME composition (`event.isComposing || event.keyCode === 229`) plus a **500ms post-`compositionend` tail guard** to block synthetic WebKit/Tauri macOS Enter commits.
 - **Plugin-owned refresh & limits**: Declare `refresh` on participating views/aggregates, register `host.onRefresh(handler)` at mount, emit scoped `host.invalidate(target)`, page via cursors, stream via `BlobHandle`, and clip visual overflow in CSS ([elements.md](elements.md#manifest-scenarios)).
 - **Recoverable truncation**: Place ellipsized/clamped names, paths, and summaries inside focusable/interactive controls so platform tooltips reveal full text without custom `title` attributes.
 
@@ -76,6 +77,7 @@ Opening a plugin selects its first `stage` view (or first `navigator` view); tab
 - Host mounts side views at `/projects/<id>/side/<plugin_uuid>/<view_id>` with the workbench stylesheet and `clientFactory` (`side: true`). Request tab activation via `molis:side-open { tab: "plugin", view: "<plugin_uuid>/<view_id>" }`.
 - To list files in the sidebar Files tab, declare a file source instead ([files.md](files.md)).
 - For side-panel browser automation on specific sites, declare `{ permission: "surface:browser", reason, origins: ["https://shop.example.com"] }` (exact origins only; no paths/queries/fragments). Automation grants per site origin default to permanent in `UnifiedPermissionService` until `once` or manual revocation (`C-09`); direct human browsing and downloads in the sidebar browser are action-as-grant and never blocked.
+- **Remembered irreversible UI approvals (sidebar browser & desktop automation)**: When a person approves an irreversible UI action on a site or desktop app with **"Remember"** checked, that grant persists permanently per site/app in `UnifiedPermissionService` (never downgraded to `once` or re-asked every time); leaving "Remember" unchecked asks each time. File uploads are covered **only** by an explicit upload approval.
 
 ### Settings & Stage Data Declarations
 
@@ -95,7 +97,8 @@ Use `renderPluginStageShell({ surface, label, dataset, body })` from `@molis-ai/
 ## Browser Client
 
 - Typed browser clients pick only needed fields from `UiPluginClientHost` (`@molis-ai/molis-work-contracts/platform/ui`), import ambient globals via `import type {} from "@molis-ai/molis-work-plugin-sdk"`, and call `host.pluginRoute(relativePath)` / `host.route(platformPath)`. Always use `scope.fetch` and `assertCurrent` for cancellation and stale-response isolation.
-- Build layout (reference `plugins/native/form`): `src/browser/*.ts` with `factory.ts`, `tsconfig.browser.json` (`noEmit`, DOM lib), `esbuild --bundle --format=iife --minify --banner:js="(host) => {" --footer:js="}"` emitting `dist/<plugin>-client.js` verified by `scripts/client-literals.mjs`, exported via `src/client.ts` and `workbench.clientFactory`.
+- **Installed / external & Studio plugins (`client.mjs`)**: The `srcdoc` frame loads `client.mjs` via dynamic `import(url)` expecting a default export `export default (host) => { ... }`. Because the `srcdoc` CSP sets `script-src <exact-client.mjs-url>` and `connect-src 'none'` with no import map, bundle your client code and any `@molis-ai/molis-work-plugin-sdk/*` helpers into a **single zero-import ESM file** (for example: `esbuild src/client.ts --bundle --format=esm --outfile=client.mjs`) with zero relative chunk imports or bare package specifiers remaining at runtime.
+- **Built-in monorepo plugins (`CLIENT_FACTORY_SCRIPT`)**: Built-in packages (reference `plugins/native/form`) bundle `src/browser/*.ts` (`factory.ts`, `tsconfig.browser.json` with `noEmit` and DOM lib) via `esbuild --bundle --format=iife --minify --banner:js="(host) => {" --footer:js="}"` emitting `dist/<plugin>-client.js` (exported via `src/client.ts` and `workbench.clientFactory`).
 - Unified composer `submit` returns `ComposerOutcome` (`{ state: "failed", message, feedback: "page" }` when the page renders its own recovery card; `"unknown"` for uncertain outcomes — never mask failure as `"sent"`).
 - Record jumping: declare `record_kinds` on the view and handle `host.onOpenRecord` (highlighting hits via `markRecordText` from `@molis-ai/molis-work-plugin-sdk/open-record`), or `accepts_objects: true` for object-tab `molis-work:select-item`.
 - Autosave never remounts active inputs or drops caret position; silent list refresh preserves scroll and selection without `location.reload()`.
@@ -111,7 +114,7 @@ Non-Agent actions needing clarification return `{ status: "needs_input", interac
 - Use only semantic tokens (`--font`, `--font-mono`, `--weight-title: 600`, `--weight-control: 500`, `--weight-body: 400`, `--page`, `--paper`, `--surface-soft`, `--rail`, `--line`, `--action`, `--accent`, `--dur-*`, `--ease-quint`, `--ease-spring`). Only use shared keyframes (`craft-rise`, `craft-fade-in`, `craft-drop`, `craft-rise-from-bar`; no custom `@keyframes`).
 - Use `window.molisMediaZoom` for image pan/zoom and `molisCraft.{celebrate,land,ask,turn,carry}` solely for real state transitions.
 - Mount once via `mountPluginClient(root)` and manage all listeners/timers/observers through `scope.{listen,timeout,frame,observe,own}`.
-- Register `host.onRefresh(async ({ signal, target }) => ...)` via `createRefreshHandlers` (`@molis-ai/molis-work-plugin-sdk/refresh`), checking `signal` after every async read and keeping write receipts separate from display refreshes. When `target.subjects` is omitted (e.g. deletions or payloads > 16 KiB), reread the matching topic under current page grants.
+- Register `host.onRefresh(async ({ signal, target }) => ...)` via `createRefreshHandlers` (`@molis-ai/molis-work-plugin-sdk/refresh`), checking `signal` after every async read and keeping write receipts separate from display refreshes. When `target.subjects` is omitted (e.g. deletions or payloads exceeding the `[L5]` 16 KiB IPC event payload bound), reread the matching topic under current page grants.
 
 <a id="object-presentation"></a>
 ## Object Presentation
@@ -130,7 +133,7 @@ Declare `presentation.objects` for objects your plugin owns (`kind`, `fields`, `
 
 - Pair each kind with a subject reader (`defineSubjectContextAction` + `bindActionHandler`) and a read-only values reader (`definePresentationValuesAction` + `bindPresentationValuesHandler`), authorizing every object per caller (`ok` with only authorized requested fields; `forbidden` / `deleted` with subject/revision/state only; `stale` with `read_at`; `unreadable` when no prior value exists).
 - Render previews via `presentationFormFields` (`@molis-ai/molis-work-plugin-sdk/presentation`) + `renderPresentationForm` (`/ui`). Validate declarations with `validatePresentationDeclaration(manifest)` and `presentationValuesProblems(input, output)`, and inspect `/__ui/catalog#presentation-forms`.
-- To embed foreign object chips/rows inside your own view, declare a slot (`accepts_forms: ["chip", "row"]`) and call `host.view.surfaceSlot(element, { slot_id, subjects })` (up to 50 `{ kind, id }` refs; Workbench renders outside your sandbox so foreign values never leak into your plugin; `dispose()` on selection change).
+- To embed foreign object chips/rows inside your own view, declare a slot (`accepts_forms: ["chip", "row"]`) and call `host.view.surfaceSlot(element, { slot_id, subjects })` passing `{ kind, id }` refs (no arbitrary platform business count cap; paginate or virtualize long lists in your view; Workbench renders outside your sandbox so foreign values never leak into your plugin; call `dispose()` on selection change).
 - **Home preview pages**: Overview actions return ordered `items` + nullable `next_cursor` (`bindPresentationOverviewHandler` or storage cursor), supplying starts, outline, and opening sentences on page 1 while preserving full sentences, source references, and counts.
 
 ## Browser Acceptance

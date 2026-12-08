@@ -16,7 +16,7 @@
 
 子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)（含同一分区各实例之间的事件与端口只在本分区内互通，`PluginEventBus.offer` 拒收别分区和不在本日志的记录），跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。平台身份（项目级平台动作的名称）从宿主启动起就是平台的，插件不能在平台懒登记前抢注，见 [S-platform-identities](security-invariants/S-platform-identities.md)。
 
-Manifest 的 Agent 声明忽略未知字段并在开发期提醒，`databases`、`owner_files` 等安全块继续拒绝未知字段。依据为用户 12-05：忽略，开发时提醒（总规范 §5.9 第 126 条）。[S-105](security-invariants/S-105.md)
+Manifest 顶层及安全块（`databases`、`owner_files`、`permissions`、`local_access`）遇未知键 fail-closed 硬拒；演进块（`agent`、`sync`、`refresh`、动作输入）运行期忽略未知键并经 `manifestAdvisories` 在开发与打包期提示。[S-105](security-invariants/S-105.md)
 
 桌面起本机服务时先清空环境，只放回 `runtime_env.rs` 里 `ALLOWED` 这一份白名单。App 启动时带着的密钥和加载代码的变量不会传给服务（C-06）。[S-desktop-host-environment](security-invariants/S-desktop-host-environment.md)
 
@@ -49,6 +49,30 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 包结构、预览的有效期和本人确认安装见 [S-84](security-invariants/S-84.md)；声明 `supersedes` 的新 UUID 插件读取同分区前代只读数据与可选权限求交继承见 [S-predecessor-read](security-invariants/S-predecessor-read.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
+### 并发请求去重与引用计数取消（C-09 / C-11）
+
+多调用方复用同一在途 Promise（in-flight dedupe / coalescing）前，必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验；采用引用计数控制共享取消（仅当所有等待者均取消时才中止底层操作），绝不让单方取消杀伤同伴或把有权限者的结果泄漏给无权或已取消的调用方。
+
+### C-09 取消 / 撤权 / 停用零业务写入的精确三条封闭例外
+
+取消、撤权或停用后零业务写入（`C-09`），全仓仅限以下三条用户裁定的封闭例外，严禁私增第四条：
+
+1. [S-35](security-invariants/S-35.md)：跨分区移动被拒后，平台将对象移回原处（仅恢复调用前状态）。
+2. [S-95](security-invariants/S-95.md)：OAuth 共用刷新的凭据写回。
+3. [S-18](security-invariants/S-18.md)：一轮起步被拒后，任务板仅将该次起步自己开出的那一格尝试改回「未开始、被拒」状态与原因码（仅认当次尝试、每种变化只写一次、不含任何工作内容）。
+
+### 模型端点修改、备选密钥同源复用与生图端点防扩权（C-02 / C-08）
+
+- 仅当本人在设置页亲手修改某条独占模型配置的地址时，该配置原密钥随之改绑新地址；若密钥被多处共用则拒改，AI 与插件禁止改地址，换用他处旧连接视为换号拒用。
+- 运行时切换备选模型且无自有密钥时，仅在与起跑端点严格同源（协议 + 主机 + 端口）的情况下才沿用起跑密钥，跨源绝不带（`C-02`）。
+- 非本人调用方（外部/内置插件、Agent）严禁创建新的付费图像生成端点，只能绑定或使用本人已在可信设置/连接卡中配置好的端点。
+
+### 进程环境净化分级与凭据文件边界（C-03 / C-06）
+
+- `~/.ssh`、真私钥（非 `.pub`）、`id_ecdsa`/`id_dsa`、真实 `.env`（非 `.env.example`）、`.netrc`、`.git-credentials` 为 AI、插件与 MCP 的禁读地板；本人手选本机资料允许读取（仍严格守路径穿越与符号链接边界）。
+- 用户交互终端原样继承本人登录环境（含 6 个 `NPM_CONFIG_*`/`PNPM_CONFIG_NPM_PATH` 与 `GIT_CONFIG_GLOBAL`/`SYSTEM` 的继承值），严禁 AI 或插件覆写这些变量。
+- MCP 与插件子进程配置环境变量按族禁设动态加载、脚本注入与主目录/配置目录重定向类变量（`LD_*`/`DYLD_*`/`NODE_OPTIONS`/`RUBYOPT`/`PERL5OPT` 及 `HOME`/`XDG_*` 等，详见 [S-36](security-invariants/S-36.md) 与 [S-53](security-invariants/S-53.md)）。
+
 ## 2. 怎么跑
 
 ```bash
@@ -58,7 +82,7 @@ node scripts/run-tests.mjs tests/security-invariants-local-entry.test.ts   # 单
 
 测试里的写法：
 
-- 新测试只经包的公开入口和 `launchers/web/server.ts` 起真实的 Web 宿主（新文件不引用包内部；`113-2` 起不再机器计数，评审时看）；需要内部函数的断言，加进已经引用那个内部的旧测试里。
+- 新测试只经包的公开入口和 `apps/desktop/launchers/web/server.ts` 起真实的 Web 宿主（新文件不引用包内部；评审时核对）；需要内部函数的断言，加进已经引用那个内部的旧测试里。
 - 起宿主用 `createMolisWorkWebServer({ homeDirectory, controlToken })`，每个测试一个临时 Home。需要换 `Host` 头、不带 `Origin` 的请求，用 `http.request` 直接发（`fetch` 不让改 `Host`）；每个请求新开连接（宿主拒绝时不读请求体，复用连接会被挂断）。
 - 升级后的 WebSocket 不是 HTTP 连接，`server.close()` 不会等它也不会关它：测试结束先 `terminate()` 再关服务。
 - 这台开发机的代理会把 `198.18.0.0/15` 的地址转给本机监听的端口，所以“别的地址连不上启动器”按启动器自己的 `process_id` 判断，并跳过这个网段（原因见 `S-01` 的测试）。

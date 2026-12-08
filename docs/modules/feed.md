@@ -1,12 +1,12 @@
 # Feed
 
-> 物理位置（FI-5）：这一部分的存取代码在 `plugins/native/feed/src/store/`（原来是独立的 `modules/…`、`horizontal/…` 包），表由 Feed 的 `databases.project` 声明；这里描述的合同与行为不变。合同的类型（PG-111，T-110）在 Feed 自己的公开入口 `@molis-ai/molis-work-plugin-feed/contract`（`plugins/native/feed/src/contract/`），不再在平台合同包里；集成插件交出的 `RawEventAdapter` 与公开订阅源拉取的回执 `RssFetchReceipt` 是平台的，在 `@molis-ai/molis-work-contracts/platform/plugin-source-pull`。
+> 物理位置：这一部分的存取代码在 `plugins/native/feed/src/store/`，表由 Feed 的独立 WAL 分区库（`databases.partition`，位于 `<partition>/libraries/<plugin_uuid>.db`，关注条目位于 `molis_attention_entries`、总览位于 `molis_overview_rows`）声明；这里描述的合同与行为不变。合同的类型在 Feed 自己的公开入口 `@molis-ai/molis-work-plugin-feed/contract`（`plugins/native/feed/src/contract/`），不再在平台合同包里；集成插件交出的 `RawEventAdapter` 与公开订阅源拉取的回执 `RssFetchReceipt` 是平台的，在 `@molis-ai/molis-work-contracts/platform/plugin-source-pull`。
 
 **定位：** 用户可浏览的信息条目、归档和处置事实的唯一 owner。
 
 **拥有：** Feed Item、来源 Signal reference、排序/可见状态、read/archive/disposition、用户保存或 promotion intent 的来源记录。
 
-**公开面：** 查询 Feed；接收 Signal 后创建/更新条目；read/archive/dismiss/promote；发布 Feed Item 和 disposition 事件。
+**公开面与访问边界：** 查询 Feed；接收 Signal 后创建/更新条目；read/archive/dismiss/promote；发布 Feed Item 和 disposition 事件。**外部私人账号 Feed 条目读取边界**：同分区其他插件读取来自外部私人账号连接（如 Gmail、GitHub 等）的 Feed 条目时，**不走同域默认放行（`scope_default`）**，必须在 Manifest 中显式声明 Feed 读取权限并经授权核验后方可读取。
 
 **不负责：** 不监听 Provider，不拥有 Source/Signal，不直接创建 Goal/Artifact/Action；promotion 调用目标 Module Command 并保存返回引用。不建立额外 Feed Router package。
 

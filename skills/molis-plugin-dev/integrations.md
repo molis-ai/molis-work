@@ -27,6 +27,8 @@ The plugin starts once; each source binding calls `createProvider(context, bindi
 - `connection_services[]`: Service title, group, `auth_kind`, `auth.methods` (`token`, `oauth`, `mcp`, `cli`), capabilities, `setup_links`, `auth_help`, and optional `card` (`purpose`, `provider`, `preferred_method`, multi-field `credential`, `own_app`, `client_note`).
 - `integrations[]`: `{ integration_id, service_id, kind: "source" | "document_import", document_source?, connection_methods?, title? }` referencing a `service_id` in the same Manifest.
 - IDs are first-come-first-served (`plugin.integration_declaration_conflict` on collision; platform built-in cards precede plugins). Declaring a service card never grants access to existing user connections (`services.connections` still requires explicit user binding).
+- **Sharing an existing logged-in account across plugins**: Reusing a previously connected external account in another plugin requires the person to explicitly pick that account once in Settings (stating the target origin and read/write scope). Credentials are sent **strictly to the origin pinned when the connection was created** — never forwarded to arbitrary URLs or cross-origin redirects (`C-02`).
+- **Explicit Feed read permission for private-account items**: Same-partition `scope_default` does **not** grant access to external private-account Feed items — any plugin reading those items must explicitly declare Feed read permission in its Manifest.
 - `IntegrationProviderPort` implements `health()` (fill `account: { login, account_id? }` only from authenticated API responses — never parse message strings, never return `status: "mock"`) and `sync({ cursor, mode: "normal" | "rebuild_cursor" }, control)`.
 
 ### Authenticated Source Reads (`control.account`)
@@ -41,7 +43,7 @@ async sync({ cursor }, control) {
 
 - Sends `GET` / `HEAD` only (`plugin.connections_read_only`); Host attaches credentials without exposing tokens or allowing caller-supplied `Authorization`/`Cookie` headers.
 - Allowed origins come exclusively from exact `https://host[:port]` entries declared in `connection_services[].origins` of the installing integration Manifest (confirmed once at install; cross-origin redirects strip credentials). Declare `connections:use` in Manifest (`connections.slots` may be omitted when accounts bind on sources).
-- Call aborts immediately on cancel, disable, uninstall, account switch, or disconnect (`C-09`, `S-95`).
+- Call aborts immediately on cancel, disable, uninstall, account switch, or disconnect (`C-09`).
 
 ## Permissions
 
@@ -56,13 +58,14 @@ Define OAuth flows purely as data in `auth.methods` (`{ kind: "oauth", grant: "a
 - **Options**: `scopes`, `pkce: "S256"`, `client_auth` (`basic` | `post` | `none` | `{ setting }`), `token_format` (`form` | `json`), `client_secret` (`required` | `optional`), fixed `parameters` (platform owns `client_id`, `redirect_uri`, `state`, `code_challenge*`, `response_type`), `quirks` (`refresh_redirect_uri`, `omit_token_params`, `expiry: "jwt_exp"`), `settings` (`use: "path" | "scope" | "client_auth" | "tenant"`).
 - **Identity & placeholders**: Build `account_id` and `label` from `identity:/JSONPointer`, `context:key`, `literal:text` (save needed token-response fields via `keep`). Re-authorization must match the original `account_id`. Placeholders follow one shared grammar (`oauthPlaceholder` in `@molis-ai/molis-work-plugin-sdk/oauth`: `{client_id}`, `{service}`, `{tenant}`, `{gateway}`, `{account}`, `{context.<key>}`, `{setting.<key>}` — rejecting `/`, `\`, `..`, and platform headers `OAUTH_PLATFORM_HEADERS`).
 - **Client credentials (`C-02`)**: Stay exclusively in Host/broker/keychain (`MOLIS_WORK_CONNECTOR_<SERVICE>_OAUTH_CLIENT_ID` / `_SECRET`); plugins never touch codes, verifiers, client secrets, or refresh tokens. Changing `apps/local-host/cloudflare/providers.ts` is a broker release requiring user sign-off.
-- **Revocation (`S-95`, `S-101`, `S-106`, `C-09`)**: Disabling the declaring plugin, revoking grants, or mismatched endpoints refuses auth/refresh and marks the connection `reauth_required`. Account verification uses `connectors.account.read`.
+- **Revocation (`C-09`)**: Disabling the declaring plugin, revoking grants, or mismatched endpoints refuses auth/refresh and marks the connection `reauth_required`. Account verification uses `connectors.account.read`.
 
 ## Declarative Remote MCP (`kind: "mcp"`)
 
 Declare `{ kind: "mcp", endpoint, auth: "oauth" | "bearer" | "either" | "none", registration?: "manual", endpoint_pattern?, token_scheme?: "Sentry-Bearer" }` under `connection_services[].auth.methods`. Official and external plugins follow the exact same schema check (`plugin.declaration_invalid` on malformed fields).
 
-Connections bind to stable `plugin_uuid`, chosen URL, and auth mode, persisted as **permanent-by-default grants in `UnifiedPermissionService`** (surviving restarts, re-enabling, and reinstalls; `scope_default` within a partition; zero TTL). Disabling, disconnecting, or revoking (`C-09`) takes effect immediately via the Host's synchronous `assertCurrent` guard across waits, refreshes, tool calls, and result delivery (late bodies are never delivered; see `RAC2885` in `tests/connector-mcp.test.ts`).
+- **Honor server tool annotations (never guess from names)**: External MCP tools pass through and honor the MCP server's own `readOnlyHint` and `destructiveHint` annotations — tools explicitly annotated read-only are usable directly by AI without interruption, while destructive or unannotated tools ask the person before invoking. **Never guess risk from tool names** (such as `get_*` or `delete_*`).
+- **Permanent grants & instant revocation**: Connections bind to stable `plugin_uuid`, chosen URL, and auth mode, persisted as **permanent-by-default grants in `UnifiedPermissionService`** (surviving restarts, re-enabling, and reinstalls; `scope_default` within a partition; zero TTL). Disabling, disconnecting, or revoking (`C-09`) takes effect immediately via the Host's synchronous `assertCurrent` guard across waits, refreshes, tool calls, and result delivery (late bodies are never delivered).
 
 ## Official Catalog (`plugins/official-integrations/catalog`)
 

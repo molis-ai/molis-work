@@ -10,7 +10,7 @@ Built-in, dev preview, and installed plugins share one locale-pack contract (`zh
 | --- | --- | --- |
 | UI phrases | Titles, buttons, hints, empty states | `t("<prefix>.<place>.<element>", args)`; dates/numbers via `format` |
 | Persisted system text | Sync outcomes, notifications, error records | Store `OwnedTextRef` / `TextRef` (`key` + `args`), never pre-translated text; render via `t` at display time |
-| Long-form model text | Skills, prompts, methods | Separate Markdown files per language, never inside UI locale JSON |
+| Long-form model text | Skills, prompts, methods | Single-source English Markdown files (`prompts/<id>.md`, `skills/<id>/SKILL.md`), never inside UI locale JSON; Host injects `reply_language` |
 | User content | Project names, notes, chats | Never translate; pass verbatim as parameters |
 
 <a id="writing-ui-copy"></a>
@@ -79,7 +79,8 @@ Audience tiers:
 - Quote UI element names with `「…」` in `zh`/`ja` and curly `“…”` + `’` in `en` (naturally avoiding forbidden raw `"` / `'` in locale JSON). Separate navigation paths with ` › ` (spaces on both sides).
 - English uses **Sentence case** everywhere (`Goal`, `Inbox`, `Feed`, `Pages`, `Forms`, `Dataset`, `PPT`, `Shelf`, `Jelly`, `Cognia`, `Coding`, `Git`, `Diff`, `Schedule`, `Work Brief`, `AI`, `Skill`, `MCP`, `Molis Work` capitalized); use `turn` (not `round`) and `sub-task` (not `subtask`).
 - Japanese plural entries use `{ "plural_arg": "count", "forms": { "other": "…" } }` preserving `{count}`. Platform CSS routes `:lang(ja)` to native Japanese system font stacks with zero extra font bytes.
-- Run `node scripts/gates/translations.mjs --missing` and `node scripts/audit-ui-copy.mjs` after every locale edit.
+- **Attachments & unsupported file copy**: Image uploads impose no per-turn count or total-byte business cap; single images over `5 MiB` are proportionally compressed client-side first (if still over a physical/upstream limit, explain plainly whether count, total size, or a single image hit the limit). When the OS provides an empty MIME type, detect by file extension. When a document format is not directly supported by a target (such as `.xlsx` or `.pptx`), explain calmly in plain language and suggest saving as a supported format (spreadsheets → CSV or PDF; slide decks → PDF or plain text) — never surface raw `UNSUPPORTED_MIME`.
+- Run `node scripts/gates/translations.mjs --missing` and `node scripts/audit-ui-copy.mjs` after every locale edit (monorepo contributors).
 
 ### On-Demand Help & Pre-Action Facts
 
@@ -167,7 +168,7 @@ Manifest display fields (`name_text`, `summary_text`, view `title_text`, `compos
 
 ## Model-Facing Content Language
 
-Reply language is injected once by the Host (`AgentStartAuthority.reply_language`). Prompts, Skills, methods, and plugin code never say "reply in Chinese" or branch on UI locale ([molis-prologue-ai](../molis-prologue-ai/SKILL.md)). Long-form Skills/prompts use separate files per language, falling back to the default file without altering reply language ([source convention](../../specs/font-and-skin-system/a-section-contract.md#153-skill-的文件约定交第-08-批合同)).
+Prompts, Skills, and methods are authored as **single-source English Markdown files** (`prompts/<prompt_id>.md`, `skills/<skill_id>/SKILL.md`). Reply language is injected once by the Host (`AgentStartAuthority.reply_language`). Prompts, Skills, methods, and plugin code never maintain per-language Markdown prompt forks, never say "reply in Chinese", and never branch on UI locale ([molis-prologue-ai](../molis-prologue-ai/SKILL.md)).
 
 <a id="minimal-complete-example"></a>
 ## Minimal Complete Example

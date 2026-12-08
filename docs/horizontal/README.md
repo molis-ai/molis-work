@@ -1,6 +1,6 @@
 # Horizontal Services
 
-`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **19 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：4 个横向运行服务、14 个平台产品服务与跨分区设施，以及 1 个平台创作台（`horizontal/connector-host` 已于 `SLIM-09` 并入 `apps/local-host/src/connectors/`，`horizontal/evidence` 已于 `SLIM-05` 并入 `packages/storage` `home/home.db`，`horizontal/person-settings` 与 `horizontal/automation-recommender` 已于 `BLIND-28` 并入 `apps/local-host/src/{person-settings,automation-recommender}/`）。
+`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **18 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：4 个横向运行服务、13 个平台产品服务与跨分区设施，以及 1 个平台创作台（`horizontal/home` 已删除，`horizontal/connector-host` 已并入 `apps/local-host/src/connectors/`，`horizontal/evidence` 已并入 `packages/storage` `home/home.db`，`horizontal/person-settings` 与 `horizontal/automation-recommender` 已并入 `apps/local-host/src/{person-settings,automation-recommender}/`）。
 
 **横向运行服务**是多种业务都会复用的可靠运行能力。它保存 cursor、lease、retry、process handle 等可恢复技术状态，但不拥有正式业务事实，也不替 Module 做业务决定。
 
@@ -23,13 +23,13 @@
 - [Appearance](../../horizontal/appearance/README.md)：Home 的外观选择、应用与撤销，以及没有页面的工作所用的最近语言。
 - [Surfaces](../../horizontal/surfaces/README.md)：按调用方、位置和对象排出确定呈现组合，并保存本人的位置纠正；合同见 [surface-composition](../../specs/surface-composition/spec.md) §2、§3、§14。
 - [Kit](../../horizontal/kit/README.md)：现算某个范围里的能力包，给条目盖来源与所属的包、读出包状态；不存注册表。
-- [Blueprints](../../horizontal/blueprints/README.md)：场景包草稿、采用预览、逐项进度与撤销回执（库 `blueprints/blueprints.db`）；设置值归声明它的主人。
+- [Blueprints](../../horizontal/blueprints/README.md)：场景包草稿、采用预览、逐项进度与撤销回执（表位于 `<Home>/home/home.db` 的 `BLUEPRINTS_HOME_TABLES`，原独立 `blueprints.db` 已合并收口）；设置值归声明它的主人。
 - [Sessions](sessions.md)：在本人打开的读取范围内发现外部 AI 开发工具的会话，按来源实时只读正文、做项目归属与模型归属建议，供个人检索与个人助理单轮显式引用；不存对话正文，不发消息，不管理运行进程。
-- [项目审批](../../horizontal/permissions/README.md)：保存受保护入口的本人决定及项目审批规则。
+- [统一权限与项目审批](../../horizontal/permissions/README.md)：承载平台唯一轻量权限服务 `UnifiedPermissionService`（`<Home>/home/home.db` 的 `permission_grants`，默认长期有效、行为即授权、同域跨能力 `scope_default`、即时撤权 `C-09`）及受保护入口的本人决定与项目审批规则。
 
 **平台自带入口（位于 `horizontal/`）**：
 
-- [Plugin Studio](../../horizontal/plugin-studio/README.md)：插件创作台（第 47 批 47-1 C 自内置插件收归平台能力），拥有草稿、构建与发布记录，产出的插件走统一签名、安装与沙箱运行机制。
+- [Plugin Studio](../../horizontal/plugin-studio/README.md)：插件创作台（平台能力：Coding Agent + 软性 Advanced Settings + 物理隔离 Isolated Test Sandbox），拥有个人草稿与构建产物（`projects/personal/plugin-files/plugin-studio/`），产出的标准插件包走统一插件 UUID 安装、长期权限与 `ExtensionHost` 沙箱运行机制（无运行期签名与插件版本号）。
 
 情境排序（`packages/kernel/src/contextual.ts`）同属平台产品服务，位置不变，合同与边界见 [action-architecture §3 的复核小节](../../specs/action-architecture/spec.md)。它是纯函数，只给工作台的选区条用，不登记成系统动作：只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行；删除条件是助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作。与内核核心的边界见 [内核 README](../../packages/kernel/README.md)。
 

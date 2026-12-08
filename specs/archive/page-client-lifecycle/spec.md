@@ -1,6 +1,8 @@
 # 页面客户端生命周期（Page Client Lifecycle）
 
-状态：现行规范，已随 #2219 合入 main（2026-11-21 立项）。来源 BL-b44-shell-goals-state（已结清，见 [已删除的 BL](../../docs/backlog-removed.md)；[插件同等地位](../plugin-equal-standing/spec.md) 原 H4 缺口）。用户 2026-11-21 定：H4 单独一个 PR，先写这份通用接口的短需求。
+> 判定：已作废，随 113-6 删除 workbench.pageClient 归档（2026-12-08）。
+
+状态：已作废并归档（2026-12-08；原随 #2219 合入 main，已随第 113-6 批删除 `workbench.pageClient` 并统一迁至按需懒加载 `srcdoc` iframe 契约）。来源 BL-b44-shell-goals-state（已结清，见 [已删除的 BL](../../../docs/backlog-removed.md)；[插件同等地位](../../plugin-equal-standing/spec.md) 原 H4 缺口）。用户 2026-11-21 定：H4 单独一个 PR，先写这份通用接口的短需求。
 
 需求维护与实现：Claude（本会话）。类型：底层与架构。
 

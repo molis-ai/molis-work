@@ -2,7 +2,7 @@
 
 Personal Space (`personal`) and every project are isomorphic **partitions** ([Unified Work Partitions spec](../../specs/unified-partition-plugins/spec.md)). A plugin installs once per Home and gets its own isolated data slice in each partition where it is enabled. Declarations live in Manifest (`@molis-ai/molis-work-contracts/platform/plugin`), validated by SDK `partitionDeclarationProblems`.
 
-All stateful plugins (official built-in, Studio-authored, and externally installed) use independent partition SQLite libraries (`databases.partition`) and one single `PartitionPluginHost` + `ExtensionHost` — no built-in vs third-party storage split and no `databases.project` or `databases.home`.
+All stateful plugins (official built-in, Studio-authored, and externally installed) use independent partition SQLite libraries (`databases.partition`) and one single `PartitionPluginHost` + `ExtensionHost` — with zero built-in vs third-party storage split and no legacy shared-project or Home-level plugin databases.
 
 ## Partition Storage (`databases.partition`)
 

@@ -12,9 +12,9 @@ Most content plugins do three things:
 Register a query action via `defineFragmentOffersAction` declaring finite `FragmentOfferChoice` options:
 
 ```ts
-defineFragmentOffersAction("<plugin>.fragment.offers", 1, ["<kind>"], "With selected text…", ["<plugin>:read"], [
+defineFragmentOffersAction("<plugin>.fragment.offers", ["<kind>"], "With selected text…", ["<plugin>:read"], [
   { offer_id: "concise", title: "Make concise", intent: "rewrite", apply: "replace", hint: "Shorten and clarify the selected text.",
-    action: { capability_id: "<plugin>.ai", version: 1 }, granularities: ["range", "block"], places: ["main"] },
+    action: { capability_id: "<plugin>.ai" }, granularities: ["range", "block"], places: ["main"] },
 ]);
 ```
 

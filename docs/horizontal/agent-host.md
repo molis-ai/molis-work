@@ -56,7 +56,7 @@ There is no second adapter. External Agent runtimes are out of scope (see the st
 
 ## Project MCP configuration and execution
 
-Coding's MCP configuration goes through `agent.mcp.list`, `agent.mcp.save` and `agent.mcp.control` (each `@1`, defined in `packages/contracts/src/services/agent-host-capabilities.ts`) to the Node adapter; the owner comes from the Host's project and plugin scope. A stdio server's working directory must be in the project's authorized directories and is rechecked on connect; HTTP authentication uses SDK credential references, and public configuration holds no secrets.
+Coding's MCP configuration goes through `agent.mcp.list`, `agent.mcp.save` and `agent.mcp.control` (defined in `packages/contracts/src/services/agent-host-capabilities.ts`) to the Node adapter; the owner comes from the Host's project and plugin scope. A stdio server's working directory must be in the project's authorized directories and is rechecked on connect; HTTP authentication uses SDK credential references, and public configuration holds no secrets.
 
 A selection pins `server + configuration_version + tool + version`; the last two pin the server configuration and the parameter shape. The adapter gives every configuration version its own SDK connection identity, so editing a configuration never sends an old pending request to a new address. Restarts keep configuration and history but reconnect; a stale selection is never silently replaced.
 

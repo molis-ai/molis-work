@@ -2,7 +2,7 @@ import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runnin
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,8 +49,11 @@ test("ISSUE-01 foreign-space home.db is refused intact and recovers once replace
     headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
   const directory = join(home, "home"), path = join(directory, "home.db");
   const { personalStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+  let clean: Buffer;
   const { db } = openHomePluginStore(home);
   try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    clean = await readFile(path);
     const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
     db.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=? WHERE singleton=1").run(foreign.spaceId, JSON.stringify(foreign));
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -62,10 +65,12 @@ test("ISSUE-01 foreign-space home.db is refused intact and recovers once replace
     assert.throws(() => openHomePluginStore(home), { code: "actions.forbidden" });
     assert.throws(() => readHomePluginInstallations(home), { code: "actions.forbidden" });
     assert.deepEqual(await readFile(path), original);
-    // Repair only the isolated fixture; the rejected original remains intact beside it.
+    // Repair only the isolated fixture by replacing the foreign-space home.db with the clean Home snapshot; the rejected original remains intact beside it.
     await rename(path, join(directory, "rejected.db"));
+    await rm(`${path}-wal`, { force: true });
+    await rm(`${path}-shm`, { force: true });
+    await writeFile(path, clean, { mode: 0o600 });
     releaseHeldHomeSqlite(home);
-    openHomePluginStore(home).db.close();
     const recovered = await ordinary();
     assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
     assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid), [], "no Home plugin is installed in the clean table");

@@ -140,9 +140,9 @@ const harness = createIsolatedPluginHarness({
   stubs: [{ view: clockNowView, invoke: () => "2026-12-06T00:00:00Z" }],
 });
 
-const created = await harness.boundActions.invoke({ capability_id: "alpha.items.create", version: 1 }, { title: "Demo" });
+const created = await harness.boundActions.invoke({ capability_id: "alpha.items.create" }, { title: "Demo" });
 await assert.rejects(
-  () => harness.boundActions.invoke({ capability_id: "beta.items.list", version: 1 }, {}),
+  () => harness.boundActions.invoke({ capability_id: "beta.items.list" }, {}),
   (error: unknown) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
 );
 harness.reset();

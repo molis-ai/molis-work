@@ -14,7 +14,7 @@ const readAction = (over: Part = {}, id = "notes.goal-text") => ({ capability_id
   title: "读取", description: "读取对象的关联原文", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const declaring = (subject_context: unknown, actions: unknown[] = [readAction()]) => declarationManifest({ actions, ui: { contributions: [], subject_context } });
-const NO_READ = "ui.subject_context 的 goal 指向 notes.goal-text，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";
+const NO_READ = "ui.subject_context 的 goal 指向 notes.goal-text，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
 
 const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a Goal's text from a read of its own for the person", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }]), expected: "" },
@@ -28,7 +28,7 @@ const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; ex
   { rule: "the same kind twice", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }, { subject_kind: "goal", action: "notes.goal-text" }]),
     expected: "ui.subject_context 重复声明了 goal" },
   { rule: "another plugin's action", manifest: declaring([{ subject_kind: "goal", action: "feed.goals.context" }]),
-    expected: "ui.subject_context 的 goal 指向 feed.goals.context，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
+    expected: "ui.subject_context 的 goal 指向 feed.goals.context，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
   { rule: "a command", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_READ },
   { rule: "a query that writes", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ effect: "local_write" })]), expected: NO_READ },
   { rule: "a read that is not for the person", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ audiences: ["agent", "workflow"] })]), expected: NO_READ },

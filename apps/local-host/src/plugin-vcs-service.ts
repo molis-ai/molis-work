@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { lstat, mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { constants, type BigIntStats } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
@@ -529,7 +529,40 @@ class VcsExecutor {
       }
     };
     const [system, global] = await Promise.all([ask("GIT_CONFIG_SYSTEM"), ask("GIT_CONFIG_GLOBAL")]);
-    return Object.freeze({ known: system !== null && global !== null, system: system ?? [], global: global ?? [], asked });
+    if (system === null || global === null) {
+      return Object.freeze({ known: false, system: system ?? [], global: global ?? [], asked });
+    }
+    // Some distributions (e.g. Apple Git on macOS) also compile in a vendor gitconfig outside `GIT_CONFIG_SYSTEM`, reported with scope
+    // `unknown`. Probe once with system and global diverted to `devNull` so any vendor config files are fingerprinted before and after
+    // every `inspect()` (S-53) without ever retaining or logging configuration values (C-02).
+    const vendor = await this.askVendorConfigFiles(environment, cwd);
+    if (vendor === null) {
+      return Object.freeze({ known: false, system, global, asked: false });
+    }
+    return Object.freeze({ known: true, system: [...new Set([...system, ...vendor])], global, asked });
+  }
+
+  private async askVendorConfigFiles(environment: NodeJS.ProcessEnv, cwd: string): Promise<string[] | null> {
+    const env = vcsEnvironment(environment, { ceiling: cwd, configuration: [] });
+    for (const key of Object.keys(env)) {
+      const upper = key.toUpperCase();
+      if (upper === "GIT_CONFIG_GLOBAL" || upper === "GIT_CONFIG_SYSTEM") delete env[key];
+    }
+    env.GIT_CONFIG_GLOBAL = devNull;
+    env.GIT_CONFIG_SYSTEM = devNull;
+    try {
+      const result = await this.process({ program: GIT, argv: ["config", "--null", "--list", "--show-origin", "--show-scope"], cwd, env,
+        timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+      if (result.exit_code !== 0 && result.exit_code !== 1) return [];
+      const tokens = result.stdout.split("\0"), files = new Set<string>();
+      for (let index = 0; index + 2 < tokens.length; index += 3) {
+        const scope = tokens[index]!, origin = tokens[index + 1]!;
+        if (scope === "unknown" && origin.startsWith("file:")) files.add(path.resolve(cwd, origin.slice("file:".length)));
+      }
+      return [...files];
+    } catch {
+      return null;
+    }
   }
 
   private async remotes(call: VcsCall, place: VcsPlace): Promise<string[]> {

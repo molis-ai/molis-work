@@ -10,7 +10,7 @@ import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
 // The declared files of a plugin (`owner_files`, S-64): the one path rule for an owner's files, `<root>/plugin-files/<owner>/` in `packages/storage`
 // (`ownerFilesBase`), with the plugin's UUID as the owner and the declared entries directly inside. In a partition the root is the partition
-// (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. The folder
+// (`partitionRoot`: projects/personal/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. The folder
 // belongs to the UUID. Runtime records that ownership across package replacements and retained-data uninstalls.
 // A discard removes its directories across the Home and its partitions (S-64).
 

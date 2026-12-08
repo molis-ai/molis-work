@@ -141,9 +141,9 @@ export const goalEntryActions = {
     "检查提案的事实基线及目标关系约束，保存检查结果；预检回滚正式目标和关系变更", "local_write", tree.treeCheckInputSchema, tree.treeCheckResultSchema),
   treeDecide: affectsGoalSlices(protectedDecision(treeDecide, treeReview), "home", "search", "mainline"),
   treeReview,
-  active: goalAction<{ goal_id: string; reason: string; idempotency_key: string }, ReturnType<GoalsCommandApi["setActiveGoal"]>>("goals.active.set", "设为当前目标",
+  active: goalAction<{ goal_id: string; reason?: string; idempotency_key: string }, ReturnType<GoalsCommandApi["setActiveGoal"]>>("goals.active.set", "设为当前目标",
     "选择当前未完成且不在归档/回收站的目标；不启动工作，不改变完成状态", "local_write",
-    object({ goal_id: goalIdField, reason: identifier, idempotency_key: identifier }), object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean })),
+    object({ goal_id: goalIdField, reason: text, idempotency_key: identifier }, ["goal_id", "idempotency_key"]), object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean })),
   /** The board in the snapshot no longer carries a name. */
   snapshot: goalAction<Record<string, never>, BoardSnapshot>("goals.snapshot.read", "读取项目目标完整快照",
     "读取当前项目的目标资料：全部目标、关系和结构提案；不含事件正文，需要时用 goals.events.list 或 goals.history.list 读取", "query", object({}), boardSnapshotSchema),

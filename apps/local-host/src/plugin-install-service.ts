@@ -13,7 +13,7 @@ import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
-import { hasStoredPackage, isPendingUninstall, isPersonalSkillPack, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
+import { hasStoredPackage, isPendingUninstall, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
 import { agentPromptInstallPreviews, type AgentPromptInstallPreview } from './agent-prompt-install-preview.js';
@@ -234,9 +234,8 @@ export class PluginInstallService {
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
     const { manifest } = pkg, runtime_scope = scopeOf(manifest);
-    // A package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
-    // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
-    if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
+    // User A5-1 (#74): external sandboxed code packages declaring `runtime.scope: "home"` install into Personal Space
+    // (activating across all projects after explicit consent on the install sheet), alongside personal Skill packs.
     if (manifest.databases?.partition) {
       inspectPluginHomeSchema(manifest.databases.partition, {
         scratch: () => openHomeSqliteFile(":memory:"),
@@ -261,9 +260,8 @@ export class PluginInstallService {
     }
     if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));
     const current = here;
-    const skillPack = manifest.kind === 'content';
     const installed = prior?.package_digest ? this.ports.packages.load(manifest.plugin_uuid, prior.package_digest).packaged : undefined;
-    const skills = skillInstallPreviews(pkg, installed, !skillPack);
+    const skills = skillInstallPreviews(pkg, installed);
     const locale = caller?.locale ?? activeLocale();
     const agent_prompts = agentPromptInstallPreviews(pkg, installed, locale ?? undefined);
     const resolve = manifestWordResolver(pkg.localePacks, locale);
@@ -402,11 +400,11 @@ export class PluginInstallService {
     if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
     // Another package may have taken one of its ids since the preview.
     await this.assertIntegrationsFree(held.pkg.manifest);
-    // A personal Skill pack is a member of every partition after the first install.
-    const inHome = runtime_scope === 'home' && !isPersonalSkillPack(held.pkg.manifest);
+    // Both personal Skill packs and external personal-space code packages (`runtime.scope: "home"`, user A5-1 / #74) install
+    // through `installInProject` and become members of every partition; their permissions live in the Home scope (`null`).
     const id = held.pkg.manifest.plugin_uuid;
-    const entries = inHome ? await (this.ports.homeInstalled?.() ?? []) : await this.ports.installed(held.project_id);
-    const present = entries.find(item => item.record.plugin_id === id && (!inHome || hasStoredPackage(item.record)));
+    const entries = await this.ports.installed(held.project_id);
+    const present = entries.find(item => item.record.plugin_id === id);
     const stored = this.ports.packages.record(id);
     assertCleanupFinished(stored);
     assertCleanupFinished(present?.record);
@@ -422,23 +420,17 @@ export class PluginInstallService {
     }
     if (prior?.package_digest !== held.priorDigest) throw pluginErrors.preview_unknown('当前安装已经变化，请重新预览');
     const currentInstalled = prior?.package_digest ? this.ports.packages.load(id, prior.package_digest).packaged : undefined;
-    if (upgraded) {
-      // The installed package may have moved since the preview: its Skills' versions are asked again against the one installed now (SKC-04).
-      // A Skill pack replaces the installed one whatever its Skills' versions say (user decision 2026-11-28).
-      skillInstallPreviews(held.pkg, currentInstalled, held.pkg.manifest.kind !== 'content');
-    }
     if ((held.pkg.manifest.methods?.length ?? 0) > 0) {
       // A scene plugin active at preview may have been disabled, uninstalled, or revoked before confirmation.
       const activeScenes = await this.activeSkillScenesFor(runtime_scope, held.project_id, caller?.locale ?? activeLocale() ?? undefined);
       this.assertMethodsAudienceActive(held.pkg.manifest, currentInstalled, activeScenes);
     }
-    const catalog = held.pkg.manifest.presentation === undefined ? undefined : await this.presentationCatalog(inHome ? null : held.project_id);
+    const catalog = held.pkg.manifest.presentation === undefined ? undefined : await this.presentationCatalog(held.project_id);
     await caller?.beforeEffect();
     const assertCurrent = () => { assertOpen?.(); assertInstallAuthority(caller); };
     assertCurrent();
     const keep = async () => {
       assertCurrent();
-      if (inHome) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
       assertCleanupFinished(this.ports.packages.record(id));
       const release = this.ports.packages.save(held.bundle, held.pkg);
       try {
@@ -461,12 +453,12 @@ export class PluginInstallService {
           catch (error) { hostLog.warn("plugins", "predecessor_grants_not_inherited", error, { plugin_id: held.pkg.manifest.plugin_uuid, supersedes: held.pkg.manifest.supersedes }); }
         }
         assertCurrent();
-        try { await this.ports.recordInstallConsent(held.pkg.manifest, inHome ? null : held.project_id, caller); }
+        try { await this.ports.recordInstallConsent(held.pkg.manifest, runtime_scope === 'home' ? null : held.project_id, caller); }
         catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
-        if (held.pkg.manifest.supersedes && this.ports.reloadInstalled) {
+        if ((held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && this.ports.reloadInstalled) {
           assertCurrent();
           try { await this.ports.reloadInstalled(held.project_id, held.pkg.manifest.plugin_uuid); }
-          catch (error) { hostLog.warn("plugins", "predecessor_reload_failed", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+          catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
         }
       }
       return result;

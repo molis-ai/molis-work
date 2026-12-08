@@ -26,7 +26,7 @@ export interface ObservationWriterOptions {
 
 interface Gap { key: CoverageKey; state: ObservationCoverageState; reason: string; started: string; ended: string; count: number }
 interface Tally { key: CoverageKey; truncated: number; redacted: number; by_rule: number }
-interface Quota { day: string; facts: number; bytes: number; dirty: boolean }
+interface Quota { day: string; bytes: number; dirty: boolean }
 
 const COALESCE_MS = 60_000;
 /** Gaps of the same kind this close together are one stretch, so a flood of refusals is one row, not thousands. */
@@ -116,22 +116,22 @@ export class ObservationWriter {
   }
 
   /**
-   * Whether `reporter` may have `facts` more facts and `bytes` more content today (contract-design §4). Counted per UTC day in the library, so
-   * a restart does not reset it. Past either limit the report is turned down and one `lost` stretch is kept for the reporter alone.
+   * Whether `reporter` may have `bytes` more content today (contract-design §4, L5-15). Counted per UTC day in the library, so
+   * a restart does not reset it. Past the daily content-byte allowance, the report is turned down and one `lost` stretch is kept for the reporter alone.
    */
   admit(reporter: string, key: CoverageKey, facts: number, bytes: number): boolean {
     const day = this.options.env.now().toISOString().slice(0, 10);
     let quota = this.quotas.get(reporter);
     if (!quota || quota.day !== day) {
-      const row = this.borrow(db => db.prepare("SELECT facts, bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { facts: number; bytes: number } | undefined)?.value;
-      quota = { day, facts: row?.facts ?? 0, bytes: row?.bytes ?? 0, dirty: false };
+      const row = this.borrow(db => db.prepare("SELECT bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { bytes: number } | undefined)?.value;
+      quota = { day, bytes: row?.bytes ?? 0, dirty: false };
       this.quotas.set(reporter, quota);
     }
-    if (quota.facts + facts > OBSERVATION_LIMITS.facts_per_reporter_day || quota.bytes + bytes > OBSERVATION_LIMITS.content_bytes_per_reporter_day) {
+    if (quota.bytes + bytes > OBSERVATION_LIMITS.content_bytes_per_reporter_day) {
       this.gap(key, "lost", "report_quota", facts);
       return false;
     }
-    quota.facts += facts; quota.bytes += bytes; quota.dirty = true;
+    quota.bytes += bytes; quota.dirty = true;
     return true;
   }
 
@@ -157,8 +157,8 @@ export class ObservationWriter {
           for (const tally of tallies.values()) this.cover(db, tally, now);
           pendingGaps = [...gaps, ...this.gaps.splice(0)];
           for (const gap of pendingGaps) this.writeGap(db, gap);
-          for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, facts, bytes) VALUES (?, ?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET facts = excluded.facts, bytes = excluded.bytes",
-            reporter, quota.day, quota.facts, quota.bytes);
+          for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, bytes) VALUES (?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET bytes = excluded.bytes",
+            reporter, quota.day, quota.bytes);
           this.run(db, "INSERT INTO writer_state (key, value) VALUES ('last_write_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", now);
         }, OBSERVATION_HOME_TABLES.owner);
         for (const [, quota] of quotas) quota.dirty = false;

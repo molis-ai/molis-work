@@ -250,18 +250,16 @@ test("SKC-03: a package past packageBytes in total is refused as soon as the tot
   assert.deepEqual(refused(() => parseContentPackage(contentPackage(contentManifest(), rows))), [{ reason: `内容包合计超过 ${SKILL_LIMITS.packageBytes} 字节` }]);
 });
 
-test("SKC-03: a Skill with more than resourcesPerSkill resources, or a plugin with more than skillsPerPackage methods, is refused", () => {
-  const resources = Array.from({ length: SKILL_LIMITS.resourcesPerSkill + 1 }, (_, index) => ({
+test("SKC-03: Skills and resources have no arbitrary business count caps (only L5 filesPerPackage/fileBytes/packageBytes apply)", () => {
+  const resources = Array.from({ length: 305 }, (_, index) => ({
     path: `skills/${SKILL}/references/${index}.md`, role: "reference", media_type: "text/markdown", bytes: 1, sha256: "0".repeat(64),
   }));
-  assert.deepEqual(refused(() => parsePluginManifest(contentManifest({ methods: [skill({ resources })] }))),
-    [{ skill_id: SKILL, reason: `方法 ${SKILL} 至多带 ${SKILL_LIMITS.resourcesPerSkill} 个资源` }]);
-  const methods = Array.from({ length: SKILL_LIMITS.skillsPerPackage + 1 }, (_, index) =>
+  const parsedResources = parsePluginManifest(contentManifest({ methods: [skill({ resources })] }));
+  assert.equal(parsedResources.methods?.[0]?.resources?.length, 305);
+  const methods = Array.from({ length: 135 }, (_, index) =>
     skill({ skill_id: `skill-${index}`, body: `skills/skill-${index}/SKILL.md`, resources: undefined }));
-  assert.deepEqual(refused(() => parsePluginManifest(contentManifest({ methods }))), [{ reason: `一个插件至多声明 ${SKILL_LIMITS.skillsPerPackage} 个方法` }]);
-  // At the limits both parse.
-  parsePluginManifest(contentManifest({ methods: [skill({ resources: resources.slice(0, SKILL_LIMITS.resourcesPerSkill) })] }));
-  parsePluginManifest(contentManifest({ methods: methods.slice(0, SKILL_LIMITS.skillsPerPackage) }));
+  const parsedMethods = parsePluginManifest(contentManifest({ methods }));
+  assert.equal(parsedMethods.methods?.length, 135);
 });
 
 test("SKC-03: a body missing from the package is refused, pointing at the Skill and the file", () => {

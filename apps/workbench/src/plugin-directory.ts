@@ -1,8 +1,9 @@
-import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { platformSurface, type DirectoryView, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { platformSurface, type DirectoryView, type DirectoryViewToolbarAction, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
+import { sanitizeSvgDataUri, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 
 export type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
@@ -30,14 +31,69 @@ function deepLinkAliases(value: unknown): { deep_link_aliases?: string[] } {
   return aliases.length ? { deep_link_aliases: aliases } : {};
 }
 
+function sanitizeToolbarActions(value: unknown): DirectoryViewToolbarAction[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const seen = new Set<string>();
+  const actions: DirectoryViewToolbarAction[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const id = key(item.id), label = line(item.label_text);
+    if (!id || !label || seen.has(id)) continue;
+    const actionId = key(item.action_id);
+    const event = key(item.event);
+    if (!actionId && !event) continue;
+    const spriteIcon = knownIcon(item.icon) ? item.icon : undefined;
+    const svgIcon = spriteIcon ? null : sanitizeSvgDataUri(item.icon_svg_data_uri);
+    seen.add(id);
+    actions.push({
+      id,
+      label_text: label,
+      ...(spriteIcon ? { icon: spriteIcon } : {}),
+      ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
+      ...(actionId ? { action_id: actionId } : {}),
+      ...(event ? { event } : {}),
+    });
+  }
+  return actions.length ? actions : undefined;
+}
+
+function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const handlers: PluginFileHandlerDeclaration[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const extensions = Array.isArray(item.extensions) ? [...new Set(item.extensions.filter(isValidFileHandlerExtension))] : undefined;
+    const mime_types = Array.isArray(item.mime_types) ? [...new Set(item.mime_types.filter(isValidFileHandlerMimeType))] : undefined;
+    const preview_view = key(item.preview_view);
+    const import_action = key(item.import_action);
+    const export_action = key(item.export_action);
+    if ((!extensions?.length && !mime_types?.length) || (!preview_view && !import_action && !export_action)) continue;
+    handlers.push({
+      ...(extensions?.length ? { extensions } : {}),
+      ...(mime_types?.length ? { mime_types } : {}),
+      ...(preview_view ? { preview_view } : {}),
+      ...(import_action ? { import_action } : {}),
+      ...(export_action ? { export_action } : {}),
+    });
+  }
+  return handlers.length ? handlers : undefined;
+}
+
 function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
   const station = key(view.creates?.station), createTitle = line(view.creates?.title), createLabel = line(view.creates?.label);
   const startTitle = line(view.start?.title), hint = line(view.start?.hint), startIcon = view.start?.icon;
+  const spriteIcon = knownIcon(view.icon) ? view.icon : undefined;
+  const svgIcon = spriteIcon ? null : sanitizeSvgDataUri(view.icon_svg_data_uri);
+  const toolbarActions = sanitizeToolbarActions(view.toolbar_actions);
   return {
     view_id: viewId, slot: view.slot, title,
-    ...(knownIcon(view.icon) ? { icon: view.icon } : {}),
+    ...(spriteIcon ? { icon: spriteIcon } : {}),
+    ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
+    ...(toolbarActions ? { toolbar_actions: toolbarActions } : {}),
     ...(view.keep_alive === true ? { keep_alive: true } : {}),
     ...(view.accepts_objects === true ? { accepts_objects: true } : {}),
     ...deepLinkAliases(view.deep_link_aliases),
@@ -74,10 +130,16 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const search_row = sanitizeUiRecordRow(entry.ui.search_row);
     const record_row = sanitizeUiRecordRow(entry.ui.record_row);
     const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
+    const uiIcon = knownIcon(entry.ui.icon) ? entry.ui.icon : undefined;
+    const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
+    const file_handlers = sanitizeFileHandlers(entry.file_handlers);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
-    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), chosen,
+    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
+      ...(file_handlers ? { file_handlers } : {}), chosen,
       ...(chosen ? trustedMarks(entry) : homeMarks(entry)),
       ui: {
+        ...(uiIcon ? { icon: uiIcon } : {}),
+        ...(uiSvgIcon ? { icon_svg_data_uri: uiSvgIcon } : {}),
         views,
         ...(search_row ? { search_row } : {}),
         ...(record_row ? { record_row } : {}),
@@ -135,6 +197,8 @@ export interface ClientDirectoryEntry {
   readonly uuid?: string;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
+  /** Sanitized packaged SVG icon URI rendered ONLY via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
+  readonly icon_svg_data_uri?: string;
   /** The Manifest view shown when the tab has no explicit view. */
   readonly opening_view?: string;
   /** Manifest view IDs that request retention while hidden. */
@@ -144,6 +208,10 @@ export interface ClientDirectoryEntry {
   readonly record_views?: Readonly<Record<string, string>>;
   /** Other deep-link surface aliases declared by this plugin's views (`deep_link_aliases`). */
   readonly deep_link_aliases?: readonly string[];
+  /** Projected file open / import / export handlers (`manifest.file_handlers`, S07). */
+  readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
+  /** View-level toolbar actions keyed by `view_id` (`manifest.ui.views[].toolbar_actions`, S11). */
+  readonly view_toolbar_actions?: Readonly<Record<string, readonly DirectoryViewToolbarAction[]>>;
   readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
@@ -183,20 +251,36 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     }),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
-      const opening = stageOpeningView(entry);
+      const openingId = stageOpeningView(entry)?.view_id;
+      const opening = openingId ? views.find(view => view.view_id === openingId) : undefined;
       const navigator = views.find(view => view.slot === "navigator");
       const records: Record<string, string> = {};
       for (const view of views) for (const kind of recordKinds(view.record_kinds).record_kinds ?? []) if (!Object.hasOwn(records, kind)) records[kind] = view.view_id;
       const aliases = [...new Set(views.flatMap(view => deepLinkAliases(view.deep_link_aliases).deep_link_aliases ?? []))];
+      const toolbarByView: Record<string, readonly DirectoryViewToolbarAction[]> = {};
+      for (const view of views) {
+        if (view.toolbar_actions?.length) toolbarByView[view.view_id] = view.toolbar_actions;
+      }
+      const resolvedIcon = (() => {
+        for (const candidate of [opening, navigator, entry.ui]) {
+          if (!candidate) continue;
+          if (knownIcon(candidate.icon)) return { icon: candidate.icon as PluginIconName };
+          const svg = sanitizeSvgDataUri(candidate.icon_svg_data_uri);
+          if (svg) return { icon: "package" as PluginIconName, icon_svg_data_uri: svg };
+        }
+        return { icon: "package" as PluginIconName };
+      })();
       return {
         id: entry.id,
         uuid: entry.plugin_id,
-        icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
+        ...resolvedIcon,
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
         accepts_objects: views.some(view => view.accepts_objects === true),
         ...(Object.keys(records).length ? { record_views: records } : {}),
         ...(aliases.length ? { deep_link_aliases: aliases } : {}),
+        ...(entry.file_handlers?.length ? { file_handlers: entry.file_handlers } : {}),
+        ...(Object.keys(toolbarByView).length ? { view_toolbar_actions: toolbarByView } : {}),
         ...(entry.ui.search_row ? { search_row: entry.ui.search_row } : {}),
         ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
         ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),

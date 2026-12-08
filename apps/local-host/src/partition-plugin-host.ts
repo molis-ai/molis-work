@@ -296,15 +296,53 @@ export class PartitionPluginHost {
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
-      partitioned: pluginId => this.entries.has(pluginId),
-      members: async partitionId => (await this.members(partitionId)).members,
+      partitioned: pluginId => this.entries.has(pluginId) || this.hasPackaged(pluginId),
+      members: async partitionId => {
+        const base = (await this.members(partitionId)).members;
+        const extra = this.packagedPluginsIn(partitionId);
+        return extra.length ? [...new Set([...base, ...extra])] : base;
+      },
       installation: pluginId => {
         const entry = this.entries.get(pluginId);
-        return entry ? { install_id: installIdentity(entry.definition.manifest) } : null;
+        if (entry) return { install_id: installIdentity(entry.definition.manifest) };
+        const pkg = this.packagedEntry(pluginId);
+        if (pkg) return { install_id: pkg.install_id };
+        try {
+          const found = readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId })[0];
+          return found ? { install_id: found.install_id } : null;
+        } catch {
+          return null;
+        }
       },
       start: (scope, reason) => this.start(scope, reason),
       lifecycle: partitionLifecycleRecords(home),
     });
+  }
+
+  private packagedEntry(pluginId: string): { install_id: string; partition_id: string; current?: PartitionPluginInstance } | undefined {
+    for (const [key, entry] of this.packaged) {
+      const [id, partitionId] = JSON.parse(key) as [string, string];
+      if (id === pluginId) return { install_id: entry.install_id, partition_id: partitionId, current: entry.current };
+    }
+    return undefined;
+  }
+
+  private hasPackaged(pluginId: string): boolean {
+    if (this.packagedEntry(pluginId)) return true;
+    try {
+      return readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId }).length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private packagedPluginsIn(partitionId: string): string[] {
+    const found = new Set<string>();
+    for (const key of this.packaged.keys()) {
+      const [pluginId, part] = JSON.parse(key) as [string, string];
+      if (part === partitionId) found.add(pluginId);
+    }
+    return [...found];
   }
 
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
@@ -314,15 +352,14 @@ export class PartitionPluginHost {
 
   async prepareSyncOwner(pluginId: string): Promise<void> {
     const definition = this.entries.get(pluginId)?.definition as (PluginPlatformEntry["definition"] & { preparePartitionSync?: () => Promise<void> }) | undefined;
-    if (!definition || definition.package_digest !== undefined) return;
+    if (!definition) return;
     await definition.preparePartitionSync?.();
   }
 
   syncOwner(pluginId: string) {
     const definition = this.entries.get(pluginId)?.definition;
-    // The owner's own collections, and the platform's for its attention entries when it lists that collection (batch 113 item 20).
-    // Shipped built-ins run in the ExtensionHost with no `package_digest`; user-installed packages carry `package_digest` and stay excluded.
-    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest)) || definition.package_digest !== undefined) return null;
+    // Both built-ins and installed external packages participate equally in personal sync (P1-11 / Decision 70).
+    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest))) return null;
     const installId = installIdentity(definition.manifest);
     const bindings = (context: PartitionSyncContext) => [...(definition.partitionSync?.(context) ?? []), ...attentionSyncBindings(definition.manifest, context)];
     return { definition, bindings, installId,
@@ -335,8 +372,21 @@ export class PartitionPluginHost {
   /** The Home's one install database (`plugin-runtime.db`), opened once and shared across this Home's partition instances. */
   installDb() { return this.installDatabase(); }
 
-  /** The Manifest of a plugin this Host runs per partition, when it was declared here. */
-  manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined { return this.entries.get(pluginId)?.definition.manifest; }
+  /** The Manifest of a plugin this Host runs per partition (both declared built-ins and installed packages). */
+  manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
+    const declared = this.entries.get(pluginId)?.definition.manifest;
+    if (declared) return declared;
+    for (const [key, entry] of this.packaged) {
+      if ((JSON.parse(key) as string[])[0] !== pluginId) continue;
+      const manifest = entry.current?.platform.supervisor.manifest(pluginId);
+      if (manifest) return manifest;
+    }
+    try {
+      return readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId })[0]?.manifest;
+    } catch {
+      return undefined;
+    }
+  }
 
   /** Reads the original publisher's declared name without opening a partition or starting a plugin. */
   installationName(pluginId: string, installId: string): string | undefined {
@@ -479,7 +529,26 @@ export class PartitionPluginHost {
   private async start(scope: import("./partition-plugin-assembly.js").PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginInstance> {
     if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
     const entry = this.entries.get(scope.plugin_id);
-    if (!entry) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    if (!entry) {
+      const packagedKey = JSON.stringify([scope.plugin_id, scope.partition_id]);
+      const borrowPackaged = async (): Promise<PartitionPluginInstance | undefined> => {
+        const running = this.packaged.get(packagedKey);
+        if (!running) return undefined;
+        const instance = await running.ready;
+        // Borrow handle: releasing a due/overview lease does not tear down the open partition's packaged instance.
+        return { platform: instance.platform, stop: async () => {}, updateObservers: () => instance.updateObservers() };
+      };
+      const borrowed = await borrowPackaged();
+      if (borrowed) return borrowed;
+      if (reason !== "open" && this.opener) {
+        return this.opener(scope.partition_id, async () => {
+          const woken = await borrowPackaged();
+          if (!woken) throw new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行");
+          return woken;
+        });
+      }
+      throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    }
     const entries = [entry];
     const run = async (ports: ProjectPluginPorts) => {
       if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
@@ -770,9 +839,13 @@ export class PartitionPluginHost {
       }
       for (const key of [...this.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.failures.delete(key);
       for (const key of [...this.incompleteStarts.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.incompleteStarts.delete(key);
-      const signedStop = this.stopSigned(undefined, partitionId);
-      await this.assembly.stopPartition(partitionId);
-      await signedStop;
+      const settled = await Promise.allSettled([
+        this.stopSigned(undefined, partitionId),
+        this.assembly.stopPartition(partitionId),
+      ]);
+      const stopErrors = settled.flatMap(item => item.status === "rejected" ? [item.reason] : []);
+      if (stopErrors.length === 1) throw stopErrors[0];
+      if (stopErrors.length > 1) throw new AggregateError(stopErrors, "分区插件实例停止失败");
       if (this.peers.get(partitionId)?.empty) this.peers.delete(partitionId);
       // Made by a bare project platform (no Host started the services): nothing keeps it once its last partition closed.
       if (!this.services && this.open.size === 0 && this.assembly.instances().length === 0) await this.close();

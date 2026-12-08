@@ -4,7 +4,7 @@
 
 本手册解释动作录取、MCP 和包格式。具体场景的写法由对应章节维护。[界面及输入失败恢复](../../skills/molis-plugin-dev/ui.md) · [个人同步与恢复](../../skills/molis-plugin-dev/sync.md) · [按交付物选择开发路径](../../skills/molis-plugin-dev/SKILL.md)
 
-新的内置插件按仓库 `AGENTS.md` 只走 Plugin Runtime：项目级的在插件自己 `src/registration.ts` 的 `registration` 上声明 `project_runtime: { create, package_name, factory_export }`，由每个项目的监督器按登记装配（`apps/local-host/src/project-plugins.ts` 不为新插件改），Home 级的（个人数据跨项目一致、没有项目也能用）Manifest 写 `runtime: { scope: "home" }`、在同一份 `registration` 上给出 `runtime: { create, package_name, factory_export, … }`，由宿主的 Home 监督器装配（写法见 `skills/molis-plugin-dev/host.md`）；不再手接 `ui-composition.ts` → `renderer.ts` → `shell-page-renderer.ts`，也不再新增构建期（旧路径）条目或 `<插件>-native-plugin-http.ts`。Runtime 装配仍有两处接线：一是目录里要有它的条目：写在插件包的 `src/registration.ts`（导出 `registration: PluginRegistration`，Manifest、`summary`、`workbench` 次序与客户端资源都在里面；`package.json` 声明 `exports["./registration"]` 与 `"molis-work": { "registration": "./registration" }`），运行 `node scripts/generate-plugin-registry.mjs` 生成 `apps/workbench/src/builtin-plugins.ts`（不手改，`pnpm health:check` 跑它的 `--check`），它在登记表里的那一条是自己 `package.json` 的 `molis-work` 块，两个应用与根 `package.json` 里对它的依赖也由生成器写，再跑 `pnpm install`（PG-069，包外不手改一个文件）（`tests/builtin-plugin-assembly-gate.test.ts` 从生成的登记读 Runtime 装配的 id，不用改）；二是主区由 Host 经 `plugin_stages` 按插件 Manifest 的 `views` 与 `stage_data` 通用渲染（`apps/local-host/src/project-plugin-stages.ts` 与 `installedPluginStages`，已无插件专用读取文件，原 `web-goals-read.ts` 已随第 44 批删除）。
+新的内置插件按仓库 `AGENTS.md` 只走 Plugin Runtime 与统一分区模型：在插件自己 `src/registration.ts` 的 `registration` 上声明 `project_runtime: { create, package_name, factory_export }`，由 `PartitionPluginHost` 按启用分区（普通项目与个人空间 `projects/personal/` 同构）装配，不再存在旧 Home 级插件或 `runtime.scope: "home"`（写法见 `skills/molis-plugin-dev/host.md`）；不再手接 `ui-composition.ts` → `renderer.ts` → `shell-page-renderer.ts`，也不再新增构建期条目或 `<插件>-native-plugin-http.ts`。Runtime 装配仍有两处接线：一是目录里要有它的条目：写在插件包的 `src/registration.ts`（导出 `registration: PluginRegistration`，Manifest、`summary`、`workbench` 次序与客户端资源都在里面；`package.json` 声明 `exports["./registration"]` 与 `"molis-work": { "registration": "./registration" }`），运行 `node scripts/generate-plugin-registry.mjs` 生成 `apps/workbench/src/builtin-plugins.ts`（不手改，`pnpm health:check` 跑它的 `--check`），它在登记表里的那一条是自己 `package.json` 的 `molis-work` 块，两个应用与根 `package.json` 里对它的依赖也由生成器写，再跑 `pnpm install`（包外不手改一个文件，`tests/builtin-plugin-assembly-gate.test.ts` 从生成的登记读 Runtime 装配的 id，不用改）；二是主区由 Host 经 `plugin_stages` 按插件 Manifest 的 `views` 与 `stage_data` 通用渲染（`apps/local-host/src/project-plugin-stages.ts` 与 `installedPluginStages`）。
 
 平台合同变了（Manifest 字段、actions / action_scenes、MCP、事件、Slot、plugin-stage、kind 语义），同一任务内更新该 Skill 与本页，不要只改代码。
 
@@ -28,30 +28,14 @@
 `skills/molis-plugin-dev` 是做插件的唯一标准：手写插件按它交付，插件创作台（Coding Agent）读同一份 Skill 写标准插件代码。这里不再维护第二份章节清单。分批推出的新合同在首次可用时同步作者章节及 SDK 用例。设计中的分区、总览、依赖和推送能力按[统一分区的交付分工](../../specs/unified-partition-plugins/spec.md#author-delivery)逐批接入。
 
 - 交付流程与每步做完的标准：`process.md`（按模型能力伸缩：能出图就给效果图，能读图就加截图走查）。
-- 质量线（所有插件）：`ui.md#质量线所有插件`——只用 UI 目录组件、三态、一处主操作、token 配色、不重复插件名大标题。视觉统一按 [DESIGN.md](../../DESIGN.md) 的 Soft Workbench：插件共用连续的工作面，不画自己的外框卡片、不带身份色；主操作用 `--action`，焦点与链接用 `--accent`，随皮肤切换。默认柔雾皮肤的主操作为墨蓝色，焦点与链接为雾蓝色；字重 400/500/600；全局入口在底栏（Dock 与插件切换器），`navigator` Slot id 保留，没有全局侧栏。
-- 生成界面：首次生成先运行体验设计，输入所选方案与组件能力，输出可重组的部件草图和代表性使用场景；主线 detail 将它们落成绑定与验收后才冻结。`generated-experience.md` 管任务动线、信息层级与体验标准；`generated-ui.md` 管冻结合同后的整页呈现。UI 与评审收到宿主的交互词表：Sheet/Dialog 的 title 是入口及面板名称，submitLabel 是内部提交；行内动作先选中所点记录再执行；成功反馈会清除（包括减少动效模式）。有全文阅读路径的组合目录使用两行摘要，完整正文不裁切。界面纯修订不改变绑定或后端。
+- 质量线（所有插件）：`ui.md`——只用 UI 目录组件、三态、一处主操作、token 配色、不重复插件名大标题。视觉统一按 [DESIGN.md](../../DESIGN.md) 的 Soft Workbench：插件共用连续的工作面，不画自己的外框卡片、不带身份色；主操作用 `--action`，焦点与链接用 `--accent`，随皮肤切换。默认柔雾皮肤的主操作为墨蓝色，焦点与链接为雾蓝色；字重 400/500/600；全局入口在底栏（Dock 与插件切换器），`navigator` Slot id 保留，没有全局侧栏。
+- 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 统一 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见 `generated-code.md`、`generated-design.md` 与 `generated-experience.md`。
 - 能力：`capabilities.md`——统一动作服务是唯一目录；每个动作必写 `effect`，五类之一：`read`、`local_write`、`exec`、`external_send`、`destructive`，不按名字推断。`createActionDefinition(id, shape, …)` 的第二个参数就是它（`"query"` 即只读查询）。带 `agent` 受众、不是 `external_send` / `destructive` 的动作自动对生成插件开放，`plugin: false` 可退出。
 
-生成插件从能力到安装：
-- 能力板是项目的统一动作目录。目录第二次询问时带上动作需要的权限，只列真能调用的；插件没在本项目启用的显示"未启用"。
-- 选定方案后，方案里每个能力的合法候选由系统算出：同一提供方、读写类别相同、与这项功能同样贴近。有多个时由 Jev 选定，说明书按选定能力的真实输入输出来写。
-- 用到未启用的插件时，构建停在决定卡片：启用后接着构建；不启用，就把"不要用它"交回主线设计修订。
-- 试用与验收时，别处的写入与读取都由替身按输出 schema 代答：列表里有一条文字为「示例」的记录。
-- 安装授权分"它自己的数据 / 会读取 / 会替你改动"列出；不可撤销的动作不开放。
-- 安装后，生成插件的每项功能登记为统一目录里的动作：提供方是插件的 `plugin_uuid`（不带前缀），能力 id 是 `generated.<构建号前 8 位>.<功能 id>`，受众为用户、agent、workflow、MCP 和插件。停用或卸载时撤回，替换内容时换成新内容的。调用在 ExtensionHost 里本插件的 worker 中运行，身份是插件本身。
-- 同一安装 owner 复用每次发布的唯一执行定义，替换后回滚使用原定义；不能为绕过冲突而放宽 Runtime 的内容校验（同一 UUID 内容不同只能经本人确认的替换）。换内容先核对批准覆盖发布所需权限，插件只持有该发布所需集合；卸载清理定义，重新安装创建新实例（可以是别的发布内容：保留的数据属于插件 UUID，重装同一 UUID 就接着用；想从头开始，卸载时选删除数据；停用的安装可以替换或回滚，内容换了仍停用，重启后也一样）。
-- 生成插件命名提示词按可信项目/安装上下文选择当前发布声明，再应用 Home/owner/prompt 用户覆盖；创作台实时试运行使用构建声明的正文。未知 id 在当前版本中拒绝，不能借其他项目或已安装版补全。设置页聚合多安装登记，优先展示启用安装中的最新 prompt 默认；各次执行仍保留自己的默认版本。停用/升级/卸载只更新该安装登记，用户修改在重装后继续有效。
-- 生成式动作声明 `concurrent`，由插件自己的 worker 执行；不能占住项目动作队列再反向调用平台能力。Host 通过独立的 `execution` 参数把原调用的 signal/beforeEffect 传到 route、Runner、Broker 和服务适配器。它不是 JSON 字段或 actor 名称授权；页面仍只调用声明的组件绑定。存储 CAS、嵌套 Action、DNS/密钥解析后的网络派出均须复查。排队取消不影响别人的执行，执行中取消终止该通道；结果可能已产生的调用不自动重试。任务自己的持久授权由任务 owner 重建，不能保存当前回调供下次运行。
-- 安装后的每次 operation 使用当前依赖目录的版本与执行声明，按该操作的实际依赖计算通道和超时。query 在运行时也不能调用 metered 或写入能力，避免依赖升级后页面刷新产生收费/写入。等待中提供方、版本、可用性或策略改变，原调用停止提交，新调用重新读取；不要求重启安装来刷新策略。未知费用仍是 unknown。
-- Host 服务或嵌套 Action 超时后，外部结果可能未知。可信 Host 将 unknown 保留到插件调用、安装 HTTP、公开 Action（`actions.outcome_unknown`）及 Schedule 恢复记录；插件 catch 错误或返回替代值不能清除该状态，也不能继续写入。worker 不能伪造这个标记；用户下一次明确调用使用独立状态，旧操作不自动重放。
-- 到点提醒（`reminders.*`）由 Schedule 在公共目录提供，按项目和安装实例隔离；到点将文字放入收件箱，不运行插件代码，也不依赖打开创作台。定时执行（`schedules.*`）同样由 Schedule 保存计划和每次执行记录，实际 operation 由当前安装的插件执行，结果可进收件箱。Host 在项目恢复和发现时登记执行入口，关闭 Studio 不影响安装运行；登记本身不清空队列或补跑，真正派出必须取得新的 Scheduler lease。
-- `schedules.add` 的插件/安装身份来自调用上下文，每个安装世代最多 20 个未完成计划；daily/weekly 保持固定 24 小时/7 天。尚未派出的 pending 可以等待执行入口，running 中断后的未知结果停止后续排期，不能当普通失败自动重放。输入、计划、结果与 Inbox 的事务规则属于 Schedule；Scheduler 只管排期和 lease，插件仍拥有实际业务实现。
-- 旧创作台提醒与定时执行不再导入 Schedule（用户已定旧数据不留兼容路径）。重装插件后，旧安装留下的提醒由管理者在提醒详情核对内容和当前安装，用 `schedule.reminders.recover` 明确交给当前安装并恢复原排期；定时执行里的未知结果，先通过 `schedule.tasks.list` 或页面核对，再用 `schedule.operations.recover` 明确恢复、重试或跳过。两项恢复都交给写入时当前运行的安装，并用 `plugin: false` 限制插件自行接管旧任务。重试或跳过可用 `occurrence_due_at` 指明所核对的那次运行。重试可能重复外部副作用，决定及原说明保留；确认只调整计划，不在管理请求中运行插件代码。
-- `installed-plugin-host.ts` 复用原发布版本、Manifest 指纹和 Action id，恢复已安装插件不初始化创作 Workflow。正常 Host 关闭使用 Runtime.stop 的 `preserve_enabled`，保留 startable 的 installed 状态；显式停用留下 disabled，重启不自动启用。发布记录缺失或读不出会报告恢复失败；可卸载并保留数据，再重新确认安装。能力 = Manifest 权限 ∩ 安装时授予的 grants，安装行只在确认链（同意、持有预览、本人入口）走完后才写。
-- 通用提醒的提供方是 Host 装配的 `schedule.reminders`，不要求启用可选的 Schedule 对话页面；调用仍检查真实安装身份与原能力授权。不要把可发现误当成已授权。
-- 联网读资料（`materials:fetch`）：本人同意后能读任何公开网页，确认单不列网站（用户 2026-12-03 定）；仍只能 https、公网地址、不带账号密码，跳转逐跳再查（S-93）。插件想收窄一次读取，自己给 `allowedDomains`。本机代理用 fake-IP 模式时，带名单的读取把 198.18.0.0/15 当正常地址（用户 2026-09-27 定）。
-- 和模型的连接中断（fetch failed、terminated 等）时，主线设计与代码 Agent 都会自动重问两次，不计入修复轮数；已经写下的文件保留。
-- 设计答卷里的常见笔误由宿主整理并在构建记录里写明：方案草图里各页重复的组件名按页改名；类型提示里带空格（`string(YYYY-MM-DD HH:mm)`）照常识别；读记录列表却写了 `{{字段}}` 的文字块，改为显示刚执行的命令结果。命令输入里的幂等键、请求号从表单去掉，由代码生成；同页刚得到的一句文字结果，预填到下一张表单对应的文字字段。写在列表 `actions` 里的按钮移到页面上和列表并列；例子里只写了字段名或类型名的期望值（`"loggedAt": "loggedAt"`），只检查字段存在。模型长时间连不上时，重问三次后构建停下并说明原因，不占修复轮数。完整设计里的组件名仍须唯一，由主线设计修正。
+插件创作台生成包与手写/外部安装包走完全一致的运行时契约：
+- 安装确认单按统一权限服务展示所需能力，本人确认一次即长期有效（卸载与重装绝不清理已授权限）；动作提供方一律为裸 `plugin_uuid`，全部运行在统一 `ExtensionHost` 的独立 worker 中（`execution: "sandbox"`）。
+- 联网读资料（`materials:fetch`）：本人同意后可按 `C-04` 边界读取公开 HTTPS 网页（不列域名范围）；插件如需收窄单次读取可自行传 `allowedDomains`。本机代理使用 fake-IP 模式时，带名单读取放行 `198.18.0.0/15`。
+- 定时提醒（`services.due` / `reminders.*`）与定时执行（`schedules.*`）经公共目录与 Schedule 服务按分区隔离执行；外部结果不明时保留 `unknown` 状态、不自动重放，由本人核销处理。
 
 改这些章节会直接改变插件创作台的行为：改完用一次真实生成验证。
 
@@ -72,7 +56,7 @@ npm --prefix "$plugin_dev_dir/sample" install --offline --ignore-scripts --no-au
 node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 ```
 
-插件命令只有四条（BLIND-13）：`create <目录> [--name <名称>]` 生成唯一 UUID，目标可以是不存在的或空目录；`dev <目录> [--state <目录>] [--locale <语言>]` 试跑；`pack <目录> [<输出.json>]` 边查边打包（没有单独的 `validate`）；`install <目录或包> [<项目 ID>]` 一步装好。
+插件命令只有四条：`create <目录> [--name <名称>]` 生成唯一 UUID，目标可以是不存在的或空目录；`dev <目录> [--state <目录>] [--locale <语言>]` 试跑；`pack <目录> [<输出.json>]` 边查边打包（没有单独的 `validate`）；`install <目录或包> [<项目 ID>]` 一步装好（支持传 `personal` 装入个人空间）。
 
 `node dist/cli/main.js` 就是 Molis Work 本体的命令 `molis-work`，contracts、SDK 两个包里没有它。装过 Home 的（见[安装](../installation.md)）也可以写 `~/.molis-work/bin/molis-work plugin …`，参数一样。安装 npm 产品包的项目可用 `npx --no-install molis-work` 调同一个入口。仓库里的独立工具 `molis-work-plugin`（`tooling/plugin-cli`）能 `create`、`pack`，但今天装不到仓库外面（[BL-plugin-cli-standalone-install](../../specs/backlog/BL-plugin-cli-standalone-install.md)），也没有 Host：`dev`、`install` 在它上面报 `plugin.host_required`，要换成 `molis-work plugin …`。插件代码跑在 `molis-work` 的进程里，Node 版本跟它走（24.15.x，仓库的 `.nvmrc`）。
 
@@ -106,7 +90,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 ## 成果类型声明
 
-写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（`specs/archive/artifact-positioning` A1、A4b、A7；`AGENTS.md`「成果库只收人要留存、引用的固定版本」）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `validate` 与 `create`、Runtime 的安装与升级、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。以前只有内置插件被一个测试（`tests/artifact-type-gate.test.ts`）守着，别的 Manifest 可以产出没人读得了的一版。
+写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（`AGENTS.md`「成果库只收人要留存、引用的固定版本」）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `pack` 与 `create`、Runtime 的安装与内容替换、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。
 
 - **显示名与多语言 `title_text`**：每个产出类型有非空的 `title`，成果库用它给人看；可同时声明本插件的 `title_text`（`{ "key": "<前缀>.artifacts.type-title" }`，默认语言须提供不超过 80 字的无参单行短句，多语言缺词时按默认语言优雅回退，规则见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md#catalog-and-connection-service-text)）。
 - **预览**：每个产出类型有 `preview`，指向本 Manifest 里用 `defineArtifactPreviewAction` 定义的预览查询，并用 `bindArtifactPreview` 绑定处理器（Runtime 要求 Manifest 声明的动作都有处理器）。
@@ -147,7 +131,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 | `services.notifications` | `notifications:write`；通知键、标题、摘要、正文与可选目标插件 id | `deliver(transaction, input)` 把通知作为平台自己的队列行与业务记录同笔提交；提交后由平台交给项目里 Manifest 声明了 `notifications.receive` 的插件（现在是 Feed，收进「插件发送的通知」来源并按规则判断，D6-2），没有这样的插件时通知留在队列里、有了再交。提交后在原调用中等待 `receipt.settle()`（等的是这次交付）；重复键是同一条通知（回执的 `notification_id` 相同、`created` 为 false），回滚的回执不能触发交付。插件想**接收**通知：Manifest 写 `notifications: { receive: { capability_id, version } }`，指向自己的一个只给 `workflow` 受众的 command，动作里认调用者是 `PLUGIN_NOTIFICATION_DELIVERY_ACTOR`，别的调用一律拒绝。 |
 | `services.scenes` | `scenes:use`；Manifest 要有自己的 `action_scenes` | 自己声明的消费场景：`usages`、`discoverScenes`、`discoverScenesFor`、`targets`、`bind`、`runScene`，方法名同内核的场景客户端，只是不传调用者。批量只读的 `discoverScenesFor` 要求每条引用带动作 id、版本和提供方，每个输入位置返回一组场景，保留输入顺序与重复项。只在本插件正在执行的动作里用，原调用者与安装权限在调用前后都检查；别人的场景、没声明的场景或版本以 `plugin.scene_not_declared` 拒绝。别的插件登记了同号场景时两份并存，服务自动点名本插件，只到自己的那份。`bind`、`runScene` 不能出自查询动作，`runScene` 要等判断结果，只能出自 `scheduling: "concurrent"` 的动作。内核对函数与场景兼容、受众、权限的检查一条不放宽。 |
 | `services.judgments` | `judgments:read` / `judgments:write`；Manifest 要有自己的 `action_scenes` | 自己声明的消费场景的判断账（Home 的 Functions 库）。`latest(sceneId)` 返回当前项目里**本安装自己记的**、每个对象最新的一条（任何调用里可读；别的插件声明同一场景号也读不到，行随本安装的数据走，卸载不保留数据或丢弃保留的数据时删掉）；`record(input)` 记一条判断，函数键由平台从 `input.function` 推出，对象必须属于当前项目、种类在场景的 `subject_kinds` 里，别人的场景以 `plugin.scene_not_declared` 拒绝。写的条件与 `services.attention` 一致：声明了 `judgments:write` 的并行动作，或自己场景的可写回调（场景的 `permissions` 声明了它，回调先等过 `caller.beforeEffect()`）；取消、撤权、停用之后不写。**判断账不在插件的项目事务里**：`record` 自己提交，先记判断、再写项目库，项目库失败时那一行仍在。采用判断前核对 `scene_provenance` 只挡得住对象已不在、内容变了的行；对象仍在、内容没变时，回滚之后这一行照样被采用，所以不要把 `latest()` 当作自己的行已经落下的证据，以自己的项目库为准。 |
-| `services.attention` | `attention:read` / `attention:write`；有条目的主人要在 Manifest 的 `attention.subjects` 里声明自己的对象种类与原因 | 各主人的注意事项与人的处置（第 113 批第 20 项）。条目归主人：自有分区库的插件把 `ATTENTION_TABLE_SQL` 放进 `databases.partition.schema`，在业务事务里用 SDK `attentionEntries(tx, declaration)` 写（`create`、`setStatus` 重新提出、`deleteSubject`），要同步就在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`，绑定由平台给、主人不写同步代码；没有 `attention:write` 的安装不贡献条目。`attention.waiting`（`subjects` 的子集）声明哪些种类出现在人的 Inbox 与概览的「等你处理」（只对声明者自己的条目）。读 `list/listWaiting`（游标分页，`AttentionPage`）、`get({owner_plugin_uuid, entry_id})`、`getWaiting({owner_plugin_uuid, entry_id})`（不是声明进 Inbox 的种类就当找不到）、`findActiveForSubject/findForSubject`，每一行按主人声明再核对；`setStatus(ref, status, seenRevision)` 记人的处置，只写平台的 `attention_dispositions`，返回生效记录，不报冲突——主人之后写出更高修订时以主人为准。写处置的动作自己的 `permissions` 要声明 `attention:write` 且是可等待并行的写动作（`beforeEffect` 之后）；场景回调同 S-88 条件。`join(transaction, writer)` 只给写 `databases.project` 的旧共享库主人（Feed、Goals），由 Goals 搬家的 PR 删除。项目、行为人由调用给出。 |
+| `services.attention` | `attention:read` / `attention:write`；有条目的主人要在 Manifest 的 `attention.subjects` 里声明自己的对象种类与原因 | 各主人的注意事项与人的处置。条目归主人：所有声明关注项的插件在各自独立分区库（`databases.partition.schema`）建 `ATTENTION_TABLE_SQL`（`molis_attention_entries`），在业务事务里用 SDK `attentionEntries(tx, declaration)` 写（`create`、`setStatus` 重新提出、`deleteSubject`），要同步就在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`，绑定由平台给、主人不写同步代码；没有 `attention:write` 的安装不贡献条目。`attention.waiting`（`subjects` 的子集）声明哪些种类出现在人的 Inbox 与概览的「等你处理」（只对声明者自己的条目）。读 `list/listWaiting`（游标分页，`AttentionPage`）、`get({owner_plugin_uuid, entry_id})`、`getWaiting({owner_plugin_uuid, entry_id})`（不是声明进 Inbox 的种类就当找不到）、`findActiveForSubject/findForSubject`，每一行按主人声明再核对；`setStatus(ref, status, seenRevision)` 记人的处置，只写平台的 `attention_dispositions`，返回生效记录，不报冲突——主人之后写出更高修订时以主人为准。写处置的动作自己的 `permissions` 要声明 `attention:write` 且是可等待并行的写动作（`beforeEffect` 之后）；场景回调同 S-88 条件。项目、行为人由调用给出。 |
 | `services.contextLedger` | `context-ledger:read` / `context-ledger:write` | 项目的关联边。读 `get/list/history`；写 `join(transaction, writer)` 的 `put`、`remove`，范围永远是本项目，行为人是调用者。写的动作自己的 `permissions` 要声明 `context-ledger:write`。 |
 | `services.actions.dependencies` | `actions:invoke` | `discover/check/invoke` 以本安装自己的 grants 和 plugin 受众访问当前项目的动态依赖；不能借用人的权限或 workflow 受众。固定提供方、版本和输入合同后再保存引用。 |
 | `services.terminal` | `terminal:run`；工作目录根另要 `workspace:read` | `open({ key, title?, program, subject?, directory })` 在允许的目录里起本机交互终端，回 `{ panelId, started }`（S-103）：`program` 是平台的运行时配方 `{ runtime }`（`codex`、`claude-code`、`opencode`、`pi-agent`、`grok-build`），或 `{ command, args? }`，即绝对路径或由平台在 PATH 上解析的命令名，不经 shell；目录是本次调用所在项目已关联的工作目录（`{ root: "workspace", workspace_id?, path? }`，不写 `workspace_id` 就是项目的默认工作目录；只读文件夹现在拒绝开终端，`projects.directory_read_only`）或本插件的主人文件目录（`{ root: "owner_files", path? }`），相对路径不能有空段、`.`、`..`，解析真实路径后仍须在根里、首尾不能有空白；程序同样不能首尾带空白。每个终端按安装、项目、人与 `key` 记一行：同一 `key` 在跑就附着，停了按记下的程序重起（配方的运行时报过会话就续接），换程序答 `actions.conflict`；`list({ subject? })`（查询里也可以）列出本人在本安装、本项目的终端与是否在跑，`close({ key })` 结束并忘掉它。终端里有平台的一组环境变量；`subject` 只用来给终端归类、供 `list` 过滤，不传进终端。只在本插件自己的、受众为 `user`、声明了 `terminal:run` 的动作里有效（`open`、`close` 要 command）；安装、项目、人取自调用。停用、撤权、卸载、实例停止时进程结束。Home 实例也有；装进来的代码包与自带插件同一条，安装确认单单列「会在你电脑上运行程序」一行，同意即持有授权（总规范 §5.9 第 69 条）。 |
@@ -156,14 +140,14 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/src/plugin.ts`。自己的动态功能可在动作声明中设置 `local_id`，供调度消费方在同一提供方下解析；实际调用仍固定完整 capability/version/provider。原 `schedule.register` typed 入口已移除，作者直接使用公共 scheduler 或 Schedule 的 `reminders.add/cancel`、`schedules.add/cancel` 动作。安装版沙箱的现有生成 API 仍通过能力桥消费公开动作；本节不是向生成 API 增加一套同步事务接口。
 
-工程验证见 `tests/security-invariants-plugin-scheduler.test.ts`、`tests/security-invariants-plugin-agents.test.ts`、`tests/security-invariants-plugin-installations.test.ts`、`tests/security-invariants-plugin-projects.test.ts`、`tests/security-invariants-plugin-notifications.test.ts`、`tests/security-invariants-plugin-dependencies.test.ts`；真实驻留行为见 `tests/schedule-resident-runtime.test.ts`。
+工程验证见 `tests/security-invariants-plugin-agents.test.ts`、`tests/security-invariants-plugin-installations.test.ts`、`tests/security-invariants-plugin-projects.test.ts`、`tests/security-invariants-plugin-notifications.test.ts`、`tests/security-invariants-plugin-dependencies.test.ts`；真实驻留行为见 `tests/schedule-resident-runtime.test.ts`。
 
 ### 错过与接下来（菜单栏「运行」）
 
 自己定时跑东西的插件（定时任务、提醒、拉取、跟进）声明一对动作，宿主的菜单栏「运行」面板与首页错过提示就按类型找到你，宿主不写名单：
 
-- `defineRunsOverviewAction("<插件>.runs.overview", 1, "<标题>", [读取权限], "project" | "home")`（query）：输入 `{ now, upcoming_until }`，返回 `{ source: { surface, title }, upcoming, missed }`；每条 run 带 `run_id`（同一次运行的稳定 id，下一次是另一个）、`title`、`due_at`、`project_id`（个人为 null）、`open: { surface, id } | null`、`needs`（`"network"`／`"model"`），错过的多一个 `missed_at`。项目插件声明 `project` 范围（项目里的「运行」面板按项目只读查询问你，必须只读、不调模型、不计费）；Home 级插件声明 `home`。跨项目的「运行」面板不调这个动作，读你写进总览表的 `scheduled_run` 行（见下文「跨项目总览」）。
-- `defineRunDecisionAction("<插件>.runs.decide", 1, "<标题>", [写入权限], 同范围)`（command）：输入 `{ run_id, decision: "run_now" | "skip" }`，返回 `{ state: "started" | "skipped" | "gone" }`。`run_now` 要走到点时同一条路跑一次，`started` 只表示接下了、不等跑完；`gone` 表示这件已经不在了。
+- `defineRunsOverviewAction("<插件>.runs.overview", "<标题>", [读取权限], "project" | "home")`（query）：输入 `{ now, upcoming_until }`，返回 `{ source: { surface, title }, upcoming, missed }`；每条 run 带 `run_id`（同一次运行的稳定 id，下一次是另一个）、`title`、`due_at`、`project_id`（个人为 null）、`open: { surface, id } | null`、`needs`（`"network"`／`"model"`），错过的多一个 `missed_at`。分区插件声明 `project` 范围（项目里的「运行」面板按项目只读查询问你，必须只读、不调模型、不计费）；平台系统服务（如助理定时）声明 `home`。跨项目的「运行」面板不调这个动作，读你写进各自独立分区库 `molis_overview_rows` 的 `scheduled_run` 行（见下文「统一工作分区的声明」）。
+- `defineRunDecisionAction("<插件>.runs.decide", "<标题>", [写入权限], 同范围)`（command）：输入 `{ run_id, decision: "run_now" | "skip" }`，返回 `{ state: "started" | "skipped" | "gone" }`。`run_now` 要走到点时同一条路跑一次，`started` 只表示接下了、不等跑完；`gone` 表示这件已经不在了。
 - 晚过宽限（`RUN_MISSED_GRACE_MS`，10 分钟）就不要自动补跑：记一行错过、照常排下一次；错过的事实留在你自己的库，平台只按类型汇总，不另存。上限 `RUNS_UPCOMING_LIMIT`／`RUNS_MISSED_LIMIT`。
 - 宿主读的汇总是它自己的两条路由（`GET /api/runtime/overview`、`POST /api/runtime/runs/decide`），不是动作：页面不拿动作引用，决定由宿主在那一处按 `scope_project_id`＋`provider_id` 重新找到你。
 - SDK 的声明检查（`inspectActionDeclarations`）按到期提醒同一个写法查这一对动作的形状。生产实例见 Schedule、Feed 与助理定时。
@@ -173,17 +157,17 @@ Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/
 
 第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，插件包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read`，见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)）。
 
-Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`：安装、替换、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用（用户 2026-11-28）。安装即授权（用户 2026-11-28）：装上就是允许 Manifest 申报的全部权限，之后没有逐项开关；权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
+Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs`（不再有独立 `plugin-runtime.db`）：安装、替换、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用。安装即授权（默认长期有效，收口至 `<Home>/home/home.db` 的 `permission_grants`，卸载与重装绝不清理已授予的权限）：装上就是允许 Manifest 申报的全部权限，权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
 
-Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plugin.home_scope_unavailable`）。唯一的例外是只含技能、不带代码的内容包：选「个人空间」时在安装表里装一次，平台把它加进每个项目（含之后新建的项目）；技能包不分版本，同一个插件再装一次就取代旧包（`pack-content --scope home`，见 [skills-and-kits.md](../../skills/molis-plugin-dev/skills-and-kits.md)）。
+带代码的外部插件包同样支持装入个人空间（`projects/personal/`，与普通项目同构）；首次安装进个人空间时，安装确认单显式提示「会在你所有项目里运行」。只含技能、不带代码的内容包同样用 `molis-work plugin pack <目录>` 打包，技能包不分版本，同一个插件 UUID 再装一次经确认替换旧内容（见 [skills-and-kits.md](../../skills/molis-plugin-dev/skills-and-kits.md)）；外部代码包仍不可声明已退役的 `runtime: { scope: "home" }`（安装时拒绝，`plugin.home_scope_unavailable`）。
 
-`HomePluginHost`（`apps/local-host/src/home-plugins.ts`）只跑平台自带入口（插件创作台、置物架，名单见 `apps/local-host/src/host-surface-list.ts`），它们是平台部件、不是插件，插件作者用不到它。
+平台自带外壳入口（插件创作台、置物架等，名单见 `apps/local-host/src/host-surface-list.ts`）直接由宿主表面机制注册，属于平台部件而非插件，旧 `HomePluginHost` / `HomePluginExecutor` 已彻底移除。
 
 每个分区一份的数据统一使用分区独立库 `databases.partition`（第 113 批已统一为唯一插件 SQLite 路径）：平台在 `<分区根>/libraries/<plugin_uuid>.db` 给每个启用插件的分区开一份（库名只由插件 UUID 定，插件不起名，两个插件不会落到同一个库），表里不写 `project_id`，分区根只由平台求（[partitions.md](../../skills/molis-plugin-dev/partitions.md)）。每个启用它的分区跑一个实例，宿主按实例所在的分区打开它的库（`apps/local-host/src/plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`）；插件拿到的仍是 `services.database`，分区只来自实例，不读输入，也不读插件给的任何东西（S-31）。读只收 `SELECT`、`WITH`，写在 `transaction(beforeEffect, …)` 里，调用方在等待中失去授权，写入被拒、什么都不留。
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 成果库固定版本记在 `databases.partition.pinned_rows`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 成果库固定与发布统一经 `services.artifacts`（`artifacts:write`）完成，分区库一律运行在 SQLite WAL + `synchronous=NORMAL`（原 `databases.partition.pinned_rows` 与跨库回滚日志回退已随 `SLIM-05.1` 退役）；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 
@@ -193,7 +177,7 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 
 - `database.get/all` 用 SQLite 只读连接，接受参数化查询；没有跨库、路径和连接管理入口。
 - `database.transaction(caller.beforeEffect, tx => …)` 先等待当前动作授权，再复查安装和 grant，随后执行短同步事务；异步回调拒绝并回滚。事务对象离开回调后失效。
-- 更新和删除由业务 SQL 带版本条件；取消、撤权、停用或旧实例不可提交；出错不自动重试。
+- `beforeEffect()` 守住 `C-09`（取消、撤权、停用或旧实例不可提交；出错不自动重试）；单机单用户本地保存严禁用单人 CAS 阻断编辑或丢弃付费 AI 成果（云同步真并发冲突由 `C-12` 冲突出口 / 三路合并处理，仅可信本人审批入口核对提案版本防越权）。
 - `BoundActionClient.invoke` 的第三个控制参数仅限 Host 内部传递取消、`beforeEffect` 和带来源的 `page_context`；不会进入业务 JSON。父调用和子调用的取消信号都保留。
 - 浏览器同源 Referrer 与助理页面快照当前标为 `client_reported`，不代表屏幕内容已经核实；缺页面时为空，不从用户正文推断。
 
@@ -203,30 +187,17 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 
 一个插件在它被添加到的每个分区（个人分区与每个项目）各跑一份完整实例，由每个分区的装配按登记起停（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md)）。Home 一半与项目一半的分法、Manifest 的 `runtime.dual_instance` 与登记上的 `runtime` 都已删除：目录插件写 `runtime` 或 Manifest 写 `runtime.scope: "home"` 在启动前被拒（`catalogProblems`），Home 里只跑宿主平台入口（`HOSTED_SURFACES`，如置物架）。原规则见 [specs/archive/dual-instance-plugins](../../specs/archive/dual-instance-plugins/spec.md)。
 
-## 项目库里插件自己的表
+## 统一工作分区与 Manifest 扩展声明
 
-插件在项目库（`projects/<id>/molis-work.db`）里要有自己的表，就在 Manifest 写 `databases.project`（`PluginDatabaseDeclaration`：`version`、`schema`、`read_permission`、`write_permission`），不进宿主的项目库基线，宿主不点名插件（PG-020）。
+个人空间（`projects/personal/`）与各普通项目是 100% 同构分区（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。全部有状态插件（官方内置、创作台生成与外部安装包）均统一使用分区独立库 `databases.partition`，已彻底删除旧 `databases.project` 与 `services.project_database`；以下 Manifest 声明由 `parsePluginManifest` 在解析与打包时统一检查，作者写法见 [partitions.md](../../skills/molis-plugin-dev/partitions.md) 与 [elements.md](../../skills/molis-plugin-dev/elements.md)：
 
-- `parsePluginManifest` 检查形状：只有这四个字段，`version` 是正整数（库的基线编号，开库时核对，不符只停这一个插件），两个权限都在这份 Manifest 的 `permissions` 里；自己的表两项都写 `storage:private`。
-- `schema` 只能由 `CREATE TABLE` 和 `CREATE [UNIQUE] INDEX` 组成，名字不带库名；外键只指自己的表或 `project_root(project_id)`（项目本身，一库一行）；不用 `AUTOINCREMENT`。平台先在引号和注释之外的每个分号处切句（括号里的分号也切，什么都不执行），每句必须以 `CREATE TABLE` 或 `CREATE [UNIQUE] INDEX` 开头、表后紧跟列定义，所以 `ATTACH`、`PRAGMA`、视图、触发器、虚表、`TEMP` 表、`CREATE TABLE … AS SELECT`、增删改、`DROP` 和没闭合的引号或注释连内存库都不碰；再在空的内存库里试建，试建出来的只能有表和索引，不能有 `sqlite_` 开头的名字（SQLite 为主键和唯一约束自动建的索引除外）。`IF NOT EXISTS` 可以写，但第一次建表前库里有同名对象就拒，所以不会悄悄沿用别人的表。声明不合的拒绝码是 `plugin.project_database.declaration_invalid`。
-- 首次打开项目库时，`openPluginProjectDatabase` 将插件 UUID、库结构版本和建表清单写入 `plugin_project_databases`。之后按 UUID 核对结构和对象归属。
-- **插件库只有一份幂等基线，没有升级段（决定 70，`113-5`）：** `schema` 写完整的当前结构，平台以 `CREATE TABLE IF NOT EXISTS` 建表（C-12）；Manifest 没有 `upgrades`，平台也不跑任何插件库升级步骤。开发前阶段内置插件改表结构直接原地修改 `schema`，`version` 保持 `1`，旧开发 Home 直接清空重建，不写迁移；新增或删除库时同步更新 [HOME-DATA.md](../system/HOME-DATA.md)。已装包要改库结构就以新插件（新 UUID）发布：同一 UUID 的替换若库声明不同，以 `plugin.upgrade_validation_failed` 拒绝。
-
-宿主开库时为 `BUILTIN_PLUGIN_CATALOG` 里声明了它的条目建表、核对（Feed、Goals、Inbox、Schedule；项目指导、项目审批规则与逐项认可分别由平台模块或服务管理）；经 Plugin Runtime 启动的插件（含装进项目的与沙箱插件）启动时由平台用同一个打开函数建表或核对，被拒就不启动。Home 实例只使用 Home 范围的存储；Feed 的项目实例按同一 Manifest 的 `databases.project` 使用项目库。恢复路径（`existingOnly`）只读已经在现行结构上的库，不给它建表也不写账本；这个插件平台的项目库不是文件（内存库、别的驱动）时，声明了 `databases.project` 的插件不启动，不退回到别的路。
-
-- 运行时读写：`context.services.project_database`（`PluginDatabase`，与 Home 库的 `services.database` 同一个接口、同一份客户端），只给经 Plugin Runtime 启动、声明了 `databases.project` 的插件。读 `get`、`all` 只认 `SELECT`、`WITH`，走只读连接；写只在 `transaction(caller.beforeEffect, tx => …)` 里，回调同步，`tx.run` 一次一句，只认 `INSERT`、`UPDATE`、`DELETE`，走宿主自己的连接（同一个文件只用一份 SQLite 库）。
-- 项目日志：`services.project_database.journal` 是项目事件日志和幂等记录的端口（`events`、`idempotency_records` 属于 `packages/storage`，语句读写不了）。要在 Manifest 声明并获授 `journal:project`。读 `eventCursor`、`readEventsDescending` 在数据库对象上，只读到、数到本插件自己写的事件；写 `appendEvent`、`getIdempotency`、`putIdempotency` 只在 `transaction` 的 `tx.journal` 上，和 `tx.run` 同一个 SQLite 事务。每次调用再问授权、原调用者和事务是否仍在（S-63）；一行的行为人只能是调用者的 `actor_id` 或 `audit_actor_id`，动作外只能是宿主给的行为人；项目号由库给，`appendEvent` 里多带的 `projectId` 无效。事件的 `type`、`objectType` 和幂等的 `operation` 写本插件自己的裸名：平台存成「插件号、一个冒号、名字」（插件号里不会有冒号，所以一个插件号是另一个的点分段前缀时也互不相干），读回来再去掉，所以插件读不到别的主人的事件、数不到它们的游标，两个主人用同一个操作名也撞不上；要别的主人的事件，调那个主人的动作。
-- 逐句检查（`pluginStatementGuard`）：关键字过后，平台用 `EXPLAIN` 带着参数读这一句的步骤。名单外的步骤（建、删、改表与索引，`PRAGMA`，`VACUUM`，事务控制）、不是本插件表与索引的根页（`project_root` 只许读）、`temp` 或附加的库、读里的写步、两个 JSON 函数之外的虚表，都以 `plugin.project_database.statement_refused` 拒绝，语句一步也不运行。步骤名单按 SQLite 3.51.3 写成，宿主的 SQLite 换了版本就全拒，直到重新核对。这份 SQLite 是 Node 官方构建自带的：没有 `DELETE … LIMIT`、`UPDATE … LIMIT`（语法错误），`LIKE` 会匹配 BLOB。
-- 装好的代码包与自带插件同一套：代码在 ExtensionHost 的 worker 里，`get`、`all` 与 `transaction` 的语句经库桥（`apps/local-host/src/extension-host/host-adapters.ts`）在宿主那边、本插件的连接上跑，检查与拒绝码同上，原样交给插件。
-
-## 统一工作分区的声明（第 106 批起）
-
-个人空间与各项目是同构分区（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。第 106 批只加不删：下列 Manifest 字段和 SDK 帮手已可写、由 `partitionDeclarationProblems` 在 `parsePluginManifest` 与安装时检查，平台的读取方随第 107–111 批接上；作者写法见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)。
-
-- `databases.partition`：每个启用分区一份库，`<分区根>/libraries/<plugin_uuid>.db`，分区根只由 `partitionRoot()` 求；实例按（插件, 分区）起，只拿自己分区的库与文件（`S-partition-isolation`）。旧的项目平台遇到声明它的插件拒绝启动，所以第 109 批之前第三方沙箱包不开放。
-- `overview_projection: { kinds, title_text?, event_window_days? }`：种类见 `OVERVIEW_KINDS`；分区库结构里要有 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、盖章、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（只唤醒那个分区的那个插件，满七天未处理记为过期）。
-- `person_settings.keys`：随本人走的设置，存在宿主 `apps/local-host/src/person-settings/`（库 `person-settings/person-settings.db`）；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
-- `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：第 106 批只是声明与检查，平台随后续批次用起来（推送与按类市场在第 111 批）。
+- `databases.partition`：每个启用分区一份独立 WAL 库，`<分区根>/libraries/<plugin_uuid>.db`（个人空间位于 `projects/personal/libraries/<plugin_uuid>.db`），采用幂等 `CREATE TABLE IF NOT EXISTS` 建表（无升级段、无版本拒开），实例按（插件, 分区）运行在统一 `ExtensionHost`（`S-partition-isolation`）。
+- `overview_projection: { kinds, title_text?, event_window_days? }`：种类见 `OVERVIEW_KINDS`；分区库结构里写 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（`services.due`）。
+- `person_settings.keys`：随本人走的设置，存在宿主 `<Home>/home/home.db`（`PERSON_SETTINGS_HOME_TABLES`，不再有独立 `person-settings.db`）；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
+- `file_handlers`：Opt-In 声明本插件可处理的文件扩展名/类型，由工作台文件拖放与导入入口统一发现并分发（不按插件名硬编码）。
+- `ui.icon`：Opt-In 声明随包自带的自定义插件图标 SVG，加载前强制经 `C-05` 净化（剥离脚本、事件属性与外链）。
+- `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
+- `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：按需 Opt-In 声明，供跨分区推送、市场分类与依赖联动使用。
 
 ## Runtime 流式路由
 
@@ -498,7 +469,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 创作台发布的分发包从插件设置导入。预览列出作者、范围和权限。同一 UUID 的内容有变化时，本人确认后替换。
 
-包使用 `{ payload: { manifest, files } }`。代码包包括下表中的文件，以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（缺词回退默认语言）、`agent` 块声明的提示词正文 `prompts/<prompt_id>.md`（声明的语言另有 `prompts/<prompt_id>.<语言>.md`）、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
+包使用 `{ payload: { manifest, files } }`。代码包包括下表中的文件，以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（缺词回退默认语言）、`agent` 块声明的英文单份提示词正文 `prompts/<prompt_id>.md`（运行期统一单点注入 `reply_language`）、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -510,7 +481,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 **Agent 声明**：代码包的 `agent` 就是 Manifest 的标准 Agent 声明，与自带插件写的是同一种，过同一个检查（`parsePluginManifest`）；包里没有另一种角色资料写法。
 
-**方法**：`methods` 就是 Manifest 的方法声明（`PluginMethodDeclaration`），与内置插件、只有声明的插件写的是同一种，过同一个检查（[技能包合同稿](../../specs/skill-packs/contract-design.md)第 4.2 节）。每项必须写 `skill_id`（小写字母、数字与连字符，至多 64 字）、从 1 起的整数 `version`、`name`、`summary`、`tools`、`description`（什么时候用，1–1024 字）和 `applies_to`（`assistant`、`both` 或插件声明的 `memory_scene`，如 `coding`）；可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`resources`、`connector_categories`；声明之外的键点名拒绝。代码包另有一条：`body` 必须写，且就是 `skills/<skill_id>/SKILL.md`。方法声明的 `tools` 与别的插件一样，调用时照常走声明与授权。正文按 Skill 的上限读：严格 UTF-8、非空白、至多 500 行与 20,000 个 UTF-16 单元；`resources` 里的文件必须在包里，大小与 SHA-256 与声明相符。宿主不替方法派生 id、不编版本或默认值，id 和版本就是包写的。早先的 `methods: [{ name, purpose, body }]` 不是方法声明，以 `plugin.declaration_invalid` 拒绝，不读也不转换。
+**方法**：`methods` 就是 Manifest 的方法声明（`PluginMethodDeclaration`），与内置插件、只有声明的插件写的是同一种，过同一个检查。每项声明 `skill_id`（小写字母、数字与连字符）、`name`、`summary`、`tools`、`description`（什么时候用）和 `applies_to`（`assistant`、`both` 或插件声明的 `memory_scene`，如 `coding`），不设版本号与任意业务条数上限（`SKILL_LIMITS` 128/20/50 业务上限已移除，仅保留 `[L5]` 物理/DoS 护栏，如 UTF-8 合法性与防炸弹体积上限）；可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`resources`、`connector_categories`。代码包另有一条：`body` 必须写，且就是 `skills/<skill_id>/SKILL.md`。方法声明的 `tools` 与别的插件一样，调用时照常走声明与授权；`resources` 里的文件必须在包里，大小与 SHA-256 与声明相符。早先的 `methods: [{ name, purpose, body }]` 不是方法声明，以 `plugin.declaration_invalid` 拒绝，不读也不转换。
 
 `parsePluginPackageManifest` 按 `parsePluginManifest` 校验 `manifest.json`，保留包内声明以核对清单副本；宿主不替包派生角色、提示词或方法。
 
@@ -696,7 +667,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 删项目时插件不被通知，也不跑自己的代码：平台在同一轮里先停掉它经 `services.background` 在这个项目里受理的执行和登记的作业（control 的 signal 中止，结果与失败都不交付），再删它的这个项目的数据，中间不 await。
 
-每个分区一份的数据在 Manifest 声明 `databases.partition`：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码（见 `skills/molis-plugin-dev/partitions.md`）。成果固定只写在分区库的 `pinned_rows` 上。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
+每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码（见 `skills/molis-plugin-dev/partitions.md`）。成果发布与固定统一经 `services.artifacts` 门控完成（原 `pinned_rows` 已随 `SLIM-05.1` 退役）。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
 
 非流式路由的 bytes 默认作为附件。PluginRouteResponse 可显式给 disposition 为 inline 或 attachment；Host 只保留 image/png、image/jpeg、image/webp，其他 MIME 强制 octet-stream 附件。nosniff、sandbox、no-store 始终由 Host 设置，插件不能覆盖。HTTP 项目来自已核对存在且显示该插件的路径，query/body 不授予身份。
 

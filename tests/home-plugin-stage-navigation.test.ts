@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage } from "./fixtures/code-package.js";
-import { SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
+import { SECOND_PLUGIN_ID, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -17,7 +16,7 @@ import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.j
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): a signed package draws its own page and a
 // stage in the project it is installed in, and the switcher reflects its installation. Since batch 109-3 a signed package installs into a project
 // partition: the standalone Home page, the Home's membership toggle and the Home installation's stage went with the Home plugin runtime.
-// Every case here installs a signed package and runs it in the sandbox, which only macOS has (`mac`); what needs no package (the stage markup,
+// Every case here installs a signed package and runs it in the sandbox, which runs in ExtensionHost on macOS and Linux (`sandboxTimeout`); what needs no package (the stage markup,
 // the tool bar's entries, the pages nothing registers) is in `home-plugin-stage-pages.test.ts`, which Linux CI runs.
 
 /** The fixture's code, except that it starts once: the start it records in its private storage refuses every later one. */
@@ -81,7 +80,7 @@ const assertStageSource = (source: string, page: string) => {
   assert.equal((JSON.parse(url.searchParams.get("installation") ?? "null") as { scope?: string } | null)?.scope, "project");
 };
 
-test("RAC-2620 B2R-08 the switcher gives each package installed in the project its own stage and icon", mac, async t => {
+test("RAC-2620 B2R-08 the switcher gives each package installed in the project its own stage and icon", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID, "book");
   await h.install(SECOND_PLUGIN_ID);
@@ -107,7 +106,7 @@ test("RAC-2620 B2R-08 the switcher gives each package installed in the project i
   }
 });
 
-test("RAC-2621 a package that has only a stage view has no side tab; its entry opens its stage, which is a page of its own, and two packages open two stages", mac, async t => {
+test("RAC-2621 a package that has only a stage view has no side tab; its entry opens its stage, which is a page of its own, and two packages open two stages", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID, "book");
   await h.install(SECOND_PLUGIN_ID);
@@ -128,7 +127,7 @@ test("RAC-2621 a package that has only a stage view has no side tab; its entry o
   }
 });
 
-test("RAC-2622 a package switched off leaves the tool bar and has no page; switched on again, it is back", mac, async t => {
+test("RAC-2622 a package switched off leaves the tool bar and has no page; switched on again, it is back", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install();
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "it runs, so it is offered");
@@ -145,7 +144,7 @@ test("RAC-2622 a package switched off leaves the tool bar and has no page; switc
   assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 200, "and its page opens");
 });
 
-test("RAC-2623 a package that did not come back stays on the tool bar, and its page says why instead of framing it", mac, async t => {
+test("RAC-2623 a package that did not come back stays on the tool bar, and its page says why instead of framing it", sandboxTimeout, async t => {
   const h = await navHome(t);
   // The package's own code starts once and refuses every later start: after the restart the plugin is installed and cannot start.
   await h.install(PACKAGE_PLUGIN_ID, undefined, ONCE_ONLY);
@@ -171,7 +170,7 @@ test("RAC-2623 a package that did not come back stays on the tool bar, and its p
   } finally { await served.close(); await host.close(); }
 });
 
-test("RAC-2624 a package that was uninstalled leaves the tool bar and has no page", mac, async t => {
+test("RAC-2624 a package that was uninstalled leaves the tool bar and has no page", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install();
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID));
@@ -181,7 +180,7 @@ test("RAC-2624 a package that was uninstalled leaves the tool bar and has no pag
   assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 404);
 });
 
-test("RAC-2626 the tool bar's entries are the person's page only: no action view an agent, an MCP client or a workflow is shown carries them, and a plugin is shown none without a caller the Host issued", mac, async t => {
+test("RAC-2626 the tool bar's entries are the person's page only: no action view an agent, an MCP client or a workflow is shown carries them, and a plugin is shown none without a caller the Host issued", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID, "book");
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "the person's page has it");
@@ -196,7 +195,7 @@ test("RAC-2626 the tool bar's entries are the person's page only: no action view
   await assert.rejects(async () => h.client.discover({ actor_id: "someone-else", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
 });
 
-test("RAC-2621.1 the first request after a start can be a package's page: the project registers its packages once it has started", mac, async t => {
+test("RAC-2621.1 the first request after a start can be a package's page: the project registers its packages once it has started", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install();
   await h.home.close(); await h.home.host.close();
@@ -210,7 +209,7 @@ test("RAC-2621.1 the first request after a start can be a package's page: the pr
   } finally { await served.close(); await host.close(); }
 });
 
-test("RAC-2621.2 a framed page is the page of a package running in this project and nothing else: not a switched-off or removed one", mac, async t => {
+test("RAC-2621.2 a framed page is the page of a package running in this project and nothing else: not a switched-off or removed one", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID);
   await h.install(SECOND_PLUGIN_ID);
@@ -232,7 +231,7 @@ test("RAC-2621.2 a framed page is the page of a package running in this project 
   }
 });
 
-test("RAC-2621.3 the framed page carries the project page's policy and a project opens its installed stage in the opaque Workbench frame", mac, async t => {
+test("RAC-2621.3 the framed page carries the project page's policy and a project opens its installed stage in the opaque Workbench frame", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install();
   const framed = await fetch(`${h.home.origin}${h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench")}`);

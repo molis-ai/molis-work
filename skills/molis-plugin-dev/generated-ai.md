@@ -18,7 +18,7 @@ Declare model instructions with `defineInstructionPrompt` in `PluginDefinition.i
 import { ActionError, defineInstructionPrompt, instructed } from '@molis-ai/molis-work-plugin-sdk';
 
 export const summaryPrompt = defineInstructionPrompt({
-  owner_id: '<this plugin uuid>', prompt_id: 'summary', version: 1,
+  owner_id: '<this plugin uuid>', prompt_id: 'summary',
   used_by: [{ key: '<prefix>.prompt.summary.place', fallback: 'Note key points' }], // or [{ literal: 'Note key points' }] without a locale pack
   title: 'Extract key points', purpose: 'Turn a note into useful points for later review',
   body: 'Read the note. Extract its conclusions, decisions and tasks for later review. Keep the original terms and do not invent missing details. Return only the points, one per line.',
@@ -39,7 +39,7 @@ await caller.beforeEffect();
 
 Validate returned text and structured values before saving, and always `await caller.beforeEffect()` right before writing. On parse failure, preserve the user's original input and never write a fake default success.
 
-The call chain is `services.model.complete` → Local Host → this Home's Prologue Runtime → model. The Host owns identity, grants, credentials, and cancellation; timeout and reply length belong to the plugin (`timeout_ms`, `max_output_tokens`, `D-30`; omitted waits until answered or cancelled and derives reply length from the model window). Plugin code never contacts model providers directly.
+The call chain is `services.model.complete` → Local Host → this Home's Prologue Runtime → model. The Host owns identity, grants, credentials, and cancellation; timeout and reply length belong to the plugin (`timeout_ms`, `max_output_tokens`; omitted waits until answered or cancelled and derives reply length from the model window). Plugin code never contacts model providers directly.
 
 `complete()` returns `{ text }` and an inference receipt; do not assume streaming frames, structural validation, or a run directory. Host re-checks installation/action authority and cancellation before dispatch and before returning; plugin code still validates domain semantics before writing.
 
@@ -51,4 +51,4 @@ Automated checks and acceptance use model stand-ins to prove wiring, output shap
 
 ## Plugin Role Material and Methods
 
-Any plugin (under Decision 70, runtime signing and trust tiers are removed and all plugins share UUID identity) may declare zero-privilege role material and methods (see [authoring.md](authoring.md#package-methods)). The Host surfaces them as attributed, untrusted JSON data (`C-05`), never concatenated into system/role prompts or `inlineMethods`.
+Any plugin (runtime signing and trust tiers are retired; all plugins share UUID identity) may declare zero-privilege role material and methods (see [authoring.md](authoring.md#package-methods)). The Host surfaces them as attributed, untrusted JSON data (`C-05`), never concatenated into system/role prompts or `inlineMethods`.

@@ -32,7 +32,7 @@
 
 - 已有项目从「外部会话 → 开始整理」接续。Sessions 在派发和保存前核对读取许可与会话归属。已读原文可回看，重复采用同一整理复用已有页面和成果。
 - Coding 命令参数原样送达，已发图片按轮读取。审查卡只接受本次文件版本的诊断，显示批准后写入的格式化内容。
-- 助理轮次保存附件引用，重启后从平台附件服务回读图片和文件原件。见[复核修复](../../specs/batch-35-audit-fixes/spec.md)。
+- 助理轮次保存附件引用，重启后从平台附件服务回读图片和文件原件。见[复核修复](../../specs/archive/batch-35-audit-fixes/spec.md)。
 
 ### 角色设置、生效与恢复（第 36 批第 1 项）
 
@@ -207,7 +207,7 @@
 
 - **永久删除项目时，默认输出目录里的文件删不删由人选（SSC-23、SSC-21）。** 只有设置页的删除确认框问：项目的默认输出目录里有文件时问一句删还是留；没问过的都留，包括 MCP 的 `project_delete`（请求里写了要删也不删）、CLI 和设置页删示例项目、卸载。留下的文件夹在 Home 的 `outputs/<project_id>/`，界面上再找不到，删除结果里的 `kept_output_directory` 写着它的绝对路径（不存库）；`uninstall --purge-user-data` 才清掉它。示例项目删除后再建，认回原来的文件夹；重置也不动它。选了删时，项目还有运行或排队的任务就拒绝（`catalog.project_task_live`）；删除收据多一步 `project-output`，`outputs` 或这个文件夹是符号链接时不删，这一步留着重试，里面的符号链接只删链接本身。调用方：`DeleteProjectInput` 多了可选的 `output_files`（`keep` 或 `delete`，缺省 `keep`；只有设置页的路由从请求里读，别的值答 400），同一个请求键换了选择按 `catalog.deletion_idempotency_conflict` 拒绝；设置页的 `delete-scope` 多了 `default_output`（`empty`、`has_files`、`unknown`）；删除结果的 `deleted_binding_count` 也数项目自己默认输出目录的那一条关联，比以前多 1。
 
-- **项目库换到 Node 自带的 SQLite（路线书 05 ③，`specs/sqlite-driver-switch/spec.md`）。** 库文件格式没变，已有的库照常打开。要做的是**服务必须用官方 Node 24.15.0 运行**（`.nvmrc`）：SQLite 现在跟着 Node 走，版本不是 3.51.3 时项目库里的插件语句全部被拒，启动时会提示，数据不受影响；Homebrew 的 Node 带的是系统另一版 SQLite，不能用来跑服务。改了 Node 之后，常驻服务要重装或重启才换得过来。插件作者：官方构建没有 `DELETE … LIMIT`、`UPDATE … LIMIT`（改成先 `SELECT` 出主键），`LIKE` 现在也会匹配 BLOB；写了这些的插件语句行为会变。
+- **项目库换到 Node 自带的 SQLite（路线书 05 ③，`specs/archive/sqlite-driver-switch/spec.md`）。** 库文件格式没变，已有的库照常打开。要做的是**服务必须用官方 Node 24.15.0 运行**（`.nvmrc`）：SQLite 现在跟着 Node 走，版本不是 3.51.3 时项目库里的插件语句全部被拒，启动时会提示，数据不受影响；Homebrew 的 Node 带的是系统另一版 SQLite，不能用来跑服务。改了 Node 之后，常驻服务要重装或重启才换得过来。插件作者：官方构建没有 `DELETE … LIMIT`、`UPDATE … LIMIT`（改成先 `SELECT` 出主键），`LIKE` 现在也会匹配 BLOB；写了这些的插件语句行为会变。
 
 - **第 02 批 Feed 证据和搜索回到统一起点。** 证据只读写 `feed/evidence/` 与一把现行密钥，搜索意图只用 `feed-intent-v1`；不再读取恢复副本或尝试旧环境口令盐。已有正文缺钥、错钥或损坏时拒绝，原文件不变。此变更须随约定维护窗口先验证完整备份可恢复，再干净重建真实 Home；不要把此构建直接用于旧 Home 的就地升级。实际现场完成另记。
 - **个人版合入主线存储调整**：保留合并后的完整结构和同步日志，重建前各库与本机持久化文件归一为 1；同步日志随 owner 的完整结构验证。各库版本见[发布清单](CHECKLIST.md)。旧 Work／Sessions 功能随主线移除，其他个人同步保留；旧库不就地升级。安装前按第 02 批已定维护窗口先验证完整备份可恢复，再搬开旧 Home 并干净重建。这次只合代码，不维护正在使用的数据。

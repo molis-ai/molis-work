@@ -216,7 +216,7 @@ test("S-83 PG049-STATUS-01 settings observes current identity and keeps prior re
 });
 
 for (const change of ["missing", "symlink"] as const) {
-  test(`S-83 PG049-STATUS-02 PG049-STATUS-03 ${change} is visible before the first plugin read, which still refuses and revokes (C-03)`, async t => {
+  test(`S-83 PG049-STATUS-02 PG049-STATUS-03 ${change} is visible before the first plugin read, which refuses as changed without auto-revoking the person's permanent grant (C-03, P2-02)`, async t => {
     const f = await fixture(t), grant = await (await f.select()).json();
     f.a.reading({ grant_id: grant.grant_id });
     renameSync(f.vault, f.vault + "-old");
@@ -230,9 +230,14 @@ for (const change of ["missing", "symlink"] as const) {
     assert.deepEqual(directoryRows(f.home), before, "status does not revoke or rebind the stored grant");
     assert.deepEqual(notices(f.home), []);
     assert.equal((await f.read()).outcome, "changed", "the existing live read refuses a missing or symlinked folder (C-03)");
-    assert.deepEqual(await f.listed(), [], "the read still revokes a changed grant");
-    assert.equal((await f.read()).outcome, "denied");
+    assert.equal((await f.listed()).length, 1, "Decision 70 / P2-02: transient ENOENT or symlink never forges a human caller to auto-revoke the permanent grant");
+    assert.equal((await f.read()).outcome, "changed", "reads keep refusing while the directory stays missing or symlinked (C-03)");
     assert.deepEqual(notices(f.home), [], "refused reads create no notices");
+    // Restoring the real directory at the same canonical path allows the retained permanent grant to work again.
+    if (change === "symlink") rmSync(f.vault);
+    renameSync(f.vault + "-old", f.vault);
+    assert.equal((await f.listed())[0]!.directory_status, "current");
+    assert.equal((await f.read()).outcome, "directory");
   });
 }
 
@@ -334,13 +339,31 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   assert.equal(told[0]!.directory_origin, "background");
 });
 
-test("S-83 RAC-665 a folder moved away or replaced by a symlink is no longer the granted one (C-03)", async t => {
+test("S-83 RAC-665 a folder moved away or replaced by a symlink is refused as changed without deleting the permanent grant, and explicit UPS deny blocks reads immediately (C-03, P2-02)", async t => {
   const f = await fixture(t), grant = await (await f.select()).json();
   f.a.reading({ grant_id: grant.grant_id });
   renameSync(f.vault, f.vault + "-moved"); symlinkSync(f.vault + "-moved", f.vault);
   assert.equal((await f.read()).outcome, "changed");
-  assert.equal((await f.read()).outcome, "denied", "the changed grant is void");
-  assert.deepEqual(await f.listed(), []);
+  assert.equal((await f.read()).outcome, "changed", "C-03 keeps refusing every read while replaced by a symlink");
+  assert.equal((await f.listed()).length, 1, "P2-02: permanent grant is retained until the person manually revokes it");
+  rmSync(f.vault); renameSync(f.vault + "-moved", f.vault);
+  assert.equal((await f.read()).outcome, "directory", "restored real directory resumes using the permanent grant");
+
+  // Explicit UPS `deny` on `plugin:dir:<root>` must immediately override the allow row (`P2-02`, `C-09`).
+  const permissions = f.host.permissions!.service;
+  const deny = await permissions.recordGrant(
+    { principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id },
+    {
+      scope: { kind: "partition", partitionId: f.space.project_id },
+      subjectKey: `plugin:${f.a.id}`,
+      capability: `plugin:dir:${grant.root}`,
+      origin: "explicit_grant",
+      effect: "deny",
+    },
+  );
+  assert.equal((await f.read()).outcome, "denied", "explicit UPS deny refuses directory reads immediately");
+  await permissions.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id }, deny.grantId);
+  assert.equal((await f.read()).outcome, "denied", "revoking an explicit deny does not silently re-grant without re-picking");
 });
 
 test("S-83 RAC-664 Decision 70: a disabled installation reads nothing (C-09), while uninstall keeps UPS grants for same-UUID reinstall", async t => {

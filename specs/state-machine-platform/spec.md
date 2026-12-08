@@ -1,12 +1,12 @@
 # 状态与状态机平台能力（State Machine Platform）
 
-状态：第 26 批交付 Manifest 声明、SDK 状态机、公开词汇首片、只报告的门禁与作者文档。用户 2026-11-08 已确认 §3 的十二个方向。第 47 批交付 Runtime 兑现、平台生命周期样板、登记与只读动作（SMP-05～08、13、15、20）和生成插件必须申报（SMP-11，做法与冒烟结果见[第 47 批](../post-anticorruption-roadmap/reference/batches/47.md)）。安装预演展示由第 48 批接续。
+状态：现行规范（第 26、47 批已交付 Manifest 声明、SDK 状态机、公开词汇、`system.state-machines` 只读动作与样板；安装预演展示归 [`114-3`](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-3)）。**2026-11-28 [决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)（`D-07`）与 `AGENTS.md` 终态修订**：插件自身的 `state_machines` 正式改为**按需自愿申报（Opt-In）**——仅对真正存在多方协作或防越权流转的业务对象按需在 Manifest 声明，简单数据模型可直接省略；彻底取消「内置／生成插件／第三方阶段二强制申报」与运行期包签名摘要绑定（零运行期签名），开发/构建期校验已声明状态机的一致性，运行期仅硬拦越权或非法状态转移，清单次要展示微差降级告警、绝不阻塞插件启动。下文 §3（原 D3/D4/D8）与 §8～§9 中的强制申报及签名表述以本段与 `AGENTS.md` 终态为准。
 
 依据：[全仓隐式状态机盘点（2026-11-08）](../../docs/reviews/implicit-state-machines-2026-11-08.md)（对象 `main` 的 `5945c0271a`）、[AGENTS.md](../../AGENTS.md)、[CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md)、[SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md)、[插件开发 Skill](../../skills/molis-plugin-dev/SKILL.md)、[第三方插件安装方案](../../docs/system/THIRD-PARTY-PLUGINS.md)。
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`44B` 与 `106`～`111` 新增的全部公开状态（含 `push_lineage`、`push_operations` 等）同步登记进 `docs/platform/STATE-VOCABULARY.md` 与 Manifest 申报；创作台归纯平台 `horizontal/plugin-studio`（`#2239`），第 `48-5` 批状态展示基于统一分区插件目录实施。
+> **终态架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)／[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) `D-07`／[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)）**：① 平台能力的公开状态从 `packages/contracts` 与 `docs/platform/STATE-VOCABULARY.md` 派生；② 插件 `state_machines` 为**按需自愿申报**（官方、创作台生成与外部第三方插件 100% 平等，零运行期签名与零强制上架拦截），已申报状态机经 `system.state-machines` 只读查询且为投影不建表；③ 创作台归纯平台 `horizontal/plugin-studio`，状态展示归 [`114-3`](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-3)（原 `48-5`）；④ 原 `push_lineage` / `push_operations` 已按决定 72 演进为 `111` 的发布＋引用式推送模型。
 
 ## 白话说明
 

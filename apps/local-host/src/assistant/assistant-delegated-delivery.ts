@@ -33,7 +33,7 @@ export interface DeliveryPorts {
 const standing = (view: AcceptanceView): AgentDelegatedAcceptance => ({ version: view.version, counts: { ...view.counts },
   items: view.requirements.map(item => ({ id: item.id, statement: item.statement, reported: item.check !== null || item.hands_on !== null, verified: item.verified, gap: item.gap, person: item.person,
     ...(item.person === "returned" && item.decision?.note ? { returned_because: item.decision.note } : {}) })) });
-const GAP_WORDS: Readonly<Record<string, string>> = { self_only: "只有子任务自己的说法，没有可核对的证据", evidence_missing: "引用的证据查不到", evidence_stale: "证据是旧版本的", wrong_object: "核对的不是这一版或这个对象",
+const GAP_WORDS: Readonly<Record<string, string>> = { evidence_missing: "引用的证据查不到", evidence_stale: "证据是旧版本的", wrong_object: "核对的不是这一版或这个对象",
   evidence_unreadable: "证据读不到", check_failed: "检查没有通过", contradicted: "子任务自己报告没有达到" };
 /** One sub-task's requirements as lines of the hand-back material: what the platform recorded, never the sub-task's own summary. */
 const standingLines = (found: AgentDelegatedAcceptance): string[] => found.version === null ? [`  逐项要求 ${found.counts.total} 项：子任务没有逐项报告交付，都还没有核对`]
@@ -95,7 +95,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
         ...(evidence.length ? { evidence } : {}) };
     }) });
     const skipped = input.checks.length - checks.length;
-    return { ...standing(view), note: `已记下交付版本 ${version} 和 ${checks.length} 项核对${skipped ? `；另外 ${skipped} 项这一轮没动到，沿用上一版的结论，没有重复记` : ""}。哪些算核验通过由平台核对后给出，用户会逐项看：现在用一两句话答复交回，不要自己宣布通过` };
+    return { ...standing(view), note: `已记下交付版本 ${version} 和 ${checks.length} 项核对${skipped ? `；另外 ${skipped} 项这一轮没动到，沿用上一版的结论，没有重复记` : ""}。报告方、核对方法与结果已如实保存，用户会逐项看：现在用一两句话答复交回，不要自己宣布通过` };
   } };
 }
 

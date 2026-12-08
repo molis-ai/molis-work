@@ -2431,7 +2431,6 @@
     "coding.server.change-receipt-unreadable": "元の実行レシートを読み取れないため、変更を固定できません。",
     "coding.server.change-file-state-mismatch": "レビュー対象ファイルの状態が一致しません。",
     "coding.server.report-mismatch": "保存済みレポートが現在のセッションまたはターンと一致しないため、別の結果に置き換えられません。",
-    "coding.server.plan-conflict-merge": "計画が別の画面で変更されました。開き直して変更を統合してください。",
     "coding.server.plan-changed-confirm": "計画が変更されました。現在のリビジョンを確認してから確定してください。",
     "coding.server.writers-count": "1〜4個の独立したワークツリーに作業を割り当ててください。",
     "coding.server.writers-task-shape": "各割り当てにはワークツリーと8,000文字以内のタスクが必要です。",

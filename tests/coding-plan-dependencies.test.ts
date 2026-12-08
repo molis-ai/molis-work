@@ -48,7 +48,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     calls++; turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1];
+    const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });

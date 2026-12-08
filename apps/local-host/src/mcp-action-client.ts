@@ -42,7 +42,7 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
     if (!required.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked(message);
   };
   const context: ActionCallContext = { ...authorized,
-    ...(backgroundHostCurrent ? { retain_background_authority: mcpBackgroundAuthority(authorized, permissions, currentCatalog, inspectCatalog, backgroundHostCurrent) } : {}),
+    ...(backgroundHostCurrent ? { retain_background_authority: mcpBackgroundAuthority(authorized, permissions, currentCatalog, inspectCatalog, backgroundHostCurrent, fence) } : {}),
     ...(isExternalRuntimeClient(caller.actor_id) && !caller.runtime_session_id ? { runtime_session_missing: true as const } : {}),
     validate_permissions: async required => {
       await checkTransport?.();

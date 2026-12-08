@@ -1,26 +1,40 @@
 /**
- * The Home's one ExtensionHost: every installed plugin's code in this Home runs in it, one worker per running instance. It is started on
- * the first plugin that needs it, confined to read only its own code and the Home's installed packages (`plugin-packages/`), and ended
- * with the Host that owns the Home.
+ * The Home's ExtensionHost pool: every ordinary plugin runs in the strictly confined default ExtensionHost (`none`); plugins whose
+ * `local_access` (`local:files` / `local:network`) was explicitly granted by the person run in a separate tier ExtensionHost carrying
+ * only the approved capability while still enforcing C-03/C-04 hard floors, so ordinary plugins are never widened.
  */
 import { join, resolve } from "node:path";
 import { ExtensionHost } from "./extension-host.js";
-import { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch } from "./launch.js";
+import { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
 
-const hosts = new Map<string, Promise<ExtensionHost>>();
+const hosts = new Map<string, Map<string, Promise<ExtensionHost>>>();
 const standaloneHosts = new Map<string, Promise<ExtensionHost>>();
 
-export function homeExtensionHost(homeDirectory: string): Promise<ExtensionHost> {
+function accessTierKey(localAccess?: LocalAccessPolicy): string {
+  const files = localAccess?.files === true;
+  const network = localAccess?.network === true;
+  if (!files && !network) return "none";
+  return `${files ? "files" : ""}${files && network ? "+" : ""}${network ? "network" : ""}`;
+}
+
+export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
   const home = resolve(homeDirectory);
-  const existing = hosts.get(home);
+  const tier = accessTierKey(localAccess);
+  let tiers = hosts.get(home);
+  if (!tiers) hosts.set(home, tiers = new Map());
+  const existing = tiers.get(tier);
   if (existing) return existing;
+  const effective = tier === "none" ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
   const started = (async () => {
     const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-    return new ExtensionHost({ launch: await extensionHostLaunch(roots) });
+    return new ExtensionHost({ launch: await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, effective ? { localAccess: effective, home } : undefined) });
   })();
-  hosts.set(home, started);
-  // A launch that failed (another platform than macOS) is tried again on the next use, not remembered.
-  started.catch(() => { if (hosts.get(home) === started) hosts.delete(home); });
+  tiers.set(tier, started);
+  // A launch that failed (e.g. unsupported platform) is tried again on the next use, not remembered.
+  started.catch(() => {
+    if (tiers?.get(tier) === started) tiers.delete(tier);
+    if (tiers?.size === 0 && hosts.get(home) === tiers) hosts.delete(home);
+  });
   return started;
 }
 
@@ -41,13 +55,15 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
   return started;
 }
 
-/** End the Home's ExtensionHost, when one was started: its plugins' workers end with it. */
+/** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
-  const home = resolve(homeDirectory), started = hosts.get(home);
-  if (!started) return;
+  const home = resolve(homeDirectory), tiers = hosts.get(home);
+  if (!tiers) return;
   hosts.delete(home);
-  const host = await started.catch(() => undefined);
-  await host?.stop();
+  await Promise.allSettled([...tiers.values()].map(async started => {
+    const host = await started.catch(() => undefined);
+    await host?.stop();
+  }));
 }
 
 /** End a standalone Home-free project's ExtensionHost, when one was started. */

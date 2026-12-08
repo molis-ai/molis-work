@@ -377,7 +377,7 @@ export interface GoalsCommandApi {
   validateGoalInput(input: CreateGoalInput): void;
   applyConfirmedRelations(input: ConfirmedRelationBatch): Array<{ relation_id: string }>;
   initializeBoard(input: { project_id: string; actor_id: string; idempotency_key: string }): { project_id: string; replayed: boolean; observed_event_cursor: number };
-  setActiveGoal(projectId: string, input: { goal_id: string; reason: string }, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
+  setActiveGoal(projectId: string, input: { goal_id: string; reason?: string }, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
   createGoal(projectId: string, input: CreateGoalInput, write: GoalsActorWrite): {
     goal: GoalRecord;
     observed_event_cursor: number;

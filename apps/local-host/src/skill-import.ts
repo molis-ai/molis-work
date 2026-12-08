@@ -13,7 +13,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { CharacterImportRuntimeId, CharacterImportSkill } from '@molis-ai/molis-work-contracts/modules/characters';
-import type { PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillErrors, type SkillImportCandidate, type SkillImportConfirmRequest, type SkillImportConfirmResult, type SkillImportPreview, type SkillImportPreviewRequest,
@@ -80,20 +79,6 @@ function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): He
     const problems = (error.details as { problems?: Array<{ path?: string; reason: string }> } | undefined)?.problems;
     return problems?.length ? problems.map(problem => problem.path ? `${problem.path}：${problem.reason}` : problem.reason).join('；') : error.message;
   }
-}
-
-/** What an installed version of a Skill is made of: its body, each resource's path and digest, and who it is for. */
-const contentKey = (body: string | Uint8Array | undefined, resources: ReadonlyArray<{ path: string; sha256: string }> = [], appliesTo: string | undefined, nativeOnly: string | undefined) =>
-  createHash('sha256').update(JSON.stringify([typeof body === 'string' ? body : body === undefined ? null : Buffer.from(body).toString('utf8'),
-    resources.map(item => [item.path, item.sha256]).sort(), appliesTo ?? null, nativeOnly ?? null])).digest('hex');
-
-/** The version an imported Skill takes: 1 when new, the installed one when nothing changed, one more when its body, resources or 「给谁用」 did. */
-function versionOf(skill: FolderSkill, installed: NonNullable<InstalledRelease['packaged']> | undefined): number {
-  const held = installed?.manifest.methods?.find(method => method.skill_id === skill.declaration.skill_id);
-  if (!held) return 1;
-  const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === held.skill_id)?.body;
-  const same = contentKey(body, held.resources, held.applies_to, held.native_only_reason) === contentKey(skill.files.get(skill.declaration.body!), skill.declaration.resources, skill.declaration.applies_to, skill.declaration.native_only_reason);
-  return same ? held.version : held.version + 1;
 }
 
 export class SkillImportService {
@@ -170,13 +155,7 @@ export class SkillImportService {
       }
     }
     const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope };
-    const retained = this.ports.retainedOf(held.plugin_id);
-    const skills = chosen.map(skill => {
-      const prior = retained.filter(pkg => pkg.manifest.methods?.some(method => method.skill_id === skill.declaration.skill_id))
-        .sort((a, b) => b.manifest.methods!.find(method => method.skill_id === skill.declaration.skill_id)!.version - a.manifest.methods!.find(method => method.skill_id === skill.declaration.skill_id)!.version)[0];
-      return { ...skill, declaration: { ...skill.declaration, version: versionOf(skill, prior) } };
-    });
-    const draft = contentPackageDraft({ ...packageFields, skills });
+    const draft = contentPackageDraft({ ...packageFields, skills: chosen });
     const { preview_id } = await this.ports.preview(draft, who, caller);
     return this.ports.install.confirm({ preview_id, consent: true }, who, caller);
   }

@@ -26,7 +26,7 @@ const lastResult = (body: { messages: Array<{ content?: string | Block[] }> }) =
 const opening = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((block: any) => block.text ?? block.content ?? "").join("");
 // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
 // its steps named with the plan's prefix.
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 const until = async (what: string, check: () => Promise<boolean> | boolean, ms = 20_000) => {
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }

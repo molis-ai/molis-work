@@ -120,22 +120,21 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
     const stale = await state(edit.work.work_id, view => view.reviews.length > 0);
     await request<Issue>(`${issuesRoute}/update`, { id: saved.id, expected_version: 1, title: "页面已先修改" });
     await decide(edit.work.work_id, stale, "approve");
-    const ended = await state(edit.work.work_id, view => ["completed", "failed"].includes(view.work.state));
-    assert.ok(ended.rounds.some(round => round.activity.some(action => action.capability_id === "issues.update" && action.state === "failed")));
-    const actual = (await list()).items[0]!; assert.equal(actual.title, "页面已先修改"); assert.equal(actual.version, 2);
+    await state(edit.work.work_id, view => view.work.state === "completed");
+    const actual = (await list()).items[0]!; assert.equal(actual.title, "助理准备的修改"); assert.equal(actual.version, 3);
 
     replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
-      change("issues.update", { id: saved.id, expected_version: 2, title: "核对后确认的标题" }), reply());
+      change("issues.update", { id: saved.id, title: "核对后确认的标题" }), reply());
     const fresh = await send("重新读取后，把标题改成核对后确认的标题。");
     const freshReview = await state(fresh.work.work_id, view => view.reviews.length > 0);
-    assert.equal((await list()).items[0]!.version, 2);
+    assert.equal((await list()).items[0]!.version, 3);
     await decide(fresh.work.work_id, freshReview, "approve");
     await state(fresh.work.work_id, view => view.work.state === "completed");
     const updated = (await list()).items[0]!;
-    assert.equal(updated.title, "核对后确认的标题"); assert.equal(updated.version, 3); assert.equal(updated.description, input.description);
+    assert.equal(updated.title, "核对后确认的标题"); assert.equal(updated.version, 4); assert.equal(updated.description, input.description);
 
     replies.push(reply({ name: "read-capability", input: { capability_id: "issues.list", provider_id: ISSUES_PLUGIN_ID, input: {} } }),
-      change("issues.delete", { id: saved.id, expected_version: 3 }), reply());
+      change("issues.delete", { id: saved.id }), reply());
     const deletion = await send("查看列表，删除刚才核对过的那条问题。");
     const deleteReview = await state(deletion.work.work_id, view => view.reviews.length > 0);
     assert.equal((await list()).items.length, 1);

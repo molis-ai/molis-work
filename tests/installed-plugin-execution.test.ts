@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -18,11 +17,11 @@ import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
 import { packageAuthor, codeBundle } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';
 import { goalApplicationOf, seedBoard } from './fixtures/goal-application.js';
-import { mac, operationsOf, person, ref } from './fixtures/home-sandbox.js';
+import { sandboxTimeout, operationsOf, person, ref } from './fixtures/home-sandbox.js';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 
 // Installed code packages (manifest.json + index.mjs) running in the one ExtensionHost of a real Host, reaching other actions only through
-// `context.services.actions.invoke`, as the installation itself, as the Host's permission service decides (113 P 0a).
+// `context.services.actions.invoke`, as the installation itself, as the Host's UnifiedPermissionService decides (113 P 0a; SLIM-03, SLIM-18).
 
 const gate = () => Promise.withResolvers<void>();
 /** Call the action of one plugin's `views` whose Manifest id ends in `.${name}` (a code package's ids are its Manifest's, `<prefix>.<name>`). */
@@ -109,7 +108,7 @@ function revocableCaller(permissions: string[]) {
 const CONTROL_ID = '90971ba5-9f20-4e30-a7a5-da981ea9e614';
 const WAIT = JSON.stringify({ capability_id: 'fixture.wait' });
 
-for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installed code package ${mode} during a nested Action wait writes neither its storage nor the effect; a fresh authorized call recovers`, mac, async t => {
+for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installed code package ${mode} during a nested Action wait writes neither its storage nor the effect; a fresh authorized call recovers`, sandboxTimeout, async t => {
   const { host, refs: [reference], install, rows } = await hostWith(t, [DEMO_PROJECT_ID]);
   const wait = waitProvider(host, reference!);
   t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
@@ -150,7 +149,7 @@ const TABLES_ID = '3c29d397-ca54-4e9b-8a22-c567cf1d96b9';
 const TABLES: PluginDatabaseDeclaration = { version: 1, read_permission: 'sbxtables:read', write_permission: 'sbxtables:write',
   schema: 'CREATE TABLE sbxtables_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);' };
 
-for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed code package that declares databases.partition reaches its tables; ${mode} while it waits, it writes none of them even when it ignores the refusal and asks no check of its own, and a fresh call does`, mac, async t => {
+for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed code package that declares databases.partition reaches its tables; ${mode} while it waits, it writes none of them even when it ignores the refusal and asks no check of its own, and a fresh call does`, sandboxTimeout, async t => {
   const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
   const wait = waitProvider(host, reference!);
   t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
@@ -182,7 +181,7 @@ const SCOPE_ID = '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92';
 // An identity a plugin writes into its input is an undeclared field: the Action service drops it before any handler (#2413, W1-b),
 // so the call goes ahead as the plugin itself: the identity is always the caller's, never the input's. Like a built-in plugin's
 // (goal-progress-plugin-identity W3-07-8-02), what it records names the person whose call it made it in, never a forged one.
-test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only as itself: an identity in its input never reaches a handler or a record, and its progress names the person who ran it, as a built-in plugin\'s does', mac, async t => {
+test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only as itself: an identity in its input never reaches a handler or a record, and its progress names the person who ran it, as a built-in plugin\'s does', sandboxTimeout, async t => {
   const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
   const goal_id = 'SANDBOX-GOAL', ids = [goalPluginActions.contract, goalPluginActions.state, goalPluginActions.progress, goalPluginActions.receipt].map(item => item.capability_id);
   const initial = await host.withProject(reference!, runtime => {
@@ -228,7 +227,7 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
 
 const GRANTS_ID = '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', UNDECLARED_ID = 'c0d5a3b8-6f0e-4c56-9d7a-1b2e3f405162';
 
-test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host permission service decides, whatever its Manifest declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', mac, async t => {
+test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host permission service decides, whatever its Manifest declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', sandboxTimeout, async t => {
   const { host, refs: [reference, otherRef], install } = await hostWith(t, [DEMO_PROJECT_ID, 'other-project']);
   const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
   for (const [projectRef, projectId] of [[reference!, DEMO_PROJECT_ID], [otherRef!, 'other-project']] as const) {
@@ -341,7 +340,7 @@ function surface(roots) {
 // such as a database connection or a statement: a plugin would then run any SQL on the Host's own connection. An installed package's
 // code runs only in a space's instance (the project's executor, with both libraries it can declare: the project's and its partition's
 // own); the Home's executor never runs one, since a package asking for the Home is refused when it is installed.
-test('X-2a S-extension-host-isolation what the Host hands an installed plugin is only functions and plain data: no database connection or statement reaches its code, and the Home executor runs none', mac, async t => {
+test('X-2a S-extension-host-isolation what the Host hands an installed plugin is only functions and plain data: no database connection or statement reaches its code, and the Home executor runs none', sandboxTimeout, async t => {
   // The walk itself finds a connection and a statement, as they would cross.
   const probe = new DatabaseSync(':memory:');
   try {
@@ -357,8 +356,11 @@ test('X-2a S-extension-host-isolation what the Host hands an installed plugin is
   const report = await operate(client, caller, await operationsOf(client, caller, SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
   assert.deepEqual(report.found, [], 'no connection or statement in what the plugin was handed');
   assert.ok(report.services.includes('database'), `the walk reached database (${report.services.join(', ')})`);
-  await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, code: SURFACE_WALK, scope: 'home', actions: walk })),
-    (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
+  // A5-1 (#74): an external code package declaring `runtime.scope: "home"` installs into Personal Space and still runs confined
+  // inside the ExtensionHost (never the in-process Home executor), receiving only functions and plain data.
+  await install(codePackage(HOME_SURFACE_ID, { permissions, code: SURFACE_WALK, scope: 'home', actions: walk }));
+  const homeReport = await operate(client, caller, await operationsOf(client, caller, HOME_SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
+  assert.deepEqual(homeReport.found, [], 'a personal-space external code package also receives no Host connection or statement');
 });
 
 const OVERVIEW_ID = 'e4b1c7d2-6a3f-4e58-9b07-1d2c3a4f5e68';
@@ -366,7 +368,7 @@ const OVERVIEW_ID = 'e4b1c7d2-6a3f-4e58-9b07-1d2c3a4f5e68';
 // `writeNow`), so that is where a write of its overview table must join the overview index, as a built-in plugin's in-process write does:
 // marked before it commits and read right after, with nothing asked of the plugin. A write the plugin's body throws in rolls back and
 // leaves the overview as it was.
-test('UPP-34 113 item 20 S1 an installed code package\'s write through the ExtensionHost bridge reaches the overview without a refresh; a rolled-back one leaves nothing', mac, async t => {
+test('UPP-34 113 item 20 S1 an installed code package\'s write through the ExtensionHost bridge reaches the overview without a refresh; a rolled-back one leaves nothing', sandboxTimeout, async t => {
   const { host, refs: [reference], install, directory } = await hostWith(t, [DEMO_PROJECT_ID]);
   const partition = { version: 1, read_permission: 'ovwpart:read', write_permission: 'ovwpart:write', schema: OVERVIEW_TABLE_SQL };
   const permissions = ['storage:private', partition.read_permission, partition.write_permission];

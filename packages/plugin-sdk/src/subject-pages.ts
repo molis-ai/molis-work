@@ -1,5 +1,5 @@
 import {
-  ActionError, findSubjectReader, subjectContext, type ActionCallContext, type ActionClient, type ActionReference,
+  ActionError, actionErrorFromAvailability, findSubjectReader, subjectContext, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -40,7 +40,8 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
   }
   if (lookup.found !== "one") {
     const state = lookup.found === "unavailable" ? lookup.view.availability : undefined;
-    throw new ActionError(state && !state.available ? state.code : "actions.subject_unavailable", state && !state.available ? state.reason : "此对象尚未提供可读取的上下文");
+    if (state && !state.available) throw actionErrorFromAvailability(state);
+    throw new ActionError("actions.subject_unavailable", "此对象尚未提供可读取的上下文");
   }
   const selected = lookup.view;
   const reader = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };

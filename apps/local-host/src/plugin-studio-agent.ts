@@ -1,6 +1,6 @@
 /**
  * The Studio's builder on the Home's one Agent Host (spec §5.5 pillar one): the Studio is a platform entry like the Assistant, so the Host
- * gives its rounds their start authority here, the same way it does the Assistant's (`assistant/assistant-authority.ts`), and the Agent Host
+ * gives its rounds their start authority here, the same way it does the Assistant's (`assistant/assistant-round-actions.ts`), and the Agent Host
  * makes the same checks on it before anything reaches the runtime (role, execution, directory, tools). Nothing here calls a model.
  *
  * A round works in the draft's real folder and nowhere else: it is the round's only authorized directory, so the Agent Host refuses any

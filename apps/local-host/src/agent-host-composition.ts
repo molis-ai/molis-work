@@ -28,7 +28,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "./project-guidance-actions.js";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -556,26 +556,35 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
 
 /**
  * Holds a command's folder for a lasting reuse: the read-write folder `id` of the project (or, with `worktree`, one of the Host's worktrees
- * of it), as it is on disk now. It stops holding once the folder is no longer read-write here, moved, or replaced on disk.
+ * of it). Bound to stable workspace identity and canonical realpath (`C-03`), never volatile inode/birthtime hashes (Decision 70).
  */
 async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, id: string, directory: string, worktree?: string) {
   const original = host.readAuthorizationFolder(project, id);
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
   if (!worktree && directory !== output) return undefined;
-  const physical = () => {
+  const floorCheck = host.permissions?.service.check({
+    scope: { kind: "partition", partitionId: project },
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: project },
+    capability: capability.dirRead(id),
+    effect: "read",
+    resourcePath: output,
+  });
+  if (floorCheck?.verdict === "deny" && floorCheck.floorId === "C-03") return undefined;
+  const verifyDirectory = () => {
     if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "原命令目录的真实路径已变化");
-    const state = statSync(directory, { bigint: true });
+    const state = statSync(directory);
     if (!state.isDirectory()) throw new ActionError("actions.conflict", "原命令目录已不可用");
-    return [state.dev, state.ino, state.birthtimeNs].join(":");
   };
-  const physicalIdentity = physical();
+  verifyDirectory();
   const assertCurrent = () => {
     projectCurrent();
     const current = host.readAuthorizationFolder(project, id)?.folder;
-    if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || physical() !== physicalIdentity) {
+    if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified) {
       throw new ActionError("actions.conflict", "原命令目录或项目权限已变化");
     }
+    verifyDirectory();
   };
   const beforeEffect = async () => {
     assertCurrent();
@@ -585,7 +594,7 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
     assertCurrent();
   };
   await beforeEffect();
-  const identity = createHash("sha256").update(JSON.stringify([original.created, id, worktree, directory, physicalIdentity])).digest("hex");
+  const identity = createHash("sha256").update(JSON.stringify([original.created, id, worktree, directory])).digest("hex");
   return { assertCurrent, beforeEffect, identity };
 }
 

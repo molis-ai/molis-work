@@ -1,4 +1,5 @@
 import {
+  INTERACTION_CLAIM_PREFIX,
   INTERACTION_CREDENTIAL_TTL_MS,
   createInteractionCredentialIssuer,
   createInteractionCredentialWallet,
@@ -14,7 +15,7 @@ export interface FrameInteractionGate {
   /** Verify and consume a parent-issued single-use credential (or live parent userActivation when omitted). */
   consume: FrameGestureCheck;
   /** Handle a child's authenticated `interaction-claim` after verifying frame focus and bootstrap secret. */
-  onClaim(secret?: unknown): void;
+  onClaim(secret?: unknown, claimId?: unknown): void;
   /** Immediately revoke any outstanding credential for this frame. */
   revoke(): void;
 }
@@ -76,18 +77,31 @@ export function createFrameInteractionGate(options: {
   const claimSecret = mintClaimSecret();
   let lastTrustedPointerEnterAt = 0;
   let lastMintedPointerEnterAt = 0;
+  let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null;
 
   const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
   const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
   const hasFreshPointerEnter = () => lastTrustedPointerEnterAt > lastMintedPointerEnterAt && now() - lastTrustedPointerEnterAt <= ttlMs;
+  const takeDeferredClaimId = (): string | undefined => {
+    const pending = deferredClaim;
+    deferredClaim = null;
+    return pending && now() <= pending.expiresAt ? pending.claimId : undefined;
+  };
 
-  const mint = (): void => {
+  const mint = (claimId?: string): void => {
     if (!isFrameLive()) return;
-    const issued = issuer.issue();
-    port.postMessage({ type: "interaction-credential", token: issued.token, expiresAt: issued.expiresAt } satisfies FrameDown);
+    deferredClaim = null;
+    const issued = issuer.issue(claimId !== undefined ? { claimId } : undefined);
+    port.postMessage({
+      type: "interaction-credential",
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      ...(issued.claimId !== undefined ? { claimId: issued.claimId } : {}),
+    } satisfies FrameDown);
   };
 
   const revoke = (): void => {
+    deferredClaim = null;
     if (!issuer.hasActive()) return;
     issuer.revokeAll();
     if (scope.alive) port.postMessage({ type: "interaction-credential-clear" } satisfies FrameDown);
@@ -108,7 +122,7 @@ export function createFrameInteractionGate(options: {
     const freshEnter = hasFreshPointerEnter();
     if (hasParentActivation() || freshEnter) {
       if (freshEnter) lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
-      mint();
+      mint(takeDeferredClaimId());
     }
   };
   const revokeIfUnfocused = (event?: Event): void => {
@@ -124,20 +138,63 @@ export function createFrameInteractionGate(options: {
   scope.listen(document, "focusin", revokeIfUnfocused);
   scope.listen(document, "pointerdown", revokeIfUnfocused);
   scope.whenVisible(() => () => revoke());
-  scope.own(() => issuer.revokeAll());
+  scope.own(() => {
+    deferredClaim = null;
+    issuer.revokeAll();
+  });
 
   return {
     claimSecret,
     consume(credential?: unknown, checkOptions?: { readonly requireFocus?: boolean }): boolean {
       if (!isFrameLive()) return false;
       if (checkOptions?.requireFocus && document.activeElement !== frame) return false;
-      if (credential !== undefined) return issuer.consume(credential);
+      if (credential !== undefined) {
+        if (issuer.consume(credential)) {
+          deferredClaim = null;
+          return true;
+        }
+        if (document.activeElement === frame && typeof credential === "string"
+          && credential.startsWith(INTERACTION_CLAIM_PREFIX)) {
+          const claimId = credential.slice(INTERACTION_CLAIM_PREFIX.length);
+          if (deferredClaim && now() <= deferredClaim.expiresAt && deferredClaim.claimId === claimId) {
+            deferredClaim = null;
+            issuer.revokeAll();
+            return true;
+          }
+        }
+        return false;
+      }
       return hasParentActivation();
     },
-    onClaim(secret?: unknown): void {
-      if (!isFrameLive() || document.activeElement !== frame || issuer.hasActive()) return;
+    onClaim(secret?: unknown, claimId?: unknown): void {
+      if (!isFrameLive()) return;
       if (typeof secret !== "string" || secret.length === 0 || secret !== claimSecret) return;
-      mint();
+      if (claimId !== undefined && (typeof claimId !== "string" || claimId.length === 0 || claimId.length > 128)) return;
+      if (document.activeElement !== frame) {
+        // On a first click into an unfocused srcdoc iframe, Chrome dispatches the child's trusted
+        // pointerdown (and its authenticated interaction-claim) before updating parent activeElement.
+        // Hold at most one short-lived claimId without minting or sending a token until focus lands.
+        if (claimId !== undefined) deferredClaim = { claimId, expiresAt: now() + ttlMs };
+        return;
+      }
+      deferredClaim = null;
+      if (issuer.hasActive()) {
+        // Parent may have preemptively minted an unbound token on pointerdown/blur before the child's
+        // async reply arrived; attach the child's correlated claimId without extending TTL or stockpiling.
+        if (claimId !== undefined) {
+          const bound = issuer.bindClaim(claimId);
+          if (bound) {
+            port.postMessage({
+              type: "interaction-credential",
+              token: bound.token,
+              expiresAt: bound.expiresAt,
+              claimId: bound.claimId,
+            } satisfies FrameDown);
+          }
+        }
+        return;
+      }
+      mint(claimId);
     },
     revoke,
   };
@@ -161,16 +218,29 @@ export function fallbackGestureCheck(credential?: unknown): boolean {
 export function installChildInteractionWallet(
   port: MessagePort,
   scope: FrameScope,
-  options?: { readonly now?: () => number; readonly targetWindow?: EventTarget; readonly claimSecret?: string },
+  options?: { readonly now?: () => number; readonly ttlMs?: number; readonly targetWindow?: EventTarget; readonly claimSecret?: string },
 ): { readonly take: TakeInteractionCredential } {
   const childWindow = options?.targetWindow ?? window;
   const claimSecret = typeof options?.claimSecret === "string" && options.claimSecret.length > 0 ? options.claimSecret : undefined;
-  const wallet = createInteractionCredentialWallet({ now: options?.now });
+  const wallet = createInteractionCredentialWallet({ now: options?.now, ttlMs: options?.ttlMs });
   const NativeEvent = typeof Event !== "undefined" ? Event : undefined;
   const NativeMessageEvent = typeof MessageEvent !== "undefined" ? MessageEvent : undefined;
   const nativeIsTrusted = NativeEvent ? Object.getOwnPropertyDescriptor(NativeEvent.prototype, "isTrusted")?.get : undefined;
   const nativeMessageData = NativeMessageEvent ? Object.getOwnPropertyDescriptor(NativeMessageEvent.prototype, "data")?.get : undefined;
+  const nativeRandomUUID = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID.bind(globalThis.crypto) : undefined;
+  const nativeGetRandomValues = typeof globalThis.crypto?.getRandomValues === "function" ? globalThis.crypto.getRandomValues.bind(globalThis.crypto) : undefined;
   const postToParent = port.postMessage.bind(port);
+  let claimSeq = 0;
+  const nextClaimId = (): string => {
+    const seq = ++claimSeq;
+    if (nativeRandomUUID) return `${seq}:${nativeRandomUUID()}`;
+    if (nativeGetRandomValues) {
+      const bytes = new Uint8Array(16);
+      nativeGetRandomValues(bytes);
+      return `${seq}:${Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")}`;
+    }
+    return `${seq}:${mintClaimSecret()}`;
+  };
   const isTrusted = (event: Event): boolean => {
     if (nativeIsTrusted && NativeEvent && event instanceof NativeEvent) {
       return Boolean(nativeIsTrusted.call(event));
@@ -187,14 +257,23 @@ export function installChildInteractionWallet(
   const onMessage = (event: MessageEvent<FrameDown>): void => {
     const data = readData(event);
     if (!data || typeof data !== "object") return;
-    if (data.type === "interaction-credential") wallet.receive({ token: data.token, expiresAt: data.expiresAt });
-    else if (data.type === "interaction-credential-clear") wallet.clear();
+    if (data.type === "interaction-credential") {
+      wallet.receive({
+        token: data.token,
+        expiresAt: data.expiresAt,
+        ...(typeof data.claimId === "string" ? { claimId: data.claimId } : {}),
+      });
+    } else if (data.type === "interaction-credential-clear") {
+      wallet.clear();
+    }
   };
   port.addEventListener("message", onMessage);
 
   const onTrustedGesture = (event: Event): void => {
     if (!claimSecret || !scope.alive || !scope.visible || !isTrusted(event) || wallet.hasValid()) return;
-    postToParent({ type: "interaction-claim", secret: claimSecret } satisfies FrameUp);
+    const claimId = nextClaimId();
+    wallet.beginClaim(claimId, options?.ttlMs);
+    postToParent({ type: "interaction-claim", secret: claimSecret, claimId } satisfies FrameUp);
   };
   const onBlur = (): void => { wallet.clear(); };
   childWindow.addEventListener("pointerdown", onTrustedGesture, { capture: true, passive: true });

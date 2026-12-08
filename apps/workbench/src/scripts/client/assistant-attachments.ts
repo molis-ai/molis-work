@@ -122,7 +122,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     return { material_id: "file-" + crypto.randomUUID(), kind: "file", ...bringText(file.name, head, limits.material_text_chars, part), explicit: true };
   };
   return {
-    accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,.xlsx,.pptx,text/*,image/png,image/jpeg,image/gif,image/webp",
+    accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,.xlsx,.pptx,text/*,image/png,image/jpeg,image/gif,image/webp,.heic,.heif,image/heic,image/heif",
     /** One file onto the strip, beside what the strip already carries: a file past one Send's limits says so now. */
     async upload(file, beside = []) {
       let one = named(file);

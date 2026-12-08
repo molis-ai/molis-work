@@ -595,6 +595,16 @@ export interface UiPageInteraction {
 }
 
 /**
+ * Event delivered from the workbench shell into a plugin's `srcdoc` frame when the user clicks a declared
+ * `ui.views[].toolbar_actions[]` button (S11).
+ */
+export interface ToolbarActionEvent {
+  readonly id: string;
+  readonly event?: string;
+  readonly action_id?: string;
+}
+
+/**
  * What the shell asks a plugin page to show (replaces the registration's `searchRow`, `recordRow` and the shell's DOM search highlight).
  * The shell never reads the page's document: the page finds the record and, given `text`, marks it itself.
  */
@@ -666,6 +676,10 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * a throw or no handler makes the shell say so in one quiet line. One handler per page; a later one replaces it. Returns the unsubscribe.
    */
   onOpenRecord?(handler: (request: OpenRecordRequest, signal: AbortSignal) => boolean | Promise<boolean>): () => void;
+  /**
+   * Answer a click on one of this view's shell-rendered `toolbar_actions` buttons (`S11`). Returns the unsubscribe.
+   */
+  onToolbarAction?(handler: (event: ToolbarActionEvent, signal: AbortSignal) => void | Promise<void>): () => void;
   connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
   /**
    * The platform's connection card at `place`, an empty element the page leaves where the account is missing. The shell draws it

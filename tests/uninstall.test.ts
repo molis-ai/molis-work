@@ -185,8 +185,8 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     await writeFile(runtimeBackup, "runtime config backup\n");
     // Images and Todo keep a library in each partition since batch 108: the personal space's go with its directory.
     for (const storeName of ["images", "todo"]) {
-      await mkdir(join(item.home, "personal-space", "libraries"), { recursive: true });
-      await writeFile(join(item.home, "personal-space", "libraries", `${storeName}.db`), "partition-library\n");
+      await mkdir(join(item.home, "projects", "personal", "libraries"), { recursive: true });
+      await writeFile(join(item.home, "projects", "personal", "libraries", `${storeName}.db`), "partition-library\n");
     }
     // The discussion tab's database, with the WAL files a running host leaves beside it, is registered with the purge too.
     const discussionDatabase = join(item.home, "server", "server.sqlite");
@@ -211,7 +211,7 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     }
     assert.ok(plan.changes.some((change) => change.target === join(item.home, "runtime-config-backups")));
     assert.ok(plan.changes.some((change) => change.target === join(item.home, "server")), "purge 要删讨论库 server/");
-    assert.ok(plan.changes.some((change) => change.target === join(item.home, "personal-space")), "purge 要删个人空间（含其中各插件的库）");
+    assert.ok(plan.changes.some((change) => change.target === join(item.home, "projects")), "purge 要删项目与个人空间（projects/personal）");
     await assert.rejects(
       () => item.service.confirm({
         plan_id: plan.plan_id,

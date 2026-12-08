@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { projectCatalogErrors, projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
@@ -14,7 +14,7 @@ import { projectPluginMembershipForPage } from "./web-owner-unavailable.js";
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
 
 /** The project settings page each path opens; `/settings` alone opens 常规. */
 export const PROJECT_SETTINGS_SECTIONS = new Map(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(({ id }) => [`/settings/${id}` as string, id] as const)).set("/settings", "general");
@@ -35,8 +35,7 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     return;
   }
   try {
-    if (typeof body.expected_display_name !== "string") throw projectCatalogErrors.project_name_conflict(readErrorWord("common.error.project-rename-stale"));
-    const expectedName = body.expected_display_name;
+    const expectedName = typeof body.expected_display_name === "string" ? body.expected_display_name : undefined;
     await withCatalog({ homeDirectory }, async catalog => {
       const project = await catalog.commit(() => catalog.renameProject(decodeURIComponent(projectId), displayName, LOCAL_PERSON_ACTOR_ID, expectedName));
       sendJson(response, 200, { project: settingsProject(project) });

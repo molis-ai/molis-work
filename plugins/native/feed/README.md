@@ -20,7 +20,7 @@ FeedApplication 组合注入的 Module API；FeedSourceService、FeedConnectorSy
 | [src/goal-promotion.ts](src/goal-promotion.ts) | Feed 推进为 Goal |
 | [src/route-handlers.ts](src/route-handlers.ts) | HTTP 用例适配 |
 
-Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做端口）；演示数据由 [src/demo-seed.ts](src/demo-seed.ts) 的 Manifest 动作写入，平台在可重建演示项目的 Runtime 就绪后调用；离线测试装配仅在测试 fixture 中。
+Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做端口）；离线测试装配仅在测试 fixture 中。
 
 ## 接入与边界
 
@@ -92,6 +92,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
   - 已忽略（归档）的 Item 只能先恢复：不能被加入 Inbox、不能重开它已关闭的条目，捕捉失败也不为它记条目。
   - 连同本地历史删除来源时，只删没有任何项目的 Material 或拉取收据引用的加密正文；数不清引用（有项目库读不出来）就一律保留。
   - 停用、改绑、内容变化或撤权后撤下建议，历史保留；外部内容是不可信输入。
+  - 外部私密账号 Feed 条目读取边界（A2 `U-01`）：同一分区内的其他插件读取外部私密账号的 Feed 条目时，**不适用同域默认放行（`scope_default`）**，必须在 Manifest 中显式声明 Feed 读取权限并经 `UnifiedPermissionService` 放行。
 - 改动后必跑：`node scripts/run-tests.mjs tests/feed-contract.test.ts tests/feed-item-actions.test.ts tests/feed-capture-scenes.test.ts tests/feed-connectors.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts tests/feed-promote-mcp.test.ts tests/feed-promote-reader.test.ts tests/feed-native-plugin.test.ts tests/mcp-action-settings.test.ts tests/feed-inbox-lifecycle.test.ts tests/feed-local-history-delete.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-web-actions.test.ts tests/feed-source-actions.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
 - 相关手册：[docs/modules/feed.md](../../../docs/modules/feed.md)、[skills/molis-plugin-dev/integrations.md](../../../skills/molis-plugin-dev/integrations.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 

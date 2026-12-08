@@ -147,9 +147,12 @@ export class Peer<Binding> {
         end?.();
         throw error;
       }
-      end?.();
-      if ("error" in answer) throw this.receive(answer.error);
-      return this.receive(answer.value);
+      try {
+        if ("error" in answer) throw this.receive(answer.error);
+        return this.receive(answer.value);
+      } finally {
+        end?.();
+      }
     };
     if (this.side.waitsOnAsync === false) {
       nonBlockingStubs.set(call, (args, options) => this.#callWithoutWaiting(ref, [...args], scope(), options));
@@ -241,7 +244,7 @@ export class Peer<Binding> {
     }
   }
 
-  /** The other side is gone: every call still waiting fails with `error`. */
+  /** The other side is gone: every call still waiting fails with `error` and every registered listener/cleanup is released. */
   fail(error: unknown): void {
     for (const [id, waiting] of this.#pending) {
       this.#pending.delete(id);
@@ -256,6 +259,7 @@ export class Peer<Binding> {
       this.#signals.delete(id);
       controller.abort(error);
     }
+    this.table.dropAll();
     this.#deferred.length = 0;
     this.#early.clear();
   }

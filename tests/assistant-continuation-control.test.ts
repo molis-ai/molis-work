@@ -327,6 +327,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
   }
 });
 
+// SLIM-12: Personal Space cross-space switch & revocation (D-13 / AST-29) persists via UnifiedPermissionService without wiping session history.
 test("D-13 / AST-29: revoking a space from Personal Space cross-space switch governs subsequent reads (C-09) without wiping session history", { timeout: 65_000 }, async t => {
   const home = await openTestHome(t), a = await home.createProject("A", ["todo"]), b = await home.createProject("B", ["todo"]);
   const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
@@ -372,7 +373,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
       if (id === a.project_id) return a.reference;
       if (id === b.project_id) return b.reference;
       assert.equal(id, "personal");
-      return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "personal-space", "molis-work.db") });
+      return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "projects", "personal", "molis-work.db") });
     } });
   t.after(async () => { service.continuations.close(); await adapter.close(); });
   async function send(text: string, workId?: string) {

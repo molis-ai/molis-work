@@ -16,7 +16,7 @@ export interface AgentToolEntry {
   runtime_name?: string;
   /** May change files, data or the outside world. */
   writes: boolean;
-  /** A runtime tool the Host lets run without asking the person each time (prologue-taskboard.ts says why). */
+  /** A runtime tool the Host lets run without asking the person each time (prologue-execution-rules.ts says why). */
   unasked?: true;
   /** Works on the task board (reads or reports a step, waits, hands work out): a round holding it is told how the board is used (`taskboard-prompt.ts`). */
   board?: true;

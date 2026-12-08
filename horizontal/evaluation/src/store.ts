@@ -15,6 +15,7 @@ import type {
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
 import { evaluationErrors } from "./errors.js";
@@ -71,16 +72,8 @@ function rowsAs<T>(rows: readonly Record<string, SQLOutputValue>[]): T[] {
   return rows as T[];
 }
 
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  const record = value as Readonly<Record<string, unknown>>;
-  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
-}
-
 export function frozenDigestOfSample(sample: EvaluationSampleInput): string {
-  const payload = canonicalJson({
+  const payload = canonicalJsonText({
     sample_id: sample.sample_id,
     version: sample.version,
     title: sample.title,
@@ -96,7 +89,7 @@ export function frozenDigestOfSample(sample: EvaluationSampleInput): string {
     baseline_conditions: sample.baseline_conditions ?? null,
     allowed_variations: sample.allowed_variations ?? [],
     expectations: sample.expectations,
-  });
+  }, "omit") ?? "{}";
   return createHash("sha256").update(payload).digest("hex");
 }
 

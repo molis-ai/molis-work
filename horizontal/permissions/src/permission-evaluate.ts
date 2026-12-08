@@ -148,7 +148,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
   // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
   // person turning it off, refuses.
-  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = THIS_COMPUTER_CAPABILITIES.has(capability) && scopeKey !== HOME_SCOPE_KEY
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = (THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")) && scopeKey !== HOME_SCOPE_KEY
     ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
@@ -199,7 +199,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // Work delegations, plugin declaration consents, plugin local directories, and desktop-control master switch pass only on their stored allow (never steps 3–4).
   if (delegationGrant) return deny("explicit_deny", "delegation_not_held");
   if (pluginConsent) return deny("explicit_deny", "consent_not_held");
-  if (pluginDir) return deny("explicit_deny", "directory_not_held");
+  if (pluginDir) return held.allow ? allowed(held.allow) : deny("explicit_deny", "directory_not_held");
   if (operateComputer) return deny("explicit_deny", "computer_disabled");
   // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow the person's install, enable
   // or add recorded: one in this space passed at step 2; one in the Home scope, kept only for a service that reaches this computer itself,
@@ -207,6 +207,11 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // reaches this computer itself is held whatever effect it is asked with, its read-only look at the machine included (12-05 review). A service that reads or writes ordinarily goes on to step 3.
   if (capability.startsWith(SERVICE_PREFIX) && (THIS_COMPUTER_CAPABILITIES.has(capability) || (effect !== "read" && effect !== "local_write"))) {
     return held.allow ? allowed(held.allow) : deny("explicit_deny", "service_not_held");
+  }
+  if (request.requiredPermissions && request.requiredPermissions.length > 0 && request.subject.kind === "plugin") {
+    if (!request.requiredPermissions.every(permission => host.holdsPermission(request.subject, request.scope, permission))) {
+      return deny("explicit_deny", "permission_required");
+    }
   }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.

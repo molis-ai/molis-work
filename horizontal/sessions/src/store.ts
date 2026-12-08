@@ -15,12 +15,16 @@ import {
   type DerivedDirectoryEvaluation,
 } from "./attribution.js";
 import type { SessionDirectoryIdentity } from "./git-files.js";
+import type { SessionPermissionsPort } from "./ports.js";
 import { EXTERNAL_SESSIONS_HOME_TABLES, clearExternalSessionsProjectRows } from "./schema.js";
 import { SessionsDecisionStore } from "./store-decisions.js";
 
 export {
+  SESSIONS_SCOPE_CAPABILITY_PREFIX,
   SessionsDecisionStore,
   materializeSuggestion,
+  parseSessionScopeCapability,
+  sessionScopeCapability,
   type AggregatedProjectSessionGroup,
   type StoredProjectAiReadRow,
   type StoredSuggestionRow,
@@ -139,7 +143,7 @@ export class SessionsStore {
   private workspaceCacheLoaded = false;
   private closed = false;
 
-  constructor(homeDirectory: string) {
+  constructor(homeDirectory: string, permissions?: SessionPermissionsPort) {
     this.homeDirectory = homeDirectory;
     this.normHomeDirectory = path.resolve(homeDirectory);
     this.realHomeDirectory = (() => {
@@ -150,7 +154,7 @@ export class SessionsStore {
       }
     })();
     this.db = openHomeBlockDatabase(homeDirectory, EXTERNAL_SESSIONS_HOME_TABLES);
-    this.decisions = new SessionsDecisionStore(this.db);
+    this.decisions = new SessionsDecisionStore(this.db, permissions);
   }
 
   close(): void {
@@ -445,6 +449,7 @@ export class SessionsStore {
   }
 
   purgeProject(projectId: string): void {
+    this.decisions.clearProjectAiRead(projectId);
     this.inTransaction(() => clearExternalSessionsProjectRows(this.db, projectId));
   }
 }

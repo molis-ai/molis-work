@@ -18,6 +18,12 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import m_plugin_page_files_assert from "node:assert/strict";
+import m_plugin_page_files_test from "node:test";
+import { realpath, symlink, writeFile } from "node:fs/promises";
+import { join as m_plugin_page_files_join } from "node:path";
+import { serveHomeRuntime as m_plugin_page_files_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, partitionProbe as m_plugin_page_files_partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("ASR-07 page storage scopes isolate identical installations and projects by Home", () => {
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
@@ -1159,3 +1165,46 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   assert.ok(replayed.includes("directory"));
   assert.equal(replayed.includes("invalidate"), false, "a revoked activation cannot replay a previously delivered frame");
 });
+
+
+// --- Consolidated from tests/security-invariants-plugin-page-files.test.ts ---
+{
+m_plugin_page_files_test("SYS-15-F2 S-47 native handoff resolves only existing declared owner files and rejects other pages, traversal, links and revoked activation", async t => {
+  const probe = m_plugin_page_files_partitionProbe("nofiles"), f = await m_plugin_page_files_serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  // The probe runs in each partition (batch 109-3): its page is opened in a project, as every plugin page is.
+  const p = await f.project("File handoff"), q = await f.project("Other file handoff"), prefix = `/projects/${p.project_id}`;
+  await grantPartitionFixture(f.host, p, probe.id, probe.permissions);
+  await f.host.shelf!.ready(); // Shelf, the owner of the files below, runs as a fixed platform part
+  const open = async (pluginId: string, route = "") => {
+    const result = await f.request(route + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: pluginId } });
+    m_plugin_page_files_assert.equal(result.status, 200, await result.clone().text());
+    return { "x-molis-plugin-page": (await result.json()).page_id as string };
+  };
+  const headers = await open("system.shelf", prefix);
+  const check = (route = prefix, page = headers) => f.request(route + "/api/host/plugin-page-check", { method: "POST", headers: page, body: {} });
+  m_plugin_page_files_assert.equal((await check()).status, 200);
+  m_plugin_page_files_assert.equal((await check(`/projects/${q.project_id}`)).status, 403);
+  m_plugin_page_files_assert.equal((await check(prefix, { "x-molis-plugin-page": "invented" })).status, 403);
+  m_plugin_page_files_assert.equal((await check(prefix, await open(probe.id, prefix))).status, 200, "the picker is a public page service, independent of owner files");
+  const admitted = await f.request(prefix + "/api/platform/shelf/items", {
+    method: "POST", headers, body: { filename: "owned.txt", bytes_base64: Buffer.from("only this owner's file").toString("base64") },
+  });
+  m_plugin_page_files_assert.equal(admitted.status, 200, await admitted.clone().text());
+  const { item } = await admitted.json();
+  const resolve = (paths: unknown[], route = prefix, page = headers) => f.request(route + "/api/host/plugin-page-files", { method: "POST", headers: page, body: { paths } });
+  const allowed = await resolve([item.relative_path]);
+  m_plugin_page_files_assert.equal(allowed.status, 200, await allowed.clone().text());
+  const [path] = (await allowed.json()).paths; m_plugin_page_files_assert.equal(path, m_plugin_page_files_join(await realpath(f.home), "plugin-files", "system.shelf", item.relative_path));
+  await writeFile(m_plugin_page_files_join(f.home, "outside.txt"), "must not be handed off");
+  await symlink(m_plugin_page_files_join(f.home, "outside.txt"), m_plugin_page_files_join(f.home, "plugin-files", "system.shelf", "files", "outside-link.txt"));
+  for (const paths of [["../outside.txt"], [m_plugin_page_files_join(f.home, "outside.txt")], ["files/outside-link.txt"], ["files/missing.txt"], ["files"], [null], []]) {
+    const denied = await resolve(paths); m_plugin_page_files_assert.ok(denied.status >= 400 && denied.status < 500, JSON.stringify(paths) + ": " + await denied.text());
+  }
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path], "")).status, 403);
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path], `/projects/${q.project_id}`)).status, 403);
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path], prefix, await open(probe.id, prefix))).status, 403);
+  await f.host.shelf!.close();
+  m_plugin_page_files_assert.equal((await check()).status, 403, "a revoked activation cannot search or select a local file");
+  m_plugin_page_files_assert.equal((await resolve([item.relative_path])).status, 403);
+});
+}

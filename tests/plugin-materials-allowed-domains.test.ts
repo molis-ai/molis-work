@@ -32,9 +32,12 @@ test("BL492-05 the plugin client passes a checked list to the Host's reader, and
   assert.deepEqual(dispatches.at(-1)!.allowedDomains, ["docs.example.com", "example.org"]);
   await read({});
   assert.equal(dispatches.at(-1)!.allowedDomains, undefined, "without a list the Host's reader is not narrowed");
+  const manyDomains = ["a.example", ...Array.from({ length: 25 }, (_, i) => `h${i}.example.com`)];
+  await read({ allowedDomains: manyDomains });
+  assert.deepEqual(dispatches.at(-1)!.allowedDomains, manyDomains, "A5-1: no arbitrary 20-domain business count cap");
   const before = dispatches.length;
   for (const allowedDomains of [[], "docs.example.com", [1], ["Docs.Example.com"], ["docs.example.com", "docs.example.com"], ["localhost"], ["https://docs.example.com"], ["docs.example.com/path"],
-    ["*.example.com"], ["127.0.0.1"], ["8.8.8.8"], ["docs.example.com:443"], ["docs.example.com."], ["a..example.com"], ["-bad.example.com"], [""], ["例子.com"], ["docs.example.com", null], { 0: "docs.example.com", length: 1 }, ["a.example", ...Array.from({ length: 20 }, (_, i) => `h${i}.example.com`)]]) {
+    ["*.example.com"], ["127.0.0.1"], ["8.8.8.8"], ["docs.example.com:443"], ["docs.example.com."], ["a..example.com"], ["-bad.example.com"], [""], ["例子.com"], ["docs.example.com", null], { 0: "docs.example.com", length: 1 }]) {
     await assert.rejects(read({ allowedDomains } as never), code("plugin.materials_domains_invalid"), JSON.stringify(allowedDomains).slice(0, 60));
   }
   assert.equal(dispatches.length, before, "no refused list reached the Host's reader");

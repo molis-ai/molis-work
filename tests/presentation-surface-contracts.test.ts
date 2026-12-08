@@ -569,7 +569,7 @@ test("IUI-06 surfaces.correct@1 commits from the corrections revision: only the 
     ["a reset with a position", { correction: "reset", subject: note, position: 0 }],
     ["an unknown correction", { correction: "hide", subject: note }],
   ] as const) await assert.rejects(ask(input), code("actions.input_invalid"), what);
-  await assert.rejects(service.invoke(context("user"), reference(correct), { slot: { kind: "attention" }, correction: "remove", subject: note }), code("actions.input_invalid"), "no expected revision");
+  assert.deepEqual(await service.invoke(context("user"), reference(correct), { slot: { kind: "attention" }, correction: "remove", subject: note }), { corrections_revision: "1" }, "expected_revision is optional for local corrections (Decision 70)");
   await assert.rejects(ask({ correction: "remove", subject: note }, "plugin"), code("actions.forbidden"), "a plugin does not rearrange the person's layout");
 });
 

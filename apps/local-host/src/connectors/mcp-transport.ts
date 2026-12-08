@@ -14,11 +14,11 @@ import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprot
 import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, type JSONRPCMessage, McpError, type RequestId, ResourceListChangedNotificationSchema, ToolListChangedNotificationSchema, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse } from "@modelcontextprotocol/sdk/types.js";
-import { type ActionCallContext, ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalMcpLaunch as DriverLocalMcpLaunch, LocalMcpLaunchInput } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { type CallPrincipal, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { type CallPrincipal, capability, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
@@ -1781,9 +1781,14 @@ export function closeInstallationMcpSessions(home: string, record: { plugin_id: 
 export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> =>
   withdrawMcpSessions(home, owner => owner.project === projectId, new ActionError("actions.unavailable", "所在项目已删除"));
 
-/** Whether a revoked grant's capability is one an MCP connection's call relies on: the external MCP permission, a connector action, or an MCP tool. */
-const reachesMcpSessions = (capability: string) => capability === EXTERNAL_MCP_PERMISSION
-  || capability.startsWith(`action:${CONNECTOR_MCP_CAPABILITY_PREFIX}`) || capability.startsWith("mcp-tool:");
+/** Whether a revoked grant's capability is one an MCP connection's call relies on (`C-09`). */
+const reachesMcpSessions = (cap: string) => cap === EXTERNAL_MCP_PERMISSION
+  || cap === capability.clientUse
+  || cap === capability.service("connections:use")
+  || cap === capability.spaceCross
+  || cap.startsWith("space:use:")
+  || cap.startsWith(`action:${CONNECTOR_MCP_CAPABILITY_PREFIX}`)
+  || cap.startsWith("mcp-tool:");
 
 /**
  * The open sessions a revocation in the unified permission service stops (C-09), or none when its capability is not one an MCP call relies
@@ -1794,6 +1799,13 @@ const reachesMcpSessions = (capability: string) => capability === EXTERNAL_MCP_P
  */
 export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
   if (!reachesMcpSessions(event.capability)) return undefined;
+  if (event.capability === capability.spaceCross) return () => true;
+  if (event.capability.startsWith("space:use:")) {
+    const targetSpace = event.capability.slice("space:use:".length);
+    return targetSpace === "all"
+      ? () => true
+      : session => session.project === targetSpace || session.project === PERSONAL_SPACE_PROJECT_ID;
+  }
   // A scope it cannot read closes in every project: closing too many only reopens them on the next call.
   const project = event.scopeKey.startsWith("partition:") ? event.scopeKey.slice("partition:".length) : undefined;
   const subject = event.subjectKey, named = (prefix: string) => subject.startsWith(prefix) ? subject.slice(prefix.length) : undefined;

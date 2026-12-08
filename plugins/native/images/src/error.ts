@@ -7,13 +7,11 @@ import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
  * did wrong 502, what has to be set up first 409, a wait that ran out 504, too many runs at once 429.
  */
 export const imagesErrors = defineErrorCodes("images", {
-  already_open: "conflict",
   busy: "rate_limited",
   cancelled: "conflict",
   closed: "unavailable",
   connection_pending: "conflict",
   connection_changed: "conflict",
-  connection_invalid: "conflict",
   /** Only the person, on the settings page, changes a saved service's address (user decision 108); anyone else saving one keeps it. */
   address_person_only: "forbidden",
   /** The Host's edge answers an unexpected failure with this and a plain sentence, never the failure's own text. */
@@ -24,15 +22,9 @@ export const imagesErrors = defineErrorCodes("images", {
   key_required: "conflict",
   no_image: "upstream",
   not_found: "not_found",
-  not_sent: "conflict",
-  provider_http: "upstream",
   request_conflict: "conflict",
   running: "conflict",
-  runtime_unavailable: "unavailable",
-  save_failed: "internal",
-  timeout: "timeout",
   sync_busy: "unavailable",
-  copy_conflict: "conflict",
 });
 
 /** Whether a failure is Images' own (read by its code, not its class: another copy of the contracts makes another class). */

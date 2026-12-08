@@ -32,7 +32,7 @@ const manifest: PluginManifest = {
 test("SMP-01 SMP-09 SMP-19 public vocabulary uses only the shared 21 families and platform owners", () => {
   assert.equal(STATE_RING_FAMILIES.length, 21);
   const families = new Set(STATE_RING_FAMILIES.map(({ key }) => key));
-  assert.deepEqual(Object.values(STATE_VOCABULARIES).map(({ owner }) => owner), ["plugin-runtime", "connector-host", "agent-host", "knowledge", "placement"]);
+  assert.deepEqual(Object.values(STATE_VOCABULARIES).map(({ owner }) => owner), ["plugin-runtime", "local-host", "agent-host", "knowledge", "placement"]);
   for (const { states } of Object.values(STATE_VOCABULARIES)) {
     for (const family of Object.values(states)) assert.ok(families.has(family));
   }

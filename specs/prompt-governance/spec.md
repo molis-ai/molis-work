@@ -7,7 +7,7 @@
 
 依据是同日的[文案资产盘点](inventory.md)（基线 `origin/main` `f85f3c47ac`），盘点里的每一项发现在附录 A 有去处；附录 B 把现有提示词逐条按四类归类。
 
-第 113 批 X 线已移除能力包来源等级、技能目录的发布者撤销原因及其三语文案。技能引用仍按现行合同冻结，包安装与本机导入仍需验签。收尾依赖见[技能包需求书](../skill-packs/spec.md)。
+第 113 批 X 线已移除能力包来源等级、技能目录的发布者撤销原因及其三语文案，并按[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 `AGENTS.md` 彻底取消运行期/安装期包签名校验（签名留待未来插件市场独立服务）。技能引用仍按现行合同冻结，收尾依赖见[技能包需求书](../skill-packs/spec.md)。
 
 ## 一、已确认的口径
 
@@ -116,7 +116,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 要搬进新包登记的文字（都改写成英文）：
 
-- `horizontal/agent-host` 剩余写死的模型文字：`prologue-checkpoints.ts`、`prologue-messages.ts`、`prologue-child-setup.ts`、`prologue-run.ts`、`prologue-node-port.ts`、`prologue-review-documents.ts`、`prologue-stop-guard.ts`、`announce-guard.ts`、`character-import.ts`，以及 `prologue-action-tools.ts` 的工具描述模板、`run-images.ts` 的 `UNMARKED_IMAGES_NOTE`；**并将第 113 批任务板重构交付的唯一英文任务板提示词正式登记为 `internal`**（原 `prologue-taskboard.ts`、`prologue-plan-steps.ts`、`prologue-work-delegation.ts` 及其 ~25 处硬编码任务板规则句已随 113 删除／取代）。
+- `horizontal/agent-host` 剩余写死的模型文字：`prologue-checkpoints.ts`、`prologue-messages.ts`、`prologue-child-setup.ts`、`prologue-run.ts`、`prologue-node-port.ts`、`prologue-review-documents.ts`、`prologue-stop-guard.ts`、`announce-guard.ts`、`character-import.ts`，以及 `prologue-action-tools.ts` 的工具描述模板、`run-images.ts` 的 `UNMARKED_IMAGES_NOTE`；**并将第 113 批任务板重构交付的唯一英文任务板提示词正式登记为 `internal`**（原 `prologue-taskboard.ts`、`prologue-plan-steps.ts`、`prologue-work-delegation.ts` 及其 ~25 处硬编码任务板规则句已随 `113`/`113.1` 彻底拆除／取代，其中 `prologue-taskboard.ts` 与 `prologue-plan-steps.ts` 于 `113.1` 正式清空）。
 - **仓内分散中文插件提示词模块、内联中文提示词、`projectGuidancePromptPrefix` 与划选自动推荐词（[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ④⑤ ＋ [决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-03/M-08）**：集中收编 `plugins/native/{coding,cognia,dataset,feed,form,issues,lingguang,pages,ppt,todo,workflows}/src/prompts.ts` 及 `workflows/src/model.ts:369-393`、**`assistant-continuations.ts:217`（登记为中性 `system:agent-host/continuation-resume`）**、**`modules/projects/src/project-guidance.ts` 的 `projectGuidancePromptPrefix` 外壳词**（`internal`），以及 **`packages/kernel/src/contextual.ts` 内嵌三语划选自动推荐（Context Bus / Jev）提示词**（保留自动推荐 UX，配合 `62-4B` + `119-2` 切用户默认模型）进 `horizontal/prompts`（英文单份，G-11）；`modules/shelf/src/recipes.ts` 由 **`127-3` 独占**拆除静态配方并转为平台 Skill；同步在 `127-2` 一次性冻结 Window B `SKILL.md` Frontmatter 键集供 `70-10` 直接复用（M-08）。**按决定 84（R-03）登记至 `tests/prompt-registration.test.ts` 临时豁免表（由对应拆旧/重写 PR 在删除时同步清出，本批不白改一遍）**：① 即将由 `125-4` 整删的 `plugins/native/schedule/src/reply.ts`（`^IMPORTANT:` / `schedule_conversation_turns`）；② 即将由 `62-1A` 替换的 `ending-review`；③ 即将由 `117-10` 替换的 `character-native-execution.ts:38-49`；④ 即将由 `115-2A` 整删的 `coding.history-summary`；⑤ 即将由 `118-2` 重写的 `onboarding.notes`/`onboarding.proposal`；⑥ 即将由 `119-3` 重写的 `shelf.shortcut`。
 - `packages/contracts` 的 `UNTRUSTED_MATERIALS_NOTICE`；`apps/local-host/src/model-draft.ts` 的 `DRAFT_TASK_LINE`（它自己维护的三语分支同时删掉）；`agent-definitions.ts` 的 `MULTI_INSTALL_NOTE`、`EXECUTION_WORDS`、`SIDE_PROMPTS` 和 `purpose` 拼接；`installed-plugin-model.ts` 的空输入占位；`plugins/native/cognia/src/ai.ts:37`、`plugins/native/pages/src/ai-run.ts:23` 数据里内联的中文标签。
 - *（已按[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-03 勘误移除：原稿 `modules/judgment-rules/src/provider.ts:101-120` 路径为误写，现役仓库中并无此文件，不列入登记清单。）*
@@ -172,7 +172,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | QA | 沙箱自测与评审（由 design-ui `review-and-gates.md` 和 `generated-code.md` 的测试部分重写）；不写代码 |
 | 迁移 | `supersedes` 可选迁移工具的用法。现在没有这一章，要新写 |
 
-- **不再硬挂章节。** 删掉 `apps/local-host/src/plugin-builder/skill.ts` 的 `CHAPTERS` 章节表、每组 20,000 字上限和内容哈希版本；同步改 `installer/home-contract.ts:15` 的必需文件清单、`installer/npm-package.ts:107` 的链接改写和 `.cursor/skills` 链接。`host.md`（内置插件接线）只给仓库维护者，不进任何成员的技能。
+- **不再硬挂章节。** 旧 `apps/local-host/src/plugin-builder/skill.ts`（含 `CHAPTERS` 章节表、每组 20,000 字上限和内容哈希版本）已随 `113-5` 删除，本步复核零残留并同步改 `installer/home-contract.ts:15` 的必需文件清单、`installer/npm-package.ts:107` 的链接改写和 `.cursor/skills` 链接。`host.md`（内置插件接线）只给仓库维护者，不进任何成员的技能。
 - **Advanced Settings 即可改的提示词。** 每个成员的默认指令和 Advanced Settings 的七组标准（`renderStudioStandardsPrompt` 的默认文字）都登记在新包里，类别 `editable`，英文单份；用户在设置里按角色看、按角色改。旧 `implement.md` 里的「防线前移」段和 `ui.md` 的质量线是现成素材。
 - **组件板给 Agent 读的清单。** 生成插件可以自绘界面，平台只提醒用组件板；为此需要一份机器可读的组件清单，放进前端成员的技能资源里（盘点发现现在没有）。
 - **本批与 114 的分工。** 本批提供新包、技能包的英文化与重组框架、Character 接口；114-1 写五个成员与创作助理的正文、定稿技能对应关系、新写迁移技能。
@@ -230,7 +230,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 5. **已落地**：`113.md` 与 `slimming-and-unified-permissions/spec.md` 已写明 `113-5` 删旧创作台时不迁移其 22 个提示词和 8 条角色提示词，`114` 直接在 `127` 新包上重写。
 6. **已落地**：`113.md` 与 `slimming-and-unified-permissions/spec.md` 已写明凡 `113` 终态重写的 Skill 与开发手册直接写英文单份终稿（G-11）。
 7. **已落地**：`AGENTS.md`、`.cursor/rules/plugin-dev-skill.mdc`、`skills/molis-design-ui/review-and-gates.md`、`skills/molis-prologue-ai/SKILL.md` 中「先跑 `studio:replay`」「改正文升版本 / 追写 `WORDING_HISTORY`」的旧要求已对齐 `113-2`/`113-5` 退役与决定 74 哈希口径。
-8. **已落地**：`README.zh.md` 已补齐决定 70/74 过渡头注并修正旧「库版本不符即拒绝打开」口径；`docs/product-operations/*`、`GLOSSARY` 十余个旧词条、`docs/platform/PROJECT-SETTINGS.md`、`docs/platform/STORAGE-AND-EXCHANGE.md`、`examples/plugin-sample`、内容包 frontmatter 的版本与发布者字段及实盘 **30 份**过渡头注已写入 `113.md` 与 `slimming-and-unified-permissions/spec.md` 的 `113-8` / `127` 对账清单。
+8. **已落地并经 `113.1` 收口（[决定 87](../post-anticorruption-roadmap/reference/decisions.md#decision-87)）**：`113`/`113.1` 已完成 3 份英文核心手册、3 套开发 Skill 与提示词文档终态改写，并清空全部现役文档的过渡头注、同步更新 `docs/platform/STORAGE-AND-EXCHANGE.md` 与 `README.zh.md` 去除旧升级链及库版本拒开口径；其余尚未英文化的中文开发手册与包 README 按决定 87 的 `G-11` 接力口径统一在 `127-5` 收口为英文单份。
 
 ## 五、本批的拆分与先后
 
@@ -242,7 +242,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | P4 英文化 | 84 对提示词合成一份英文正文；42 个系统技能转英文单份；回复语言改单模板，所有调用注入；角色内部名改英文 | P2、P3 |
 | P5 补登记 | 3.7 全部条目；中文前缀逻辑；人设句；门禁扩面 | P1 |
 | P6 去重与不把关 | 3.5、3.6 | P4 |
-| P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；删 `skill.ts` 硬挂载；Character 接口就绪 | P4；与 114-1 衔接 |
+| P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；复核已于 `113-5` 删除的 `skill.ts` 硬挂载零残留；Character 接口就绪 | P4；与 114-1 衔接 |
 | P7b 场景能力收口 | 按附录 B（对齐决定 76／77／78）把场景知识搬出角色提示词、做成 Skill，并给个人助理、Coding、Todo 的 Character 装配（Schedule 已收口为纯后台定时触发器，不再配人用日程角色）；④ 类指令改为引用 Skill 正文 | P4、P7 |
 | P8 界面文案侧 | 3.8 | 可与 P2～P7 并行 |
 | P9 开发文档英文化与收尾 | 3.12；`AGENTS.md`、PROLOGUE-AI、三套 Skill、PACKAGE-BOUNDARIES、SSOT、GLOSSARY、包 README 对账 | 各步同批改，最后对账 |

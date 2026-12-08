@@ -209,28 +209,22 @@ test("WMD-02: removing a folder, a mapping or setting a folder read-only leaves 
   for (const { capability_id, action } of [projectDirectoryActions.remove, projectDirectoryActions.unmapSource, projectDirectoryActions.setAccess]) assert.equal(action.effect, "local_write", capability_id);
 });
 
-test("SSC-03: every change to the directories commits from a revision; a call without one is refused", async () => {
+test("SSC-03: directory changes succeed without single-user expected_revision while invalid inputs remain refused", async () => {
   const { service, calls } = serving(() => noDirectories);
   const ask = (definition: unknown, input: unknown) => service.invoke(person, reference(definition), input);
-  await assert.rejects(ask(projectDirectoryActions.add, { workspace_path: "/w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.remove, { workspace_id: "w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.setDefault, { workspace_id: "w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "read" }), invalid);
   await assert.rejects(ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "write", expected_revision: "r1" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.repair, { workspace_id: "w", workspace_path: "/w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.mapSource, { source_workspace_id: "s", workspace_id: "w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.unmapSource, { source_workspace_id: "s" }), invalid);
-  assert.deepEqual(calls, []);
-  await ask(projectDirectoryActions.add, { workspace_path: "/w", expected_revision: "r1" });
-  await ask(projectDirectoryActions.remove, { workspace_id: "w", expected_revision: "r1" });
-  await ask(projectDirectoryActions.repair, { workspace_id: "w", workspace_path: "/w", expected_revision: "r1" });
-  await ask(projectDirectoryActions.unmapSource, { source_workspace_id: "s", expected_revision: "r1" });
-  await ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "read", expected_revision: "r1" });
-  await ask(projectDirectoryActions.add, { workspace_path: "/w", access: "read", expected_revision: "r1" });
-  assert.equal(calls.length, 6);
   await assert.rejects(ask(projectDirectoryActions.unmapSource, { expected_revision: "r1" }), invalid);
   await assert.rejects(ask(projectDirectoryActions.add, { workspace_path: "/w", access: "write", expected_revision: "r1" }), invalid);
-  assert.equal(calls.length, 6);
+  assert.deepEqual(calls, []);
+  await ask(projectDirectoryActions.add, { workspace_path: "/w" });
+  await ask(projectDirectoryActions.remove, { workspace_id: "w" });
+  await ask(projectDirectoryActions.setDefault, { workspace_id: "w" });
+  await ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "read" });
+  await ask(projectDirectoryActions.repair, { workspace_id: "w", workspace_path: "/w" });
+  await ask(projectDirectoryActions.mapSource, { source_workspace_id: "s", workspace_id: "w" });
+  await ask(projectDirectoryActions.unmapSource, { source_workspace_id: "s" });
+  await ask(projectDirectoryActions.add, { workspace_path: "/w", access: "read", expected_revision: "r1" });
+  assert.equal(calls.length, 8);
 });
 
 for (const [name, definition, extra] of [

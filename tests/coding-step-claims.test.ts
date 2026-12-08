@@ -22,7 +22,7 @@ const opening = (message: any) => typeof message.content === "string" ? message.
 /** The latest board version this side saw in its own tool results. */
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 /** Where the round's plan is (the user's B, specs/prologue-adoption §4.6.10): the project's board, and the prefix of its steps. */
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步", steps: [
@@ -114,16 +114,16 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     assert.equal(done.phase, "completed", JSON.stringify({ phase: done.phase, turns: b.turns }));
     // The round starts with the graph at a glance, given with its task: every step and who holds it. The fixed
     // instructions say the snapshot is newer than the conversation.
-    assert.match(opening, /任务图现状（第 \d+ 版/);
-    assert.match(opening, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」可开始（ready），负责：本会话`));
-    assert.doesNotMatch(system, /任务图现状（第/);
-    assert.match(system, /比之前对话里的说法新/);
+    assert.match(opening, /Plan board snapshot \(version \d+/);
+    assert.match(opening, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*\\[ready\\], owner: this session`));
+    assert.doesNotMatch(system, /Plan board snapshot \(version/);
+    assert.match(opening, /supersedes earlier messages/);
     // While the subtask held step-2 the coordinator, holding no step, could not report on it, nor take up another step.
     assert.match(refused, /TASKBOARD_NOT_BOUND: Reporting progress needs a step this run holds/);
     assert.match(busy, /TASKBOARD_CONFLICT: A subagent you dispatched is still running/);
     // What the subtask did reached the coordinator without it asking.
-    assert.match(delta, /任务图有更新/);
-    assert.match(delta, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」.*负责：`));
+    assert.match(delta, /Plan board updated \(version \d+/);
+    assert.match(delta, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*owner:`));
     const nodes = done.step_board!.nodes;
     assert.deepEqual(nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["step-2", "succeeded", "session"], ["step-3", "succeeded", "session"]]);
     const two = nodes.find(node => node.id === "step-2")!;
@@ -180,10 +180,10 @@ test("a person takes a step on, records its result, adds a step for themselves a
     // A later round without a plan of its own starts knowing who holds what on the unfinished graph.
     const asked = await b.startPlain("现在每一步谁在负责？");
     assert.equal((await b.settle(asked.ref)).phase, "completed");
-    assert.match(later, /本会话还有一份没做完的计划/);
-    assert.match(later, new RegExp(`${esc(prefix)}\\.step-1「改 a\\.ts」已完成（succeeded），负责：用户`));
-    assert.match(later, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」可开始（ready），负责：本会话`));
-    assert.match(later, new RegExp(`${esc(prefix)}\\.user-1「手工核对页面」.*负责：用户`));
+    assert.match(later, /This conversation has an unfinished plan/);
+    assert.match(later, new RegExp(`${esc(prefix)}\\.step-1.*改 a\\.ts.*\\[succeeded\\], owner: user`));
+    assert.match(later, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*\\[ready\\], owner: this session`));
+    assert.match(later, new RegExp(`${esc(prefix)}\\.user-1.*手工核对页面.*owner: user`));
     // A question asked after the plan does not close it: the person can still take a step on.
     await amend({ kind: "assign", node: "step-2", to: "me" });
     assert.equal(view.nodes.find(node => node.id === "step-2")!.owner?.kind, "person");

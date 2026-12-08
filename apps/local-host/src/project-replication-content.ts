@@ -137,7 +137,7 @@ export function createProjectEvidenceContent(
       }
       // A newer version may carry bodies for references this one cannot see (tables it does not know): they must be well formed,
       // in order and unique, but only the ones this version reads are fetched and stored.
-      let total = 0, previous = "";
+      let previous = "";
       const wanted = new Set(refs);
       const entries = wire.evidence.flatMap((value) => {
         const entry = object(value);
@@ -159,7 +159,6 @@ export function createProjectEvidenceContent(
             throw replicaError("replica_references_invalid");
           }
           blob = { digest: String(blobValue.digest), size: Number(blobValue.size) };
-          total += blob.size;
         } else if (pattern.exec(reference)![1] !== digest(new Uint8Array())) {
           throw replicaError("replica_references_invalid");
         }
@@ -167,9 +166,6 @@ export function createProjectEvidenceContent(
       });
       if (wanted.size) {
         throw replicaError("replica_references_invalid");
-      }
-      if (total > 100000000) {
-        throw replicaError("replica_limit");
       }
       const bodies: Uint8Array[] = [];
       for (const entry of entries) {

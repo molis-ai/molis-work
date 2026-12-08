@@ -32,17 +32,17 @@ export function standsOn(deliveries: readonly DeliveryRow[], id: string): Delive
   return deliveries.at(-1) ?? null;
 }
 
-const check = (row: CheckRow): AcceptanceCheck => ({ kind: row.kind, verdict: row.verdict, tier: row.tier, gap: row.gap, requirement_version: row.requirement_version,
-  checked_version: row.checked_version, method: row.method, observed: row.observed, evidence: row.evidence as AcceptanceEvidenceRef[], reported_at: row.reported_at });
+const check = (row: CheckRow): AcceptanceCheck => ({ kind: row.kind, verdict: row.verdict, gap: row.gap, requirement_version: row.requirement_version,
+  checked_version: row.checked_version, method: row.method, observed: row.observed, evidence: row.evidence as AcceptanceEvidenceRef[], reported_by: row.reported_by, reported_at: row.reported_at });
 const decision = (row: DecisionRow): AcceptancePersonDecision => ({ decision_id: row.decision_id, origin: row.origin, decision: row.decision, note: row.note, requirement_version: row.requirement_version,
   version: row.version, actor_id: row.actor_id, decided_at: row.decided_at });
-const passes = (item: AcceptanceCheck | null) => item?.verdict === "supports" && (item.tier === "machine_checked" || item.tier === "peer_reviewed") && item.gap === null;
+const passes = (item: AcceptanceCheck | null) => item?.verdict === "supports" && item.gap === null;
 
 /**
- * What stands for each requirement right now, worked out from the logs and from nothing else (PWA-144～146):
- * - a check counts only when it was made for this version of the requirement, against the delivery the requirement stands on, and
- *   the platform itself found it machine-checked or peer-reviewed; the executor's own word, evidence of another version or object,
- *   missing or unreadable evidence and a failed command are gaps, shown with the check that had them;
+ * What stands for each requirement right now, worked out from the logs and from nothing else (PWA-144～146, D-35):
+ * - a check counts when it was made for this version of the requirement, against the delivery the requirement stands on, with
+ *   `verdict === "supports"` and no factual evidence gap (`gap === null`); no platform tier downgrades a truthful report;
+ * - evidence of another version or object, missing or unreadable cited evidence and a failed cited command are recorded as gaps;
  * - the person's decision counts only for this version of the requirement on that delivery, so a later delivery that touches the
  *   requirement, or a change of the requirement, puts it back to undecided and leaves every other requirement as it was; so does a
  *   `contradicts` check later than the decision on the same delivery (user 2026-11-05, adopted for every subject 2026-11-18);
@@ -77,7 +77,7 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
       // Without a passing check a delivered requirement is the person's to accept or return, whether or not it was asked of them.
       : row.requires_person || (stands !== null && !verified) ? "pending" : "not_needed";
     const earlier = mine.length > live.length || decisions.some(item => item.requirement_id === row.requirement_id && item !== decided);
-    const gap: AcceptanceRequirementState["gap"] = !stands || verified ? null : contradicted ? "contradicted" : last ? last.gap ?? "self_only" : mine.length ? "evidence_stale" : "evidence_missing";
+    const gap: AcceptanceRequirementState["gap"] = !stands || verified ? null : contradicted ? "contradicted" : last ? last.gap : mine.length ? "evidence_stale" : "evidence_missing";
     const history: AcceptanceHistoryEntry[] = [
       ...rows.requirements.filter(item => item.requirement_id === row.requirement_id && !item.withdrawn).map((item): AcceptanceHistoryEntry => ({ type: "requirement", at: item.created_at, requirement_version: item.version, statement: item.statement, by_person: item.by_person })),
       ...rows.deliveries.map((item): AcceptanceHistoryEntry => ({ type: "delivery", at: item.delivered_at, version: item.version, round: item.round, touched: touched(item, row.requirement_id) })),

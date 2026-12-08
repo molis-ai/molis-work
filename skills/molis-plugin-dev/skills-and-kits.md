@@ -6,7 +6,7 @@ Read this chapter to ship reusable practices (Skills) for Agents, or to understa
 
 A Skill is an on-demand written procedure: a name, when to apply it, a markdown body, and optional supporting files. A Skill **grants zero permissions**—its `tools` list is advisory only, and what a round can actually call is strictly bounded by the role's tool set and `UnifiedPermissionService`. Every Skill uses one declaration shape (`PluginMethodDeclaration` in `packages/contracts/src/platform/plugin-agent.ts`) inside Manifest `methods`; built-in plugins, code packages, Studio plugins, and Skill-only content packages all pass through the same `parsePluginManifest` check.
 
-Under Decision 70, **Skills are versionless**: only the latest saved Skill exists, and edits take effect immediately. Who may modify a Skill is governed by `UnifiedPermissionService` (`asset:edit:skill:<id>`) rather than multi-version publish or rollback locks.
+**Skills are completely versionless** (no SemVer, no integer `version` field, and no monotonic version-bump install gate): only the latest saved Skill exists, and edits take effect immediately. Who may modify a Skill is governed by `UnifiedPermissionService` (`asset:edit:skill:<id>`) rather than multi-version publish or rollback locks.
 
 ## Skills-Only Content Packages
 
@@ -14,7 +14,7 @@ For personal Skills, use **Settings › Capability packs › Import from this co
 
 To distribute a Skill-only pack, package it as a content plugin (`kind: "content"`). The packer builds the manifest from the Skill folders and files:
 
-1. **Directory layout.** One folder per Skill; the folder name is `skill_id` (lowercase letters, digits, hyphens, up to 64 chars). The body is `SKILL.md`; supporting files live under `references/`, `scripts/`, or `assets/`. Up to 128 Skills per pack (`SKILL_LIMITS`):
+1. **Directory layout.** One folder per Skill; the folder name is `skill_id` (lowercase letters, digits, hyphens). The body is single-source English `SKILL.md`; supporting files live under `references/`, `scripts/`, or `assets/`. There is **no arbitrary business count cap** on how many Skills a pack may contain (only real `[L5]` technical/DoS per-file size, path, and bundle guards apply):
 
    ```text
    my-skills/
@@ -40,9 +40,9 @@ To distribute a Skill-only pack, package it as a content plugin (`kind: "content
    3. Propose the top three priorities for next week and confirm with the person.
    ```
 
-   - **Required:** `description` (when to use, 1–1,024 chars) and `applies_to` (`assistant`, a plugin's declared `memory_scene` such as `coding`, or `both`).
-   - **Optional:** `summary` (defaults to the opening of `description`), `when_to_use`, `when_not_to_use`, `user_invocable` (`false` hides it from manual `/` invocation), `argument_hint` (up to 80 chars), `tools`, `connector_categories` (for placeholders like `~~project tracker`), and `native_only_reason`.
-   - **Body:** strict UTF-8, non-empty, up to 500 lines and 20,000 UTF-16 code units. Describe steps and boundaries without hardcoding object IDs; data changes still go through `change-capability` with user confirmation.
+   - **Required:** `description` (non-empty plain summary of when to use) and `applies_to` (`assistant`, a plugin's declared `memory_scene` such as `coding`, or `both`).
+   - **Optional:** `summary` (defaults to the opening of `description`), `when_to_use`, `when_not_to_use`, `user_invocable` (`false` hides it from manual `/` invocation), `argument_hint`, `tools`, `connector_categories` (for placeholders like `~~project tracker`), and `native_only_reason`.
+   - **Body:** strict UTF-8, non-empty, authored in single-source English (Host injects `reply_language`), bounded only by `[L5]` DoS/OOM per-file guards rather than arbitrary line or character business caps. Describe steps and boundaries without hardcoding object IDs; data changes still go through `change-capability` with user confirmation.
 
 3. **Package the folder.** Place Skill folders under `skills/` and add `pack-content.json` beside it with a unique `plugin_uuid`, `name`, and `publisher_id` label (`"scope": "home"` for personal packs, `"project"` default for project packs). Content packs are **versionless**—rejecting `version` and `upgrade_compatibility` keys—and updating under the same UUID replaces the pack on user confirmation:
 
@@ -72,7 +72,7 @@ Any code plugin (built-in, Studio-authored, or installed) can share domain pract
 
 - **Catalog identity.** A Skill is identified by `(plugin_uuid, skill_id)`. `SkillSelection` adds only the installation ID to its `SkillRef` and always points to the current (latest) Skill body. Local editing recognizes personal authored work from the scoped authored-pack UUID and locally authored installation; importing an external bundle sharing that UUID never grants edit access.
 - **Default-on and pack-level switch.** Newly installed or imported Skill packs default to **enabled**. Under **Settings › Capability packs**, the person can toggle the entire pack at once or tune individual Skills across three modes: **Auto** (assistant/Coding sees name + description each round and loads the body on demand), **Manual only** (loaded only when explicitly invoked via `/` in Assistant or "Choose method" in Coding), or **Off**. Disabling, uninstalling, and reinstalling the same plugin UUID preserves the user's mode choices and long-term grants.
-- **Per-round body budget (`D-15`).** Auto-selected Skills are admitted by character budget derived from the active model's context window (`skillAutoChars`), with no arbitrary 3-Skill count cap. Measured on actual delivered body text in relevance order, the first Skill that exceeds remaining budget stops further auto-loading (`over_limit`), and the tool reply's `cut` field reports how many were omitted. Rounds with an unknown context window skip auto-loaded Skills. Coding supports both manual external Skills and shared planning Skills. At round start, the Host resolves `SkillSelection` and freezes the bodies; delegating from Assistant to Coding carries that round's selected Skills along.
+- **Per-round body budget.** Auto-selected Skills are admitted by character budget derived from the active model's context window (`skillAutoChars`), with no arbitrary Skill count cap. Measured on actual delivered body text in relevance order, the first Skill that exceeds remaining budget stops further auto-loading (`over_limit`), and the tool reply's `cut` field reports how many were omitted. Rounds with an unknown context window skip auto-loaded Skills. Coding supports both manual external Skills and shared planning Skills. At round start, the Host resolves `SkillSelection` and freezes the bodies; delegating from Assistant to Coding carries that round's selected Skills along.
 - **Usage records.** Usage is logged only after a round accepts the Skill body, storing the reference and display name so history remains readable even after uninstall.
 
 ## Kits: How Your Plugin Appears

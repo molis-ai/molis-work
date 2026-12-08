@@ -291,40 +291,49 @@ export async function runScopeSet(
   store: SessionsStore,
   discovery: DiscoveryCoordinator,
   ports: SessionsPorts,
+  onOwnScopeWrite?: (work: () => void) => void,
 ): Promise<ExternalSessionScopeView> {
   assertPersonalCaller(caller);
 
   const outcome = await ports.projects.read(snapshot => {
-    if (store.scopeRevision() !== input.expected_revision) {
-      throw sessionsErrors.scope_conflict("读取范围刚刚变动过，请刷新后再试");
-    }
     const { seenTargetKeys, preparedWrites } = validateScopeSetWrites(input.sources, ports);
     const previousScopes = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
     const now = nowIso(ports);
     const narrowed: Array<{ entry_id: ExternalToolId; location_key: string }> = [];
     const widened: Array<{ entry_id: ExternalToolId; location_key: string }> = [];
+    const writes: Array<{
+      entry_id: ExternalToolId;
+      location_key: string;
+      allowed: boolean;
+      directories: ExternalSessionReadScope["directories"];
+      connection_id: string | null;
+      decided_at: string;
+    }> = [];
 
-    store.inTransaction(() => {
-      for (const write of preparedWrites) {
-        const prev = previousScopes.get(`${write.entry_id}\0${write.location_key}`);
-        if (prev && prev.allowed && (!write.allowed || (prev.directories.mode === "all" && write.directories.mode === "linked_projects"))) {
-          narrowed.push({ entry_id: write.entry_id, location_key: write.location_key });
-        } else if (write.allowed && (!prev || !prev.allowed || (prev.directories.mode === "linked_projects" && write.directories.mode === "all"))) {
-          widened.push({ entry_id: write.entry_id, location_key: write.location_key });
-        }
-        store.decisions.upsertReadScope({ ...write, decided_at: now });
+    for (const write of preparedWrites) {
+      const prev = previousScopes.get(`${write.entry_id}\0${write.location_key}`);
+      if (prev && prev.allowed && (!write.allowed || (prev.directories.mode === "all" && write.directories.mode === "linked_projects"))) {
+        narrowed.push({ entry_id: write.entry_id, location_key: write.location_key });
+      } else if (write.allowed && (!prev || !prev.allowed || (prev.directories.mode === "linked_projects" && write.directories.mode === "all"))) {
+        widened.push({ entry_id: write.entry_id, location_key: write.location_key });
       }
+      writes.push({ ...write, decided_at: now });
+    }
 
-      for (const [key, prev] of previousScopes.entries()) {
-        if (seenTargetKeys.has(key) || !prev.allowed) continue;
-        narrowed.push({ entry_id: prev.entry_id, location_key: prev.location_key });
-        store.decisions.upsertReadScope({
-          entry_id: prev.entry_id, location_key: prev.location_key, allowed: false,
-          directories: prev.directories, connection_id: prev.connection_id, decided_at: now,
-        });
-      }
-      store.bumpScopeRevision();
-    });
+    for (const [key, prev] of previousScopes.entries()) {
+      if (seenTargetKeys.has(key) || !prev.allowed) continue;
+      narrowed.push({ entry_id: prev.entry_id, location_key: prev.location_key });
+      writes.push({
+        entry_id: prev.entry_id, location_key: prev.location_key, allowed: false,
+        directories: prev.directories, connection_id: prev.connection_id, decided_at: now,
+      });
+    }
+
+    // Commit UPS grant batch first (separate connection on `home.db`), then bump `scope_revision` in `session_meta` (zero lock contention).
+    const writeScopes = () => { store.decisions.upsertReadScopes(writes, caller); };
+    if (onOwnScopeWrite) onOwnScopeWrite(writeScopes);
+    else writeScopes();
+    store.inTransaction(() => { store.bumpScopeRevision(); });
 
     const view = buildScopeViewSync(snapshot, caller.project_id ?? undefined, true, store, ports);
     return { view, narrowed, widened };
@@ -350,9 +359,7 @@ export async function runProjectAiReadSet(
     const project = snapshot.projects.find(item => item.project_id === projectId);
     if (!project) throw sessionsErrors.project_unavailable("目标项目不存在或已被移除");
     const { workspaces } = resolveDerivedSnapshot(snapshot, store, ports);
-    const updated = store.inTransaction(() =>
-      store.decisions.setProjectAiRead(projectId, input.allowed, input.expected_revision, caller.actor_id, nowIso(ports)),
-    );
+    const updated = store.decisions.setProjectAiRead(projectId, input.allowed, caller.actor_id, nowIso(ports), caller);
     const directories = workspaces.filter(ws => ws.person_project_ids.includes(projectId)).map(ws => ws.canonical_path);
     return {
       project: { project_id: project.project_id, display_name: project.display_name },
@@ -425,7 +432,7 @@ export async function runAttributionSet(
     store.inTransaction(() => {
       store.decisions.setAttributionDecision({
         session_key: session.session_key, decision: input.decision.kind,
-        project_id: targetProjectId, basis, expected_revision: input.expected_revision,
+        project_id: targetProjectId, basis,
         actor_id: caller.actor_id, decided_at: nowIso(ports),
       });
     });

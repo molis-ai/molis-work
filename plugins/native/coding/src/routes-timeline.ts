@@ -33,9 +33,22 @@ function stepAmendment(value: unknown): AgentStepAmendment {
   const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingFailure("coding.server.step-ref"); return found; };
   const words = (key: string, label: string, max: number) => { const found = entry[key]; if (typeof found !== "string" || !found.trim() || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: label }, max }); return found.trim(); };
+  const optionalWords = (key: string, max: number) => {
+    const found = entry[key];
+    if (found === undefined || found === null) return undefined;
+    if (typeof found !== "string" || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: "coding.field.skip-reason" }, max });
+    const trimmed = found.trim();
+    return trimmed || undefined;
+  };
   switch (entry.kind) {
-    case "skip": return { kind: "skip", node: id("node"), reason: words("reason", "coding.field.skip-reason", 300) };
-    case "remove-scope": return { kind: "remove-scope", node: id("node"), reason: words("reason", "coding.field.skip-reason", 300) };
+    case "skip": {
+      const reason = optionalWords("reason", 300) ?? "用户跳过";
+      return { kind: "skip", node: id("node"), reason };
+    }
+    case "remove-scope": {
+      const reason = optionalWords("reason", 300) ?? "移出本轮范围";
+      return { kind: "remove-scope", node: id("node"), reason };
+    }
     case "estimate": {
       const points = entry.story_points === null ? null : entry.story_points;
       if (points !== null && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
@@ -74,8 +87,12 @@ function amendmentNote(amendment: AgentStepAmendment, board: AgentStepBoard): st
   const name = (id: string) => `「${board.nodes.find(node => node.id === id)?.title ?? id}」`;
   const tail = "请先用 board-read 读取最新版本，按新的顺序继续；不要重做已完成的步骤。";
   switch (amendment.kind) {
-    case "skip": return `我调整了本轮计划：跳过${name(amendment.node)}，原因：${amendment.reason}。${tail}`;
-    case "remove-scope": return `我调整了本轮计划：将${name(amendment.node)}移出本轮范围，原因：${amendment.reason}。${tail}`;
+    case "skip": return amendment.reason
+      ? `我调整了本轮计划：跳过${name(amendment.node)}，原因：${amendment.reason}。${tail}`
+      : `我调整了本轮计划：跳过${name(amendment.node)}。${tail}`;
+    case "remove-scope": return amendment.reason
+      ? `我调整了本轮计划：将${name(amendment.node)}移出本轮范围，原因：${amendment.reason}。${tail}`
+      : `我调整了本轮计划：将${name(amendment.node)}移出本轮范围。${tail}`;
     case "estimate": return amendment.story_points === null
       ? `我清除了${name(amendment.node)}的故事点数估算（改为待估算）。${tail}`
       : `我把${name(amendment.node)}的故事点数设为 ${amendment.story_points} 点${amendment.reason ? `（${amendment.reason}）` : ""}。${tail}`;
@@ -142,7 +159,6 @@ const ROUTES: RouteMaker[] = [
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
-      if (body.expected_revision !== revision) throw codingFailure("coding.server.rating-changed");
       const verdict = { revision: revision + 1, status: body.action, notes, taskboard_id: board.taskboard_id, board_version: board.version, actor: request.actor_id, at: new Date().toISOString() };
       context.services!.storage!.set(key, JSON.stringify(verdict));
       return { verdict };

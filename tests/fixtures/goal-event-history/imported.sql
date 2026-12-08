@@ -8,9 +8,8 @@ CREATE TABLE acceptance_checks (
     requirement_id TEXT NOT NULL,
     requirement_version INTEGER NOT NULL,
     round INTEGER NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('engineering', 'hands_on')),
+    kind TEXT NOT NULL,
     verdict TEXT NOT NULL CHECK (verdict IN ('supports', 'contradicts')),
-    tier TEXT NOT NULL CHECK (tier IN ('self_reported', 'peer_reviewed', 'machine_checked')),
     gap TEXT CHECK (gap IS NULL OR gap IN ('evidence_missing', 'evidence_stale', 'wrong_object', 'evidence_unreadable', 'check_failed')),
     checked_version TEXT NOT NULL,
     method TEXT NOT NULL,
@@ -18,8 +17,7 @@ CREATE TABLE acceptance_checks (
     evidence_json TEXT NOT NULL CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'),
     reporter_session TEXT,
     actor_id TEXT NOT NULL,
-    reported_at TEXT NOT NULL,
-    CHECK (tier = 'self_reported' OR (gap IS NULL AND json_array_length(evidence_json) > 0 AND reporter_session IS NOT NULL AND length(trim(reporter_session)) > 0))
+    reported_at TEXT NOT NULL
   );
 CREATE TABLE acceptance_criteria (
     criterion_id TEXT PRIMARY KEY,

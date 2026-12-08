@@ -5,6 +5,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -17,6 +18,7 @@ import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
+import { activePermissionService } from "./permission-host.js";
 import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { liveObservation } from "./observation-live.js";
 import {
@@ -1112,7 +1114,7 @@ export function pluginVcsInstall(activation: PluginStartContext): VcsInstall | u
 }
 
 /** The project's directories through the directory library this Home's catalog keeps. */
-export function catalogVcsDirectories(home: string): VcsDirectoryPort {
+export function catalogVcsDirectories(home: string, pluginUuid?: string): VcsDirectoryPort {
   return {
     async workspace(projectId, workspaceId, mode) {
       const catalog = pluginCatalogFor(home);
@@ -1120,6 +1122,20 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
       return catalog({ homeDirectory: home }, projects => {
         const folder = projects.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
         if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("不是本项目已关联且核实过的目录");
+        const permissions = activePermissionService(home);
+        if (permissions && pluginUuid) {
+          const explicitMode = permissions.directoryAccess(projectId, workspaceId);
+          const checkCap = mode === "write" && explicitMode !== undefined ? capability.dirWrite(workspaceId) : capability.dirRead(workspaceId);
+          const decision = permissions.check({
+            scope: { kind: "partition", partitionId: projectId },
+            subject: { kind: "plugin", pluginUuid },
+            caller: { principal: { kind: "plugin", plugin_uuid: pluginUuid }, project_id: projectId },
+            capability: checkCap,
+            effect: mode === "write" && explicitMode !== undefined ? "local_write" : "read",
+            resourcePath: folder.canonical_path,
+          });
+          if (decision.verdict === "deny" && decision.floorId === "C-03") throw vcsErrors.directory_denied("目录未通过 C-03 路径边界核验");
+        }
         const writable = folder.access === "read_write";
         // Writing only in a read-write folder (S-directory-read-only): a read-only one is refused with the library's own code.
         if (mode === "write" && !writable) projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
@@ -1158,7 +1174,7 @@ export function pluginVcsFor(options: {
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
-    directories: catalogVcsDirectories(options.home), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
+    directories: catalogVcsDirectories(options.home, manifest.plugin_uuid), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
     observe: origin => liveObservation(options.home)?.sink("vcs").bind(origin),
   });
   activations.set(context, install);

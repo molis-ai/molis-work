@@ -14,7 +14,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 // who the person is; RAC-408 a package is previewed, then installed once the person consents; RAC-409 an agreement is taken back
 // and the overview says so; RAC-406 the page is in the project's settings.
 
-const mac = { skip: process.platform !== "darwin", timeout: 240_000 };
+const sandboxTimeout = { timeout: 240_000 };
 interface Overview { plugins: ProjectPluginInstalledView[] }
 
 async function setup(t: Parameters<typeof residentManagement>[0]) {
@@ -53,7 +53,7 @@ test("RAC-407 the plugin routes need the control token, take only the steps they
   assert.equal((await env.send("/api/plugin-trust/consents/revoke", { body: { consent_id: "x" } })).status >= 400, true, "no revoke step on the plugin page's routes");
 });
 
-test("RAC-408 a package is previewed (nothing is written), then installed once the person consents, and the overview lists it with what it asked for", mac, async t => {
+test("RAC-408 a package is previewed (nothing is written), then installed once the person consents, and the overview lists it with what it asked for", sandboxTimeout, async t => {
   const env = await setup(t);
   const publisher = packageAuthor(), bundle = codeBundle(publisher);
   const before = await env.overview();
@@ -90,7 +90,7 @@ test("BL910-03 S-103 the person's install preview lists an installed package's t
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });
 
-test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview", mac, async t => {
+test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview", sandboxTimeout, async t => {
   const env = await setup(t);
   const bundle = codeBundle(packageAuthor());
   const preview = await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
@@ -112,7 +112,7 @@ test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and o
   assert.equal((await step("disable", { plugin_id: "goals" })).body.code, "plugin.state_invalid", "a plugin that did not come from a signed package is not touched");
 });
 
-test("RAC-409 taking an agreement back through the settings door writes revoked_at, and the overview shows it as revoked", mac, async t => {
+test("RAC-409 taking an agreement back through the settings door writes revoked_at, and the overview shows it as revoked", sandboxTimeout, async t => {
   const env = await setup(t);
   const publisher = packageAuthor();
   const preview = await env.send("/api/plugin-trust/install/preview", { body: { bundle: codeBundle(publisher) } });

@@ -1,4 +1,5 @@
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActionAvailability, pluginActionAvailabilityAsync, pluginReadOnlyCallback } from "./action-availability.js";
@@ -139,6 +140,6 @@ export function registerPluginOffHere(registry: ActionRegistryPort, manifest: Pl
 function entrySource(context: ActionExecutionContext, definition: ActionDefinition, providerId: string) {
   const ran = context.current_action;
   if (!ran || ran.capability_id !== definition.capability_id || ran.provider_id !== providerId) return undefined;
-  const person = context.audience === "user" && context.delegated_by === undefined && context.scene_binding === undefined && currentPluginInvocation() === undefined;
+  const person = isDirectHuman(context) && context.audience === "user" && currentPluginInvocation() === undefined;
   return Object.freeze({ capability_id: ran.capability_id, provider_id: ran.provider_id, ...(person ? { direct_person_entry: true as const } : {}) });
 }

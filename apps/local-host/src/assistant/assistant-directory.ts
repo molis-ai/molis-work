@@ -1,7 +1,7 @@
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
 import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { directEligible } from "./assistant-authority.js";
+import { directEligible } from "./assistant-round-actions.js";
 
 /** Capabilities named as not usable now are capped; the rest are counted, so the directory stays short. */
 const UNAVAILABLE_SHOWN = 12;

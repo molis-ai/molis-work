@@ -1,4 +1,4 @@
-// S-20 / CCR-08: independent records retain every test reference and refusal check.
+// S-20 / CCR-08 / SLIM-02 / SLIM-16: independent records retain every Bucket C refusal check, PR-blocking CI coverage, and slimmed health guardrails.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { SECURITY_DOC, SECURITY_RECORDS, securityInvariantProblems } from "../scripts/gates/security-invariants.mjs";
+import { SECURITY_DOC, SECURITY_RECORDS, extractMacosCiCoverage, extractMacosCiTokens, securityInvariantProblems } from "../scripts/gates/security-invariants.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const records = readdirSync(`${root}${SECURITY_RECORDS}`).filter(name => /^S-.*\.md$/.test(name)).map(name => SECURITY_RECORDS + name);
@@ -18,10 +18,16 @@ const read = (file: string): string | null => {
   return sourceCache.get(file)!;
 };
 const real = { files: FILES, read };
-const altered = (changes: Record<string, string | null>, extraFiles: string[] = []) => ({
-  files: [...FILES.filter(file => changes[file] !== null), ...extraFiles],
-  read: (file: string) => file in changes ? changes[file]! : read(file),
-});
+const altered = (changes: Record<string, string | null>, extraFiles: string[] = []) => {
+  const hasDeletions = Object.values(changes).some(value => value === null);
+  const files = !hasDeletions && extraFiles.length === 0
+    ? FILES
+    : [...(hasDeletions ? FILES.filter(file => changes[file] !== null) : FILES), ...extraFiles];
+  return {
+    files,
+    read: (file: string) => file in changes ? changes[file]! : read(file),
+  };
+};
 const packageJson = JSON.parse(read("package.json")!) as { scripts: Record<string, string> };
 const extra = `${SECURITY_RECORDS}S-extra.md`;
 const row = (cells: string) => altered({ [extra]: `| S-extra | ${cells} |\n` }, [extra]);
@@ -131,42 +137,73 @@ test("F-btd-w3-02 every invariant row must have strictly 5 columns (unescaped '|
   assert.ok(problems.some((problem: string) => problem.includes("row must have exactly 5 columns")), JSON.stringify(problems));
 });
 
-test("F-TEST-01 darwin-only tests in the CI column require a blocking macOS job in ci.yml", () => {
+test("F-TEST-01 darwin-only tests distinguish PR-blocking vs nightly macOS jobs by parsing ci.yml if: conditions", () => {
   const darwinHeaderFile = "tests/security-invariants-darwin-only-fixture.test.ts";
   const darwinHeaderTitle = "darwin header only refusal";
   const darwinSkipFile = "tests/security-invariants-darwin-skip-fixture.test.ts";
   const darwinSkipTitle = "darwin inline skip refusal";
   const darwinOnly = (snapshot: ReturnType<typeof altered>, file: string) =>
     securityInvariantProblems(snapshot).some((problem: string) => problem.includes(file) && problem.includes("darwin-only (skipped on Linux)"));
-  // The macOS step's `--with-macos-cases` runs every file with a macOS-only test (scripts/run-tests.mjs). Taken out, only the
-  // hand-kept test:security:macos list counts, and the three refusals below are the ones from before it.
   const ciYml = read(".github/workflows/ci.yml")!;
-  assert.match(ciYml, / --with-macos-cases /, "the blocking macOS step runs the files with macOS-only tests");
+  assert.match(ciYml, / --with-macos-cases /, "the macOS step runs the files with macOS-only tests");
+
+  // P0-04: security-invariants-macos is gated by `github.event_name != 'pull_request'`, so extractMacosCiTokens must NOT
+  // certify it as PR-blocking coverage (only PR-blocking macOS jobs like native-checks qualify), while extractMacosCiCoverage
+  // records security-invariants-macos separately as nightlyOnly.
+  const prMacosTokens = extractMacosCiTokens(ciYml, packageJson.scripts);
+  assert.ok(!prMacosTokens.includes("tests/security-invariants-computer-gesture.test.ts"), "a job gated off pull_request is not PR-blocking macOS coverage");
+  assert.ok(prMacosTokens.includes("tests/native-checks.test.mjs"), "PR-blocking macOS jobs (native-checks) still qualify");
+  const coverage = extractMacosCiCoverage(ciYml, packageJson.scripts);
+  assert.deepEqual(coverage.prBlocking, prMacosTokens);
+  assert.ok(coverage.nightlyOnly.includes("tests/security-invariants-computer-gesture.test.ts"), "the nightly macOS job is still tracked separately as nightlyOnly");
+
   const withoutCases = { ".github/workflows/ci.yml": ciYml.replaceAll(" --with-macos-cases", "") };
+  const prOnlyCiYml = ciYml.replace(/github\.event_name != 'pull_request' && /g, "");
+  assert.ok(!extractMacosCiTokens(prOnlyCiYml, packageJson.scripts).includes("tests/security-invariants-computer-gesture.test.ts"), "a job still gated off merge_group is not PR-blocking");
+  const prBlockingCiYml = prOnlyCiYml.replace(/github\.event_name != 'merge_group' && /g, "");
+  assert.ok(extractMacosCiTokens(prBlockingCiYml, packageJson.scripts).includes("tests/security-invariants-computer-gesture.test.ts"), "removing both pull_request and merge_group exclusions promotes the macOS job to PR-blocking");
+
   const header = {
     [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」 | |\n`,
     [darwinHeaderFile]: `// @requires-platform darwin\nimport test from "node:test";\ntest("${darwinHeaderTitle}", () => {});\n`,
+  };
+  const headerNightly = {
+    ...header,
+    [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」（仅夜间 macOS） | |\n`,
   };
   const skip = {
     [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」 | |\n`,
     [darwinSkipFile]: `import test from "node:test";\ntest("${darwinSkipTitle}", { skip: process.platform !== "darwin" }, () => {});\n`,
   };
-  // Matched by test:security glob (`tests/security-invariants-*.test.ts`), NOT in test:security:macos -> must fail!
-  assert.ok(darwinOnly(altered({ ...withoutCases, ...header }, [extra, darwinHeaderFile]), darwinHeaderFile), "header-marked darwin test fails without macOS CI coverage");
-  assert.ok(darwinOnly(altered({ ...withoutCases, ...skip }, [extra, darwinSkipFile]), darwinSkipFile), "darwin-skipped test fails without macOS CI coverage");
-  // Removing a darwin-only file from test:security:macos causes existing macOS CI invariants to fail.
+  const skipNightly = {
+    ...skip,
+    [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」（nightly macOS） | |\n`,
+  };
+
+  // Unmarked darwin-only tests in the CI column MUST fail under the nightly-only macOS job (no silent PR fake-green).
+  assert.ok(darwinOnly(altered(header, [extra, darwinHeaderFile]), darwinHeaderFile), "unmarked header darwin-only test cannot claim PR-blocking coverage from a non-PR macOS job");
+  assert.ok(darwinOnly(altered(skip, [extra, darwinSkipFile]), darwinSkipFile), "unmarked inline darwin-only test cannot claim PR-blocking coverage from a non-PR macOS job");
+
+  // Explicitly marked nightly macOS-only entries pass when covered by the nightly macOS job, and fail if removed from it.
+  assert.equal(darwinOnly(altered(headerNightly, [extra, darwinHeaderFile]), darwinHeaderFile), false, "explicitly marked nightly macOS header test is accepted");
+  assert.equal(darwinOnly(altered(skipNightly, [extra, darwinSkipFile]), darwinSkipFile), false, "explicitly marked nightly macOS inline-skip test is accepted");
+  assert.ok(darwinOnly(altered({ ...withoutCases, ...headerNightly }, [extra, darwinHeaderFile]), darwinHeaderFile), "nightly header test fails when no macOS job runs it");
+  assert.ok(darwinOnly(altered({ ...withoutCases, ...skipNightly }, [extra, darwinSkipFile]), darwinSkipFile), "nightly inline-skip test fails when no macOS job runs it");
+
+  // Removing a darwin-only file from test:security:macos without --with-macos-cases fails even if marked nightly macOS-only.
   const withoutMacos = { ...packageJson, scripts: { ...packageJson.scripts, "test:security:macos": packageJson.scripts["test:security:macos"]!.replace(" tests/security-invariants-computer-gesture.test.ts", "") } };
   assert.ok(
     darwinOnly(altered({ ...withoutCases, "package.json": JSON.stringify(withoutMacos) }), "tests/security-invariants-computer-gesture.test.ts"),
-    "dropping a darwin-only invariant from test:security:macos fails the gate",
+    "dropping a darwin-only invariant from test:security:macos fails the gate when --with-macos-cases is absent",
   );
-
-  // With it, the macOS job runs them: the same two files and the dropped entry are covered without a hand-kept line.
-  assert.equal(darwinOnly(altered(header, [extra, darwinHeaderFile]), darwinHeaderFile), false, "the macOS job runs a header-marked file");
-  assert.equal(darwinOnly(altered(skip, [extra, darwinSkipFile]), darwinSkipFile), false, "the macOS job runs a file with a darwin-skipped case");
   assert.equal(darwinOnly(altered({ "package.json": JSON.stringify(withoutMacos) }), "tests/security-invariants-computer-gesture.test.ts"), false,
-    "the macOS job runs a darwin-only file the hand-kept list no longer names");
-  // It reaches only files with a macOS-only test: a plain file no CI list names is refused as before, with the option or without it.
+    "with --with-macos-cases, an explicitly marked nightly macOS invariant stays covered");
+
+  // If the macOS job is made PR-blocking in ci.yml, even unmarked darwin-only entries are certified as PR-blocking.
+  assert.equal(darwinOnly(altered({ ".github/workflows/ci.yml": prBlockingCiYml, ...header }, [extra, darwinHeaderFile]), darwinHeaderFile), false);
+  assert.equal(darwinOnly(altered({ ".github/workflows/ci.yml": prBlockingCiYml, ...skip }, [extra, darwinSkipFile]), darwinSkipFile), false);
+
+  // A plain Linux file no CI list names is refused as before, with --with-macos-cases or without it.
   const plainFile = "tests/plain-linux-fixture.test.ts", plainTitle = "a plain refusal no CI list names";
   const plain = {
     [extra]: `| S-extra | x | code | \`${plainFile}\`「${plainTitle}」 | |\n`,
@@ -202,6 +239,13 @@ test("S-20 pnpm health:check runs this check: a scratch tree whose only fault is
     const passed = gate();
     assert.equal(passed.code, 0, passed.out);
     assert.match(passed.out, /Guardrails passed: security invariants,/);
+
+    // Non-blocking advisory when AGENTS.md exceeds 16,384 bytes (exits 0 with warning).
+    writeFileSync(path.join(repo, "AGENTS.md"), "a".repeat(17_000));
+    git("add", "AGENTS.md");
+    const warned = gate();
+    assert.equal(warned.code, 0, warned.out);
+    assert.match(warned.out, /Warning: AGENTS\.md is 17000 bytes \(recommended <= 16384 bytes; non-blocking advisory\)/);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

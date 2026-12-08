@@ -122,6 +122,7 @@ interface PluginChannelHost {
 
 class PluginChannel {
   readonly calls = new Map<string, HostCall>();
+  readonly kept = new Set<HostCall>();
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
@@ -153,9 +154,13 @@ class PluginChannel {
     // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
     this.peer.table.outlive = (_binding, until) => {
       const kept = this.#hostCall();
+      this.kept.add(kept);
       // Dropped a turn later: the promise the handle sent settles in the same turn, and what its settled value carries is bound to `kept`
       // as it is encoded; dropped first, a function in that value would be held until the plugin stops.
-      const end = () => setImmediate(() => { this.peer.table.drop(kept); });
+      const end = () => setImmediate(() => {
+        this.kept.delete(kept);
+        this.peer.table.drop(kept);
+      });
       Promise.resolve(until).then(end, end);
       return kept;
     };
@@ -300,9 +305,13 @@ export class ExtensionHost {
   /** End the instance's worker. Its calls still running fail; nothing it sends afterwards reaches the Host. */
   unload(instance: string): void {
     const worker = this.#instances.get(instance);
-    if (worker === undefined) return;
+    if (worker === undefined) {
+      this.#passive.delete(instance);
+      return;
+    }
     this.#instances.delete(instance);
-    this.#end(worker, this.#stopped(worker));
+    this.#passive.delete(instance);
+    if (!this.#end(worker, this.#stopped(worker))) this.#updateKeepAlive();
   }
 
   /** Whether the instance's worker is running (loaded, or loading). */
@@ -368,9 +377,12 @@ export class ExtensionHost {
   async stop(): Promise<void> {
     const running = this.#process;
     this.#process = undefined;
+    const stopError = new Error("The ExtensionHost stopped");
+    running?.started.failed(stopError);
     for (const instance of [...this.#instances.keys()]) this.unload(instance);
     if (!running) return;
-    running.port.postMessage({ t: "stop" });
+    try { running.port.postMessage({ t: "stop" }); } catch { /* port already closed */ }
+    running.port.close();
     await running.relay.terminate();
   }
 
@@ -389,6 +401,7 @@ export class ExtensionHost {
     const running: RunningProcess = { relay, port: port2, mailslot: new Mailslot<FromRelay>(signal, port2), ready, started };
     port2.on("message", (message: FromRelay) => this.#route(message, running));
     relay.on("error", error => this.#route({ t: "process_exited", code: null, signal: null, error: String(error) }, running));
+    relay.on("exit", code => this.#route({ t: "process_exited", code, signal: null }, running));
     this.#process = running;
     return running;
   }
@@ -459,6 +472,7 @@ export class ExtensionHost {
       case "process_exited": {
         if (running && this.#process === running) this.#process = undefined;
         running?.started.failed(new Error(`The ExtensionHost process ended (${message.error ?? message.signal ?? message.code})`));
+        running?.port.close();
         for (const [plugin, channel] of [...this.#plugins]) {
           this.#forget(plugin);
           const error = pluginStopped(channel.about.plugin_uuid);
@@ -474,6 +488,8 @@ export class ExtensionHost {
     channel.clearSyncWatch();
     channel.loading?.reject(error);
     channel.loading = undefined;
+    for (const kept of channel.kept) channel.peer.table.drop(kept);
+    channel.kept.clear();
     channel.peer.fail(error);
     for (const call of channel.calls.values()) channel.peer.table.drop(call);
     channel.calls.clear();

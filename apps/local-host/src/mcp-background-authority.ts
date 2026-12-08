@@ -1,43 +1,120 @@
-import { requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { assertMcpActionAuthority, mcpGrantErrors, resolveMcpActionContext } from "./mcp-client-calls.js";
+import { PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { assertMcpActionAuthority, captureMcpRevocationFence, clientSubjectKey, mcpGrantErrors, resolveMcpActionContext, type McpPermissionService, type McpRevocationFence } from "./mcp-client-calls.js";
 
 type ActionGrantRow = Omit<ActionView, "availability">;
+type BackgroundPermissionService = McpPermissionService & Partial<Pick<UnifiedPermissionService, "onRevoked">>;
 
 /**
- * Opt-in by an actual MCP transport: keep the client's stable identity for work it started after the call returns, not its socket. Every
- * later check asks the permission service again, so the person turning the client's switch off or the action off stops it there (C-09).
+ * Opt-in by an actual MCP transport: keep the client's stable identity for work it started after the call returns, separated from the
+ * finished transport socket via a dedicated `AbortController` wired to `UnifiedPermissionService.onRevoked` (`C-09`). Every later check
+ * asks the permission service again and enforces the revocation fence captured at acceptance.
  */
-export function mcpBackgroundAuthority(caller: ActionCallContext, permissions: () => Pick<UnifiedPermissionService, "check"> | undefined,
-  catalog: readonly ActionGrantRow[], inspect: (caller: ActionCallContext) => Promise<readonly ActionGrantRow[]>, assertHost: () => void): NonNullable<ActionCallContext["retain_background_authority"]> {
+export function mcpBackgroundAuthority(
+  caller: ActionCallContext,
+  permissions: () => BackgroundPermissionService | undefined,
+  catalog: readonly ActionGrantRow[],
+  inspect: (caller: ActionCallContext) => Promise<readonly ActionGrantRow[]>,
+  assertHost: () => void,
+  fence?: McpRevocationFence,
+): NonNullable<ActionCallContext["retain_background_authority"]> {
   return (references, additionalPermissions = []) => {
-    caller.signal?.throwIfAborted(); requireSynchronous(assertHost());
+    caller.signal?.throwIfAborted();
+    requireSynchronous(assertHost());
     const pinned: readonly ActionReference[] = references.map(ref => Object.freeze({ ...ref }));
     const required = Object.freeze([...new Set(additionalPermissions)]);
-    if (!required.every(permission => caller.permissions.includes(permission))) throw mcpGrantErrors.permission_revoked("不能保留当前未授权的权限");
-    const retained = { ...caller, signal: undefined };
-    const checkPermissions = (views: readonly ActionGrantRow[]) => {
-      const permitted = resolveMcpActionContext(retained, views, permissions()).permissions;
-      if (!required.every(permission => permitted.includes(permission))) throw mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销");
-    };
+    if (!required.every(permission => caller.permissions.includes(permission))) {
+      throw mcpGrantErrors.permission_revoked("不能保留当前未授权的权限");
+    }
+    const controller = new AbortController();
+    const initialService = permissions();
+    const activeFence = fence ?? captureMcpRevocationFence(initialService);
+    const clientSubject = clientSubjectKey(caller.actor_id);
+    const projectScope = caller.project_id ? permissionScopeKey({ kind: "partition", partitionId: caller.project_id }) : undefined;
     let currentCatalog = catalog;
+    let revokedError: Error | undefined;
+    let stopListening: (() => void) | undefined;
+
+    const dispose = () => {
+      stopListening?.();
+      stopListening = undefined;
+    };
+
+    const abortForRevocation = (error: Error) => {
+      if (controller.signal.aborted) return;
+      revokedError = error;
+      dispose();
+      controller.abort(error);
+    };
+
+    const retained: ActionCallContext = { ...caller, signal: controller.signal };
+    const checkPermissions = (views: readonly ActionGrantRow[]) => {
+      const permitted = resolveMcpActionContext(retained, views, permissions(), activeFence).permissions;
+      if (!required.every(permission => permitted.includes(permission))) {
+        throw mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销");
+      }
+    };
+
+    const matchesRevocation = (event: PermissionRevokedEvent): Error | undefined => {
+      if (event.capability === capability.spaceCross) {
+        return mcpGrantErrors.permission_revoked("跨空间授权已撤销");
+      }
+      if (event.capability.startsWith("space:use:")) {
+        const target = event.capability.slice("space:use:".length);
+        if (target === "all" || !caller.project_id || target === caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) {
+          return mcpGrantErrors.permission_revoked("目标空间的授权已撤销");
+        }
+      }
+      if (event.subjectKey !== clientSubject) return undefined;
+      if (event.capability === capability.clientUse && (event.scopeKey === "home" || event.scopeKey === projectScope)) {
+        return mcpGrantErrors.permission_revoked("此客户端的接入开关已关闭");
+      }
+      if (event.capability.startsWith("action:")) {
+        const capId = event.capability.slice("action:".length);
+        if (pinned.some(reference => reference.capability_id === capId)) {
+          return mcpGrantErrors.action_revoked("后台任务所需的原动作授权已撤销");
+        }
+        if (required.length > 0 && currentCatalog.some(view => view.capability_id === capId && view.action.permissions.some(p => required.includes(p)))) {
+          const permitted = resolveMcpActionContext(retained, currentCatalog, permissions(), activeFence).permissions;
+          if (!required.every(permission => permitted.includes(permission))) {
+            return mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销");
+          }
+        }
+      }
+      return undefined;
+    };
+
+    stopListening = initialService?.onRevoked?.(event => {
+      const error = matchesRevocation(event);
+      if (error) abortForRevocation(error);
+    });
+
     const check = () => {
+      if (controller.signal.aborted) {
+        throw revokedError ?? (controller.signal.reason instanceof Error ? controller.signal.reason : mcpGrantErrors.permission_revoked("后台任务所需的原授权已撤销"));
+      }
       requireSynchronous(assertHost());
       checkPermissions(currentCatalog);
       for (const reference of pinned) {
         requireSynchronous(caller.assert_authority_current?.(reference));
-        assertMcpActionAuthority(retained, currentCatalog, permissions(), reference);
+        assertMcpActionAuthority(retained, currentCatalog, permissions(), reference, activeFence);
       }
     };
-    check();
+    try {
+      check();
+    } catch (error) {
+      dispose();
+      throw error;
+    }
     return Object.assign(async () => {
-      check(); currentCatalog = await inspect(retained);
-      checkPermissions(currentCatalog);
+      check();
+      currentCatalog = await inspect(retained);
+      check();
       for (const reference of pinned) {
         await caller.validate_authority?.(reference);
-        assertMcpActionAuthority(retained, currentCatalog, permissions(), reference);
+        assertMcpActionAuthority(retained, currentCatalog, permissions(), reference, activeFence);
       }
       check();
-    }, { assertCurrent: check });
+    }, { assertCurrent: check, signal: controller.signal, dispose });
   };
 }

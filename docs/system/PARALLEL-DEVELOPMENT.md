@@ -100,16 +100,15 @@ Rules when a Contract / Foundation PR must edit a hub:
 
 ### 2.1 Conflicts in generated files and JSON dictionaries
 
-- `locales/**/*.json`: keep both sides' keys; verify with `pnpm health:check`.
+- `locales/**/*.json`: keep both sides' keys; verify with `pnpm health:check` (8 guardrails in `scripts/check-health-gates.mjs`).
 - Built-in plugin registries (`apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts`, and built-in plugin dependencies in the three `package.json` files): run `node scripts/generate-plugin-registry.mjs`, never hand-merge.
-- `tests/fixtures/goals-page-golden/golden.json`: keep both sides' records or re-record overlapping entries (`tests/goals-page-golden.test.ts`).
 - `package.json` and `pnpm-lock.yaml`: let `pnpm` manage them.
 
 ## 3. Merging
 
 - **Sync by merging, not rebasing.** Bring `origin/main` into a branch with `git merge origin/main`, build once, and run T1 targeted checks only if shared code changed.
 - **Single-pass focused review before queuing.** Run one focused review pass on the finalized PR head checking only three blocking criteria: ① `C-01..C-12` hard security boundaries; ② hub-file / frozen-contract boundary compliance; ③ functional closure with zero dead code left behind. Do not bounce PRs back and forth for stylistic nitpicks.
-- **Tiered full-suite policy (Decision 85).** Routine feature, plugin, and specialist PRs **do not** run the 30-shard `full-suite` workflow (section 7). Changes to the shared core (`packages/contracts`, `packages/kernel`, `packages/plugin-sdk`, `packages/plugin-runtime`, `horizontal/agent-host`, `modules/`, the `apps/local-host` assembly and the `apps/workbench` shell) run the full suite only when swapping core engines (`packages/storage`, `packages/kernel`, `@prologue/sdk`), at stage gates (`57`/`76`/`90`), or via the nightly `main` run (when run, it may be no redder than `main`, [decision 44](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-44)).
+- **Tiered full-suite policy (Decision 85).** Routine feature, plugin, and specialist PRs **do not** run the **14-shard** `full-suite` workflow (section 7; ratified at 14 CI shards + 62 core E2E tests). Changes to the shared core (`packages/contracts`, `packages/kernel`, `packages/plugin-sdk`, `packages/plugin-runtime`, `horizontal/agent-host`, `modules/`, the `apps/local-host` assembly and the `apps/workbench` shell) run the full suite only when swapping core engines (`packages/storage`, `packages/kernel`, `@prologue/sdk`), at stage gates (`57`/`76`/`90`), or via the nightly `main` run (when run, it may be no redder than `main`, [decision 44](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-44)). Linux security shards enforce a hard Chrome preflight and `--fail-on-all-skipped` so missing browsers or silently skipped suites never turn green.
 - **Scoped merge queue & batching.** Under Decision 85, `merge_group` in `.github/workflows/ci.yml` honors `test-selection` (`none` skips, `some` runs only affected shards/files, `whole` or selector faults fail closed to complete shards). Queue green PRs with `gh pr merge <number> --squash` and let the merge queue batch non-conflicting PRs together.
 - **No CI polling loops.** Never run foreground `sleep` + `gh pr checks` loops. After queuing or opening a PR, move directly to the next lane or stacked branch.
 - **Dequeued.** Timing flake → requeue directly. Conflict from another merge → `git merge origin/main`, resolve, run T1 once, requeue. Introduced regression → fix before requeuing.
@@ -193,7 +192,7 @@ Selection thresholds live in `scripts/affected-tests/rules.mjs` (checked by `tes
 
 ## 7. The full suite in CI
 
-The full suite runs only in CI (`.github/workflows/full-suite.yml`), never locally. Under Decision 85 it runs:
+The full suite runs only in CI (`.github/workflows/full-suite.yml`, **14 shards** covering the full suite including **62** core E2E tests; Linux security shards enforce Chrome hard preflight + `--fail-on-all-skipped`), never locally. Local `pnpm health:check` runs **8** working-tree guardrails (`scripts/check-health-gates.mjs`). Under Decision 85 `full-suite.yml` runs:
 
 - **nightly on `main`** (automatic regression net);
 - **at stage gates (`57` / `76` / `90`)**;

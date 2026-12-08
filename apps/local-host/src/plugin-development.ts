@@ -96,13 +96,17 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     await runtime.start(id);
     const contribution = runtime.contribution(id);
     if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");
-    if (contribution.kind !== "integration") {
-      throw new Error("本开发入口只运行 Integration Plugin，app Plugin 请用项目 Host 装配");
+    let health: PluginDevelopmentResult["health"];
+    let poll: PluginDevelopmentResult["poll"];
+    if (contribution.kind === "integration") {
+      // One source with no account: the run shows what the plugin does with nothing bound to it.
+      const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
+      health = await connector_driver.health(control);
+      poll = await connector_driver.poll({ cursor: null }, control);
+    } else {
+      health = { ok: true, status: "connected", message: "App plugin started" };
+      poll = { ok: true, mode: "live", events: [], cursor_after: null };
     }
-    // One source with no account: the run shows what the plugin does with nothing bound to it.
-    const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
-    const health = await connector_driver.health(control);
-    const poll = await connector_driver.poll({ cursor: null }, control);
     const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_uuid)
       .flatMap(value => (value.surfaces ?? []).map(surface => ({ contribution_id: value.contribution_id,
         surface: surface.surface_id, html: runDevelopmentText(locale, () => options.ui.render({ contribution_id: value.contribution_id, surface: surface.surface_id, model: null })) })));

@@ -538,7 +538,7 @@ test("S-21 no answer of the host can be shown in another origin's frame: every r
   assert.ok(pages >= 3, `the sweep looked at pages with a policy (${pages})`);
 });
 
-test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Security-Policy", { skip: process.platform !== "darwin", timeout: 60_000 }, async t => {
+test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Security-Policy", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
   const project = await f.project("Installed Plugin CSP");
   const publisher = packageAuthor();

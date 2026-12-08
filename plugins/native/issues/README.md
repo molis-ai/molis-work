@@ -15,7 +15,7 @@
 
 ## 归属与接入
 
-- 插件 UUID `1af96624-4c5a-46a1-a53e-e5e5c6fdb973`（固定，写在 Manifest 的 `plugin_uuid`），按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `ISSUES_DATABASE`），安装 ID 另行保存。业务 SQL、数据校验、动作、方法与页面归本包；数据库打开、安装、授权、执行和关闭归 Host。数据在每个分区自己的库 `<分区>/libraries/<plugin_uuid>.db` 的 `issues` 表；错版拒绝，不自动迁移。快捷键登记在 `project_runtime.keys`，由工作台在每个分区挂出指向个人空间的侧栏页。
+- 插件 UUID `1af96624-4c5a-46a1-a53e-e5e5c6fdb973`（固定，写在 Manifest 的 `plugin_uuid`），按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `ISSUES_DATABASE`），安装 ID 另行保存。业务 SQL、数据校验、动作、方法与页面归本包；数据库打开、安装、授权、执行和关闭归 Host。数据在每个分区自己的库 `<分区>/libraries/<plugin_uuid>.db`（个人空间位于 `projects/personal/`）的 `issues` 表，按 Clean v1 幂等建表、不做自动迁移。快捷键登记在 `project_runtime.keys`，由工作台在每个分区挂出指向个人空间的侧栏页。
 - 原始描述不 trim、不改写；标题与类型必需，类型不替用户默认。图片随记录保存在同一数据库。
 - `issues.list` 用公共 `PageRequest` 和 `Page<IssueSummary>`。默认每页 50 条，可用 `page_size` 指定 1 到 100 条。按创建时间、ID 倒序翻页，把返回的 `next_cursor` 原样传给下一次查询的 `cursor`，读到 `null` 即结束。`type` 可筛类型，`id` 可单取一行摘要。页面的「加载更多」会继续读下一页。
 - 主页面和录入侧栏首次打开、切回可见时读取本地库。两个视图都通过 `host.onRefresh` 接收同分区的更新。已显示的行按 Issue ID 重读摘要，新记录可能改变顺序时重新读取已展开的页。只读详情跟随所选记录更新，编辑中的正文和保存用的版本留给用户核对。记录写入走公开命令。新建、录入和修改声明返回的 Issue ID，宿主用 `issues.subject.read` 核对当前用户能读取该记录，再通知其他页签。删除或对象不可读时，其他页签按整个 `self` 主题重读。
@@ -25,8 +25,8 @@
 - 页面录入不经 Work 助理，不留助理工作和通知；Issue 列表里的那一行是继续的唯一地方。页面另有两分钟的兜底：还在整理就先撤掉草稿，迟到的回答存不进来。
 - 手动补录保存期间只运行一次提交，沿用同一草稿 ID；回执丢失或 JSON 损坏时保留输入和身份，刷新或再次保存先核对真实记录，不重复新建。离开页面后的截图保留仍遵守上面的约定。
 - update / delete 要求读取时的 `expected_version`，beforeEffect 后同步事务提交；冲突不覆盖，结果未知不自动重试。页面遇到冲突时读回最新内容，把自己改过的字段放在上面继续编辑，提示核对后再保存。
-- 十一个动作显式声明读、写和不可撤销删除。客户端构建直接声明 esbuild 开发依赖，源码保持可读，不增加运行时依赖；资源预算见 `tooling/gates/page-assets.json`；必要增长按仓库单次评审规则放行。
-- 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/issues-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，样式表由 `tooling/minify-styles.mjs` 压缩后 `--define:ISSUES_CSS` 放进去）；`src/client.ts` 的 `ISSUES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。 命名动作的追问由平台选词；持久的 Issue 标题仍依原描述确定语言。
+- 十一个动作显式声明读、写和不可撤销删除。客户端构建直接声明 esbuild 开发依赖，源码保持可读，不增加运行时依赖；路由与页面载荷预算见 `tooling/gates/page-asset-budgets.json`，必要增长按仓库评审规则放行。
+- 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/issues-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，样式表由 `tooling/minify-styles.mjs` 压缩后 `--define:ISSUES_CSS` 放进去）；`src/client.ts` 的 `ISSUES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。命名动作的追问由平台选词；持久的 Issue 标题仍依原描述确定语言。
 - 不声明项目成果、事件和端口。无团队共享、状态流转、被动采集或旧 Casebook 数据导入。
 
 ## 起标题的规则与助理方法
@@ -56,7 +56,7 @@
   - 每个分区一份数据，彼此不读；快捷键只打开个人空间那一份。
   - 原话不改写，类型不默认；可信元数据不从业务输入读取，也不从模型回答读取，页面位置只作为页面的报告保存。
   - 提交前复查授权，更新和删除要求版本，冲突不覆盖；撤销只删除没改过的新记录。
-- 改动后必跑：`node scripts/run-tests.mjs tests/issue-home.test.ts tests/issue-home-runtime.test.ts tests/issue-capture.test.ts tests/issue-naming.test.ts tests/issue-assistant.test.ts tests/issues-client-bundle.test.ts tests/security-invariants-pane-messages.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/issue-home.test.ts tests/issue-home-runtime.test.ts tests/issue-capture.test.ts tests/issue-naming.test.ts tests/issue-assistant.test.ts tests/plugin-client-bundles.test.ts tests/security-invariants-pane-messages.test.ts`
 - 相关手册：[插件开发](../../../skills/molis-plugin-dev/SKILL.md)、[Home 数据归属](../../../docs/system/HOME-DATA.md)、[开发要求](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 模型回复替身（`tests/fixtures/issue-model.ts`）只证明数据流、撤销与写入边界；真实模型的标题与分类质量、中文输入法和跨应用粘贴手感由用户验收。

@@ -50,7 +50,7 @@ test("SLIM-20 C1 parses refresh declarations on views and aggregate slices throu
   assert.deepEqual(parsePluginManifest(input), input);
 });
 
-test("SLIM-20 C1 clamps only overflowing intervals and preserves the authored manifest and adjacent sources", () => {
+test("SLIM-20 C1 clamps overflowing intervals, drops non-positive/non-finite intervals, and preserves the authored manifest and adjacent sources", () => {
   const ceiling = 2 ** 31 - 1;
   const oversized = Object.freeze({ interval_ms: ceiling + 123, action: "notes.refresh" });
   const capped = { interval_ms: ceiling, action: "notes.refresh" };
@@ -62,10 +62,15 @@ test("SLIM-20 C1 clamps only overflowing intervals and preserves the authored ma
   assert.deepEqual(parsed.ui.views?.[0]?.refresh, capped);
   assert.deepEqual(parsed.ui.views?.[0]?.deep_link_aliases, ["recent-notes"]);
   assert.deepEqual(parsed.home?.refresh, capped);
-  assert.equal(parsed.mainline?.refresh?.interval_ms, 0);
+  // Non-positive intervals (0, negative, -Infinity, NaN) are dropped so browser setInterval never tight-loops (P1-19).
+  assert.equal(parsed.mainline?.refresh?.interval_ms, undefined);
   assert.equal(parsed.badges?.refresh?.interval_ms, 1);
   assert.deepEqual(parsed.actions?.[0]?.action.search_source, { kinds, refresh: capped });
   assert.equal(oversized.interval_ms, ceiling + 123);
+  for (const bad of [-1, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NaN]) {
+    const check = parsePluginManifest(declarationManifest({ mainline: { refresh: { interval_ms: bad } } }));
+    assert.equal(check.mainline?.refresh?.interval_ms, undefined);
+  }
 });
 
 test("SLIM-20 C1 preserves omitted command invalidation and an explicit empty list as distinct declarations", () => {

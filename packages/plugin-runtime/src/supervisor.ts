@@ -139,7 +139,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
    */
   readonly #startingGrants = new Map<string, readonly string[]>();
   readonly #states = new Map<string, PluginSupervisorState>();
-  readonly #inFlight = new Map<string, Promise<PluginSupervisorState>>();
+  readonly #inFlight = new Map<string, { readonly promise: Promise<PluginSupervisorState>; readonly releaseQuarantine: boolean }>();
   readonly #contracts = new Map<string, PluginEventContract>();
   readonly #generations = new Map<string, number>();
   readonly #revoked = new Set<string>();
@@ -227,19 +227,26 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   /**
    * Restart exactly one Plugin. Siblings keep running and keep their state.
-   * Concurrent calls for the same Plugin share one attempt.
+   * Concurrent calls for the same Plugin share one attempt; an explicit `release_quarantine: true`
+   * never gets silently swallowed by an in-flight ordinary restart.
    */
   async restart(pluginId: string, options: { release_quarantine?: boolean } = {}): Promise<PluginSupervisorState> {
+    const release = options.release_quarantine === true;
     const pending = this.#inFlight.get(pluginId);
-    if (pending) return await pending;
+    if (pending) {
+      const state = await pending.promise;
+      if (!release || pending.releaseQuarantine) return state;
+      return this.restart(pluginId, options);
+    }
     this.#begin(pluginId);
-    const attempt = this.#restart(pluginId, options.release_quarantine === true);
+    const attempt = this.#restart(pluginId, release);
     this.#finish(pluginId, attempt);
-    this.#inFlight.set(pluginId, attempt);
+    const entry = { promise: attempt, releaseQuarantine: release };
+    this.#inFlight.set(pluginId, entry);
     try {
       return await attempt;
     } finally {
-      if (this.#inFlight.get(pluginId) === attempt) this.#inFlight.delete(pluginId);
+      if (this.#inFlight.get(pluginId) === entry) this.#inFlight.delete(pluginId);
     }
   }
 

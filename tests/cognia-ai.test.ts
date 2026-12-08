@@ -38,4 +38,9 @@ test("BP cognia AI draft kept: no title takes the question, no or invalid citati
   const invalid=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[source.id]},{completeText:async()=>"# x\nOnly [S9]"});
   assert.equal(invalid.body,"Only","only invalid citations: dropped");assert.equal(invalid.uncited,true);
   assert.equal(store.drafts().length,5);assert.equal(store.drafts().filter(draft=>draft.uncited).length,3);
+  // P1-17 / F-09: paid AI answers past 100,000 characters are preserved as drafts instead of being discarded.
+  const longOutput = "# 长文整理\n" + "内容".repeat(60_000) + " [S1]";
+  const longDraft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [source.id] }, { completeText: async () => longOutput });
+  assert.ok(longDraft.body.length > 100_000);
+  assert.equal(store.drafts().some(d => d.id === longDraft.id), true);
 }));

@@ -12,6 +12,7 @@ export interface DirectorySource {
   activeInstance?(pluginId: string): PluginActiveInstance | undefined;
   state(pluginId: string): { readonly status: string } | null;
   manifest(pluginId: string): DirectoryWordSource | undefined;
+  icons?(pluginId: string): Readonly<Record<string, string>> | undefined;
 }
 
 /**
@@ -34,7 +35,8 @@ export function runningPluginDirectory(source: DirectorySource): PluginDirectory
     if (!manifest || !state || state.status === "blocked" || hostedPart(manifest)) return [];
     const builtin = buildRegistration(manifest);
     return [{ id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
-      chosen: builtin !== undefined, ...(builtin ? builtinMarks(builtin) : {}), ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null)) }];
+      chosen: builtin !== undefined, ...(builtin ? builtinMarks(builtin) : {}),
+      ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null), source.icons?.(pluginId)) }];
   });
 }
 

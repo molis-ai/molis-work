@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { sqliteDriverFindings } from "./gates/project-sqlite-driver.mjs";
-import { checkArtifactsPlatformUi } from "./gates/artifacts-platform-ui.mjs";
 import { actionContractCycleProblems } from "./gates/action-contract-cycle.mjs";
 import { checkPlatformNoPluginPackageImports } from "./gates/platform-plugin-imports.mjs";
 import { checkPluginBuiltinImports } from "./gates/plugin-builtin-imports.mjs";
@@ -421,7 +420,6 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
     ...migratedIntegrationOwnership.errors.map((message) => `[integration-owner] ${message}`),
-    ...checkArtifactsPlatformUi(repositoryRoot).map((message) => `[artifacts-platform-ui] ${message}`),
   ];
 
   return {

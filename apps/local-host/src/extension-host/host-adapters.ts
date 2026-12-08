@@ -23,7 +23,6 @@ import { sendBridgesAs } from "./marshal.js";
 const liveHandles = new Map<string, { readonly channel: string; readonly handle: object }>();
 /** Host-issued route execution controls per plugin channel so `routedControls` WeakMap identity survives ExtensionHost IPC round-trips. */
 const liveRouteControls = new Map<string, Map<string, PluginExecutionControl>>();
-const MAX_ROUTE_CONTROLS_PER_CHANNEL = 512;
 
 function withLiveHandle<T>(channel: string, handle: object, run: (token: string) => T): T {
   const token = randomBytes(16).toString("base64url");
@@ -31,16 +30,17 @@ function withLiveHandle<T>(channel: string, handle: object, run: (token: string)
   try { return run(token); } finally { liveHandles.delete(token); }
 }
 
-function registerRouteControl(channel: string, control: PluginExecutionControl): string {
+function registerRouteControl(channel: string, control: PluginExecutionControl, onDrop?: (cleanup: () => void) => void): string {
   const token = randomBytes(16).toString("base64url");
   let map = liveRouteControls.get(channel);
   if (!map) liveRouteControls.set(channel, map = new Map());
   map.set(token, control);
-  while (map.size > MAX_ROUTE_CONTROLS_PER_CHANNEL) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
+  // Release each token deterministically when its call binding completes so live long-running routes are never evicted by short ones.
+  onDrop?.(() => {
+    const entries = liveRouteControls.get(channel);
+    entries?.delete(token);
+    if (entries?.size === 0) liveRouteControls.delete(channel);
+  });
   return token;
 }
 
@@ -58,12 +58,12 @@ export function resolveLiveHandle(channel: string, token: string): object | unde
 
 /** From now on, a plugin database or routed execution control crosses the ExtensionHost as its bridged form. */
 export function sendDatabaseBridges(): void {
-  sendBridgesAs((value, binding) => {
+  sendBridgesAs((value, binding, onDrop) => {
     const channel = (binding as { readonly channel?: string } | undefined)?.channel ?? "";
     const writes = pluginDatabaseWrites(value);
     if (writes) return { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) };
     if (channel && isRoutedControl(value)) {
-      const token = registerRouteControl(channel, value);
+      const token = registerRouteControl(channel, value, onDrop);
       return { tag: "route_control", form: { token, ...value } };
     }
     return undefined;

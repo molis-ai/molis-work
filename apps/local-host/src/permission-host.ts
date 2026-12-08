@@ -1,16 +1,18 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
-import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { homeSqlitePath, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
+import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, readSqliteStore, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { heldPermissions } from "./plugin-callers.js";
+import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
@@ -58,7 +60,16 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
     partition: partitionId => {
       const runtime = sources.projects.openRuntimes().find(open => open.project_id === partitionId);
       const supervisors = runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
-      return [...supervisors, ...sources.beside?.(partitionId) ?? []];
+      // Direct `PluginRuntime.start()` sessions (never registered with a supervisor, e.g. hand-installed replacements in tests)
+      // are answered from live in-memory `HostPluginCaller` registrations while active; any plugin known to a supervisor stays
+      // exclusively governed by that supervisor (so `supervisor.revoke` disables it immediately, `C-09`).
+      const unmanaged = (pluginId: string) => !supervisors.some(supervisor => supervisor.state(pluginId) != null);
+      const direct: EnabledPlugins = {
+        enabledPluginIds: () => activeIssuedPluginCallers(partitionId).filter(item => unmanaged(item.plugin_id)).map(item => item.plugin_id),
+        manifest: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId).find(item => item.plugin_id === pluginId)?.manifest : undefined,
+        grantsOf: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId).find(item => item.plugin_id === pluginId)?.grants : undefined,
+      };
+      return [...supervisors, direct, ...sources.beside?.(partitionId) ?? []];
     },
     home: () => sources.shelf()?.lifecycle,
   };
@@ -74,7 +85,83 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * A process that runs no supervisors (the CLI, a forwarding entry) finds no plugin enabled and refuses every plugin: that is intended, and
  * there is no fallback to another process's state or to stored records.
  */
-export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
+export interface HostPermissionAnswersOptions {
+  /** Synchronous lookup of authorized `workspaces.canonical_path` roots for a partition (or specific workspace id). */
+  readonly workspaceRoots?: (partitionId: string, workspaceId?: string) => readonly string[];
+  /** Synchronous lookup of whether an external MCP server is enabled in the Home/scope. */
+  readonly mcpEnabled?: (serverId: string, scope: PermissionScope) => boolean;
+}
+
+const DIR_READ_PREFIX = capability.dirRead("");
+const DIR_WRITE_PREFIX = capability.dirWrite("");
+const PLUGIN_DIR_PREFIX = capability.pluginDir("");
+
+function directoryIdOf(cap: string): string | undefined {
+  if (cap.startsWith(DIR_WRITE_PREFIX)) return cap.slice(DIR_WRITE_PREFIX.length);
+  if (cap.startsWith(DIR_READ_PREFIX)) return cap.slice(DIR_READ_PREFIX.length);
+  return undefined;
+}
+
+/**
+ * Synchronous read-only lookup of a partition's authorized `workspaces.canonical_path` rows in `<home>/projects/catalog.db` (`C-03`).
+ * Returns `[]` when the catalog does not exist or cannot be queried (fail-closed).
+ */
+export function catalogWorkspaceRoots(home: string): (partitionId: string, workspaceId?: string) => readonly string[] {
+  const catalogPath = join(home, "projects", "catalog.db");
+  const outputsDirectory = join(homeKey(home), "outputs");
+  return (partitionId, workspaceId) => {
+    if (!existsSync(catalogPath)) return [];
+    try {
+      return readSqliteStore(catalogPath, db => listCatalogWorkspaceRoots(db, outputsDirectory, partitionId, workspaceId));
+    } catch {
+      return [];
+    }
+  };
+}
+
+/**
+ * Synchronous lookup of whether an external MCP server is currently enabled in `home/home.db` (`P1-04`):
+ * - Home connector MCP connections (`connector_connections`: `auth_method = 'mcp'`, `enabled = 1`, `removed_at IS NULL`, `disconnected_at IS NULL`)
+ * - Partition-scoped external MCP servers (`outbound_mcp_state`: `kind = 'external_seen'`, `project_id = scope.partitionId`)
+ * Fails closed (`false`) if `home.db` does not exist or cannot be queried.
+ */
+export function homeMcpEnabled(home: string): (serverId: string, scope: PermissionScope) => boolean {
+  const key = homeKey(home);
+  return (serverId, scope) => {
+    if (!serverId || !existsSync(homeSqlitePath(key, "home"))) return false;
+    try {
+      return withHomeDatabase(key, PERMISSIONS_HOME_TABLES, ({ reader }) => {
+        const hasConnectors = Boolean(reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_connections'").get());
+        if (hasConnectors) {
+          const activeConnector = reader.prepare(
+            "SELECT 1 FROM connector_connections WHERE connection_id = ? AND auth_method = 'mcp' AND enabled = 1 AND removed_at IS NULL AND disconnected_at IS NULL",
+          ).get(serverId);
+          if (activeConnector) return true;
+        }
+        if (scope.kind === "partition") {
+          const hasOutbound = Boolean(reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbound_mcp_state'").get());
+          if (hasOutbound) {
+            const rows = reader.prepare(
+              "SELECT payload_json FROM outbound_mcp_state WHERE kind = 'external_seen' AND project_id = ?",
+            ).all(scope.partitionId) as Array<{ payload_json?: unknown }>;
+            for (const row of rows) {
+              if (typeof row.payload_json !== "string") continue;
+              try {
+                const parsed = JSON.parse(row.payload_json) as { tools?: Array<{ server?: unknown }> };
+                if (Array.isArray(parsed.tools) && parsed.tools.some(tool => tool?.server === serverId)) return true;
+              } catch { /* ignore malformed row */ }
+            }
+          }
+        }
+        return false;
+      });
+    } catch {
+      return false;
+    }
+  };
+}
+
+export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: HostPermissionAnswersOptions): PermissionHost {
   // The Home supervisor runs only the platform's own surfaces (plugin studio, shelf), which no partition lists in `partition_plugins`; a
   // partition member taken out stops there and leaves that partition's supervisor's set, so the next question refuses it (C-09).
   const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
@@ -82,13 +169,14 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
   // ends or is revoked (batch 113 P3).
   const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins =>
     set !== undefined && (set.enabledPluginIds().includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
+  const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
         // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
         case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
           () => serving(scope, subject.pluginUuid).length > 0);
-        case "mcp": return false;
+        case "mcp": return options?.mcpEnabled ? options.mcpEnabled(subject.serverId, scope) : false;
         // The Host's own Agent rounds (`agent:<runtime>`) are the Host's, not an outside client: enabled wherever the round runs. An outside
         // client is enabled only by the person's switch in the space (`client:use`), which the evaluator reads (batch 113 BLIND-14).
         case "mcp_client": return subject.clientId.startsWith("agent:");
@@ -103,8 +191,27 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
         const manifest = set.manifest(subject.pluginUuid), grants = set.grantsOf(subject.pluginUuid);
         return manifest !== undefined && grants !== undefined && heldPermissions(manifest, grants).includes(permission);
       }),
-    pathFloor: (request: PermissionCheckRequest): PermissionDenyFloor | undefined =>
-      request.resourcePath === undefined || isPlainRealPath(request.resourcePath) ? undefined : "C-03",
+    pathFloor: (request: PermissionCheckRequest): PermissionDenyFloor | undefined => {
+      const resourcePath = request.resourcePath;
+      if (resourcePath === undefined) return undefined;
+      if (!isPlainRealPath(resourcePath)) return "C-03";
+      if (!isDirectHuman(request.caller) && isCredentialPath(resourcePath)) return "C-03";
+      if (request.capability.startsWith(PLUGIN_DIR_PREFIX)) {
+        const root = request.capability.slice(PLUGIN_DIR_PREFIX.length);
+        return isPlainRealPath(root) && isPathWithin(root, resourcePath) ? undefined : "C-03";
+      }
+      const dirId = directoryIdOf(request.capability);
+      if (dirId !== undefined) {
+        if (request.scope.kind !== "partition") return "C-03";
+        const roots = authorizedRoots(request.scope.partitionId, dirId);
+        return roots.some(root => isPlainRealPath(root) && isPathWithin(root, resourcePath)) ? undefined : "C-03";
+      }
+      if (request.scope.kind === "partition") {
+        const roots = authorizedRoots(request.scope.partitionId);
+        return roots.some(root => isPlainRealPath(root) && isPathWithin(root, resourcePath)) ? undefined : "C-03";
+      }
+      return undefined;
+    },
   };
 }
 
@@ -140,6 +247,32 @@ export interface HostPermissions {
 
 const activeHomePermissions = new Map<string, LocalPermissionService>();
 const standaloneHomePermissions = new Map<string, { readonly service: LocalPermissionService; readonly invalidate: () => void }>();
+const homeRevocationListeners = new Map<string, Set<(event: PermissionRevokedEvent) => void>>();
+
+function dispatchHomePermissionRevoked(key: string, event: PermissionRevokedEvent): void {
+  const listeners = homeRevocationListeners.get(key);
+  if (!listeners || listeners.size === 0) return;
+  for (const listener of [...listeners]) {
+    try { listener(event); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
+  }
+}
+
+/**
+ * Subscribe to ALL committed permission revocations for `home` across active and standalone permission services (not limited to
+ * `plugin:` subjects — covers `operate:computer`, `desktop_app:*`, `mcp_client:*`, `browser:*`, `space:*`, `plugin:*`, etc., `C-09`).
+ */
+export function onHomePermissionRevoked(home: string, listener: (event: PermissionRevokedEvent) => void): () => void {
+  const key = homeKey(home);
+  let set = homeRevocationListeners.get(key);
+  if (!set) homeRevocationListeners.set(key, set = new Set());
+  set.add(listener);
+  return () => {
+    const current = homeRevocationListeners.get(key);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) homeRevocationListeners.delete(key);
+  };
+}
 
 function homeKey(home: string): string {
   const resolved = resolve(home);
@@ -172,11 +305,18 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
   let markStale: (() => void) | undefined;
   const service = createPermissionService({
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
-    host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false },
+    host: hostPermissionAnswers(
+      { partition: () => [], home: () => undefined },
+      { workspaceRoots: catalogWorkspaceRoots(key), mcpEnabled: homeMcpEnabled(key) },
+    ),
+    callEnded: onCallEnded,
     invalidations: (stale: () => void) => {
       markStale = stale;
       return onHeldHomeSqliteReleased(covers => { if (covers(key)) stale(); });
     },
+  });
+  service.onRevoked(event => {
+    if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event);
   });
   standaloneHomePermissions.set(key, { service, invalidate: () => markStale?.() });
   return service;
@@ -187,33 +327,46 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
  * door, a standalone review, a Home-less MCP server) holds nothing of the person's, so its grants live in a library of its own in memory
  * and end when the Host closes; every rule, default and floor is the same (batch 113 P 0a: one permission chain, whatever the Host).
  */
-export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins, options?: { readonly register?: boolean }): HostPermissions {
+export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins, options?: { readonly register?: boolean } & HostPermissionAnswersOptions): HostPermissions {
   let stop: (() => void) | undefined;
+  let stopCallEnded: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
+  const hostOptions: HostPermissionAnswersOptions = {
+    workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
+    mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
+  };
   const service = createPermissionService({
     database: memory ? memory.database : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
-    host: hostPermissionAnswers(enabled),
+    host: hostPermissionAnswers(enabled, hostOptions),
+    callEnded: ended => {
+      stopCallEnded = onCallEnded(ended);
+      return stopCallEnded;
+    },
     ...home ? { invalidations: (stale: () => void) => {
       stop = onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); });
       return stop;
     } } : {},
   });
+  const key = home ? homeKey(home) : undefined;
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked(event => {
-    // Per-session `delegation:*` transitions belong to `WorkDelegationStore`'s own `onRevoked` listener, not plugin-wide activation aborts.
-    if (!event.subjectKey.startsWith("plugin:") || event.capability.startsWith("delegation:")) return;
-    const plugin = event.subjectKey.slice("plugin:".length);
-    // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
-    if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
-    abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
-    // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
-    if (event.capability.startsWith("service:")) storedAllows.end(event);
+    // Per-session `delegation:*` transitions belong to `WorkDelegationStore`'s own `onRevoked` listener, not Host-wide aborts.
+    if (event.capability.startsWith("delegation:")) return;
+    if (event.subjectKey.startsWith("plugin:")) {
+      const plugin = event.subjectKey.slice("plugin:".length);
+      // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
+      if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
+      // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
+      if (event.capability.startsWith("service:")) storedAllows.end(event);
+    }
+    // Broadcast ALL revocations (desktop/browser/MCP/space/plugin) to Home-level live subscribers (`C-09`).
+    if (key) dispatchHomePermissionRevoked(key, event);
   });
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
   const registered = Boolean(home && options?.register !== false);
-  const key = home ? homeKey(home) : undefined;
   if (registered && key) {
     activeHomePermissions.set(key, service);
     standaloneHomePermissions.get(key)?.invalidate();
@@ -226,6 +379,8 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     storedAllows.close();
     unbindDirectories();
     stopAborts();
+    stopCallEnded?.();
+    stopCallEnded = undefined;
     stop?.();
     stop = undefined;
     memory?.close();
@@ -243,12 +398,28 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
 export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string, use?: { readonly read?: true }) => boolean {
   const space = projectId ? spaceOf(projectId) : null;
   return (record, permission, use) => {
-    const effect = hostServiceEffect(permission);
-    // A string the plugin names itself (its own actions' permissions, its slots) is no platform service: its installation's grants answer.
-    if (effect === undefined) return record.grants.includes(permission);
     const permissions = service();
+    if (!permissions) return false;
+    const effect = hostServiceEffect(permission);
+    if (effect === undefined) {
+      // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions) still check `record.grants`
+      // (preserving in-place grant narrowing `S-15`) and flow through UPS so disabled/revoked plugins (`C-09`) and explicit denies
+      // are never bypassed.
+      if (!record.grants.includes(permission)) return false;
+      const principal = { kind: "plugin", plugin_uuid: record.plugin_id } as const;
+      const ask = (scope: PermissionScope) => permissions.check({
+        scope,
+        subject: { kind: "plugin", pluginUuid: record.plugin_id },
+        caller: { principal, project_id: space },
+        capability: capability.service(permission),
+        effect: "read",
+      });
+      const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+      if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
+      return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
+    }
     // A pure read of a sending service is asked as a read; the permission service decides that too (`holdsService`'s `use`).
-    return permissions !== undefined && holdsService(permissions, record.plugin_id, space, permission, effect, use?.read ? "read" : undefined);
+    return holdsService(permissions, record.plugin_id, space, permission, effect, use?.read ? "read" : undefined);
   };
 }
 
@@ -272,7 +443,7 @@ function refusedTo(permissions: UnifiedPermissionService, pluginUuid: string, sp
 }
 
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
-type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions"> };
+type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions" | "explicit_plugin_permissions"> };
 
 /**
  * The Host's answer to "may this plugin, calling as itself, use this action?" (batch 113 P 0a, P3), asked by the ActionService when the call
@@ -333,6 +504,7 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // A call set off by an untrusted plugin `srcdoc` iframe (`setOffByPluginPage(caller) !== undefined`, 统筹 12-05 security review:
     // "Host cannot prove the person clicked") must pass `UnifiedPermissionService.check()` under every plugin it passes through
     // (`pagePlugin` + `through`) before reaching another provider's irreversible (`destructive` / `external_send`) action (`C-08`, `C-11`, `C-09`).
+    const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
     const checkedPlugins = plugin !== undefined
       ? (own ? [] : [plugin])
       : pagePlugin !== undefined && isIrreversible(definition.action.effect)
@@ -345,15 +517,17 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09).
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
+    const requiredKey = requiredPermissions ? requiredPermissions.join(",") : "";
     return checkedPlugins.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${requiredKey}\0${caller.call_id ?? ""}`,
         () => permissions.check({
           scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
           effect: definition.action.effect,
+          ...(requiredPermissions ? { requiredPermissions } : {}),
         }).verdict === "allow");
     });
   };

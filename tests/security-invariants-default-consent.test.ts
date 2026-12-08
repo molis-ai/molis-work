@@ -13,6 +13,16 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, bindDeclaredDefaults, createPluginPlatform, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+import m_blueprint_consent_assert from "node:assert/strict";
+import m_blueprint_consent_test from "node:test";
+import { type ActionCallContext, type ActionReference, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
+import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { readRecords } from "@molis-ai/molis-work-service-observation";
+import { openTestHome } from "./fixtures/test-home.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // S-76 (ac-trust T4, PG-005): a default wiring or default input group binds only on a standing agreement in the Home's consent ledger.
 // The agreement is the declaring plugin's own publisher agreeing to this port reading that source, for the publisher the source runs
@@ -201,3 +211,54 @@ test("RAC-389-T4-RETURN S-78 a bound default is removed while its source is abse
   }
   assert.deepEqual(ledger.consents(PROBE), consents, "the original agreement survived absence and return without a new grant");
 }));
+
+
+// --- Consolidated from tests/security-invariants-blueprint-consent.test.ts ---
+{
+m_blueprint_consent_test("S-blueprint-consent-context: adoption passes its person's settings authority and never delegates installation consent", async t => {
+  const { host, createProject } = await openTestHome(t);
+  const project = await createProject("Notebook"), raw = host.actionClient(project.reference);
+  const person = { ...await host.localPersonContext(project.reference), user_action: { source: "web", conversation_ref: "project/settings", message_ref: "adopt-scene" } };
+  const user = bindActionClient(raw, () => person), key = "projects.runtime", title = { literal: "Notebook settings" };
+  const { draft } = await user.invoke(blueprintActions.draftSave, { expected_revision: null, blueprint: {
+    title, purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
+    parts: [{ part_id: "engine", layer: "project", required: true, proposal: { kind: "setting", key, value: "prologue" } },
+      { part_id: "note", layer: "project", required: false, proposal: { kind: "content", type: "notes.outline.v1", body: {} } }],
+    steps: [{ step_id: "prepare", title, part_ids: ["engine", "note"] }],
+    example_task: { title, input: title, step_ids: ["prepare"], result: { part_id: "note", location: title } },
+  } });
+  const preview = await user.invoke(blueprintActions.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["engine"] });
+  const candidate = preview.parts[0]?.candidates[0];
+  m_blueprint_consent_assert.ok(candidate?.kind === "owner" && candidate.current.state === "present");
+  const settingWrite = candidate.action;
+  const value = { key, layer: "project", expected_revision: candidate.current.revision, request_id: "system-write", change: { set: "prologue" } };
+  await m_blueprint_consent_assert.rejects(raw.invoke({ ...person, actor_id: "system.blueprints" }, settingWrite, value), { code: "actions.forbidden" });
+  m_blueprint_consent_assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), null);
+
+  let checked = 0;
+  const clientFor = host.actionClient.bind(host);
+  t.mock.method(host, "actionClient", (...args: Parameters<typeof host.actionClient>): ReturnType<typeof host.actionClient> => {
+    const client = clientFor(...args);
+    return { ...client, async invoke(caller: ActionCallContext, ref: ActionReference, input: unknown) {
+      if (ref.capability_id === settingWrite.capability_id) {
+        m_blueprint_consent_assert.equal(caller.actor_id, person.actor_id);
+        m_blueprint_consent_assert.equal(caller.project_id, project.project_id);
+        m_blueprint_consent_assert.equal(caller.user_action, undefined);
+        await m_blueprint_consent_assert.rejects(client.invoke(caller, { ...pluginInstallActions.confirm, provider_id: PLUGIN_INSTALL_PROVIDER_ID },
+          { preview_id: "consent-not-given", consent: true }), { code: "actions.forbidden" });
+        checked++;
+      }
+      return client.invoke(caller, ref, input);
+    } };
+  });
+  const result = await user.invoke(blueprintActions.apply, { preview_id: preview.preview_id, part_ids: ["engine"], request_id: "real-person" });
+  m_blueprint_consent_assert.equal(result.steps[0]?.state, "applied");
+  m_blueprint_consent_assert.equal(checked, 1);
+  const layer = host.observation!.layer; layer.flush();
+  const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
+  const parent = records.find(r => r.fact === "action.call" && r.detail.action === "blueprints.adoption.apply" && r.outcome === "succeeded");
+  m_blueprint_consent_assert.ok(parent?.work.invocation_id);
+  m_blueprint_consent_assert.ok(records.some(r => r.detail.action === "projects.settings.write" && r.outcome === "succeeded" &&
+    r.work.parent_invocation_id === parent.work.invocation_id && r.work.call_id === parent.work.call_id));
+});
+}

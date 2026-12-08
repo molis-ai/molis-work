@@ -26,7 +26,7 @@ Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runti
 | [src/route-handlers.ts](src/route-handlers.ts) | 创建、打开、暂停用例 |
 | [src/browser/](src/browser) | 页面的客户端（TypeScript，`tsconfig.browser.json` 检查，esbuild 从 `factory.ts` 打成 `dist/schedule-client.js`）：任务表单、操作审阅与恢复、请求只经 `molisWorkRequest` |
 | [src/client.ts](src/client.ts) | 读这个包，交给工作台的工厂 `SCHEDULE_CLIENT_FACTORY_SCRIPT` |
-| [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json) | 页面文字的稳定键（中英文），`tests/schedule-client-bundle.test.ts`（RAC-162、RAC-163）钉住 |
+| [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json)、[locales/ja.json](locales/ja.json) | 页面文字的稳定键（中/英/日三语），`tests/schedule-client-bundle.test.ts` 钉住 |
 
 舞台的数据由打开舞台的视图声明（Manifest 的 `stage_data`，指向 `schedule.tasks.list`）：宿主按这个人、只带这个查询的权限调用，结果是 `StagePageModel.data`，[src/ui.ts](src/ui.ts) 的 `scheduleUiModel` 把它画成舞台（T-133）；运行时的装配见 [src/plugin.ts](src/plugin.ts)。
 
@@ -38,7 +38,7 @@ Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runti
 
 任务、提醒与定时操作均由 Schedule 的 Manifest 注册，采用同一启停规则。新项目通过普通插件 membership 默认启用；关闭 Schedule 会一起暂停页面和后台，重开同一安装沿原身份恢复，重装不能接管旧任务。现有项目不会在读取时自动补启用。
 
-工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`。
+工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。
 
 个人空间本机同步可选传输对话任务和历史回复。接收设备的任务默认暂停，不复制 job ID、Scheduler lease 或安装级提醒；要在接收设备运行，用户需明确重新启用。插件通用提醒与定时 operation 仍是本机运行状态，不参与此集合。
 
@@ -99,4 +99,4 @@ node --import tsx --test tests/schedule-plugin.test.ts tests/schedule-conversati
 
 页面怎样知道变了：页面用 `host.onRefresh` 收通知，收到后以公共 `host.view.readDocument()` 重读自己的服务端投影（不把任务标为已读）；宿主在读取前后复核页面授权，只返回该贡献内容。表单、恢复或操作对话框开着、或正有写入时，通知先记下，空闲后再画一次；页面隐藏期间的通知由宿主在重新显示时送一次，所以视图不声明 `refresh`。通知的来源：命令成功后宿主按各动作的 `invalidates` 发（任务的新建、修改、暂停与恢复、删除为 `self`、`search`、`overview`，新建、修改、暂停与恢复还用 `result_subject` 指出是哪条任务；标为已读只改未读标记和检索版本，为 `self`、`search`；提醒与定时操作的命令、其他插件调用的 `reminders.*`、`schedules.*` 为 `self`、`overview`；查询不发）。唤醒成功由宿主在调度器收下回执后发；唤醒抛错时这一轮仍写下了没跑成的原因，由插件自己用 `services.ui.invalidate` 发同样的主题（任务唤醒带上那条任务），被取消或撤权的不发（C-09）。后台核对改了排期时发 `self`、`search`、`overview`。实际新建、编辑、暂停、重开、恢复与删除确认见 [schedule-isolated-page.e2e.test.ts](../../../tests/schedule-isolated-page.e2e.test.ts)。
 
-后台接入与关闭验证：`tests/schedule-runtime-lifecycle.test.ts`、`tests/schedule-runtime-delivery.test.ts`、`tests/schedule-resident-runtime.test.ts`。前两者检查真实 Runtime 启停、身份、通知和重启恢复；驻留测试用真实时钟入口证明不打开页面也会执行，以及服务关闭、项目关闭和删除均取消在途依赖，不留迟到结果。公共服务的跨安装、跨项目、事务回滚、query 转写、撤权与强制退出恢复分别见 `tests/security-invariants-plugin-scheduler.test.ts`、`tests/security-invariants-plugin-dependencies.test.ts`、`tests/security-invariants-plugin-notifications.test.ts`。
+后台接入与关闭验证：`tests/schedule-runtime-lifecycle.test.ts`、`tests/schedule-runtime-delivery.test.ts`、`tests/schedule-resident-runtime.test.ts`。前两者检查真实 Runtime 启停、身份、通知和重启恢复；驻留测试用真实时钟入口证明不打开页面也会执行，以及服务关闭、项目关闭和删除均取消在途依赖，不留迟到结果。公共服务的跨安装、跨项目、撤权与通知隔离验证分别见 `tests/security-invariants-plugin-dependencies.test.ts`、`tests/security-invariants-plugin-notifications.test.ts`。

@@ -30,7 +30,8 @@ import { localeDeclarationProblems } from "./locale-declarations.js";
 import { inspectEventDeclarations, inspectPortDeclarations } from "./wiring-declarations.js";
 import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
-import { settingsReadActions, stageDataPlacementProblems, viewPlacementProblems } from "./view-placement-declarations.js";
+import { settingsReadActions, stageDataPlacementProblems, uiIconDeclarationProblems, viewPlacementProblems } from "./view-placement-declarations.js";
+import { fileHandlerDeclarationProblems } from "./file-handler-declarations.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionDeclarationProblems } from "./partition-declarations.js";
@@ -229,7 +230,9 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
       else if (!declared.available.includes(locale)) problems.push(`方法 ${method.skill_id} 的 locales 里的 ${locale} 不在 ui.locales.available 里`);
     }
   }
+  problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
+  problems.push(...fileHandlerDeclarationProblems(parsed));
   problems.push(...pageRouteProblems(parsed));
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));
@@ -258,6 +261,7 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
   const problems: string[] = [];
   const contributions = new Set(parsed.ui.contributions);
   const readables = settingsReadActions(parsed);
+  const declaredActions = new Set((Array.isArray(parsed.actions) ? parsed.actions : []).filter(isRecord).map(action => action.capability_id).filter(text));
   const seen = new Set<string>();
   for (const view of views) {
     if (!text(view.view_id)) {
@@ -280,7 +284,7 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
     if (!contributions.has(contributionId)) {
       problems.push(`视图 ${view.view_id} 的 contribution ${contributionId} 未在 ui.contributions 声明`);
     }
-    problems.push(...viewPlacementProblems(view, readables));
+    problems.push(...viewPlacementProblems(view, readables, declaredActions));
   }
   problems.push(...stageDataPlacementProblems(views));
   for (const view of views) {

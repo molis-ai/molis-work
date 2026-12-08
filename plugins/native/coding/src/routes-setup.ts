@@ -86,10 +86,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const notStarting = () => { if (busy.has(record.session_id)) throw codingFailure("coding.server.busy-plan-adjust"); };
       notStarting();
-      const expected = body.expected_revision;
-      if (!Number.isSafeInteger(expected) || Number(expected) < 0) throw codingFailure("coding.server.plan-read-first");
       const current = execution.sessions.plan(projectId, record.session_id);
-      if (execution.sessions.planRevision(projectId,record.session_id) !== expected) throw codingFailure("coding.server.plan-changed-merge");
       let proposal;
       if (body.run_id !== undefined) {
         if (!record.runtime_session_id) throw codingFailure("coding.server.no-planning-turn");
@@ -110,11 +107,10 @@ const ROUTES: RouteMaker[] = [
         proposal = { source: current.source, content: parseCodingPlan(body.content) };
       }
       await beforeWrite(); beforeWrite.assert_current();
-      if (current?.confirmed && !proposal.content.change_reason) throw codingFailure("coding.server.plan-change-reason");
       notStarting();
       // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
-      const plan = await execution.sessions.savePlan(beforeWrite, projectId, record.session_id, Number(expected), {
-        ...proposal, revision: Number(expected) + 1, confirmed: null,
+      const plan = await execution.sessions.savePlan(beforeWrite, projectId, record.session_id, undefined, {
+        ...proposal, revision: 0, confirmed: null,
       }, notStarting);
       return { plan };
     });

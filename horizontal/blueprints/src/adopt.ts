@@ -48,7 +48,6 @@ function verifiedStep(part_id: string, plan: SettingPlan, current?: EffectiveSet
     return { part_id, state: "applied", outcome: "modified", receipt, ...(observed && { current: observed }) };
   }
   if (current?.state !== "ok" || current.value_unavailable) return { part_id, state: "skipped", reason: "owner_unavailable" };
-  if (!sameObservedLayer(plan, plan.expected_revision, current, plan.original_layer_revision)) return { part_id, state: "skipped", reason: "revision_changed" };
   const observed = current.layer_revisions?.[plan.layer];
   if (observed !== undefined) plan.applied_layer_revision = observed;
   return { part_id, state: "applied", outcome: "reused" };

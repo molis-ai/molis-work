@@ -10,7 +10,7 @@ import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, Plug
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
-import { caller, installedPackageHost, mac, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
+import { caller, installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 // BL-623 (ac-trust, S-84): what the person does with a plugin installed from a signed package once it is installed. A newer package of the same
 // plugin and publisher is its upgrade (the install path, preview then confirm); switching it off and on and taking it off are three actions of
@@ -56,7 +56,7 @@ async function notes(h: Host) {
 async function add(h: Host, text: string) { return h.client.invoke(caller, (await h.operation("notes.add"))!, { text }); }
 const only = async (h: Host) => { const [one] = await h.plugins(); return one!; };
 
-test("BL623-01 S-84 a newer package of an installed plugin and publisher is its upgrade: the installation and its data stay and the new code runs", mac, async () => {
+test("BL623-01 S-84 a newer package of an installed plugin and publisher is its upgrade: the installation and its data stay and the new code runs", sandboxTimeout, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(codeBundle(publisher));
@@ -75,7 +75,7 @@ test("BL623-01 S-84 a newer package of an installed plugin and publisher is its 
   } finally { await h.close(); }
 });
 
-test("BL623-01 S-84 a newer package that asks for more than the installed one gets it from the person's confirmation of the preview, and not before", mac, async () => {
+test("BL623-01 S-84 a newer package that asks for more than the installed one gets it from the person's confirmation of the preview, and not before", sandboxTimeout, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(codeBundle(publisher));
@@ -91,7 +91,7 @@ test("BL623-01 S-84 a newer package that asks for more than the installed one ge
 // install confirm chain alone (the person's consent, the preview the Host holds for them, the person's own entry). Until that chain is walked
 // the permission service holds no allow of what the newer package adds, and the management "upgrade" only replays what is registered.
 // The extra permission is one used only on a stored allow (`connections:use`, batch 113 P3): user 12-05 chose to test the refusal that remains.
-test("S-84 X-2a a newer package asking for one more permission adds nothing while it is refused at the confirmation without consent, held only as a preview, or confirmed from an entry that is not the person's own, nor through the management upgrade, which replays only the registered definition; the person's confirmation adds it", mac, async () => {
+test("S-84 X-2a a newer package asking for one more permission adds nothing while it is refused at the confirmation without consent, held only as a preview, or confirmed from an entry that is not the person's own, nor through the management upgrade, which replays only the registered definition; the person's confirmation adds it", sandboxTimeout, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(codeBundle(publisher));
@@ -134,7 +134,7 @@ test("S-84 X-2a a newer package asking for one more permission adds nothing whil
   } finally { await h.close(); }
 });
 
-test("BL623-02 S-84 the same UUID retains its data across an identical install and a confirmed author change", mac, async () => {
+test("BL623-02 S-84 the same UUID retains its data across an identical install and a confirmed author change", sandboxTimeout, async () => {
   const h = await installedPackageHost();
   try {
     const first = codeBundle(packageAuthor("First author"));
@@ -152,7 +152,7 @@ test("BL623-02 S-84 the same UUID retains its data across an identical install a
 
 // The person's switch-off is the partition's, kept with its member row in the project catalog (batch 109-3, user decision 2026-11-28), so the
 // restart cases run in a project the catalog holds, as every project of a real Home is.
-test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off across a restart; switched on it runs again", mac, async () => {
+test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off across a restart; switched on it runs again", sandboxTimeout, async () => {
   const h = await installedPackageHost({ catalog: true }), publisher = packageAuthor();
   try {
     await h.install(codeBundle(publisher));
@@ -187,10 +187,10 @@ async function upgradeWhileOff(restart: boolean) {
   } finally { await h.close(); }
 }
 
-test("BL623-03 S-84 a signed plugin that is switched off can still be upgraded in the same run, and stays off", mac, () => upgradeWhileOff(false));
-test("BL623-03 S-84 a signed plugin that is switched off can still be upgraded after a restart, and stays off", mac, () => upgradeWhileOff(true));
+test("BL623-03 S-84 a signed plugin that is switched off can still be upgraded in the same run, and stays off", sandboxTimeout, () => upgradeWhileOff(false));
+test("BL623-03 S-84 a signed plugin that is switched off can still be upgraded after a restart, and stays off", sandboxTimeout, () => upgradeWhileOff(true));
 
-test("BL623-04 S-84 taking a signed plugin off keeps its data when the person says so, and deletes it when they do not", mac, async () => {
+test("BL623-04 S-84 taking a signed plugin off keeps its data when the person says so, and deletes it when they do not", sandboxTimeout, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(codeBundle(publisher));
@@ -237,7 +237,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
   assert.doesNotMatch(JSON.stringify(controlled), /dropped-field/u);
 });
 
-test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", mac, async () => {
+test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", sandboxTimeout, async () => {
   const h = await installedPackageHost();
   try {
     for (const plugin_id of ["goals", "de325989-5045-4369-9147-cd49f22a6534"]) {
@@ -268,7 +268,7 @@ async function quarantine(h: Host, bundle: PluginPackageBundle, observed: Return
   assert.equal((await only(h)).state, "quarantined");
 }
 
-test("RAC-2298 S-84 installing identical bytes preserves quarantine, data and consents", mac, async t => {
+test("RAC-2298 S-84 installing identical bytes preserves quarantine, data and consents", sandboxTimeout, async t => {
   const h = await installedPackageHost(), bundle = codeBundle(packageAuthor(), failsWithSavedNotes), observed = observePackageLifecycle(t);
   try {
     await quarantine(h, bundle, observed);
@@ -283,7 +283,7 @@ test("RAC-2298 S-84 installing identical bytes preserves quarantine, data and co
   } finally { await h.close(); }
 });
 
-test("RAC-2298 S-84 a missing retained package is reported without changing the installation or its data", mac, async () => {
+test("RAC-2298 S-84 a missing retained package is reported without changing the installation or its data", sandboxTimeout, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(codeBundle(publisher));

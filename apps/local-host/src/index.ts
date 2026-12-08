@@ -353,7 +353,7 @@ export { assistantCardHtml } from "./assistant/assistant-card-view.js";
 export { assistantStepRow, drawAssistantReply } from "./assistant/assistant-view-html.js";
 export { assistantOutcomeSteps } from "./assistant/assistant-outcome.js";
 export { deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable, type DeliveryNote } from "./assistant/assistant-delivery.js";
-export { assistantAuthority } from "./assistant/assistant-authority.js";
+export { assistantAuthority, assistantRoundActions } from "./assistant/assistant-round-actions.js";
 // Test fixtures exercising the real attachment owner without an HTTP server.
 export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
 export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetProjectAttachments, forgetInstallationAttachments } from "./material-attachments.js";
@@ -511,7 +511,9 @@ export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
+export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
+export { runRefreshAction } from "./refresh-action.js";
+export { mcpToolEffect } from "./connectors/outbound-mcp.js";
 export {
   assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_HOME_STORE,
   PERSON_SETTINGS_JOURNAL, PERSON_SETTINGS_STORE, PersonSettingsStore,

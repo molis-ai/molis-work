@@ -8,10 +8,9 @@
 
 这些不是不做，是现在没有足够理由排进来；阶段 4 结束时再看一次。原条件触发项 `BL-925`（「第 3 个 `dual_instance` 插件出现时重评 Manifest 分节」）已随 2026-11-22 [决定 66](decisions.md#decision-66) 废除 `dual_instance` 与 Shelf 纯平台化而正式退役删除（记入 [已删除 BL 墓碑](../../../docs/backlog-removed.md)）。
 
-- 插件市场与审核流水线（BL-058、BL-167）、团队/企业托管策略（BL-168）、MCP 服务端作者工具（BL-170）。
-- 状态机申报对第三方的强制：插件市场与第三方安装（BL-058、BL-167）开放时，未申报状态机的第三方插件不能上架／安装（用户 2026-11-08 定；[状态与状态机平台能力](../../state-machine-platform/spec.md) §5、§9）。
+- 插件市场与审核流水线（BL-058、BL-167）、团队/企业托管策略（BL-168）、MCP 服务端作者工具（BL-170）。（注：原「第三方插件强制申报状态机」条目已按 `AGENTS.md` 与[决定 70](decisions.md#decision-70) `D-07` 正式废除——插件 `state_machines` 为全平台按需自愿申报，不因插件来源强行加门。）
 - 跨项目移动对象（BL-044）、问卷公网链接与 PPT 富排版（BL-045）、真实图像厂商（BL-046）、LLM Wiki 专有格式（BL-057）、浏览器自动捕获等新来源（BL-061）、群聊公网部署（BL-063）。
-- 跨平台桌面与不依赖 `sandbox-exec` 的沙箱继任方案（C 端 M3／C-6；保留 S1 在已授权临时环境中的 R1～R6 隔离能力探针及据此选型的决定条件，不自动启动替换）、手机随手收（产品建议 I5）、本地模型模板（I4，按 Prologue 收敛口径暂缓）、用 ChatGPT 账号额度（I7，先要你确认能不能接）、国内写回飞书钉钉 WPS（I3）。
+- 跨平台桌面与不依赖 `sandbox-exec` 的沙箱继任方案（C 端 M3／C-6；保留 S1 在已授权临时环境中的 R1～R6 隔离能力探针及据此选型的决定条件，不自动启动替换；Linux `ExtensionHost` 已随 `113-5` 落地 Node `--permission --no-addons` 隔离）、手机随手收（产品建议 I5）、用 ChatGPT 账号额度（I7，先要你确认能不能接）、国内写回飞书钉钉 WPS（I3）。（注：原暂缓的本地模型模板 I4 已随 `113-6` `BLIND-18` 落地 Ollama／LM Studio／Gemini 模板。）
 - 外部 Agent 的上一层（产品建议 B4～B6：生成 `/goal`、spec-kit 导入导出、云端 Agent 远程桥）。
 - 记忆与项目资料的向量召回（BL-036、BL-399）：等工具式检索的评测真出现「换个说法就找不到」再开。
 - Coding 下一阶段 E 期里的 Vim 与快捷键、状态栏、导入配置及原未排期 ACP 方向。VS Code 扩展、Tab 补全与行内编辑已确定本阶段不做，不列为本期交付。
@@ -20,9 +19,23 @@
 
 <a id="batch-109-shared-workspace-code"></a>
 
-## 第 109 批留下的 Git、Diff、Coding 共用代码
+## 第 109 批留下的 Git、Diff、Coding 共用代码（已于第 113 批结清）
 
-第 109 批把 Git 的写入、索引与集成搬进了 `plugins/native/git`，但 Git、Diff 与 Coding 三个插件共用的展示与解析代码仍在平台包里：差异视图与统一 diff 解析（`packages/plugin-sdk/src/diff-view.ts`、`unified-diff.ts`、`browser.ts`、`ui/coding-basics.ts`）、设计系统里的差异样式与 `coding-*` 样式特性（`packages/design-system/src/styles/diff-view.ts`、`primitives/coding-basics.ts`）、工作台的 `apps/workbench/src/styles/coding-companions.ts`，以及合同里变更集的两个类型标识 `diff.changeset`、`coding.changeset`（`packages/contracts/src/modules/workspace-artifacts.ts`）。共 8 个文件、26 处点名插件，登记在 `tooling/gates/plugin-name-exceptions.json`（`kind: deferred`），计数只许变小。
+原 `109` 批暂留的 8 个文件／26 处插件名例外（原记于已随 `113-2` 退役的 `tooling/gates/plugin-name-exceptions.json`）已于第 `113` 批完成解耦收口：`coding-companions.ts` 等样式与硬编码已迁清，`scripts/gates/platform-plugin-names.mjs` 仅余 8 份显式登记的协议常量文件（`tooling/gates/platform-plugin-names.json`），后续残余清理统一挂在 [`BL-post113-platform-plugin-names-and-reload-cleanup.md`](../../backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)。
 
-交第 113 批：按决定 70「平台不硬编码具体插件」，把这些代码搬回用它的插件，或改成不点名插件的平台原语（差异视图本身是通用能力，样式特性与类型标识按插件声明）；搬时跑 `pnpm visual:compare`，例外随搬随删。由统筹会话 2026-11-29 定，不在第 109 批做。
+<a id="wave-4-ecosystem-extensibility"></a>
+
+## 开放生态、架构扩展性与热路径性能预留（113.1 独立审查 Wave 4 记账）
+
+第 `113.1` 批已完成 Wave 0–3 全部整改，对外文档黑话净化与三层拆分已落进 [`127-5`](batches/127.md#batch-127-item-5)，桌面拖拽转盘接第三方插件与 `modules/shelf` 单一 CAS 合一已落进 [`119-3`](batches/119.md#batch-119-item-3) / [`119-5`](batches/119.md#batch-119-item-5)。其余属于开放生态发包前或中远期演进触发的扩展性条目集中记账于此，按触发时机承接、不丢项：
+
+| 类别 / 触发时机 | 具体架构演进与接口预留项 | 现状锚点 / 关联 Backlog |
+| --- | --- | --- |
+| **对外 npm 发包前**（开放外部插件作者独立安装前必做） | ① **拆分 `packages/contracts` 公开与内部子路径**：当前 98 个 `exports` 混出 12+ 内部模块，正式公开发布 `@molis-ai/molis-work-contracts` 前将内部模块拆出公共导出面；② **独立化 `tooling/plugin-cli`**：将共享包校验函数下沉至 `packages/plugin-sdk`，切断 CLI 对私有 `@molis-ai/molis-work-plugin-runtime` 的依赖，使外部作者可直接独立 `npm install`（当前仍经本体 `molis-work plugin` 命令使用）。 | `packages/contracts/package.json`、`tooling/plugin-cli/package.json`、[`BL-plugin-cli-standalone`](../../backlog/BL-plugin-cli-standalone.md) |
+| **扩展第 23 类场景 / 新模型 / 集成平权时** | ① **解耦 3 处封闭枚举**：将 `ModelApiFormat` + `ModelAuthMode` 改为数据驱动能力描述符（消除 `model-providers.ts` 硬编码）、移除每库 SQLite `CHECK` 中的封闭 `OVERVIEW_KINDS`（`plugin-overview.ts`）、将 `PLUGIN_CONTRIBUTION_POINTS`（`refresh.ts`）改为开放注册；② **融合 `kind: "app"` 与 `kind: "integration"`**：允许单插件兼得自定义界面与 `S21` 集成槽位（消除 `integration-declarations.ts` 硬分裂），并将 `apps/local-host/src/connectors/builtin-drivers.ts` 中 10 类官方集成辅助驱动迁入统一 `ExtensionHost`。 | `packages/contracts/src/modules/model-providers.ts`、`packages/plugin-sdk/src/{overview-rows,integration-declarations}.ts`、`packages/contracts/src/platform/refresh.ts`、`apps/local-host/src/connectors/builtin-drivers.ts` |
+| **插件市场启动前**（衔接 `BL-058`） | 预留 `PackageVerifierPort` 与可选 `provenance` 透传字段（`package-verification.ts` 已宽容外层信封未知键，继续保持运行期零强制签名），并统一 CLI（64 MiB）与页内安装（24 MiB）的包体积策略。 | `packages/plugin-runtime/src/package-verification.ts` |
+| **团队 / 多人空间启动前**（衔接 `BL-168`） | 为 `CallPrincipal` 预留可选 `userId` / `tenantId` / `role`，扩展 `PermissionScope` 与 `ShellEventFrame` 多用户路由，替换单人 `LOCAL_PERSON_ACTOR_ID` 硬编码，并从线性 revision 演进多成员冲突处理。 | `packages/contracts/src/platform/{permissions,actions,shell-events}.ts` |
+| **跨平台桌面与移动端**（衔接 C-6 / M3） | 补齐 Windows 沙箱实现（消除 `extension-host/launch.ts` `unsupported_platform` 与 Studio `build.ts` macOS 标志）、抽象桌面 `bundleId` 与跨平台钥匙串接口、为 Mobile 预留远端 Host 代理模式与 `"mobile"` entry。 | `apps/local-host/src/extension-host/launch.ts`、`horizontal/plugin-studio/src/build.ts` |
+| **热路径性能优化**（择机性能批或触及对应模块时顺手修） | 消除 113.1 独立审查记账的 5 处热路径瓶颈：`modules/artifacts` O(V) 全扫与 `artifact-actions` O(E)、`server/src/im/reads.ts` 150–240× N+1、`apps/local-host/src/surface-placement.ts` 串行 `await`、macOS `apps/desktop/adapters/tauri/src/shelf_hotkeys_macos.rs` 无超时 `curl` + `runtime_env.rs` 启动阻塞 login shell + 冗余 `reqwest` 依赖。 | 上述 5 处对应源码文件 |
+
 

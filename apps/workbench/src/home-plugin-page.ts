@@ -1,11 +1,11 @@
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow } from "@molis-ai/molis-work-contracts/platform/ui";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type TextArgs, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
 import { SIDE_PAGE_SCRIPT, sideViewBridgeScript } from "./side-view-document.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
-import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, type DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument } from "./document-shell.js";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -20,8 +20,30 @@ import { renderAppearanceNotice } from "./settings-appearance.js";
 import { scriptJson } from "./plugin-directory.js";
 
 
+function resolveToolbarLabel(label: string | TextRef, fallback: string, readText: WorkbenchRendererPorts["locale"]["readText"]): string {
+  if (typeof label === "string") return label;
+  if ("literal" in label && label.literal !== undefined) return label.literal;
+  const keyed = label as Extract<TextRef, { readonly key: string }>;
+  const args: TextArgs | undefined = keyed.args?.length
+    ? Object.fromEntries(keyed.args.map(arg => [
+      arg.name,
+      arg.kind === "text"
+        ? arg.text
+        : arg.kind === "number"
+          ? { kind: "number" as const, number: arg.number, ...(arg.style ? { style: arg.style } : {}) }
+          : { kind: "date" as const, at: arg.at, style: arg.style, ...(arg.time_zone ? { time_zone: arg.time_zone } : {}) },
+    ]))
+    : undefined;
+  try {
+    const resolved = readText(keyed.key, args);
+    return resolved && resolved !== UI_TEXT_UNAVAILABLE ? resolved : (keyed.fallback ?? fallback);
+  } catch {
+    return keyed.fallback ?? fallback;
+  }
+}
+
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
-export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features"> } }, html: string | null, message: string | null, controlToken: string,
+export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features"> & { readonly views?: PluginManifest["ui"]["views"] } } }, html: string | null, message: string | null, controlToken: string,
   locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
   const { htmlLang, appearance } = locale;
   const name = escapeHtml(entry.manifest.name), id = entry.project_plugin_id;
@@ -34,6 +56,16 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
   const searchRow = sanitizedSearchRow ? { selector: sanitizedSearchRow.selector, idDataset: sanitizedSearchRow.id_dataset } : client?.searchRow;
   const recordRow = sanitizedRecordRow ? { selector: sanitizedRecordRow.selector, idDataset: sanitizedRecordRow.id_dataset } : client?.recordRow;
   const styleFeatures = !client ? sanitizePluginFrameStyleFeatures(entry.manifest.ui?.style_features) : undefined;
+  const openingView = entry.manifest.ui?.views?.find(view => view.slot === "stage") ?? entry.manifest.ui?.views?.find(view => view.slot === "navigator");
+  const toolbarActions: DirectoryViewToolbarAction[] | undefined = openingView?.toolbar_actions?.length
+    ? openingView.toolbar_actions.map(action => ({
+      id: action.id,
+      label_text: resolveToolbarLabel(action.label_text, action.id, locale.readText),
+      ...(typeof action.icon === "string" ? { icon: action.icon } : {}),
+      ...(action.action_id ? { action_id: action.action_id } : {}),
+      ...(action.event ? { event: action.event } : {}),
+    }))
+    : undefined;
   const homeConfig = {
     route,
     side: Boolean(side),
@@ -47,6 +79,7 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
       ...(searchRow !== undefined ? { searchRow } : {}),
       ...(recordRow !== undefined ? { recordRow } : {}),
       ...(styleFeatures?.length ? { styleFeatures } : {}),
+      ...(toolbarActions?.length ? { toolbarActions } : {}),
     },
     lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_uuid)}/`,
   };

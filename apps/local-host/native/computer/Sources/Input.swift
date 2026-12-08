@@ -32,7 +32,7 @@ final class Input {
     init(postEvent: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
          releaseEvent: @escaping (CGEvent, pid_t) -> Void = { $0.postToPid($1) },
          validateEnvironment: @escaping () throws -> Void = { try Presence.shared.assertInputReady() },
-         readWindow: @escaping (pid_t) -> WindowTarget? = Observe.windowTarget,
+         readWindow: @escaping (pid_t) -> WindowTarget? = { Observe.windowTarget($0) },
          probePoint: @escaping (CGPoint) -> [String: Any] = Observe.probe,
          prepareFile: @escaping (pid_t, String) throws -> () throws -> [String: Any] = Observe.prepareFileDelivery) {
         self.postEvent = postEvent
@@ -161,14 +161,26 @@ final class Input {
         return false
     }
 
-    /// Real OS PIDs belonging to Molis Work itself (this helper, its parent local-host, env desktop PIDs, and request-supplied self_pids).
+    /// Launch-time self PIDs passed by local-host (`--self-pids`) so LaunchServices-spawned helpers still know local-host & Desktop PIDs (C-07).
+    static var launchSelfPids: Set<Int> = []
+
+    static func parsePidList(_ raw: String) -> Set<Int> {
+        var pids: Set<Int> = []
+        for part in raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }) {
+            if let parsed = Int(part), parsed > 0 { pids.insert(parsed) }
+        }
+        return pids
+    }
+
+    /// Real OS PIDs belonging to Molis Work itself (this helper, its parent local-host, launch args, env desktop PIDs, and request-supplied self_pids).
     static func selfPids(from params: [String: Any]? = nil) -> Set<Int> {
-        var pids: Set<Int> = [Int(ProcessInfo.processInfo.processIdentifier), Int(getppid())]
+        var pids: Set<Int> = [Int(ProcessInfo.processInfo.processIdentifier)]
+        let parent = Int(getppid())
+        if parent > 1 { pids.insert(parent) }
+        pids.formUnion(launchSelfPids)
         for key in ["MOLIS_WORK_DESKTOP_PID", "MOLIS_WORK_SELF_PIDS"] {
             if let raw = ProcessInfo.processInfo.environment[key] {
-                for part in raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }) {
-                    if let parsed = Int(part), parsed > 0 { pids.insert(parsed) }
-                }
+                pids.formUnion(parsePidList(raw))
             }
         }
         if let list = params?["self_pids"] as? [Any] {
@@ -219,6 +231,7 @@ final class Input {
 
     func withWindow<T>(_ params: [String: Any], focus: Bool = false, _ body: (WindowTarget) throws -> T) throws -> T {
         let pid = try params.int32("pid")
+        let selfPids = Input.selfPids(from: params)
         let target: WindowTarget
         do {
             target = try params.originalWindow()
@@ -226,18 +239,25 @@ final class Input {
         } catch let error as HelperError {
             throw HelperError(error.code, error.message, partial: false)
         }
-        return try perform(pid, validateTarget: { try target.check(focus: focus, read: self.readWindow) }, canRelease: target.processStillRunning) {
+        let read: (pid_t) -> WindowTarget? = { p in
+            guard let live = self.readWindow(p) else { return nil }
+            if live.forbidden || !Input.isMolisProcess(Int(live.pid), selfPids: selfPids) { return live }
+            return WindowTarget(bundleId: live.bundleId, pid: live.pid, launchTime: live.launchTime, windowId: live.windowId,
+                                frame: live.frame, titleHash: live.titleHash, focus: live.focus, documentHash: live.documentHash, forbidden: true)
+        }
+        return try perform(pid, validateTarget: { try target.check(focus: focus, read: read) }, canRelease: target.processStillRunning) {
             try body(target)
         }
     }
 
     func openApp(_ params: [String: Any]) throws -> [String: Any] {
         let bundleId = try params.string("bundle_id")
+        let selfPids = Input.selfPids(from: params)
         let validate: WindowTarget?
         do { validate = try params.originalWindowOrNone() }
         catch let error as HelperError { throw HelperError(error.code, error.message, partial: false) }
-        return try perform(0, validateTarget: { try validate?.check(read: self.readWindow) }) {
-            try Observe.openApp(bundleId)
+        return try perform(0, validateTarget: { try validate?.check(read: { Observe.windowTarget($0, selfPids: selfPids) }) }) {
+            try Observe.openApp(bundleId, params: params)
         }
     }
 

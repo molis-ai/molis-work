@@ -13,12 +13,13 @@
  * or sits inside a place the Home keeps data or secrets in.
  */
 import { execFile } from "node:child_process";
-import { promises as fs, realpathSync } from "node:fs";
+import { existsSync, promises as fs, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, normalize, relative } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostLog } from "../host-log.js";
 
 const execFileAsync = promisify(execFile);
 const systemLibraryDirectories = ["/System/Library", "/usr/lib"];
@@ -36,6 +37,25 @@ export const BUILTIN_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/built
  */
 export interface ExtensionHostLaunch { readonly command: string; readonly args: readonly string[]; readonly cwd: string }
 
+/**
+ * Approved `local_access` capabilities resolved from `UnifiedPermissionService` (`local:files` / `local:network`).
+ * Unapproved or undeclared plugins always run with neither flag (strictly confined, zero file writes, zero network).
+ */
+export interface LocalAccessPolicy {
+  readonly files?: boolean;
+  readonly network?: boolean;
+}
+
+export interface ExtensionHostLaunchOptions {
+  readonly localAccess?: LocalAccessPolicy;
+  readonly home?: string;
+}
+
+export interface LinuxNetworkSandbox {
+  readonly tool: "bwrap" | "unshare";
+  readonly command: string;
+}
+
 const unavailable = (reason: string) => new ActionError("extension_host.runtime_unavailable",
   `Plugins cannot start with this Node.js installation. ${reason} Use the official Node.js build from nodejs.org and restart Molis Work.`,
   { kind: "unavailable" });
@@ -47,8 +67,19 @@ export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_
 
 const within = (path: string, root: string) => {
   const step = relative(root, path);
-  return step === "" || (!step.startsWith("..") && !isAbsolute(step));
+  return step === "" || (step !== ".." && !step.startsWith(".." + sep) && !isAbsolute(step));
 };
+
+function canonicalRoot(target: string): string {
+  try { return realpathSync(target); } catch { return normalize(target); }
+}
+
+/** Directories that remain denied even when a plugin has approved `local:files` (C-03 hard floor). */
+function protectedLocalRoots(home?: string): string[] {
+  const roots = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")];
+  if (home) roots.push(home);
+  return [...new Set(roots.map(canonicalRoot))];
+}
 
 /**
  * Refuse code roots the plugin code must not read: one that is, or holds, or lies inside a place of secrets or data (the user's
@@ -123,9 +154,57 @@ async function inspectNodeRuntime(executable: string): Promise<{ node: string; l
 }
 
 /** The Seatbelt profile. Every value is a Host-resolved absolute path; none comes from a plugin. */
-export function seatbeltProfile(paths: { readonly node: string; readonly libraries: readonly string[]; readonly roots: readonly string[] }): string {
+export function seatbeltProfile(paths: {
+  readonly node: string;
+  readonly libraries: readonly string[];
+  readonly roots: readonly string[];
+  readonly localAccess?: LocalAccessPolicy;
+  readonly protectedPaths?: readonly string[];
+}): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
-  const roots = paths.roots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
+  const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
+  const roots = canonicalRoots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
+  const protectedCanonical = paths.protectedPaths?.length ? [...new Set(paths.protectedPaths.map(canonicalRoot))] : undefined;
+  // Node's ESM loader `lstat`s ancestor directories along a code root (e.g. `<home>` on the way to `<home>/plugin-packages/...`).
+  // Allow only `file-read-metadata` on those exact ancestor directories while keeping directory listings, file reads, stats of
+  // sibling entries, and all writes inside protected roots denied (`C-03`).
+  const ancestorMetadata = new Set<string>();
+  if (paths.localAccess?.files && protectedCanonical?.length) {
+    for (const root of canonicalRoots) {
+      for (let dir = dirname(root); ; dir = dirname(dir)) {
+        if (protectedCanonical.some(p => within(dir, p))) ancestorMetadata.add(dir);
+        if (dir === dirname(dir)) break;
+      }
+    }
+  }
+  const fileRules = paths.localAccess?.files
+    ? [
+        "(allow file-read*)",
+        "(allow file-write*)",
+        // C-03 hard floor: secret directories and the Molis Work Home remain denied even when `local:files` is granted;
+        // canonicalized code roots (`plugin-packages/`) stay readable immediately afterwards so symlinked paths (e.g. `/var` -> `/private/var`) match.
+        ...(protectedCanonical?.length
+          ? [`(deny file-read* file-write* ${protectedCanonical.map(p => `(subpath ${JSON.stringify(p)})`).join(" ")})`]
+          : []),
+        ...(ancestorMetadata.size
+          ? [`(allow file-read-metadata ${[...ancestorMetadata].map(dir => `(literal ${JSON.stringify(dir)})`).join(" ")})`]
+          : []),
+        `(allow file-read* ${literals} ${roots})`,
+      ].join("\n")
+    : [
+        `(allow file-read* ${literals} ${roots})`,
+        `(allow file-read* ${systemLibraryDirectories.map(root => `(subpath "${root}")`).join(" ")} (literal "/dev/urandom") (literal "/dev/random") (literal "/"))`,
+        "(allow file-read-metadata)",
+        "(deny file-write*)",
+      ].join("\n");
+  const networkRules = paths.localAccess?.network
+    ? [
+        // macOS Seatbelt SBPL `(remote ip ...)` only accepts `*` or `localhost` (rejects IPv4 literals like 169.254.169.254);
+        // keep outbound allowed with inbound denied here while Host/SSRF layers enforce cloud-metadata blocking.
+        "(allow network-outbound)",
+        "(deny network-inbound)",
+      ].join("\n")
+    : "(deny network*)";
   return `(version 1)
 (deny default)
 (allow process-exec (literal ${JSON.stringify(paths.node)}))
@@ -133,37 +212,102 @@ export function seatbeltProfile(paths: { readonly node: string; readonly librari
 (allow signal (target self))
 (allow sysctl-read)
 (allow mach-lookup (global-name "com.apple.system.logger"))
-(allow file-read* ${literals} ${roots})
-(allow file-read* ${systemLibraryDirectories.map(root => `(subpath "${root}")`).join(" ")} (literal "/dev/urandom") (literal "/dev/random") (literal "/"))
-(allow file-read-metadata)
-(deny network*)
-(deny file-write*)
+${fileRules}
+${networkRules}
 `;
 }
 
-/** Node's own confinement of the ExtensionHost: reads under `roots` only, one worker per plugin, nothing else. */
-export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION_HOST_DIRECTORY): string[] {
+/** Node's own confinement of the ExtensionHost: reads under `roots` only (or user files when `local:files` is granted), one worker per plugin, nothing else. */
+export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION_HOST_DIRECTORY, localAccess?: LocalAccessPolicy): string[] {
+  const fsArgs = localAccess?.files
+    ? ["--allow-fs-read=*", "--allow-fs-write=*"]
+    : roots.map(root => `--allow-fs-read=${root}`);
   return [
-    "--permission", ...roots.map(root => `--allow-fs-read=${root}`), "--allow-worker", "--disable-warning=SecurityWarning",
+    "--permission", ...fsArgs, "--allow-worker", "--disable-warning=SecurityWarning",
     "--disable-proto=throw", "--no-addons", join(directory, "extension-host.js"),
   ];
 }
 
 /**
+ * Pure Linux network-namespace wrapper builder (tested on all platforms).
+ * When `localAccess?.network` is not granted and a Linux namespace tool (`bwrap` or `unshare`) is available,
+ * wraps the ExtensionHost in an isolated network namespace (`--unshare-net` / `-rn`) with read-only root bind when `!localAccess?.files`.
+ */
+export function linuxIsolatedLaunch(
+  node: string,
+  nodeArgs: readonly string[],
+  directory: string,
+  sandbox: LinuxNetworkSandbox | null,
+  localAccess?: LocalAccessPolicy,
+): ExtensionHostLaunch {
+  if (localAccess?.network || !sandbox) return { command: node, args: nodeArgs, cwd: directory };
+  if (sandbox.tool === "bwrap") {
+    const rootBind = localAccess?.files ? ["--bind", "/", "/"] : ["--ro-bind", "/", "/"];
+    return {
+      command: sandbox.command,
+      args: ["--unshare-net", "--die-with-parent", ...rootBind, "--dev", "/dev", "--proc", "/proc", "--", node, ...nodeArgs],
+      cwd: directory,
+    };
+  }
+  return {
+    command: sandbox.command,
+    args: ["-rn", "--", node, ...nodeArgs],
+    cwd: directory,
+  };
+}
+
+let linuxSandboxProbe: Promise<LinuxNetworkSandbox | null> | undefined;
+
+async function detectLinuxNetworkSandbox(): Promise<LinuxNetworkSandbox | null> {
+  if (linuxSandboxProbe) return linuxSandboxProbe;
+  linuxSandboxProbe = (async () => {
+    for (const candidate of ["/usr/bin/bwrap", "/bin/bwrap"]) {
+      if (!existsSync(candidate)) continue;
+      try {
+        await execFileAsync(candidate, ["--unshare-net", "--ro-bind", "/", "/", "--", "/bin/true"], { env: {}, timeout: 2_000, killSignal: "SIGKILL" });
+        return { tool: "bwrap" as const, command: candidate };
+      } catch { /* try next */ }
+    }
+    for (const candidate of ["/usr/bin/unshare", "/bin/unshare"]) {
+      if (!existsSync(candidate)) continue;
+      try {
+        await execFileAsync(candidate, ["-rn", "--", "/bin/true"], { env: {}, timeout: 2_000, killSignal: "SIGKILL" });
+        return { tool: "unshare" as const, command: candidate };
+      } catch { /* try next */ }
+    }
+    hostLog.warn("plugins", "linux_network_sandbox_unavailable", new Error("Neither bwrap --unshare-net nor unshare -rn is permitted in this Linux environment; running with Node --permission confinement only."));
+    return null;
+  })();
+  return linuxSandboxProbe;
+}
+
+/**
  * The command that starts the ExtensionHost confined, reading only `roots` (checked with `assertCodeRoots` first).
  * - On macOS (`darwin`): Seatbelt `sandbox-exec` + Node `--permission` + `--no-addons` + empty env (double confinement).
- * - On Linux (`linux`, user approval #19, 2026-12-06): Node `--permission` + `--no-addons` + empty env so Linux CI runs the
- *   exact same single ExtensionHost process as macOS.
+ * - On Linux (`linux`, user approval #19, 2026-12-06): `bwrap --unshare-net` / `unshare -rn` (when available and network not granted)
+ *   + Node `--permission` + `--no-addons` + empty env so Linux runs the same confined ExtensionHost process as macOS.
  * - On all other platforms (e.g. `win32`): fails closed with `extension_host.unsupported_platform`.
  */
-export async function extensionHostLaunch(roots: readonly string[], directory = EXTENSION_HOST_DIRECTORY): Promise<ExtensionHostLaunch> {
+export async function extensionHostLaunch(
+  roots: readonly string[],
+  directory = EXTENSION_HOST_DIRECTORY,
+  options: ExtensionHostLaunchOptions = {},
+): Promise<ExtensionHostLaunch> {
+  const localAccess = options.localAccess?.files || options.localAccess?.network ? options.localAccess : undefined;
+  const nodeArgs = confinedNodeArgs(roots, directory, localAccess);
   if (process.platform === "darwin") {
     const { node, libraries } = await inspectNodeRuntime(process.execPath);
-    return { command: "/usr/bin/sandbox-exec", args: ["-p", seatbeltProfile({ node, libraries, roots }), node, ...confinedNodeArgs(roots, directory)], cwd: directory };
+    const protectedPaths = localAccess?.files ? protectedLocalRoots(options.home) : undefined;
+    return {
+      command: "/usr/bin/sandbox-exec",
+      args: ["-p", seatbeltProfile({ node, libraries, roots, ...(localAccess ? { localAccess } : {}), ...(protectedPaths ? { protectedPaths } : {}) }), node, ...nodeArgs],
+      cwd: directory,
+    };
   }
   if (process.platform === "linux") {
     const node = await fs.realpath(process.execPath);
-    return { command: node, args: confinedNodeArgs(roots, directory), cwd: directory };
+    const sandbox = localAccess?.network ? null : await detectLinuxNetworkSandbox();
+    return linuxIsolatedLaunch(node, nodeArgs, directory, sandbox, localAccess);
   }
   throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { kind: "unavailable" });
 }

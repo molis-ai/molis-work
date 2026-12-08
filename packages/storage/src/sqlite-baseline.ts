@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
+import { resetSecretStoreCache } from "./adapters/file-secret-store.js";
 import { ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace } from "./space.js";
 import { rollbackPreservingError } from "./transaction-errors.js";
 
@@ -365,6 +366,9 @@ export function heldHomeSqlite(home: string, storeName: string, baseline: Sqlite
   catch (error) { db.close(); throw error; }
 }
 
+/** Depth of active `withHeldHomeSqlite` RW callbacks per canonical DB file so true nested callbacks share via SAVEPOINT while external `heldHomeSqlite` transactions still get an isolated connection (`B103-02`). */
+const activeHeldRwDepth = new Map<string, number>();
+
 export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline: SqliteBaseline, work: (db: DatabaseSync, stamp: string) => T,
   options: { prepare?: (db: DatabaseSync) => void; existingOnly?: false }): T;
 export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline: SqliteBaseline, work: (db: DatabaseSync, stamp: string) => T,
@@ -392,14 +396,47 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
     catch (error) { db.close(); throw error; }
     return work(entry.db, entry.stamp);
   }
+  const rwDepth = activeHeldRwDepth.get(file) ?? 0;
   if (slots?.rw?.db.isOpen && slots.rw.db.isTransaction) {
-    const own = openBaselineHomeSqlite(home, storeName, baseline);
-    try { prepare?.(own); return work(own, `${++nextSlotGeneration}`); } finally { own.close(); }
+    if (rwDepth === 0) {
+      const own = openBaselineHomeSqlite(home, storeName, baseline);
+      try { prepare?.(own); return work(own, `${++nextSlotGeneration}`); } finally { own.close(); }
+    }
+    const reused = slots.rw;
+    if (!reused.baselines.has(baseline)) {
+      applySqliteBaseline(reused.db, file, baseline);
+      reused.baselines.add(baseline);
+    }
+    ensurePrepared(slots, "rw", reused, prepare);
+    const savepoint = `molis_held_sp_${++nextSlotGeneration}`;
+    reused.db.exec(`SAVEPOINT ${savepoint}`);
+    activeHeldRwDepth.set(file, rwDepth + 1);
+    try {
+      const changes = Number((reused.db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
+      const result = work(reused.db, `${reused.stamp}:${changes}`);
+      reused.db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+      return result;
+    } catch (error) {
+      rollbackPreservingError(error, () => {
+        if (reused.db.isOpen && reused.db.isTransaction) {
+          reused.db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`);
+        }
+      });
+      throw error;
+    } finally {
+      activeHeldRwDepth.set(file, rwDepth);
+    }
   }
   const db = heldHomeSqlite(home, storeName, baseline, prepare);
   const entry = held.get(file)?.rw;
   const changes = Number((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
-  return work(db, entry ? `${entry.stamp}:${changes}` : `${++nextSlotGeneration}:${changes}`);
+  activeHeldRwDepth.set(file, rwDepth + 1);
+  try {
+    return work(db, entry ? `${entry.stamp}:${changes}` : `${++nextSlotGeneration}:${changes}`);
+  } finally {
+    if (rwDepth === 0) activeHeldRwDepth.delete(file);
+    else activeHeldRwDepth.set(file, rwDepth);
+  }
 }
 
 export type ReleasedHomes = (homeDirectory: string) => boolean;
@@ -413,6 +450,7 @@ export function onHeldHomeSqliteReleased(listener: (covers: ReleasedHomes) => vo
 
 export function releaseHeldHomeSqlite(home: string): void {
   closeHomeLibraryPools(home);
+  resetSecretStoreCache();
   const roots = new Set([resolve(home), canonicalPath(home)]);
   const prefixes = [...roots].map(root => root + sep);
   const inside = (path: string) => roots.has(path) || prefixes.some(prefix => path.startsWith(prefix));

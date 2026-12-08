@@ -17,7 +17,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type 
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
@@ -356,7 +356,7 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
 
-test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...mac, timeout: 90_000 }, async t => {
+test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...sandboxTimeout, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_credential, record) {
     return { primitive: record.primitive, choice: "revise", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
@@ -532,7 +532,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 // 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
 // its build id (a UUID too, batch 113 W1-c) are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
 // the workbench frame and answers a call from it, through the same routes a built-in plugin's page uses. Neither id is the Host's.
-test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...mac, timeout: 120_000 }, async t => {
+test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
   const publisher = packageAuthor("PSD-04a");
@@ -586,7 +586,7 @@ function partitionSettingsPackage() {
 // 44C-01/02 PSD-04 (batch 109-3): two publishers can no longer hold the same plugin id side by side (one installation per plugin in a Home), so
 // what the same-id case proved, settings that one place writes never showing in another, now holds between partitions: one installation runs
 // in two projects, and each project's settings page reads and writes that project's own values, with its own revision, across a restart.
-test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...mac, timeout: 180_000 }, async t => {
+test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...sandboxTimeout, timeout: 180_000 }, async t => {
   let f = await serveHomeRuntime(t);
   const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", bundle = partitionSettingsPackage();
   for (const project of projects) {

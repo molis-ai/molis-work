@@ -265,6 +265,10 @@ export interface RetainedActionAuthority {
   (): Promise<void>;
   /** Recheck original authority and registrations after a downstream action's final await. No handler lifetime is retained. */
   readonly assertCurrent: () => void;
+  /** Cooperative cancellation signal wired to permission revocations when the authority runs in background (`C-09`). */
+  readonly signal?: AbortSignal;
+  /** Release any revocation listener attached by this retained authority when the background job ends (`C-09`). */
+  readonly dispose?: () => void;
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
@@ -348,6 +352,11 @@ export interface ActionMetadata {
   readonly execution?: ActionExecutionPolicy;
   readonly audiences: readonly ActionAudience[];
   readonly permissions: readonly string[];
+  /**
+   * Permissions that another plugin calling this action as itself must explicitly declare in its Manifest and hold (never bypassed by
+   * `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   */
+  readonly explicit_plugin_permissions?: readonly string[];
   readonly subject_kinds: readonly string[];
   /** Finite input targets and operations, or an explicit refusal of reusable automatic delegation. Unset keeps the original policy. */
   readonly delegation?: ActionDelegationDeclaration | "confirmation-only";
@@ -495,6 +504,22 @@ export type ActionAvailability = { readonly available: true } | {
   readonly text_key?: string;
   readonly text_args?: Readonly<Record<string, string | number>>;
 };
+
+/** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */
+export function actionErrorFromAvailability(
+  availability: Extract<ActionAvailability, { readonly available: false }>,
+  fallback?: { readonly code?: string; readonly reason?: string },
+): ActionError {
+  return new ActionError(
+    availability.code || fallback?.code || "actions.unavailable",
+    availability.reason || fallback?.reason || "原能力已不可用",
+    {
+      ...(availability.kind !== undefined ? { kind: availability.kind } : {}),
+      ...(availability.text_key !== undefined ? { text_key: availability.text_key } : {}),
+      ...(availability.text_args !== undefined ? { text_args: availability.text_args } : {}),
+    },
+  );
+}
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";

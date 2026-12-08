@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +9,7 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac } from "./fixtures/installed-package-host.js";
+import { sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { runtimeStore } from "./fixtures/home-sandbox.js";
 
 // Saving a Skill of one's own installs the scope's package of own Skills (decision 70: saving takes effect). What goes with a save — a
@@ -81,7 +80,7 @@ function holdHomeSkillRefresh(f: HomeRuntime & { reads: CatalogRead }, priorDige
 // QEA-118: fail the real source record inside the install's commit. The result is read through the normal catalog routes, followed by
 // the same save's actual retry.
 for (const scope of ["home", "project"] as const) for (const upgrade of [false, true]) {
-  test(`QEA-118 ${scope} Skill copy ${upgrade ? "upgrade" : "creation"} keeps its prior installation when the source record fails and retries once`, { ...mac, timeout: 120_000 }, async t => {
+  test(`QEA-118 ${scope} Skill copy ${upgrade ? "upgrade" : "creation"} keeps its prior installation when the source record fails and retries once`, { ...sandboxTimeout, timeout: 120_000 }, async t => {
     const f = await serveHomeRuntime(t);
     const project = scope === "project" ? await f.project("保存事务") : undefined;
     const prefix = project ? `/projects/${project.project_id}` : "";
@@ -137,7 +136,7 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
   });
 }
 
-for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disconnect during Home Skill save at ${stage} has the effect of its actual commit boundary`, { ...mac, timeout: 120_000 }, async t => {
+for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disconnect during Home Skill save at ${stage} has the effect of its actual commit boundary`, { ...sandboxTimeout, timeout: 120_000 }, async t => {
   const f = await serveReadHome(t), project = await f.project("保存断连"), post = api(f);
   const controller = new AbortController();
   const save = (body: string, skillId?: string, signal?: AbortSignal) => post<SkillAuthoredSaveResult>(project.project_id, "plugin-trust/skills/authored/save",
@@ -200,7 +199,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   }
 });
 
-test("QEA-119 a real Home settings disable during a new install's final refresh is not turned into an uninstall", { ...mac, timeout: 120_000 }, async t => {
+test("QEA-119 a real Home settings disable during a new install's final refresh is not turned into an uninstall", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   // A signed package, the personal Skill pack included, is switched off at a project's settings door, and that project keeps the
   // switch-off: the Home's install row is not touched, and the pack goes on running in the other projects. The saving project's own door
   // waits for the save it is running, so the nearest real path to the Home's switch-off is another project's: its switch-off lands during

@@ -24,7 +24,7 @@ export const actionToolRefs = (refs: readonly ExactActionReference[], scope: str
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
 /**
  * The name of a round's own suggest tool, one per pack: it records, runs nothing, and is let through without a review
- * (prologue-taskboard.ts), so it must never share the `molis-action-` prefix every action asks under.
+ * (prologue-execution-rules.ts), so it must never share the `molis-action-` prefix every action asks under.
  */
 export const SUGGEST_TOOL_PREFIX = "molis-suggest-";
 /** Below the SDK's tool observation limit (64 KiB), so a recorded suggestion is never truncated. */

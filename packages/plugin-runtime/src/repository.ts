@@ -33,6 +33,13 @@ interface CachedInstalledManifest {
   readonly manifest: PluginManifest;
 }
 
+function deepFreeze<T>(value: T): T {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  return value;
+}
+
 const installedManifestCache = new WeakMap<object, Map<string, CachedInstalledManifest>>();
 
 /**
@@ -75,6 +82,7 @@ export function readInstalledManifest(
     cache?.delete(installId);
     return null;
   }
+  deepFreeze(manifest);
   if (!cache) {
     cache = new Map();
     installedManifestCache.set(db, cache);

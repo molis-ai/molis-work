@@ -68,10 +68,15 @@ test("real workspace payload installs offline from an unrelated directory and pr
       const vendor = join(payload, "vendor", folder!);
       const origin = JSON.parse(await readFile(join(vendor, `${archive}.provenance.json`), "utf8"));
       const bill = JSON.parse(await readFile(join(vendor, "sbom.cdx.json"), "utf8"));
-      const bytes = await readFile(join(vendor, archive!));
-      assert.equal(createHash("sha256").update(bytes).digest("hex"), origin.artifact.sha256);
+      // P2-09: bundled vendor packages ship extracted in node_modules with provenance/SBOM, without duplicating `.tgz` source archives.
+      await assert.rejects(stat(join(vendor, archive!)), { code: "ENOENT" });
+      const sourceArchive = await readFile(join(process.cwd(), "vendor", folder!, archive!));
+      assert.equal(createHash("sha256").update(sourceArchive).digest("hex"), origin.artifact.sha256);
       assert.equal(bill.metadata.component.name, origin.package.name);
       assert.equal(bill.metadata.component.version, origin.package.version);
+      const extractedPackage = JSON.parse(await readFile(join(payload, "node_modules", ...origin.package.name.split("/"), "package.json"), "utf8"));
+      assert.equal(extractedPackage.name, origin.package.name);
+      assert.equal(extractedPackage.version, origin.package.version);
     }
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);

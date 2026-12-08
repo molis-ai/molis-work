@@ -26,13 +26,14 @@ export function positionCorrection(value: unknown): Correction | null {
   if (!isRecord(value) || Object.keys(value).some(key => !["correction", "expected_revision", "subject", "form"].includes(key))) throw invalid();
   const { correction, expected_revision, subject, form } = value;
   if ((correction !== "form" && correction !== "remove" && correction !== "pin" && correction !== "reset")
-    || !text(expected_revision, 32) || !/^(?:0|[1-9][0-9]*)$/u.test(expected_revision)) throw invalid();
+    || (expected_revision !== undefined && (!text(expected_revision, 32) || !/^(?:0|[1-9][0-9]*)$/u.test(expected_revision)))) throw invalid();
   if (correction === "form" ? !PRESENTATION_FORM_KINDS.includes(form as FormKind) : form !== undefined) throw invalid();
+  const revisionField = expected_revision !== undefined ? { expected_revision } : {};
   if (subject === undefined) {
     if (correction !== "reset") throw invalid();
-    return { correction, expected_revision };
+    return { correction, ...revisionField };
   }
-  return { correction, expected_revision, subject: positionRecovery(subject), ...(form ? { form: form as FormKind } : {}) };
+  return { correction, ...revisionField, subject: positionRecovery(subject), ...(form ? { form: form as FormKind } : {}) };
 }
 
 /** Capture the actual item from this read, then query only that owner/subject to recheck its membership and revision. */

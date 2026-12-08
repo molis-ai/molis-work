@@ -335,14 +335,13 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
   } finally { await h.done(); }
 });
 
-// Batch 109-3: a signed package is installed once into the Home's one install table and runs in the projects it is added to. S-80 (user
-// 2026-11-28): a package that carries code does not open the personal space, so one whose Manifest asks for the Home is refused at the preview
-// with plugin.home_scope_unavailable; only a content package of Skills may.
-test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at the preview, whoever asks, before anything is written", async () => {
+// User A5-1 (#74): external sandboxed code packages declaring personal-space scope (`runtime.scope: "home"`) may be previewed
+// and installed by the person; non-human audiences and unverified callers remain refused before anything is written (S-80, S-84).
+test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at the preview for non-human/unverified callers while personal-space preview opens for the person (A5-1)", async () => {
   const h = await harness();
   try {
     const home = () => codeBundle(packageAuthor(), (_files, manifest) => { manifest.runtime = { scope: "home" }; });
-    await assert.rejects(h.service.preview({ bundle: home() }, who), refused("plugin.home_scope_unavailable"), "the person's own preview");
+    assert.equal((await h.service.preview({ bundle: home() }, who)).runtime_scope, "home", "the person's own preview opens personal space (A5-1)");
     assert.equal((await h.service.preview({ bundle: codeBundle(packageAuthor()) }, who)).runtime_scope, "project", "a package that says nothing runs where it is added");
 
     // The audiences refused for any package are refused for this one too.
@@ -641,9 +640,9 @@ test("UUID-02 S-84 the review can replace the same UUID with a different author 
   assert.equal(h.projectRecords[0]!.publisher_id, "Second");
 });
 
-const mac = { skip: process.platform !== "darwin", timeout: 60_000 };
+const sandboxTimeout = { timeout: 60_000 };
 
-test("RAC-382 S-84 confirming in a real Host installs the package and starts it in the sandbox", mac, async () => {
+test("RAC-382 S-84 confirming in a real Host installs the package and starts it in the sandbox", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-host-"));
   const databasePath = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
@@ -687,7 +686,7 @@ const methodPackage = (publisher: ReturnType<typeof packageAuthor>, options: { v
 
 // A code package's signed bodies are its methods' (Skills) and its roles' prompts (X-3): the preview shows each, and the installed ones stay
 // registered until the person confirms.
-test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares the complete installed text before confirmation", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor(), prefix = "😀".repeat(200);
   const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
   const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" },
@@ -734,7 +733,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
 
 // X-3 (security review 12-05 item 1): an empty prompt body is the author's unfinished draft (decision 70), so it is neither refused when the
 // package is read (RAC-2636 in security-invariants-sandbox-agent-bodies) nor when the installed plugin starts and registers its roles.
-test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and starts: the role is registered with its body as written", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and starts: the role is registered with its body as written", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(methodPackage(publisher, { version: "1.0.0", methods: [packageMethod("shared", "共享名称", "审阅")],
@@ -764,9 +763,10 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
     assert.equal(preview.skills![0]!.excerpt, prefix);
     assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
     assert.deepEqual([preview.agent_prompts![0]!.excerpt, preview.agent_prompts![0]!.change], [prefix, "body_changed"], "a role's whole prompt is compared, not the excerpt");
-    // SKC-04: a changed body keeps no version the running rounds froze.
+    // Decision 70 / P1-16: Skills are versionless; changing a Skill body without bumping version previews cleanly as `body_changed` without installing.
     const sameVersion = methodPackage(publisher, { version: "1.2.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
-    await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));
+    const versionlessPreview = await h.service.preview({ bundle: sameVersion }, who);
+    assert.equal(versionlessPreview.skills![0]!.change, "body_changed");
     assert.equal(h.projectRecords[0]!.package_digest, installedDigest, "preview does not install");
   } finally { await h.done(); }
 });

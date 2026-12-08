@@ -347,19 +347,28 @@ test("FSS-71 the record: only a valid language is written, an equal one is not w
   writeFileSync(file, JSON.stringify({ schema_version: 1, locale: "zh" }));
   assert.equal(readUiLocale(home), "en");
 
-  // A file a later version of the program wrote: it reads as nothing and is not overwritten.
+  // A file a later version of the program wrote (Postel-tolerant): its valid locale is still read and unknown fields ignored.
   const newer = await tempHome(defer), newerFile = join(newer, UI_LOCALE_RELATIVE_PATH);
   mkdirSync(dirname(newerFile), { recursive: true });
   const fromLater = JSON.stringify({ schema_version: 2, locale: "en", extra: true });
   writeFileSync(newerFile, fromLater);
-  assert.equal(readUiLocale(newer), null);
+  assert.equal(readUiLocale(newer), "en");
+  assert.equal(lastUsedLocale(newer), "en");
+  rememberUiLocale(newer, "en");
+  assert.equal(readFileSync(newerFile, "utf8"), fromLater, "the same language does not rewrite the later file");
   rememberUiLocale(newer, "zh");
-  assert.equal(readFileSync(newerFile, "utf8"), fromLater, "the later file is untouched");
-  assert.equal(readUiLocale(newer), null);
-  assert.equal(lastUsedLocale(newer), "zh", "work without a page falls back to the default");
+  assert.equal(readUiLocale(newer), "zh");
+  assert.equal(lastUsedLocale(newer), "zh");
+
+  // A record without schema_version but with a valid locale is tolerated without logging read_failed.
+  const minimal = await tempHome(defer), minimalFile = join(minimal, UI_LOCALE_RELATIVE_PATH), beforeMinimal = problems("read_failed");
+  mkdirSync(dirname(minimalFile), { recursive: true });
+  writeFileSync(minimalFile, JSON.stringify({ locale: "en" }));
+  assert.equal(readUiLocale(minimal), "en");
+  assert.equal(problems("read_failed"), beforeMinimal);
 
   // A damaged file is an empty record, written down once; the next change replaces it.
-  for (const damaged of ["{not json", "null", JSON.stringify({ schema_version: 1, locale: "fr" }), JSON.stringify({ locale: "en" })]) {
+  for (const damaged of ["{not json", "null", JSON.stringify({ schema_version: 1, locale: "fr" })]) {
     const broken = await tempHome(defer), brokenFile = join(broken, UI_LOCALE_RELATIVE_PATH), before = problems("read_failed");
     mkdirSync(dirname(brokenFile), { recursive: true });
     writeFileSync(brokenFile, damaged);

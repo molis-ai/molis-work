@@ -208,7 +208,9 @@ test("APR-11: a selected app losing its last window can return to the list and s
   assert.match(new TextDecoder().decode(await f.surface.observe("accessibility-tree", f.control, listTarget)), /Notes/u);
   await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), /原应用已变化/u);
   await f.surface.perform({ what: "app", app: f.other.bundle_id }, f.control, listTarget);
-  assert.deepEqual(f.frames.filter(frame => frame.op === "app.open").at(-1)?.params, { bundle_id: f.other.bundle_id, expected_window: null });
+  const opened = f.frames.filter(frame => frame.op === "app.open").at(-1)?.params;
+  assert.deepEqual({ bundle_id: opened?.bundle_id, expected_window: opened?.expected_window }, { bundle_id: f.other.bundle_id, expected_window: null });
+  assert.ok(Array.isArray(opened?.self_pids) && opened.self_pids.includes(process.pid), "C-07 forwards real Molis Work self_pids on app.open");
 });
 
 test("APR-11: desktop download refuses another document in the same observed window before copying", { timeout: 15_000 }, async t => {
@@ -347,10 +349,14 @@ for (const hasWindow of [true, false]) test(`APR-13: real desktop reviews allow 
     previous = review.review_id;
   }
   await real.completed();
-  assert.deepEqual(f.frames.filter(frame => frame.op === "app.open").map(frame => frame.params), [
+  const openParams = f.frames.filter(frame => frame.op === "app.open").map(frame => frame.params);
+  assert.deepEqual(openParams.map(({ bundle_id, expected_window }) => ({ bundle_id, expected_window })), [
     { bundle_id: f.original.bundle_id, expected_window: null },
     { bundle_id: f.other.bundle_id, expected_window: hasWindow ? f.original.target : null },
   ]);
+  for (const params of openParams) {
+    assert.ok(Array.isArray(params.self_pids) && params.self_pids.includes(process.pid), "C-07 forwards real Molis Work self_pids on app.open");
+  }
 });
 
 test("APR-13: a browser coordinate review displays the exact position without borrowing a live label", { timeout: 30_000 }, async t => {

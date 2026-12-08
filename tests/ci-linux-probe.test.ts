@@ -452,12 +452,13 @@ test("TSA-01 inventory includes every root runner input and distinguishes packag
   const repo = fileURLToPath(new URL("..", import.meta.url));
   const listing = execFileSync(process.execPath, ["scripts/test-inventory.mjs"], { cwd: repo, encoding: "utf8" });
   const rows = listing.trimEnd().split("\n").slice(1).map(line => line.split("\t"));
-  const rootFiles = rows.filter(([, entry]) => entry === "Linux Full" || entry === "macOS").map(([file]) => file);
+  const rootFiles = rows.filter(([, entry]) => entry === "Linux Full" || entry === "macOS" || entry === "Live (opt-in)").map(([file]) => file);
   assert.deepEqual(rootFiles, readdirSync(path.join(repo, "tests")).filter(file => /\.test\.(?:mjs|ts)$/.test(file)).sort().map(file => "tests/" + file));
   const routes = new Map(rows.map(([file, entry]) => [file, entry]));
   assert.equal(routes.size, rows.length);
   const character = rows.find(([file]) => file === "tests/characters-replication.test.ts");
   assert.ok(character?.[4].split(",").includes("modules/characters"));
+  assert.equal(routes.get("tests/live-product-integration.e2e.test.ts"), "Live (opt-in)");
   assert.equal(routes.get("apps/sync-worker/test.mjs"), "Worker WASM + D1/R2");
   assert.equal(routes.get("tests/npm-distribution-smoke.mjs"), "npm install");
   assert.equal(routes.get("packages/test-kit/tests/boundaries.test.mjs"), "boundary:test");

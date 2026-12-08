@@ -2,7 +2,6 @@ import { ActionError, bindActionHandler, inputSchemaFor, type ActionDefinition, 
 import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
@@ -55,8 +54,7 @@ export const pluginInstallActions = {
       publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
       memory_scene_after_restart: { const: true },
-      // An upgrade lists the Skills it removes besides the package's own, so twice the most one package declares.
-      skills: { type: "array", maxItems: 2 * SKILL_LIMITS.skillsPerPackage, items: SKILL_INSTALL_PREVIEW_SCHEMA },
+      skills: { type: "array", items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
       requires: { type: "array", items: { type: "object", required: ["capability_id", "optional", "reason", "satisfied"], properties: {
         capability_id: text, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },

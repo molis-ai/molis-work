@@ -1,4 +1,5 @@
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import type { InvalidateTarget, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
@@ -52,6 +53,8 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   searchRow?: { selector: string; idDataset: string };
   /** Specialized platform feature stylesheets opted into via `manifest.ui.style_features` (installed & studio plugins). */
   styleFeatures?: readonly string[];
+  /** Projected view header toolbar buttons declared in `manifest.ui.views[].toolbar_actions` (S11). */
+  toolbarActions?: readonly DirectoryViewToolbarAction[];
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; refresh?: PageRefreshScope } }
 export interface FrameConfig {
@@ -177,7 +180,7 @@ export type FrameUp =
   | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "interaction-claim"; secret: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
@@ -250,9 +253,10 @@ export type FrameDown =
   | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] }
   | { type: "open-record"; id: number; request: OpenRecordRequest }
   | { type: "locate-text"; id: number; text: string }
-  | { type: "interaction-credential"; token: string; expiresAt: number }
+  | { type: "interaction-credential"; token: string; expiresAt: number; claimId?: string }
   | { type: "interaction-credential-clear" }
   | { type: "storage-sync"; area: "localStorage" | "sessionStorage"; key: string; newValue: string | null }
+  | { type: "toolbar-action"; id: string; event?: string; action_id?: string }
   | { type: "collapse" } | { type: "dispose" };
 
 declare global {

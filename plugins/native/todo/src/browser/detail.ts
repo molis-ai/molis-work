@@ -12,10 +12,6 @@ import type { DetailPayload, ItemPayload, TodoRow, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
-declare global {
-  interface Window { molisCraft?: { celebrate?: (node: Element) => void } }
-}
-
 /** The material the Assistant is handed with a todo: its words, dates, who it waits on, notes, sources and links. */
 function todoMaterial(page: TodoPage, item: TodoItem) {
   const sep = uiText.text("common.punctuation.label-separator");

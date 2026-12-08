@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
+import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
@@ -355,4 +356,86 @@ test("C-07 S-25 panic stop immediately interrupts computer control and refuses a
   await assert.rejects(() => performSurface(surface, POINT, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
   await assert.rejects(() => performSurface(surface, { what: "text", text: "should-not-type" }, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
   assert.equal(inputs, 1, "C-07: zero helper inputs after panic stop");
+});
+
+test("P1-01 & P1-02: ComputerDriver forwards self_pids to observe/probe/app calls, and UPS onRevoked triggers ComputerDesk panicStop immediately", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c07-c09-computer-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const settings = new ComputerSettings(home);
+  settings.setEnabled(true);
+  const records = new ComputerRecords(home);
+  const state = desktopState({
+    bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 4, active: true, hidden: false, front_pid: 4,
+    window: { title: "Notes", frame: [0, 0, 120, 80], window_id: 1, document: "" },
+  });
+  const seenPayloads: Array<{ op: string; self_pids: unknown }> = [];
+  const status = { version: "1", pid: 999, bundle_id: "com.molis.helper", last_synthetic: 0, watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
+  const helper = {
+    on: () => () => {},
+    ensure: async () => status,
+    status: () => status,
+    unsupported: () => null,
+    problem: () => null,
+    ready: true,
+    generation: 1,
+    async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+      beforeSend?.();
+      onDispatch?.();
+      seenPayloads.push({ op, self_pids: payload?.self_pids });
+      if (op === "monitor") return { watching: payload?.on === true } as T;
+      if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: state.bundle_id, name: state.name }] } as T;
+      if (op === "app.open" || op === "app.state") return state as T;
+      if (op === "observe.tree") return { window: { title: "Notes", frame: [0, 0, 120, 80] }, nodes: [{ role: "AXButton", name: "保存", depth: 0, frame: [10, 10, 40, 20] }], truncated: false, menus: [] } as T;
+      if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
+      if (op === "probe.point") return { window: { id: 1, pid: 4, title: "Notes" }, element: { pid: 4, name: "保存", window_title: "Notes" } } as T;
+      if (op === "focused.field") return { name: "", secure: false } as T;
+      if (op.startsWith("input.")) return { done: true } as T;
+      throw new Error(op);
+    },
+  };
+  let revokeListener: ((event: PermissionRevokedEvent) => void) | undefined;
+  const desk = new ComputerDesk({
+    helper,
+    settings,
+    records,
+    selfPids: () => [42424, 53535],
+    onRevoked: listener => { revokeListener = listener; return () => { revokeListener = undefined; }; },
+  });
+  t.after(() => desk.close());
+
+  const surface = desk.driver();
+  const ctx = surfaceContext("revocation-session");
+  await performSurface(surface, { what: "app", app: state.bundle_id }, ctx);
+  await observeSurface(surface, "accessibility-tree", ctx);
+  await observeSurface(surface, "screenshot", ctx);
+  await performSurface(surface, POINT, ctx);
+
+  for (const op of ["app.state", "observe.tree", "observe.screenshot", "probe.point", "input.pointer"]) {
+    const entry = seenPayloads.find(item => item.op === op);
+    assert.ok(entry, `helper op ${op} was called`);
+    assert.ok(Array.isArray(entry!.self_pids) && (entry!.self_pids as number[]).includes(42424) && (entry!.self_pids as number[]).includes(53535),
+      `P1-01: ${op} must forward self_pids to native helper`);
+  }
+
+  // Revoking active desktop_app:* triggers panicStop() immediately (`C-09`).
+  assert.ok(revokeListener, "ComputerDesk subscribed to UPS onRevoked");
+  revokeListener!({
+    scopeKey: "home",
+    subjectKey: "desktop_app:com.apple.TextEdit",
+    capability: capability.operateSurface,
+    grantId: "g-app",
+  });
+  assert.equal(desk.state().control.mode, "taken-over", "C-09: revoking active target app triggers immediate panicStop");
+  await assert.rejects(() => performSurface(surface, POINT, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+
+  // Re-acquiring and revoking `operate:computer` also triggers panicStop() immediately (`C-09`).
+  desk.handBack();
+  assert.equal(desk.state().control.mode, "assistant");
+  revokeListener!({
+    scopeKey: "home",
+    subjectKey: "assistant",
+    capability: capability.operateComputer,
+    grantId: "g-computer",
+  });
+  assert.equal(desk.state().control.mode, "taken-over", "C-09: revoking operate:computer triggers immediate panicStop");
 });

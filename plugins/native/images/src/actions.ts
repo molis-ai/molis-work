@@ -34,7 +34,7 @@ const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput
 export const imagesActions={
   connectionUsages:defineConnectorUsagesAction("images.connection.usages", "生图配置使用的连接",["images:connections:read"],"project"),
   connections:role(define<PageRequest,{connections:readonly ImageConnection[];next_cursor:string|null}>("connections.list", "生图服务列表","读取本人的生图服务及连接状态，可按游标分页","query","project",pageRequest,object({connections:array(connection),next_cursor:{type:["string","null"]}}),["images:connections:read"]),"services.list"),
-  // Only the person changes a saved service's address, on the settings page (user decision 108): the handler refuses anyone else that.
+  // Only the person creates a new paid image service endpoint or changes a saved service's address (user decision 108 / A2 U-03).
   saveConnection:define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", "保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"],{invalidates:[]}),
   deleteConnection:define<{id:string},{deleted:true}>("connections.delete", "删除生图服务","删除生图配置及其绑定，保留生成历史和图片","destructive","project",object({id}),object({deleted:{const:true}}),["images:connections:write"],{invalidates:[]}),
   list:define<PageRequest,Page<ImageJob>>("jobs.list", "生成记录","按游标读取当前项目的生成状态、提示和图片记录","query","project",pageRequest,historyPage,["images:read"]),

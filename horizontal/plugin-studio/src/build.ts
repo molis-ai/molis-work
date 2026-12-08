@@ -359,7 +359,29 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
     if (real === null || real === realRoot || !inside(realRoot, real)) return [];
     return (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => folder + "/" + name);
   };
-  for (const file of ["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md")]) {
+  const listedTree = async (folder: string): Promise<string[]> => {
+    const start = join(root, folder);
+    if (!(await lstat(start).catch(() => null))?.isDirectory()) return [];
+    const realStart = await realpath(start).catch(() => null);
+    if (realStart === null || realStart === realRoot || !inside(realRoot, realStart)) return [];
+    const collected: string[] = [];
+    const walk = async (relDir: string): Promise<void> => {
+      const entries = (await readdir(join(root, relDir)).catch(() => [] as string[])).sort();
+      for (const name of entries) {
+        const relPath = `${relDir}/${name}`;
+        const fullPath = join(root, relPath);
+        const info = await lstat(fullPath).catch(() => null);
+        if (!info || info.isSymbolicLink()) continue;
+        const realPath = await realpath(fullPath).catch(() => null);
+        if (realPath === null || !inside(realStart, realPath)) continue;
+        if (info.isDirectory()) await walk(relPath);
+        else if (info.isFile()) collected.push(relPath);
+      }
+    };
+    await walk(folder);
+    return collected;
+  };
+  for (const file of ["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills")]) {
     if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text: "缺少 manifest.json" });
       continue;

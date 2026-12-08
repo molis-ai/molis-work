@@ -79,9 +79,14 @@ export const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinitio
   feedItemActions.disposition, feedItemActions.restore]);
 export const runtimeAction = (definition: ActionDefinition): ActionDefinition => {
   const needs = PLATFORM_NEEDS.get(definition) ?? [], concurrent = CONCURRENT.has(definition);
-  return needs.length === 0 && !concurrent && definition.operation !== "command" ? definition
+  const permissions = [...definition.action.permissions, ...needs];
+  // User A2 U-01 rollback: Feed items may originate from the person's connected private external accounts, so reading Feed items does NOT
+  // pass via `scope_default`; another plugin calling as itself must explicitly declare and hold `feed:read`.
+  const explicitFeedRead = permissions.includes("feed:read");
+  return needs.length === 0 && !concurrent && definition.operation !== "command" && !explicitFeedRead ? definition
     : { ...definition, action: { ...definition.action, ...(definition.operation === "command" ? { invalidates: [] } : {}),
-      permissions: [...definition.action.permissions, ...needs], ...(concurrent ? { scheduling: "concurrent" as const } : {}) } };
+      permissions, ...(explicitFeedRead ? { explicit_plugin_permissions: ["feed:read"] as const } : {}),
+      ...(concurrent ? { scheduling: "concurrent" as const } : {}) } };
 };
 /** What the platform's clock wakes: a tick, for the plugin audience, with the wakeup's input. */
 export const WAKE = feedWakeAction(runtimeAction(feedSourceActions.tick));
@@ -91,8 +96,8 @@ export const GOAL_CONTRACT = { capability_id: "goals.contract.read" };
 export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
   ...[feedArtifactPreview, ...Object.values(feedContentActions), ...Object.values(feedQueryActions), ...Object.values(feedRuleActions), ...Object.values(feedItemActions),
     ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS, ...FEED_NOTIFICATION_ACTIONS, feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction,
-    feedWorkEventsAction, ...Object.values(feedRunsActions)].map(runtimeAction),
-  WAKE, feedInformationPlanAction, ...feedPresentationActions,
+    feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions].map(runtimeAction),
+  WAKE,
 ];
 
 /** Every action of Feed's Manifest: what each partition's instance answers. */

@@ -632,7 +632,7 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   }, true) ?? null;
 }
 
-/** A connection bound to a plugin UUID may be used only by that installation. */
+/** A connection bound to a plugin UUID may be used only by that installation (S-104). */
 export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string): boolean {
   const pin = store.declarers.get(connection_id);
   return pin !== null && pin.install_id !== install_id;
@@ -640,7 +640,7 @@ export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: 
 
 /**
  * A connection that can send to `origin` for `service_id` as it is, to the installation `install_id` the request runs as; any other is
- * refused, not sent without its credential. A pin to another installation is refused before anything of the credential is read.
+ * refused, not sent without its credential. A pin to another installation is refused before anything of the credential is read (S-104).
  */
 function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string, install_id: string)
   : UsableConnection {

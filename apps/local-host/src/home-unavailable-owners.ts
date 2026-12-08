@@ -25,9 +25,9 @@ export type UnavailableBlock =
 /**
  * Why a part of the product cannot be used. A Home store from a newer version is `store_too_new`, which no reload or moving aside on this
  * version mends; one at an older version or another shape is `structure_mismatch` (zero migration: refused, never converted, and moving it
- * aside lets it be created again). The `upgrade_*` reasons come from a plugin's own tables, which its own steps change.
+ * aside lets it be created again).
  */
-export type UnavailableReason = "upgrade_failed" | "upgrade_activation_failed" | "store_too_new" | "structure_mismatch";
+export type UnavailableReason = "store_too_new" | "structure_mismatch";
 
 /** What the page says about a store an open refused: the part that stops, why, and the number to quote. */
 export interface UnavailableOwner {
@@ -123,17 +123,15 @@ export function describeUnavailable(refusal: StoreRefusal): UnavailableOwner | u
     reason: refusal.newer ? "store_too_new" : REASON_OF_CODE[refusal.code] ?? "structure_mismatch", diagnostic_id: diagnosticId(refusal.path) };
 }
 
-/** A plugin's own tables, refused by the plugin's own version and upgrade checks (`packages/plugin-runtime`). */
+/** A plugin's own tables, refused by the plugin's own database schema/version check (`packages/plugin-runtime`). */
 const PLUGIN_TABLE_REASON: Readonly<Record<string, UnavailableReason>> = {
-  "plugin.upgrade_validation_failed": "upgrade_failed",
-  "plugin.home_database.version_mismatch": "upgrade_failed",
-  "plugin.upgrade_activation_failed": "upgrade_activation_failed",
+  "plugin.home_database.version_mismatch": "structure_mismatch",
 };
 
 export const isPluginTableRefusal = (code: string): boolean => Object.hasOwn(PLUGIN_TABLE_REASON, code) || Object.hasOwn(REASON_OF_CODE, code);
 
 /**
- * Why a plugin stopped over its own tables, when their version is the reason: the plugin's stage then draws the card instead of a restart.
+ * Why a plugin stopped over its own tables, when their schema shape or version is the reason: the plugin's stage then draws the card instead of a restart.
  * `library` is the file the tables are in (a project's library), or null for a Home plugin's. A refusal of any other kind gets nothing, and
  * the stage says what it always said.
  */

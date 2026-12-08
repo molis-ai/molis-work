@@ -175,7 +175,7 @@ test("C-05 C-10 HOME-CUT2: declarative home custom web block runs in strict hash
 
 // S-surface-composition (folded from tests/surface-home-signed-workbench.e2e.test.ts):
 // opaque child cannot forge owning-workbench record selection; opening exact record does not write.
-test("SCS-11: an installed plugin opens its exact original record from the real homepage", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
+test("SCS-11: an installed plugin opens its exact original record from the real homepage", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null);
   if (!b) return;
   const project = await createProject(b.web, "Signed home form"), path = "/projects/" + project.project_id + "/";

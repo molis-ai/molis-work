@@ -79,10 +79,12 @@ test("FSS-52 a missing default is named as missing", () => {
   assert.equal(manifestProblems(withLocales({ available: ["zh"] })), "缺少 ui.locales.default");
 });
 
-test("FSS-52 a field ui.locales does not have is refused rather than ignored", () => {
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, fallback: "en" })), "ui.locales 只能写 default、available、text_prefix，不认识 fallback");
-  // A long key is cut, so the message stays bounded.
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, ["k".repeat(500)]: 1 })), `ui.locales 只能写 default、available、text_prefix，不认识 ${"k".repeat(40)}`);
+test("FSS-52 P1-15: unknown evolution fields on ui.locales are tolerated rather than blocking plugin startup", () => {
+  assert.equal(manifestProblems(withLocales({ ...LOCALES, fallback: "en" })), "");
+  const parsed = parsePluginManifest(withLocales({ ...LOCALES, fallback: "en", ["k".repeat(500)]: 1 }));
+  assert.equal(parsed.ui.locales?.default, LOCALES.default);
+  assert.deepEqual(parsed.ui.locales?.available, LOCALES.available);
+  assert.equal(parsed.ui.locales?.text_prefix, LOCALES.text_prefix);
 });
 
 test("FSS-52 a default outside available is refused", () => {

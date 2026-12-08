@@ -113,30 +113,61 @@ pub fn begin(app: &AppHandle, paths: &[String], item_ids: &[String]) -> Result<(
 
 /// A copied file is a file URL on the system pasteboard, including multi-select.
 pub fn copy_files(paths: &[String]) -> Result<(), String> {
-    let root = crate::web_service::molis_work_home()
-        .join("shelf")
-        .canonicalize()
-        .map_err(|_| {
-            tr(
-                "找不到 Shelf 文件目录。",
-                "Couldn’t find the Shelf files folder.",
-                "Shelf のファイルフォルダーが見つかりません。",
-            )
-        })?;
+    copy_files_under_home(
+        &crate::web_service::molis_work_home(),
+        paths,
+        &NSPasteboard::generalPasteboard(),
+    )
+}
+
+fn copy_files_under_home(
+    home: &Path,
+    paths: &[String],
+    board: &NSPasteboard,
+) -> Result<(), String> {
+    let urls = resolve_plugin_file_urls(home, paths)?;
+    write_file_urls(board, &urls)
+}
+
+fn resolve_plugin_file_urls(home: &Path, paths: &[String]) -> Result<Vec<Retained<NSURL>>, String> {
+    // Matches `OWNER_FILES_DIRECTORY = "plugin-files"` in `packages/storage/src/owner-files.ts`.
+    let root = home.join("plugin-files").canonicalize().map_err(|_| {
+        tr(
+            "找不到插件文件目录。",
+            "Couldn’t find the plugin files folder.",
+            "プラグインファイルフォルダーが見つかりません。",
+        )
+    })?;
     let mut urls = Vec::new();
-    for path in paths {
-        let path = std::path::Path::new(path).canonicalize().map_err(|_| {
+    for raw in paths {
+        let candidate = Path::new(raw);
+        let metadata = std::fs::symlink_metadata(candidate).map_err(|_| {
             tr(
-                "这份文件已不在 Shelf 中。",
-                "This file is no longer in Shelf.",
-                "このファイルはすでに Shelf にありません。",
+                "这份文件已不存在。",
+                "This file no longer exists.",
+                "このファイルはすでに存在しません。",
             )
         })?;
-        if !path.starts_with(&root) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
             return Err(tr(
-                "只能复制 Shelf 里的文件副本。",
-                "Only files stored in Shelf can be copied.",
-                "Shelf 内に保存されたファイルのみコピーできます。",
+                "只能复制插件文件目录里的普通文件。",
+                "Only regular files stored in plugin-files can be copied.",
+                "plugin-files 内に保存された通常ファイルのみコピーできます。",
+            )
+            .into());
+        }
+        let path = candidate.canonicalize().map_err(|_| {
+            tr(
+                "这份文件已不存在。",
+                "This file no longer exists.",
+                "このファイルはすでに存在しません。",
+            )
+        })?;
+        if !path.starts_with(&root) || path == root {
+            return Err(tr(
+                "只能复制插件文件目录里的文件副本。",
+                "Only files stored in plugin-files can be copied.",
+                "plugin-files 内に保存されたファイルのみコピーできます。",
             )
             .into());
         }
@@ -152,7 +183,7 @@ pub fn copy_files(paths: &[String]) -> Result<(), String> {
         )
         .into());
     }
-    write_file_urls(&NSPasteboard::generalPasteboard(), &urls)
+    Ok(urls)
 }
 
 fn write_file_urls(board: &NSPasteboard, urls: &[Retained<NSURL>]) -> Result<(), String> {
@@ -376,5 +407,103 @@ mod tests {
             assert_eq!(board.pasteboardItems().unwrap().len(), 1);
             board.clearContents();
         });
+    }
+
+    #[test]
+    fn copy_files_enforces_plugin_files_root_and_rejects_outside_and_symlinks() {
+        use std::os::unix::fs::symlink;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "molis-copy-plugin-files-{}-{stamp}",
+            std::process::id()
+        ));
+        let home = base.join("home");
+        let plugin_dir = home.join("plugin-files").join("plugin-uuid-1");
+        let legacy_shelf = home.join("shelf");
+        let outside_dir = base.join("outside");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::create_dir_all(&legacy_shelf).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        let valid_file = plugin_dir.join("report.txt");
+        let legacy_file = legacy_shelf.join("old.txt");
+        let outside_file = outside_dir.join("secret.txt");
+        let symlink_leaf = plugin_dir.join("escape-leaf.txt");
+        let symlink_dir = plugin_dir.join("escape-dir");
+        std::fs::write(&valid_file, b"ok").unwrap();
+        std::fs::write(&legacy_file, b"old").unwrap();
+        std::fs::write(&outside_file, b"outside").unwrap();
+        symlink(&outside_file, &symlink_leaf).unwrap();
+        symlink(&outside_dir, &symlink_dir).unwrap();
+
+        autoreleasepool(|_| {
+            let board = NSPasteboard::pasteboardWithUniqueName();
+            let valid_str = valid_file.to_string_lossy().into_owned();
+            copy_files_under_home(&home, std::slice::from_ref(&valid_str), &board)
+                .expect("file inside <home>/plugin-files copies cleanly");
+            let entries = board.pasteboardItems().expect("copied pasteboard entry");
+            assert_eq!(entries.len(), 1);
+            let encoded = entries
+                .objectAtIndex(0)
+                .stringForType(ns_string!("public.file-url"))
+                .expect("file url");
+            let copied_path = NSURL::URLWithString(&encoded)
+                .unwrap()
+                .path()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                copied_path,
+                valid_file.canonicalize().unwrap().to_string_lossy()
+            );
+
+            // Empty selection is refused.
+            assert!(copy_files_under_home(&home, &[], &board).is_err());
+            // Legacy `<home>/shelf` path is refused.
+            assert!(copy_files_under_home(
+                &home,
+                &[legacy_file.to_string_lossy().into_owned()],
+                &board,
+            )
+            .is_err());
+            // File outside `<home>/plugin-files` is refused.
+            assert!(copy_files_under_home(
+                &home,
+                &[outside_file.to_string_lossy().into_owned()],
+                &board,
+            )
+            .is_err());
+            // `../` traversal out of `<home>/plugin-files` is refused.
+            let traversal = plugin_dir
+                .join("../../shelf/old.txt")
+                .to_string_lossy()
+                .into_owned();
+            assert!(copy_files_under_home(&home, &[traversal], &board).is_err());
+            // Leaf symlink pointing outside is refused.
+            assert!(copy_files_under_home(
+                &home,
+                &[symlink_leaf.to_string_lossy().into_owned()],
+                &board,
+            )
+            .is_err());
+            // File reached through a directory symlink pointing outside is refused.
+            assert!(copy_files_under_home(
+                &home,
+                &[symlink_dir
+                    .join("secret.txt")
+                    .to_string_lossy()
+                    .into_owned()],
+                &board,
+            )
+            .is_err());
+
+            board.clearContents();
+        });
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

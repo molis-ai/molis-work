@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { attentionChanged } from "./attention-changes.js";
 import { writeDirectoryAccess } from "./directory-access.js";
@@ -104,11 +104,16 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
   const change = (definition: ActionDefinition<unknown, ProjectDirectories>, read: (input: Record<string, unknown>) => DirectoryChange): ActionHandlerBinding => ({
     capability_id: definition.capability_id, availability: needsCatalog,
     handle: async (caller, value) => {
-      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision: string };
+      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision?: string };
       const asked = read(rest);
       await caller.beforeEffect();
       const committed = await withCatalog(caller, catalog => catalog.commit(() => {
         const current = catalog.projectDirectories(projectId);
+        // Protected human confirmation switches (`set_access`, `set_instructions`, SYS-15-U9) honor `expected_revision` so a stale dialog
+        // confirmed after another window changed folders is refused (`actions.conflict`).
+        if ((asked.kind === "set_access" || asked.kind === "set_instructions") && expectedRevision !== undefined && current.revision !== expectedRevision) {
+          throw new ActionError("actions.conflict", "项目目录已经变了，请刷新后再改");
+        }
         return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: asked, expected_revision: expectedRevision }) };
       }, () => caller.beforeEffect()));
       let after = committed.after;
@@ -263,11 +268,38 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
   };
   return [
     bindActionHandler(materialRecentActions.read, async (request, caller) => {
-      const { items: kept, next_cursor } = recent.page(recentCaller(caller), request, pageCaller(caller));
-      const answers = await origins(caller, materialRecentActions.read, kept.map(ref => ({ ref })), true);
-      const items: RecentMaterial[] = kept.map((ref, index) => ({ ref, origin: answers[index]!.origin }));
+      const targetSize = pageSize(request.page_size, 50);
+      const who = recentCaller(caller);
+      const reader = pageCaller(caller);
+      if (caller.audience !== "plugin") {
+        const { items: kept, next_cursor } = recent.page(who, request, reader);
+        const answers = await origins(caller, materialRecentActions.read, kept.map(ref => ({ ref })), true);
+        return { items: kept.map((ref, index) => ({ ref, origin: answers[index]!.origin })), next_cursor };
+      }
       // To a plugin, only what it can read now: what it cannot is not named and not counted (SSC-12).
-      return { items: caller.audience === "plugin" ? items.filter(item => readable(item.origin)) : items, next_cursor };
+      // Advance across underlying pages so post-filtering never emits a phantom empty page while later readable items exist.
+      const items: RecentMaterial[] = [];
+      let cursor = request.cursor;
+      let next_cursor: string | null = null;
+      for (;;) {
+        const need = targetSize - items.length;
+        const page = recent.page(who, { ...(cursor ? { cursor } : {}), page_size: need }, reader);
+        if (!page.items.length) {
+          next_cursor = null;
+          break;
+        }
+        const answers = await origins(caller, materialRecentActions.read, page.items.map(ref => ({ ref })), true);
+        for (let index = 0; index < page.items.length; index += 1) {
+          const origin = answers[index]!.origin;
+          if (readable(origin)) items.push({ ref: page.items[index]!, origin });
+        }
+        if (items.length >= targetSize || page.next_cursor === null) {
+          next_cursor = page.next_cursor;
+          break;
+        }
+        cursor = page.next_cursor;
+      }
+      return { items, next_cursor };
     }),
     { ...materialRecentActions.record, handle: async (caller, input) => {
       const given = refs(input), who = recentCaller(caller);

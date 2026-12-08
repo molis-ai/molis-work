@@ -301,7 +301,7 @@ PF-03/05/07/13 是采用或职责收口候选，即使目前只有一个实际�
 
 平台基础和主要插件已有正常入口、持久写入与回归证据。本轮改造达到 spec 的内部完整目标。整套 Molis Work 达到内部完整及可发布还需要各需求的原验收，逐项依据如下。
 
-最终候选索引的 57 份活跃 spec 均指向现行文件，包括第 36 批合后修复与对话和执行的流式体验。收尾拉取的 `517a4d78fa` 增加项目删除、待办与生图一致性 spec，合并预检索引共 58 份。原产品验收以各自编号和证据判断。逐屏打磨的十项 P0 缺陷已随 #2110 合入，第 36A 批沿原排期。 [第 36 批合后修复](../batch-36-audit-fixes/spec.md) · [对话与执行流式体验](../conversation-execution-ui/spec.md) · [主干新增 spec](https://github.com/molis-ai/molis-work/blob/517a4d78fa0f9abb4f673ac606932c003c4f2147/specs/architecture-review-fixes/spec.md) · [逐屏打磨](../screen-polish/spec.md)
+最终候选索引的 57 份活跃 spec 均指向现行文件，包括第 36 批合后修复与对话和执行的流式体验。收尾拉取的 `517a4d78fa` 增加项目删除、待办与生图一致性 spec，合并预检索引共 58 份。原产品验收以各自编号和证据判断。逐屏打磨的十项 P0 缺陷已随 #2110 合入，第 36A 批沿原排期。 [第 36 批合后修复](../archive/batch-36-audit-fixes/spec.md) · [对话与执行流式体验](../conversation-execution-ui/spec.md) · [主干新增 spec](https://github.com/molis-ai/molis-work/blob/517a4d78fa0f9abb4f673ac606932c003c4f2147/specs/architecture-review-fixes/spec.md) · [逐屏打磨](../screen-polish/spec.md)
 
 | 需求族 | 当前实现与证据层级 | 剩余实际结果 |
 | --- | --- | --- |

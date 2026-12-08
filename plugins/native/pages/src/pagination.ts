@@ -1,9 +1,9 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { arraySchema, collectPagesSync, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { pagesErrors } from "./error.js";
 import type { PagesSql, PagesSqlValue } from "./store.js";
 
-export const pageFields = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
+export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageOutput = (item: object) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
 
 export function pageSize(input: PageRequest): number {
@@ -40,13 +40,6 @@ export function readPage<T>(db: PagesSql, request: PageRequest, table: string, o
 }
 
 /** Search, file entries and artifact backlinks have whole-collection contracts. */
-export function allItems<T>(read: (request: PageRequest) => Page<T>): T[] {
-  const items: T[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: Page<T> = read({ cursor });
-    for (const item of page.items) items.push(item);
-    cursor = page.next_cursor;
-  } while (cursor !== null);
-  return items;
+export function allItems<T>(read: (request: PageRequest) => Page<T>, signal?: AbortSignal): T[] {
+  return collectPagesSync(cursor => read({ cursor: cursor ?? null }), signal ? { signal } : undefined);
 }

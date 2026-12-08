@@ -152,7 +152,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   t.after(() => release.resolve());
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
+    turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });
     if (turn === 2) { entered.resolve(); await release.promise; return codingToolResponse("board-read", { board: project }); }
     // Progress is reported on a step the round holds (SDK): it takes each step up, then reports it finished.

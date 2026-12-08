@@ -22,8 +22,14 @@ const fields = (manifest: DirectoryWordManifest) => [
   ["summary_text", manifest.summary_text],
   ...(manifest.ui?.views ?? []).flatMap(view => {
     const place = "视图 " + view.view_id + " 的 ";
+    const toolbarRefs = (Array.isArray(view.toolbar_actions) ? view.toolbar_actions : []).flatMap((item, index) =>
+      item && typeof item === "object" && typeof item.label_text === "object" && item.label_text !== null
+        ? [[`${place}toolbar_actions[${index}].label_text`, item.label_text as TextRef] as const]
+        : [],
+    );
     return [
       [place + "title_text", view.title_text],
+      ...toolbarRefs,
     ] as const;
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => {

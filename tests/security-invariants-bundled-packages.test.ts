@@ -17,7 +17,7 @@ import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, Plugin
   molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
 import { contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
-import { caller, mac } from "./fixtures/installed-package-host.js";
+import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // S-bundled-packages (batch 08, 08-10): the packages a release ships uninstalled (「随包带上、还没装」, specs/skill-packs/contract-design.md
 // §3, §9) lie in one folder of the release's own build output. Lying there gives a package nothing: it is verified as any package is,
@@ -219,7 +219,7 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
 });
 
 // A Home-scope release is refused at install since batch 109-3 (`plugin.home_scope_unavailable`), so only the project's is walked.
-test("44C P-13: Home and project retain the prior package across restart until the person confirms the replacement", mac, async () => {
+test("44C P-13: Home and project retain the prior package across restart until the person confirms the replacement", sandboxTimeout, async () => {
   for (const scope of ["project"] as const) {
     const base = await mkdtemp(join(tmpdir(), "molis-release-" + scope + "-"));
     const home = join(base, "home"), folder = join(base, "bundled-plugins");

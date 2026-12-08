@@ -2,8 +2,11 @@
 // files reaches every package that depends on it, dist/ is not an input, a nested package owns its own files, and a package is
 // rebuilt when nothing is recorded, its inputs changed or its dist/ is not the one its last build left.
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { buildOrder, inputDigests, parseOptions, staleReason } from "../scripts/build-workspace.mjs";
+import { buildOrder, distDigest, inputDigests, parseOptions, staleReason } from "../scripts/build-workspace.mjs";
 
 const entry = (name: string, directory: string, dependencies: string[] = [], scripts: Record<string, string> = { build: "tsc" }) => ({ name, directory, dependencies, scripts });
 const contents = (files: Record<string, string>) => (file: string) => files[file] ?? "absent";
@@ -25,6 +28,7 @@ test("inputDigests: a change in a package changes it and its dependents only; di
   assert.equal(changed.get("other"), before.get("other"));
   assert.equal(changed.get("inner"), before.get("inner"));
   assert.deepEqual(inputDigests(order, files, contents({ ...base, "packages/kit/dist/b.js": "rebuilt" })), before, "dist/ is output");
+  assert.deepEqual(inputDigests(order, [...files, "packages/kit/dist-board/index.js"], contents({ ...base, "packages/kit/dist-board/index.js": "board output" })), before, "dist-board/ is output");
   const nested = inputDigests(order, files, contents({ ...base, "packages/kit/inner/src/d.ts": "4 changed" }));
   assert.notEqual(nested.get("inner"), before.get("inner"));
   assert.equal(nested.get("kit"), before.get("kit"), "the nested package's files are its own, not kit's");
@@ -44,4 +48,25 @@ test("options: --clean (or MOLIS_WORK_BUILD_CLEAN=1), --jobs and --dry-run", () 
   assert.equal(parseOptions([], { CI: "true" }).jobs, 4, "CIP-11 CI retains four build workers");
   assert.deepEqual(parseOptions(["--clean", "--jobs", "2", "--dry-run"], {}), { clean: true, jobs: 2, dryRun: true });
   assert.equal(parseOptions([], { MOLIS_WORK_BUILD_CLEAN: "1" }).clean, true);
+});
+
+test("distDigest: hashes both dist/ and dist-board/ so stale or missing workbench board outputs trigger rebuild", () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "molis-build-workspace-"));
+  try {
+    const pkgDir = "apps/workbench";
+    mkdirSync(path.join(scratch, pkgDir, "dist"), { recursive: true });
+    mkdirSync(path.join(scratch, pkgDir, "dist-board"), { recursive: true });
+    writeFileSync(path.join(scratch, pkgDir, "dist", "index.js"), "export const a = 1;\n");
+    writeFileSync(path.join(scratch, pkgDir, "dist-board", "index.js"), "export const b = 1;\n");
+    const before = distDigest(pkgDir, scratch);
+    assert.ok(before, "non-null digest when outputs exist");
+    writeFileSync(path.join(scratch, pkgDir, "dist-board", "index.js"), "export const b = 222;\n");
+    const afterEdit = distDigest(pkgDir, scratch);
+    assert.notEqual(afterEdit, before, "changing dist-board/ changes distDigest");
+    rmSync(path.join(scratch, pkgDir, "dist-board"), { recursive: true, force: true });
+    const withoutBoard = distDigest(pkgDir, scratch);
+    assert.notEqual(withoutBoard, afterEdit, "deleting dist-board/ changes distDigest");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });

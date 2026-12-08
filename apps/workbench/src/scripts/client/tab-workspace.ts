@@ -3,6 +3,7 @@ import { SIDE_PANE_FACTORY } from "../../side-panel.js";
 import { platformSearchRows } from "../../search-rows.js";
 import { pluginSurfaceAliases } from "../../plugin-catalog.js";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
+import { matchesMimePattern, normalizeFileExtension } from "../../file-handlers.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
 import { PLUGIN_TAB_GROUPS_FACTORY } from "./plugin-tab-groups.js";
 import { OPENED_PLUGIN_RECORD_SCRIPT } from "./plugin-open-record.js";
@@ -43,6 +44,10 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const safeClosest = (element, selector) => { try { return element?.closest(selector) || null; } catch { return null; } };
   const rowOf = (plugin) => recordRowOf(plugin) || searchRowOf(plugin);
   const iconOf = (plugin) => placeOf(plugin)?.icon ?? "package";
+  const iconSvgOf = (plugin) => {
+    const uri = placeOf(plugin)?.icon_svg_data_uri;
+    return typeof uri === "string" && uri.startsWith("data:image/svg+xml;charset=utf-8,") ? uri : null;
+  };
   // A plugin whose only place is a side view (the directory's \`side\`) opens there: the right side is a pane of this workspace, so
   // it is the side's own open (recall or open, never a second copy), not an event sent before the workspace knows.
   const openInSide = (plugin, item, title) => {
@@ -852,7 +857,69 @@ ${TAB_WORKSPACE_DRAG_PART}
     }
     persist();
   });
+  const normalizeFileExt = ${normalizeFileExtension.toString()};
+  const matchMime = ${matchesMimePattern.toString()};
+  const matchFileHandlers = (file, mode = "any") => {
+    const ext = normalizeFileExt(file || {});
+    const mime = typeof file?.mime_type === "string" ? file.mime_type.trim() : "";
+    if (!ext && !mime) return [];
+    const results = [];
+    for (const entry of directory) {
+      const handlers = entry.file_handlers;
+      if (!Array.isArray(handlers) || !handlers.length) continue;
+      for (const handler of handlers) {
+        if (mode === "preview" && !handler.preview_view) continue;
+        if (mode === "import" && !handler.import_action) continue;
+        if (mode === "export" && !handler.export_action) continue;
+        const matched_by = [];
+        if (ext && Array.isArray(handler.extensions) && handler.extensions.some(candidate => candidate.toLowerCase() === ext)) matched_by.push("extension");
+        if (mime && Array.isArray(handler.mime_types) && handler.mime_types.some(pattern => matchMime(pattern, mime))) matched_by.push("mime_type");
+        if (matched_by.length) results.push({ surface_id: entry.id, plugin_uuid: entry.uuid || entry.id, handler, matched_by });
+      }
+    }
+    return results;
+  };
+  const openFileWithHandler = async (file, options = {}) => {
+    const mode = options.mode || "any";
+    const candidates = matchFileHandlers(file, mode);
+    const chosen = options.surfaceId ? candidates.find(item => item.surface_id === options.surfaceId) : candidates[0];
+    if (!chosen) return null;
+    if ((mode === "preview" || (mode === "any" && chosen.handler.preview_view)) && chosen.handler.preview_view) {
+      openPlugin(chosen.surface_id, chosen.handler.preview_view);
+      return { dispatched: "preview_view", match: chosen };
+    }
+    const capabilityId = mode === "export" ? chosen.handler.export_action : (chosen.handler.import_action || chosen.handler.export_action);
+    const dispatched = capabilityId === chosen.handler.export_action && mode !== "import" ? "export_action" : "import_action";
+    if (!capabilityId) return null;
+    let surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+    if (!surfaceEl?.dataset.pluginPage) {
+      openPlugin(chosen.surface_id);
+      surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+      if (surfaceEl) await host.prepareSurface?.(surfaceEl, "open");
+      surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+    }
+    const pageId = surfaceEl?.dataset.pluginPage;
+    if (!pageId) return { dispatched, match: chosen };
+    const result = await molisWorkRequest(host.route("/api/host/plugin-page-actions"), {
+      body: { reference: { capability_id: capabilityId }, input: file || {} },
+      headers: { "x-molis-plugin-page": pageId },
+    });
+    return { dispatched, match: chosen, result };
+  };
+  if (!embedded) {
+    globalThis.molisFileHandlers = { match: matchFileHandlers, open: openFileWithHandler };
+    document.addEventListener("molis-work:open-file", (event) => {
+      const detail = event.detail;
+      if (!detail?.file) return;
+      void openFileWithHandler(detail.file, { mode: detail.mode, surfaceId: detail.surfaceId })
+        .then(outcome => detail.onResult?.(outcome), error => {
+          showToast?.(error instanceof Error ? error.message : String(error), true);
+          detail.onError?.(error);
+        });
+    });
+  }
   return { apply, readView, writeView, openView, focusPane, syncHomeClones, homeNavigationFrom, positionNavigationFrom, openPlugin, openPluginRecord, openItem, openBeside, openBehind: pluginGroups.openBehind, setItemView, closeItem, setExclusive, restore, landAtProjectRoot,
+    matchFileHandlers, openFileWithHandler,
     pluginTitle: ops.pluginTitle, startPage, leavePlugin, closeCover, openCover, registerCover, noteCover, coverPlace: restoredCoverPlace, goHistory,
     shownPlugin: () => state.exclusive ? null : ops.shownPlugin(ops.focused(state)),
     // The plugin whose own page the focused pane shows: none while a tab or a cover is what shows.

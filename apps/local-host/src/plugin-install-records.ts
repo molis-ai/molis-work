@@ -102,8 +102,8 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
 }
 
 /**
- * The Home of a partition's library opened outside the assembly (a restore, a read of a closed project), by its file: `<Home>/projects/<id>/` or
- * `<Home>/personal-space/` in a Home with a storage space. None for any other connection.
+ * The Home of a partition's library opened outside the assembly (a restore, a read of a closed project), by its file: `<Home>/projects/<id>/`
+ * (including `<Home>/projects/personal/`) in a Home with a storage space. None for any other connection.
  */
 export function partitionHomeOf(db: PluginRuntimeDatabase): string | undefined {
   const file = (db as { readonly name?: unknown }).name;

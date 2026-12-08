@@ -347,12 +347,12 @@ export interface ExternalSessionScopeView {
 /** The whole scope replaced. `location_key` is the service's to work out; a cloud source names its connection the first time it is allowed. */
 export interface ExternalSessionScopeSetInput {
   sources: Array<{ entry_id: ExternalToolId; connection_id?: string; allowed: boolean; directories: ExternalSessionDirectoryScope }>;
-  /** The global `scope_revision`, not one source's. */
-  expected_revision: number;
+  /** Optional revision token retained for wire compatibility; single-user local saves do not block on stale CAS (Decision 70). */
+  expected_revision?: number;
 }
 
-/** The project comes from the call's context: a change to another project is sent to that project's path. `expected_revision` is that project's row. */
-export interface ExternalSessionProjectAiReadSetInput { allowed: boolean; expected_revision: number }
+/** The project comes from the call's context: a change to another project is sent to that project's path. */
+export interface ExternalSessionProjectAiReadSetInput { allowed: boolean; expected_revision?: number }
 
 export interface ExternalSessionDiscoveryRunInput { entry_id?: ExternalToolId }
 /** Queued, not done: progress is in `sources`. */
@@ -367,7 +367,7 @@ export interface ExternalSessionAttributionInput {
   session_key: string;
   /** `suggestion_accepted` marks a `project` decision as the suggestion taken; only that kind can carry it, and leaving it out is `false`. */
   decision: { kind: "project"; project_id: string; suggestion_accepted?: boolean } | { kind: "leave_unfiled" } | { kind: "clear" };
-  expected_revision: number;
+  expected_revision?: number;
 }
 
 /** `retry` asks again for material already answered; without it the same material gets the stored answer. */
@@ -417,7 +417,6 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   source_unsupported: "unavailable",
   project_required: "invalid",
   project_unavailable: "invalid",
-  attribution_conflict: "conflict",
   cursor_invalid: "invalid",
   too_many_groups: "too_large",
 });
@@ -561,11 +560,11 @@ export const sessionsActions = {
   scopeSet: { capability_id: "sessions.scope.set", operation: "command", action: { ...decision,
     title: "改外部会话的读取范围", description: "整份替换允许读的工具和目录。收窄后已读到的不再显示，放宽的来源排一次发现。云端来源第一次允许时写 connection_id。",
     input_schema: { type: "object", properties: { sources: { type: "array", maxItems: 500, items: { type: "object", properties: { entry_id: entryId, connection_id: connectionId, allowed: bool, directories },
-      required: ["entry_id", "allowed", "directories"] } }, expected_revision: revision }, required: ["sources", "expected_revision"] },
+      required: ["entry_id", "allowed", "directories"] } }, expected_revision: revision }, required: ["sources"] },
     output_schema: scopeView } } as ActionDefinition<ExternalSessionScopeSetInput, ExternalSessionScopeView>,
   projectAiReadSet: { capability_id: "sessions.project_ai_read.set", operation: "command", action: { ...decision,
     title: "改这个项目的 AI 读取许可", description: "允许或不再允许当前项目的 AI 读归到这个项目的外部会话。项目取自调用上下文。许可不扩大读取范围；已经写进回答的内容不会收回。",
-    input_schema: { type: "object", properties: { allowed: bool, expected_revision: revision }, required: ["allowed", "expected_revision"] },
+    input_schema: { type: "object", properties: { allowed: bool, expected_revision: revision }, required: ["allowed"] },
     output_schema: projectAiRead } } as ActionDefinition<ExternalSessionProjectAiReadSetInput, ExternalSessionProjectAiRead>,
   discoveryRun: { capability_id: "sessions.discovery.run", operation: "command", action: { ...decision,
     title: "重新发现外部会话", description: "在后台排一次读取，只排队，立刻返回；不写 entry_id 就是全部允许的来源。进度在列表的 sources 里。",
@@ -574,7 +573,7 @@ export const sessionsActions = {
   attributionSet: { capability_id: "sessions.attribution.set", operation: "command", action: { ...decision,
     title: "决定外部会话归到哪里", description: "只改这一个会话：归到一个项目、先不归，或交回规则。不碰目录关系，不搬文件，不改原工具。归属不授予读取或控制权。",
     input_schema: { type: "object", properties: { session_key: sessionKey, decision: attributionDecision, expected_revision: revision },
-      required: ["session_key", "decision", "expected_revision"] },
+      required: ["session_key", "decision"] },
     output_schema: personRow } } as ActionDefinition<ExternalSessionAttributionInput, ExternalSessionRow>,
   attributionSuggest: { capability_id: "sessions.attribution.suggest", operation: "command", action: { ...decision, scheduling: "concurrent" as const,
     // It asks the configured model, so it pays the metered cost and names the permission the model service checks (like knowledge.locate).

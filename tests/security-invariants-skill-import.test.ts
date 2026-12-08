@@ -17,7 +17,7 @@ import { completeContentPackagePayload, contentPackageDraft, contentPackagePaylo
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
-import { caller, installedPackageHost, mac } from "./fixtures/installed-package-host.js";
+import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // S-skill-import (batch 08, 08-8): importing Skills from this machine reads only the chosen local Agent's Skills folders (Character
 // import's scan, its roots, links and size limits) and makes one content package of the Skills the person picks. It is
@@ -171,20 +171,20 @@ test("SKC-10 S-skill-import confirming makes one locally built content package a
     assert.deepEqual(result, { plugin_id: first.package.plugin_id });
     const [installed] = h.kept();
     assert.equal(installed!.manifest.kind, "content");
-    assert.deepEqual(installed!.manifest.methods!.map(method => [method.skill_id, method.version]), [["notes", 1], ["agenda", 1]]);
+    assert.deepEqual(installed!.manifest.methods!.map(method => method.skill_id), ["notes", "agenda"]);
     await assert.rejects(h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes"], scope: "project" }, who), refused("skills.import_preview_unknown"), "a preview is used once");
 
     // The folder changes: what is installed is the copy the import made.
     await writeFile(join(h.skills, "notes", "SKILL.md"), good("notes", ["when_to_use: 开会以后"]).replace("按步骤做。", "改过的正文。"));
     assert.match(h.kept()[0]!.agentBodies!.find(body => body.entry_id === "notes")!.body, /按步骤做/u);
 
-    // Importing the same source again upgrades the same plugin: a changed Skill takes the next version, an unchanged one keeps its own.
+    // Importing the same source again updates the same versionless Skill package in place (Decision 70 / P1-16).
     const second = await h.service.preview({ source }, who);
     assert.deepEqual([second.package.plugin_id, second.package.installed], [first.package.plugin_id, true]);
     assert.deepEqual(second.candidates.map(item => [item.skill_id, item.change]).sort(), [["agenda", "upgrade"], ["notes", "upgrade"]]);
     await h.service.confirm({ preview_id: second.preview_id, skill_ids: ["notes", "agenda"], scope: "project" }, who);
     const [upgraded] = h.kept();
-    assert.deepEqual(upgraded!.manifest.methods!.map(method => [method.skill_id, method.version]), [["notes", 2], ["agenda", 1]]);
+    assert.deepEqual(upgraded!.manifest.methods!.map(method => method.skill_id), ["notes", "agenda"]);
     assert.match(upgraded!.agentBodies!.find(body => body.entry_id === "notes")!.body, /改过的正文/u);
   } finally { await h.done(); }
 });
@@ -217,10 +217,10 @@ test("SKC-10 S-skill-import 给谁用: a SKILL.md without applies_to imports wit
 
     // The person's choice, not the suggestion, is what the signed package says; the author's value stays the author's.
     await h.service.confirm({ preview_id: (await preview()).preview_id, skill_ids: ["notes", "plain"], scope: "project", applies_to: [{ skill_id: "plain", applies_to: "assistant" }] }, who);
-    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(method => [method.skill_id, method.applies_to, method.version]), [["notes", "assistant", 1], ["plain", "assistant", 1]]);
-    // Choosing again on the next import is a change of that Skill: its version counts up, the other's does not.
+    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(method => [method.skill_id, method.applies_to]), [["notes", "assistant"], ["plain", "assistant"]]);
+    // Choosing again on the next import updates that Skill's applies_to in place.
     await h.service.confirm({ preview_id: (await preview()).preview_id, skill_ids: ["notes", "plain"], scope: "project", applies_to: [{ skill_id: "plain", applies_to: "both" }] }, who);
-    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(method => [method.skill_id, method.applies_to, method.version]), [["notes", "assistant", 1], ["plain", "both", 2]]);
+    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(method => [method.skill_id, method.applies_to]), [["notes", "assistant"], ["plain", "both"]]);
 
     // The platform names no plugin scene (BL-b44-coding-scene-enum): every source pre-selects both, the Assistant and every plugin scene.
     for (const runtime_id of CHARACTER_IMPORT_RUNTIMES) assert.equal(suggestedAppliesTo({ kind: "runtime", runtime_id }), "both", runtime_id);
@@ -230,20 +230,17 @@ test("SKC-10 S-skill-import 给谁用: a SKILL.md without applies_to imports wit
   } finally { await h.done(); }
 });
 
-test("SKC-10 S-skill-import more Skills than one package holds are refused, not dropped: the person picks fewer or splits them", async () => {
+test("SKC-10 S-skill-import importing more than 128 Skills succeeds without arbitrary business count cap (only L5 file/package limits apply)", async () => {
   const h = await harness();
   try {
-    const count = SKILL_LIMITS.skillsPerPackage + 1;
+    const count = 135;
     for (let index = 0; index < count; index += 1) await writeSkill(h.skills, `s-${index}`, good(`s-${index}`));
     const preview = await h.service.preview({ source: { kind: "runtime", runtime_id: "claude-code" } }, who);
     assert.equal(preview.candidates.filter(item => item.importable).length, count, "the preview lists them all");
-    let error: unknown;
-    await h.service.confirm({ preview_id: preview.preview_id, skill_ids: preview.candidates.map(item => item.skill_id), scope: "project" }, who).catch((caught: unknown) => { error = caught; });
-    assert.ok(refused("plugin.declaration_invalid")(error), String(error));
-    assert.ok(reasons(error).some(reason => reason.includes(`一个包至多 ${SKILL_LIMITS.skillsPerPackage} 个技能`)));
-    h.nothingWritten();
-    // The action itself takes no more than one package holds.
-    assert.equal((skillImportActions.confirm.action.input_schema as { properties: { skill_ids: { maxItems: number } } }).properties.skill_ids.maxItems, SKILL_LIMITS.skillsPerPackage);
+    const confirmed = await h.service.confirm({ preview_id: preview.preview_id, skill_ids: preview.candidates.map(item => item.skill_id), scope: "project" }, who);
+    assert.ok(confirmed.plugin_id);
+    assert.equal(h.kept()[0]?.manifest.methods?.length, count);
+    assert.equal((skillImportActions.confirm.action.input_schema as { properties: { skill_ids: { maxItems?: number } } }).properties.skill_ids.maxItems, undefined);
   } finally { await h.done(); }
 });
 
@@ -333,7 +330,8 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       const store = new PluginPackageStore(h.home);
       const upgraded = store.load(next.plugin_id).packaged!;
       assert.equal(upgraded.manifest.plugin_uuid, next.plugin_id);
-      assert.deepEqual(upgraded.manifest.methods?.map(method => [method.skill_id, method.version]), [["notes", 2], ["plain", 1]]);
+      assert.deepEqual(upgraded.manifest.methods?.map(method => method.skill_id), ["notes", "plain"]);
+      assert.match(upgraded.agentBodies?.find(body => body.entry_id === "notes")?.body ?? "", /更新后的正文/);
     } finally { await h.close(); }
   } finally {
     if (was === undefined) delete process.env.HOME; else process.env.HOME = was;
@@ -373,6 +371,8 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   assert.ok(tailBytes > 0 && tailBytes < chunk.length);
   files.set(`assets/chunk-${chunkCount - 1}.txt`, chunk.subarray(0, tailBytes));
   assert.equal([...files.values()].reduce((bytes, file) => bytes + file.length, manifestBytes()), SKILL_LIMITS.packageBytes);
+  // Push the final package 16 bytes over SKILL_LIMITS.packageBytes so confirm refuses without touching the retained release.
+  files.set("SKILL.md", Buffer.concat([body, Buffer.from("0123456789abcdef")]));
   await mkdir(join(skillsDir, "notes", "assets"));
   for (const [path, bytes] of files) await writeFile(join(skillsDir, "notes", path), bytes);
   const next = await preview();
@@ -380,7 +380,7 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   assert.equal(next.candidates.find(skill => skill.skill_id === "notes")?.importable, true);
   await assert.rejects(h.client.invoke(person, confirming, { preview_id: next.preview_id, skill_ids: ["notes"], scope: "project" }),
     error => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes("内容包合计超过")));
-  assert.deepEqual(new PluginPackageStore(h.home).releasesOf(pluginId).map(pkg => pkg.manifest.methods!.map(method => method.version)), [[9]]);
+  assert.deepEqual(new PluginPackageStore(h.home).releasesOf(pluginId).map(pkg => pkg.manifest.methods!.map(method => method.skill_id)), [["notes"]]);
 });
 
 test("SKC-10 S-skill-import cancelled or revoked imports cannot commit after asynchronous reads", async () => {
@@ -437,7 +437,7 @@ test("SKC-10 imports span projects, selections and uninstall retain a single cur
   } finally { await h.done(); }
 });
 
-test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill import lists active third-party sandbox scenes, binds them in scope, and refuses them immediately after disable", mac, async () => {
+test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill import lists active third-party sandbox scenes, binds them in scope, and refuses them immediately after disable", sandboxTimeout, async () => {
   const userHome = await mkdtemp(join(tmpdir(), "molis-work-import-scenes-")), was = process.env.HOME;
   process.env.HOME = userHome;
   try {

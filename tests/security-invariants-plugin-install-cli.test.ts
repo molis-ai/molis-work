@@ -24,7 +24,7 @@ import { residentManagement } from "./fixtures/resident-management.js";
 // format is refused before anything is written; without --confirm nothing is installed; no resident Host means no install in the command's own process.
 
 const ROUTE = "/api/internal/action-service";
-const mac = { skip: process.platform !== "darwin", timeout: 240_000 };
+const sandboxTimeout = { timeout: 240_000 };
 const launcher = fileURLToPath(new URL("../apps/desktop/launchers/cli/main.ts", import.meta.url));
 const run = promisify(execFile);
 /** The command prints one JSON line; Node may print warnings before it. */
@@ -75,7 +75,7 @@ test("RAC-382 S-84 through the route a mismatched Manifest mirror or an invalid 
   await env.nothingWritten();
 });
 
-test("RAC-382 S-84 through the route a valid package previews and installs in one call", mac, async t => {
+test("RAC-382 S-84 through the route a valid package previews and installs in one call", sandboxTimeout, async t => {
   const env = await setup(t);
   const publisher = packageAuthor(), bundle = codeBundle(publisher);
   const installed = await env.send({ bundle });
@@ -85,7 +85,7 @@ test("RAC-382 S-84 through the route a valid package previews and installs in on
   assert.deepEqual((await env.records()).map(item => [item.install_id, item.state]), [[PACKAGE_PLUGIN_ID, "running"]]);
 });
 
-test("RAC-382 S-84 molis-work plugin install installs in one step and replays cleanly; with no resident Host it stops", mac, async t => {
+test("RAC-382 S-84 molis-work plugin install installs in one step and replays cleanly; with no resident Host it stops", sandboxTimeout, async t => {
   const env = await setup(t);
   const publisher = packageAuthor(), file = join(env.home, "package.json");
   await writeFile(file, JSON.stringify(codeBundle(publisher)));
@@ -105,7 +105,7 @@ test("RAC-382 S-84 molis-work plugin install installs in one step and replays cl
   assert.equal(json(alone.stderr).code, "actions.service_unavailable");
 });
 
-test("QRF-08 QRF-09 S-84 plugin install attaches to the signed-in installation and installs only in its selected project", mac, async t => {
+test("QRF-08 QRF-09 S-84 plugin install attaches to the signed-in installation and installs only in its selected project", sandboxTimeout, async t => {
   const home = await mkdtemp(join(tmpdir(), "installed-plugin-cli-"));
   const { origin } = await isolatedMcpResident(home);
   const auth = await installedAccountAuth(home, origin);

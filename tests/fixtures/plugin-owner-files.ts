@@ -100,6 +100,6 @@ export function ownerFilesProject(home: string, options: { withoutHome?: boolean
   return { platform, store, privateStorage, file, client: actions.client, projectId,
     async close() {
       try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
-      finally { store.close(); }
+      finally { platform.closeOwnedStores(); store.close(); }
     } };
 }

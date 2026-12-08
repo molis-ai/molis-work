@@ -29,7 +29,7 @@ test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
 });
 
 function studio(home: string) {
-  const partition = () => join(realpathSync(home), "personal-space");
+  const partition = () => join(realpathSync(home), "projects", "personal");
   const runtime = studioProbeRuntime();
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
@@ -120,7 +120,7 @@ test("SLIM-17 without the Home's Agent service the Studio says so instead of fai
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
   try {
     const service = new ActionService();
-    service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "personal-space")));
+    service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "projects", "personal")));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
     const { draft } = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "x" }) as { draft: { build_uuid: string } };
     await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" },

@@ -14,7 +14,7 @@ The platform maintains no duplicate global mirror of business bodies. Your plugi
 
    Omit `attached_to` when empty (do not pad with `[]`). Implement the handler with `subjectContextPage({ subject, revision, title, content, attached_to, open }, input, caller)`: returns full text by default, or Unicode code-point pages via `{ cursor?, page_size? }` until `next_cursor === null` (reauthorizing every page), plus a `revision` token that changes whenever content changes, `attached_to` (`ActionSubject[]`), and `open: { surface, id }` matching `host.openItem(surface, id)`. Throw `<plugin>.not_found` when deleted so Assistant shows "No longer exists" instead of "Temporarily unreadable". Only one provider may own a given kind.
 
-2. **Mutating actions declare `result_subject`**: List one `subject_kinds` entry and declare `result_subject: { id: "document.id", revision: "document.version" }` pointing to fields in `output_schema`. Under **Decision 70**, use `expected_version` / `expected_revision` where real multi-device concurrent conflict detection is needed (e.g. synced `etag`) — the platform never forces mandatory CAS onto every local edit or blocks archiving on unreadable states.
+2. **Mutating actions declare `result_subject`**: List one `subject_kinds` entry and declare `result_subject: { id: "document.id", revision: "document.version" }` pointing to fields in `output_schema`. Pages pass `read_version` so the server can run 3-way merge against the read baseline (AI and external tool callers are not forced to supply a version); never reject ordinary local single-user saves with `409` CAS or block archiving on unreadable states.
 
 3. **Declare active screen context**: Stamp `data-assistant-context` (`AssistantSurfaceContext`, `@molis-ai/molis-work-contracts/services/assistant`) on the plugin root with `plugin_id`, `surface_title`, `object: { kind, id, version, title }`, `unsaved`, optional `draft_text`, and `starters`. This is informational only — never grants permission or writes records until the person sends.
 
@@ -38,7 +38,7 @@ The same subject reader also backs global search content ([search.md](search.md)
 
 ## Undo, Background Jobs & Cross-References
 
-`definePlugin` and `molis-work plugin pack` run `inspectActionCrossReferences` at build time to check `undo`, `background_job.status`, and offer targets (non-blocking advisories at runtime per Decision 70):
+`definePlugin` and `molis-work plugin pack` run `inspectActionCrossReferences` at build time to check `undo`, `background_job.status`, and offer targets (non-blocking advisories at runtime):
 
 - **`undo`**: `{ capability_id, input: { field: "output.path" } }` pointing to a same-scope undo command in the same registration whose required inputs map to declared `output_schema` paths (never declare `undo` on irreversible deletes or external sends). Enables instant one-click execution + Undo in Assistant and Workflows; Workflows issues at most one undo attempt per step unless the user explicitly clicks retry, so undo commands should refuse or behave idempotently on repeat inputs.
 - **`background_job`**: `{ status: { capability_id }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }` referencing a same-scope status query. Host tracks completion via Prologue's queue, notifies the user, and updates Assistant automatically.
@@ -49,8 +49,21 @@ The same subject reader also backs global search content ([search.md](search.md)
 - Never turn passive browsing into writes, grants, or memory entries.
 - Adding a route or action changes Manifest content: built-in plugins follow the Host build; installed plugins apply after one user replacement confirmation under the same UUID (no version ordering).
 
-## Concurrency & Content Fingerprints (Sync)
+## Concurrent Editing: 3-Way Merge & Conflict Preservation (Never Block Single-User Saves)
 
-Personal sync can produce concurrent branches with identical numeric revisions and divergent content. Edit actions that protect against multi-device overwrite (such as Shelf's `expected_content_hash` or Cognia's `etag` / `expectedEtag`) must fingerprint the full read content and reject stale edits rather than re-fetching the latest fingerprint right before save.
+When two tabs, an AI turn, or synced devices edit the same document, note, table, form, slide deck, or task concurrently, **merge by default and preserve both versions rather than rejecting local saves with `409 Conflict` or discarding paid AI output**:
+
+- **Granular 3-way merge**:
+  - **Tables / datasets**: Merge cell-by-cell; if both sides changed the exact same cell, the local human's edit takes priority and the remote/concurrent edit is preserved beside it.
+  - **Documents, notes, forms & slides**: 3-way merge by block, item, or line against the `read_version` baseline that the page sent.
+  - **Same-line / same-item conflict**: Keep the local user's version in place and attach the competing version side-by-side tagged with a **structured trilingual "Changes from elsewhere" field** (never concatenated into the user's title or body text).
+- **Caller contract**: Pages send `read_version` so the server has the merge baseline; AI and external tool writes do **not** require a version field. `await caller.beforeEffect()` guards `C-09` cancellation/revocation, not single-user CAS.
+- **Good vs. Bad**:
+  - **Good**: Compute 3-way merge from `read_version` → merge non-overlapping cells/blocks cleanly → retain same-item conflicts in a structured side-by-side field (`Changes from elsewhere`) → save succeeds without losing work.
+  - **Bad**: `if (input.expected_version !== row.version) throw conflict(409)` on a local user save, or silently dropping a paid AI draft because the user edited another paragraph.
+
+### Multi-Device Sync Fingerprints (`C-12`)
+
+Personal cloud sync can produce concurrent branches with identical numeric revisions and divergent content. Sync replica apply/resolution paths that detect true multi-device divergence (such as `expected_content_hash` or synced `etag`) fingerprint the full read content and surface a user-resolvable conflict copy rather than silently overwriting the newer head or re-fetching the latest hash right before write.
 
 References: `plugins/native/pages`, `plugins/native/coding`, `tests/assistant-work-continuity.test.ts`, `tests/assistant-executor.test.ts`.

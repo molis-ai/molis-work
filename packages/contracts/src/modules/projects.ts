@@ -15,7 +15,6 @@ const projectErrors = defineErrorCodes("catalog", {
   plugin_not_found: "invalid",
   project_not_found: "not_found",
   project_storage_invalid: "invalid",
-  project_name_conflict: "conflict",
   /** `personal` is the reserved personal-space partition (S-personal-partition-reserved): no entry may create, take, rename, recycle or delete it. */
   personal_space: "invalid",
 });
@@ -103,7 +102,7 @@ export interface VersionedProjectPluginMembership extends ProjectPluginMembershi
 export interface SetProjectPluginInput {
   plugin_id: ProjectPluginId;
   enabled: boolean;
-  expected_revision: string;
+  expected_revision?: string;
 }
 
 /** One plugin to turn on or off in the call's partition (`partitions.plugins.set@1`); its companions follow it as with one change. */
@@ -119,7 +118,7 @@ export interface PartitionPluginChange {
  */
 export interface SetPartitionPluginsInput {
   changes: PartitionPluginChange[];
-  expected_revision: string;
+  expected_revision?: string;
 }
 
 /** A partition's plugin members, with the revision a later write names. The partition is the call's, never the input's. */
@@ -212,8 +211,8 @@ export interface ChangeDirectoriesInput {
   project_id: string;
   actor_id: string;
   change: DirectoryChange;
-  /** The `ProjectDirectories.revision` the change was made from; a newer one refuses it with `actions.conflict`. */
-  expected_revision: string;
+  /** Optional observation revision from the caller (informational; single-user local writes do not block on stale revision). */
+  expected_revision?: string;
 }
 
 export interface ProjectDirectories {
@@ -394,7 +393,7 @@ export interface ProjectsCommandApi {
    */
   setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean;
   /** expectedDisplayName is the name observed by the editor, not a fresh server read. */
-  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): ProjectRecord;
+  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName?: string): ProjectRecord;
   addWorkspaceProject(input: AddWorkspaceProjectInput): ProjectWorkspaceDirectoryRecord;
   /** The person's change to this project's directories (`projects.directories.*`), committed from the revision they read. */
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories;
@@ -454,9 +453,9 @@ const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
 
 const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const closedInput = (properties: Record<string, unknown>): ActionSchema => ({ type: "object", properties: { ...properties, expected_revision: expectedRevision },
-  required: [...Object.keys(properties), "expected_revision"] });
-/** A change to this project's directories: the local user's, who stands for the confirmation, committed from the revision they read. */
-const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
+  required: [...Object.keys(properties)] });
+/** A change to this project's directories: the local user's, who stands for the confirmation. */
+const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision?: string }, ProjectDirectories> => ({
   capability_id: id, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
     subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
 });
@@ -477,7 +476,7 @@ export const projectDirectoryActions = {
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
   add: directoryCommand<{ workspace_path: string; access?: DirectoryAccess }>("projects.directories.add", "添加目录",
     "把本机一个文件夹关联到当前项目，默认可读写，也可以选只读；同一个文件夹可以同时关联到几个项目；路径核实不了时拒绝",
-    { type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path", "expected_revision"] }),
+    { type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] }),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
   remove: directoryCommand<{ workspace_id: string }>("projects.directories.remove", "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
     closedInput({ workspace_id: folderId })),
@@ -487,14 +486,14 @@ export const projectDirectoryActions = {
   setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", "设为默认工作目录",
     "选当前项目的默认工作目录：没有指定文件夹的一轮、终端和写入都去这里。可以选一个可读写的文件夹、关联一个新文件夹，或设回默认位置；旧文件不搬移、不删除、不覆盖",
     { ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
-      required: ["expected_revision"],
+      required: [],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
   repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
     closedInput({ workspace_id: folderId, workspace_path: folderPath })),
   mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", "指定对应的文件夹",
     "把另一台设备或已换走的一个目录对应到当前项目的文件夹；已有对应就换掉；读的时候换算，引用不变",
     { ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
-      required: ["source_workspace_id", "expected_revision"],
+      required: ["source_workspace_id"],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
   // The person's own switch: audiences ["user"] (directoryCommand), so no Agent, MCP client, workflow or plugin turns reading on.
   setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", "读取仓库说明文件",
@@ -535,7 +534,7 @@ export const projectPluginActions = {
       input_schema: inputSchemaFor<SetProjectPluginInput>()({
         type: "object",
         properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" }, expected_revision: expectedRevision },
-        required: ["plugin_id", "enabled", "expected_revision"],
+        required: ["plugin_id", "enabled"],
       }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
@@ -582,7 +581,7 @@ export const partitionPluginActions = {
             required: ["plugin_id", "enabled"] } },
           expected_revision: expectedRevision,
         },
-        required: ["changes", "expected_revision"],
+        required: ["changes"],
       }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },

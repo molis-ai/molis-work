@@ -21,7 +21,7 @@
 
 | 启动处 | 基础环境 | 名单怎么用 | 程序查找 |
 | --- | --- | --- | --- |
-| 终端：插件终端、角色本机执行（`buildPtyEnvironment`） | 登录 shell 环境原样带上（后台读一次；读到前是最小环境；用户 2026-12-03 定），加调用方给的变量；`MOLIS_WORK_*` 只来自调用方；`PATH` 是登录与调用方的合并，相对段留着（本人终端里自己敲的命令照本人的 PATH 找） | 登录环境不过名单；调用方给的变量逐个过名单（两组都去掉），调用方给的 `PATH` 只留绝对段；两处另去掉终端的清洁表：宿主应用自己的环境（`CI`、`CONTINUOUS_INTEGRATION`、`XPC_SERVICE_NAME`、`__CFBundleIdentifier`，前缀 `VSCODE_`、`CURSOR_`、`__CURSOR`、`__NEXT`、`ELECTRON_`）与 JavaScript 运行时和包管理器整族（`NODE_`、`NPM_`、`BUN_`、`DENO_`、`VITE_`、`COMPOSER_`），以及 C-06 规格（`specs/slimming-and-unified-permissions/spec.md` 第 51 行）点名要停止误杀的 `CLAUDE*`、`CODEX_*`、`PNPM_*`、`NODE_EXTRA_CA_CERTS`——这四类只在登录环境一路照传（`CLAUDECODE` 在内），调用方给的照清洁表去掉；清洁表在 `terminal-pty-env.ts`、不是 C-06 名单 | 平台代起的程序用 `resolveLocalExecutable(name, localSearchPath())`，`localSearchPath()` 是终端 PATH 的绝对段 |
+| 终端：插件终端、角色本机执行（`buildPtyEnvironment`） | 登录 shell 环境原样带上（后台读一次；读到前是最小环境；包含 6 个 `NPM_CONFIG_*`/`PNPM_CONFIG_NPM_PATH` 以及 `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` 继承值），加调用方给的变量；`MOLIS_WORK_*` 只来自调用方；`PATH` 是登录与调用方的合并，相对段留着（本人终端里自己敲的命令照本人的 PATH 找） | 登录环境不过名单；调用方（AI/插件）给的变量逐个过名单（`launch` 与 `redirect` 两组都去掉，严禁 AI/插件覆写），调用方给的 `PATH` 只留绝对段；两处另去掉终端的清洁表：宿主应用自己的环境（`CI`、`CONTINUOUS_INTEGRATION`、`XPC_SERVICE_NAME`、`__CFBundleIdentifier`，前缀 `VSCODE_`、`CURSOR_`、`__CURSOR`、`__NEXT`、`ELECTRON_`）与 JavaScript 运行时和包管理器整族（`NODE_`、`NPM_`、`BUN_`、`DENO_`、`VITE_`、`COMPOSER_`），而 `CLAUDE*`、`CODEX_*`、`PNPM_*`、`NODE_EXTRA_CA_CERTS` 在登录环境一路照传（含 `CLAUDECODE`），调用方给的照清洁表去掉；清洁表在 `terminal-pty-env.ts`、不是 C-06 名单 | 平台代起的程序用 `resolveLocalExecutable(name, localSearchPath())`，`localSearchPath()` 是终端 PATH 的绝对段 |
 | 本机 stdio MCP（`connectLocalMcp`） | MCP SDK 的最小白名单（`getDefaultEnvironment()`）经 `inheritableEnvironment()`，加本人声明的变量；不继承登录环境，所以继承里没有 `redirect` 组的变量 | 声明的名字在准备与启动时逐个过名单（两组都拒），名单上的按名拒绝、子进程不起；传输层 `McpProcessGroupTransport.start()` 再拒一次；声明另按前缀成族拒绝（`CLASSPATH`、`JAVA_*`、`JDK_*`、`PYTHON*`、`PERL*`、`RUBY*`、`NODE_*`、`DOTNET_*`、`PHP*`、`LUA_*`、`NPM_CONFIG_*`，运行时以后新增的同族变量也在内；`connector-local-mcp.ts`，用户 2026-12-03 定保持整类不让设，不是 C-06 名单） | 程序必须是绝对路径 |
 | 官方 stdio MCP（飞书/Lark，`stdioMcpLaunch`） | 同上的最小白名单，加 Host 的代理变量与驱动给的变量 | `McpProcessGroupTransport.start()` 按名拒绝，子进程不起 | 用 Host 自己的 Node 跑固定包 |
 | 外部会话（`sessions-ports.ts`） | 自己的白名单：`PATH`、`HOME`（Home 根）、`NO_COLOR`、`USER`、`LOGNAME`、`LANG`、`LC_ALL`、`TMPDIR`、`XDG_CONFIG_HOME`、Windows 三项，加登记表声明的工具目录变量；默认 `PATH` 是 `hostSearchPath()`：Host 自己的 PATH 在前、`localSearchPath()` 在后，只留绝对段 | 白名单里没有名单上的名字 | `resolveLocalExecutable`，用同一份 `PATH` |
@@ -30,6 +30,13 @@
 | 代码智能（`lsp-client.ts`、`tool-fetcher.ts`）、Host 的浏览器（`browser-host.ts`）、桌面操控助手（`helper-connection.ts`） | `hostChildEnvironment()`：Host 环境去掉 `MOLIS_WORK_*`、`*_SECRET` 与 Host 的供应商密钥，其余照传 | 命令与参数平台写死，没有调用方给的变量 | 代码智能用 Host 给的 `findProgram`（`resolveLocalExecutable`）；浏览器 `locateBrowser`（Linux 一支同查找）；助手 `/usr/bin/open` |
 
 Windows 不在支持范围：查找不看 `PATHEXT`；名单与 `PATH` 一律按大写比对。
+
+### C-06 环境变量分级与 C-03 凭据文件底线总结
+
+- **用户终端继承 vs AI/插件禁覆写**：用户交互终端完整继承本人登录 shell 环境（包括 6 个 `NPM_CONFIG_*` / `PNPM_CONFIG_NPM_PATH` 以及 `GIT_CONFIG_GLOBAL` / `GIT_CONFIG_SYSTEM`），同时硬拦 AI 或插件通过调用参数覆写任何启动加载（`launch`）或工具链改向（`redirect`）变量。
+- **MCP 环境变量整族硬拦**：本机与官方 stdio MCP 不继承登录环境，且按族拦截启动加载与覆写类变量（`CLASSPATH`、`JAVA_*`、`JDK_*`、`PYTHON*`、`PERL*`、`RUBY*`、`NODE_*`、`DOTNET_*`、`PHP*`、`LUA_*`、`NPM_CONFIG_*` 等，守 `C-06`）。
+- **本机凭据文件仅拦 AI / 插件 / MCP（本人手选允许）**：`~/.ssh`、真私钥（非 `.pub`，含 `id_ecdsa`、`id_dsa`）、真实 `.env`（非 `.env.example`）、`.netrc` 与 `.git-credentials` 为 AI、插件与 MCP 的禁读地板；本人在界面手动选取资料时允许读取，但始终执行路径穿越与符号链接检查（`C-03`）。
+
 - `apps/local-host/src/pty-socket.ts` 负责 WebSocket 鉴权和 UI 消息翻译，经公开入口调用 `MolisWorkPtyHost`。
 
 ## 公开调用规则

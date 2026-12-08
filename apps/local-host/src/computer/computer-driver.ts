@@ -242,7 +242,7 @@ export class ComputerDriver {
     requireSynchronous(assertCurrent?.());
     const target = this.ctx.target();
     if (!target) throw new Error("还没有选定要操作的应用");
-    const state = await this.ctx.helper.call<AppState>("app.state", { pid: target.pid }, undefined, assertCurrent);
+    const state = await this.ctx.helper.call<AppState>("app.state", { pid: target.pid, self_pids: this.selfPids() }, undefined, assertCurrent);
     requireSynchronous(assertCurrent?.());
     if (state.pid !== target.pid || state.bundle_id !== target.bundle_id) throw refused("outside-target", "原应用进程已变化，请重新选择应用后观察");
     return state;
@@ -294,7 +294,7 @@ export class ComputerDriver {
   private async screenshot(state: AppState, assertCurrent?: () => void): Promise<Buffer> {
     const expected_window = computerWindowTarget(state.target);
     const shot = await this.ctx.helper.call<{ png: string; included_pids?: number[]; password_fields?: number; masked?: number }>("observe.screenshot",
-      { pid: state.pid, rect: expected_window.frame, scale: 1, expected_window }, undefined, assertCurrent)
+      { pid: state.pid, rect: expected_window.frame, scale: 1, expected_window, self_pids: this.selfPids() }, undefined, assertCurrent)
       .catch(error => { requireSynchronous(assertCurrent?.()); throw windowChanged(error) ? error : this.translate(error); });
     requireSynchronous(assertCurrent?.());
     const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked, selfPids: this.selfPids() });
@@ -346,7 +346,7 @@ export class ComputerDriver {
           minimized: one.minimized, at: [Number(one.frame[0]) - x, Number(one.frame[1]) - y], size: [one.frame[2], one.frame[3]] })) }));
     }
     if (kind === "dom") throw new Error("桌面应用没有 DOM：请用 accessibility-tree 观察");
-    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600 });
+    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600, self_pids: this.selfPids() });
     const rendered = renderTree(state, tree);
     const base = rendered.text;
     const sparse = !tree.nodes.some(node => node.secure)
@@ -418,7 +418,7 @@ export class ComputerDriver {
   /** A node id is resolved on the tree read now. */
   private async aim(action: HostSurfaceAction, pid: number, frame: readonly [number, number, number, number]): Promise<HostSurfaceAction> {
     if (action.what === "pointer" && action.node) {
-      const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid, max_nodes: 600 });
+      const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid, max_nodes: 600, self_pids: this.selfPids() });
       const point = pointerFromNode(action.node, tree, frame);
       return { ...action, x: point.x, y: point.y };
     }
@@ -439,7 +439,7 @@ export class ComputerDriver {
     if (!target || !state?.window || !state.target) return noView();
     try { this.forbidCheck(state); } catch (error) { if (step) return noView(); rememberRefusal(this.ctx, this.appRef(), this.translate(error)); }
     this.useWindow?.(computerWindowTarget(state.target));
-    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600 }).catch(() => null);
+    const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600, self_pids: this.selfPids() }).catch(() => null);
     if (!tree) return noView();
     let png: Uint8Array | undefined;
     try { png = await this.screenshot(state); } catch (error) {
@@ -466,7 +466,7 @@ export class ComputerDriver {
     await this.settled();
     this.ctx.mark(`打开或切到「${known.name}」`, null);
     let state: AppState;
-    try { state = await this.ctx.helper.call<AppState>("app.open", { bundle_id: bundleId }, 30_000); }
+    try { state = await this.ctx.helper.call<AppState>("app.open", { bundle_id: bundleId, self_pids: this.selfPids() }, 30_000); }
     catch (error) { throw this.translate(error); }
     // Prologue judged the switch by exactly this identity: an app that answers to another one is not the app approved.
     if (state.bundle_id !== bundleId) throw refused("outside-target", `打开的应用是「${state.bundle_id}」，不是要求的「${bundleId}」`);
@@ -481,7 +481,7 @@ export class ComputerDriver {
 
   /** The point is on the target app and not on Molis Work's own OS process. The helper checks again at the last moment. */
   private async landsOnTarget(point: [number, number], windowId: number): Promise<void> {
-    const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point });
+    const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point, self_pids: this.selfPids() });
     const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1, this.selfPids());
     if (why || probe.window?.id !== windowId) throw refused("outside-target", why ?? "落点不在原应用窗口");
   }
@@ -490,7 +490,7 @@ export class ComputerDriver {
     const target = this.ctx.target();
     if (!target || !state?.window || !state.target) throw refused("outside-target", "无法核对原点击位置");
     const probe = await this.ctx.helper.call<LandingProbe & { element?: { name?: string; fingerprint?: string; name_truncated?: boolean } }>(
-      "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y] });
+      "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y], self_pids: this.selfPids() });
     const selfPids = this.selfPids();
     const why = refuseLanding(probe, target.pid, selfPids);
     if (why || probe.window?.id !== state.target.window_id) {
@@ -506,7 +506,7 @@ export class ComputerDriver {
   private async focusedField(): Promise<{ label: string; sensitive: boolean }> {
     const target = this.ctx.target();
     if (!target) throw refused("outside-target", "还没有选定输入目标");
-    const field = await this.ctx.helper.call<{ name: string; secure: boolean }>("focused.field", { pid: target.pid });
+    const field = await this.ctx.helper.call<{ name: string; secure: boolean }>("focused.field", { pid: target.pid, self_pids: this.selfPids() });
     if (typeof field.name !== "string" || typeof field.secure !== "boolean") throw refused("driver-unavailable", "无法核对原输入框");
     return { label: field.name, sensitive: field.secure };
   }
@@ -516,7 +516,7 @@ export class ComputerDriver {
     try {
       if (state) this.forbidCheck(state);
       const point = action.what === "pointer" && action.node && state?.window
-        ? pointerFromNode(action.node, await this.ctx.helper.call<Tree>("observe.tree", { pid: state.pid, max_nodes: 600 }), state.window.frame)
+        ? pointerFromNode(action.node, await this.ctx.helper.call<Tree>("observe.tree", { pid: state.pid, max_nodes: 600, self_pids: this.selfPids() }), state.window.frame)
         : action.what === "pointer" ? action : undefined;
       if (!point) return assessAction(action, "", this.ctx.target()?.name ?? null);
       const { label, fingerprint, truncated } = await this.pointerTarget(point.x, point.y, state);

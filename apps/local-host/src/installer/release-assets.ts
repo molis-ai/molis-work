@@ -11,20 +11,27 @@ export async function releaseAssetPaths(sourceDirectory: string): Promise<string
   return assets;
 }
 
-/** SDK code is bundled as a runtime dependency; its source archives are not runtime assets. */
+/** Vendored packages already installed as runtime dependencies; their `.tgz` source archives are not runtime assets. */
+const BUNDLED_VENDOR_PACKAGES = new Set([
+  "prologue-sdk",
+  "intelligence-client",
+  "search-evidence-layer",
+]);
+
+/** SDK and vendored packages are bundled as runtime dependencies; their source archives are not runtime assets. */
 export async function vendorReleaseAssetPaths(sourceDirectory: string): Promise<string[]> {
   if (!(await lstatOrNull(path.join(sourceDirectory, "vendor")))) return [];
   const assets: string[] = [];
-  const visitPrologue = async (relative: string): Promise<void> => {
+  const visitBundledVendor = async (relative: string): Promise<void> => {
     for (const entry of await readdir(path.join(sourceDirectory, relative), { withFileTypes: true })) {
       const child = path.join(relative, entry.name);
-      if (entry.isDirectory()) await visitPrologue(child);
+      if (entry.isDirectory()) await visitBundledVendor(child);
       else if (!entry.name.endsWith(".tgz")) assets.push(child);
     }
   };
   for (const entry of await readdir(path.join(sourceDirectory, "vendor"), { withFileTypes: true })) {
     const relative = path.join("vendor", entry.name);
-    if (entry.name === "prologue-sdk" && entry.isDirectory()) await visitPrologue(relative);
+    if (BUNDLED_VENDOR_PACKAGES.has(entry.name) && entry.isDirectory()) await visitBundledVendor(relative);
     else assets.push(relative);
   }
   return assets.sort();

@@ -7,7 +7,7 @@ import { definePresentationOverviewAction, definePresentationValuesAction } from
 import { surfaceCompositionActions, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
-import { caller as visitor, installedPackageHost, mac } from "./fixtures/installed-package-host.js";
+import { caller as visitor, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // S-sandbox-presentation: an installed code package declares the platform's fixed read protocols in its Manifest like any plugin, and
 // `parsePluginManifest` holds every one of them to the platform's shape; the same package installs, composes and keeps corrections.
@@ -95,7 +95,7 @@ test("SCS-11 the fixed presentation protocol refuses a values action that writes
   assert.doesNotThrow(() => readKeptPackage(payloadOf(wider, files)), "a values action whose output may carry more fields still reads");
 });
 
-test("SCS-11 one installed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
+test("SCS-11 one installed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", sandboxTimeout, async t => {
   const { bundle, manifest } = presentationPackage();
   assert.deepEqual(readKeptPackage(bundle.payload).manifest.presentation, manifest.presentation);
   const host = await installedPackageHost();

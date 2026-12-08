@@ -49,7 +49,7 @@ MOLIS_WORK_HOME="$trial_home" MOLIS_WORK_ENCRYPTION_KEY="$trial_key" pnpm web --
 | ☐ BL-015 · 双屏菜单栏（需两台显示器） | 在主屏和副屏各点一次胶囊，移动主窗口后再点副屏。 | 两屏点击均响应，胶囊出现在预期屏幕，焦点可返回。没有副屏记跳过。 |
 | ☐ BL-320 · 手册（可独立试） | 选一个“插件需用模型读材料并把结果交还”的情境，读 [AI 手册](../../../docs/platform/PROLOGUE-AI.md) §12～17 和[对应 Skill](../../../skills/molis-prologue-ai/SKILL.md)，照[需求交接](../../ai-development-handbook/handoff-2026-10-20.md)核 ADH-01～11 中指定项、19、20、22；用 §9.5 对照 09、15、18、21。 | 不靠口头补充能找对入口、权限、失败恢复和真实效果的证据；指出卡在哪段。ADH-23／BL-321 随 09，不在本项代签。 |
 | ☐ BL-325 · 电脑操作（约 45 分钟） | 单独预约空闲 Mac、测试模型与系统权限，照[真机操作单](../../computer-use/acceptance-runbook.md)跑跨应用二十步、Shelf 截图、五类拒绝。 | 窗口、文件或操作记录可证，拒绝没有副作用。CU-G06／08／10 的真实数据及 G09 同进程 sheet 分别记录，到原需求 §9.1 留结果。 |
-| ☐ BL-954 · 桌面 WebKit（先取得隔离桌面产物） | 从原生窗口打开有中英文内容的 Pages，等待超过 10 秒，再打开另一篇。 | 文稿内容、样式、字体正常，无“无法加载界面，请重试”。这只回答桌面使用体验；隔离 WK 的备用字体网络请求、权限拒绝由工程验证，见[FRAME-WEBKIT-01～03](../../plugin-frame-desktop-load/spec.md)。 |
+| ☐ BL-954 · 桌面 WebKit（先取得隔离桌面产物） | 从原生窗口打开有中英文内容的 Pages，等待超过 10 秒，再打开另一篇。 | 文稿内容、样式、字体正常，无“无法加载界面，请重试”。这只回答桌面使用体验；隔离 WK 的备用字体网络请求、权限拒绝由工程验证，见[FRAME-WEBKIT-01～03](../../archive/plugin-frame-desktop-load/spec.md)。 |
 
 ## 不用现在签的项目
 

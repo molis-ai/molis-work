@@ -118,3 +118,4 @@ export { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, isHostGlo
 export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 
 export { replaceHomeSlice } from "./browser/home-slice.js";
+export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";

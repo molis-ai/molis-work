@@ -180,7 +180,7 @@ export interface SurfaceCorrectionInput {
   correction: "form" | "remove" | "pin" | "reset";
   form?: FormKind;
   position?: number;
-  expected_revision: string;
+  expected_revision?: string;
 }
 export interface SurfaceCorrectionResult { corrections_revision: string }
 
@@ -263,7 +263,7 @@ const GROUP_SCHEMA = { type: "object", required: ["kind", "state", "items"], pro
 const DESCRIPTION_SCHEMA = { type: "object", required: ["composed_by", "revision", "corrections_revision", "groups"], properties: {
   composed_by: { enum: ["rules", "assistant"] }, revision: REVISION, corrections_revision: REVISION, groups: { type: "array", items: GROUP_SCHEMA }, reason: OWNED_TEXT_REF_SCHEMA } };
 // `expected_revision` stays a top-level property, where the Kernel looks for the version a command commits from.
-const CORRECTION_SCHEMA = { type: "object", required: ["slot", "correction", "expected_revision"], properties: {
+const CORRECTION_SCHEMA = { type: "object", required: ["slot", "correction"], properties: {
   slot: SLOT_SCHEMA, subject: ACTION_SUBJECT_SCHEMA, correction: { enum: ["form", "remove", "pin", "reset"] }, form: { enum: PRESENTATION_FORM_KINDS },
   position: { type: "integer", minimum: 0 }, expected_revision: REVISION },
   oneOf: [

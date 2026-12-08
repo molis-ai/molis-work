@@ -14,9 +14,9 @@ for (const surface of ["git", "coding"] as const) for (const reply of ["success"
   await frame.click('[data-git-refresh]');await ctx.show();
   const row=(name:string)=>'[data-git-path='+JSON.stringify(JSON.stringify([[name],"worktree"]))+']';
   await frame.click(row("one.txt"));
-  await frame.waitFor("document.querySelector('[data-git-title]').textContent==='one.txt' && !document.querySelector('[data-git-index-action]').hidden");
+  await frame.waitFor("document.querySelector('[data-git-title]').textContent==='one.txt' && !document.querySelector('[data-git-index-action]').hidden && document.querySelector('[data-git-results]').getAttribute('aria-busy')==='false'");
   await frame.evaluate(`{const request=molisWorkRequest;window.molisWorkRequest=Object.assign(async(url,options)=>{const value=await request(url,options);if(String(url).endsWith('/prepare-index')||options?.body?.reference?.capability_id==='git.prepare-index'){window.reviewReplyHeld=true;await new Promise(resolve=>window.releaseReviewReply=resolve);window.reviewReplyDelivered=true;if(${JSON.stringify(reply)}==="failure")throw new Error("qea-old-index-reply");}return value;},request);}`);
-  await frame.click('[data-git-index-action]');await frame.waitFor("window.reviewReplyHeld===true");
+  await frame.click('[data-git-index-action]');await frame.waitFor("window.reviewReplyHeld===true", 30_000);
   try {
     await frame.click("[data-git-close]");
     await frame.click(row("two.txt"));
@@ -38,7 +38,7 @@ for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retrie
   await writeFile(join(root, "one.txt"), "retry original staging review\n");
   await frame.click("[data-git-refresh]"); await ctx.show();
   await frame.click("[data-git-path]");
-  await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden");
+  await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden && document.querySelector('[data-git-results]').getAttribute('aria-busy')==='false'");
   await frame.evaluate(`{
     const request = molisWorkRequest; window.preparedOperations = [];
     window.molisWorkRequest = Object.assign(async (url, options) => {
@@ -88,7 +88,7 @@ for (const surface of ["git", "coding"] as const) test(`QEA-77 QEA-78 ${surface}
   await frame.click("[data-git-path]"); await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden");
   await roundTrip();
   await frame.click("[data-git-reopen]");
-  await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden");
+  await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden && document.querySelector('[data-git-results]').getAttribute('aria-busy')==='false'");
   assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "one.txt");
   assert.equal(ctx.git("diff", "--cached", "--name-only"), "", "navigation and reopening do not stage the file");
 });

@@ -49,13 +49,13 @@ const HIDDEN_KEPT: [&str; 9] = [
     ".node-version",
     ".tool-versions",
 ];
-const UNREADABLE: [&str; 69] = [
+const UNREADABLE: [&str; 67] = [
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "ico", "icns",
     "psd", "sketch", "fig", "mp3", "wav", "m4a", "aac", "aiff", "aif", "flac", "ogg", "mp4", "mov",
     "m4v", "webm", "avi", "mkv", "zip", "gz", "tgz", "bz2", "xz", "7z", "rar", "tar", "dmg", "pkg",
     "iso", "jar", "war", "exe", "dll", "so", "dylib", "a", "o", "obj", "class", "pyc", "wasm",
     "bin", "dat", "db", "sqlite", "sqlite3", "woff", "woff2", "ttf", "otf", "eot", "doc", "xls",
-    "xlsx", "ppt", "pptx", "numbers", "pages",
+    "ppt", "numbers", "pages",
 ];
 
 /// A folder that is never material: hidden, dependencies, build output.
@@ -80,7 +80,7 @@ fn file_skip_reason(name: &str) -> Option<&'static str> {
         )
         || ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"]
             .iter()
-            .any(|key| lower == *key || lower == format!("{key}.pub"))
+            .any(|key| lower == *key)
         || (lower.starts_with("credentials") && lower.ends_with(".json"))
         || ((lower.starts_with("service-account") || lower.starts_with("service_account"))
             && lower.ends_with(".json"))
@@ -811,7 +811,7 @@ mod tests {
             "demo.mp4",
             "bundle.zip",
             "app.wasm",
-            "old.xlsx",
+            "old.xls",
             "credentials.json",
             "service-account-prod.json",
             "service_account.json",
@@ -841,6 +841,10 @@ mod tests {
             ".netrc",
             ".pypirc",
             ".pgpass",
+            "id_rsa",
+            "id_ed25519",
+            "id_ecdsa",
+            "id_dsa",
             "secrets.prod.yaml",
         ] {
             assert_eq!(
@@ -849,11 +853,19 @@ mod tests {
                 "{secret_name} is secret"
             );
         }
-        for safe_template in [".env.example", ".env.sample", ".env.template"] {
+        for safe_public_or_template in [
+            ".env.example",
+            ".env.sample",
+            ".env.template",
+            "id_rsa.pub",
+            "id_ed25519.pub",
+            "id_ecdsa.pub",
+            "id_dsa.pub",
+        ] {
             assert_eq!(
-                file_skip_reason(safe_template),
+                file_skip_reason(safe_public_or_template),
                 None,
-                "{safe_template} is allowed template"
+                "{safe_public_or_template} is allowed"
             );
         }
     }

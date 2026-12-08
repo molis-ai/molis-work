@@ -129,6 +129,11 @@ export function assertContributionMatchesManifest(
   }
 }
 
+/** Non-blocking diagnostics for declared vs delivered state machines (Decision 70 / P1-15: never blocks plugin startup). */
+export function stateMachineContributionAdvisories(manifest: PluginManifest, contribution: PluginContribution): string[] {
+  return assertStateMachines(manifest, contribution);
+}
+
 /** The same machine on both sides: same version, same states with the same families, same initial and terminal states. */
 function sameMachine(declared: StateMachineDeclaration, delivered: StateMachineDeclaration): boolean {
   const states = Object.entries(declared.states), terminal = new Set(declared.terminal);

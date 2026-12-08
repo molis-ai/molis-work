@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -12,7 +11,7 @@ import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runti
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
-import { installedPackageHost, mac, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
+import { installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
 const empty = { type: "object" } as const;
@@ -46,7 +45,7 @@ function projectPackage(f: Awaited<ReturnType<typeof serveHomeRuntime>>, project
   };
 }
 
-test("S-84 SCS-08 project enable requires the displayed disabled installation even across projects", mac, async t => {
+test("S-84 SCS-08 project enable requires the displayed disabled installation even across projects", sandboxTimeout, async t => {
   // Batch 109-3: a signed package is installed once in the Home's one install table and runs in each partition that enables it, so both projects
   // show the same installation (one generation); a person's 停用 is that partition's. What the enable must still prove is the exact row shown,
   // and that switching it on in one project starts it there only.
@@ -79,7 +78,7 @@ test("S-84 SCS-08 project enable requires the displayed disabled installation ev
   assert.equal(firstStart.mock.callCount(), 1, "a second click cannot restart a running installation");
 });
 
-test("S-84 SCS-08 project enable rechecks after the project line and supervisor gate", mac, async t => {
+test("S-84 SCS-08 project enable rechecks after the project line and supervisor gate", sandboxTimeout, async t => {
   const observe = observePackageLifecycle(t), h = await installedPackageHost();
   t.after(() => h.close());
   await h.install(codeBundle());
@@ -146,7 +145,7 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
   } finally { gate.release.resolve(); }
 });
 
-test("S-84 SCS-08 a project enable cancelled or replaced during real executor startup commits nothing", mac, async t => {
+test("S-84 SCS-08 a project enable cancelled or replaced during real executor startup commits nothing", sandboxTimeout, async t => {
   const observe = observePackageLifecycle(t), h = await installedPackageHost();
   t.after(() => h.close());
   await h.install(methodBundle()); await h.control("disable", target);
@@ -217,7 +216,7 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   ], "the real method is offered by the installation after successful enable");
 });
 
-test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's enable preserves the confirmed declarations", mac, async t => {
+test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's enable preserves the confirmed declarations", sandboxTimeout, async t => {
   // Batch 109-3: the package is installed once (one version for every project) and runs in each project that enables it; what was two
   // installations at two versions is one installation, running in A and switched off in B. Cancelling B's enable while A keeps it, switches
   // it off or takes it off must leave the remembered declarations and the offered methods as A's confirmed state says.
@@ -276,7 +275,7 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
   await cancelled("uninstall");
 });
 
-test("S-84 SCS-08 a committed start still closes after caller withdrawal and cannot undo a newer disable", mac, async t => {
+test("S-84 SCS-08 a committed start still closes after caller withdrawal and cannot undo a newer disable", sandboxTimeout, async t => {
   const observe = observePackageLifecycle(t), h = await installedPackageHost();
   try {
     await h.install(codeBundle()); await h.control("disable", target);
@@ -322,7 +321,7 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
 /** The notes package, whose Manifest declares both of its actions (`notes.list`, `notes.add`). */
 const projectedNotes = () => codeBundle(packageAuthor());
 
-test("S-84 SCS-08 withdrawn project enable does not publish declared actions or fail a shared catalog read", mac, async t => {
+test("S-84 SCS-08 withdrawn project enable does not publish declared actions or fail a shared catalog read", sandboxTimeout, async t => {
   const probe = { capability_id: "fixture.catalog_probe" };
   const f = await serveHomeRuntime(t);
   const project = await f.project("Exposure after enable"), observe = observePackageLifecycle(t), owned = projectPackage(f, project);

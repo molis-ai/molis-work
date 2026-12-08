@@ -66,7 +66,7 @@ test("SLIM-17 saving takes any shape and reads it back as saved; nothing is refu
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-settings-"));
   try {
     const service = new ActionService();
-    service.registerProvider(pluginStudioActionProvider(home, () => join(home, "personal-space")));
+    service.registerProvider(pluginStudioActionProvider(home, () => join(home, "projects", "personal")));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
     const call = (capability: string, input: Record<string, unknown>) =>
       service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<StudioSettingsView>;

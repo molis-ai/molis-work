@@ -176,15 +176,12 @@ export class ProjectService {
     });
   }
 
-  rename(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): ProjectRecord {
+  rename(projectId: string, displayName: string, actorId: string, _expectedDisplayName?: string): ProjectRecord {
     assertOrdinaryPartition(projectId, "不能改名");
     const nextName = this.requiredName(displayName);
     const actor = this.requiredActorId(actorId);
     return this.repository.transaction(() => {
       const existing = this.get(projectId);
-      if (typeof expectedDisplayName !== "string" || existing.display_name !== expectedDisplayName) {
-        throw catalogErrors.project_name_conflict("Project name changed. Reopen project settings before saving; your draft was not applied.");
-      }
       if (existing.display_name === nextName) return existing;
       this.repository.projects.renameProject(existing.project_id, nextName, this.now());
       this.appendEvent(existing.project_id, "project.renamed", actor, {

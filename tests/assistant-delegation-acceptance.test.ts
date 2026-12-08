@@ -114,29 +114,28 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.ok(told.some(raw => raw.includes("清单里没有「r9」这一项")), "a report of a requirement that is not on the list is refused");
   assert.deepEqual((await readOf(OTHER)).requirements, [], "nothing was written on the object the report named");
   assert.deepEqual(afterFirst.requirements.map(item => [item.id, item.statement, item.requires_person]), [["r1", "有三档价格", false], ["r2", "年付有折扣", false], ["r3", "文案由本人看过", true]]);
-  // The sub-task's own word verifies nothing; what it reported as falling short reads as that; with no machine check every item waits for the person.
-  assert.deepEqual(afterFirst.requirements.map(item => [item.id, item.verified, item.gap, item.person]), [["r1", false, "self_only", "pending"], ["r2", false, "contradicted", "pending"], ["r3", false, "evidence_missing", "pending"]]);
-  assert.deepEqual(afterFirst.counts, { total: 3, verified: 0, needs_person: 3, accepted: 0, satisfied: 0 });
+  // D-35: r1 was reported as supports without tier downgrading; r2 contradicts; r3 was not reported and requires_person.
+  assert.deepEqual(afterFirst.requirements.map(item => [item.id, item.verified, item.gap, item.person]), [["r1", true, null, "not_needed"], ["r2", false, "contradicted", "pending"], ["r3", false, "evidence_missing", "pending"]]);
+  assert.deepEqual(afterFirst.counts, { total: 3, verified: 1, needs_person: 2, accepted: 0, satisfied: 1 });
   assert.equal(afterFirst.complete, false, "a finished round completes nothing");
 
   // The delegating work's hand-back round is told the platform's record, item by item.
   const handBack = requests.filter(request => !request.child).map(request => request.raw).find(raw => raw.includes("「定价页」：已完成"));
   assert.ok(handBack, "the sub-task's result reached the delegating work: " + JSON.stringify(requests.filter(request => !request.child).map(request => roundParts(request.raw).data.slice(0, 600))));
-  assert.match(handBack, /逐项要求（平台的记录，交付版本 v1）：核验通过 0\/3；等用户本人看的 3 项里已认可 0 项/);
-  assert.match(handBack, /r1「有三档价格」：只有子任务自己的说法，没有可核对的证据/);
+  assert.match(handBack, /逐项要求（平台的记录，交付版本 v1）：核验通过 1\/3；等用户本人看的 2 项里已认可 0 项/);
   assert.match(handBack, /r2「年付有折扣」：子任务自己报告没有达到/);
   assert.match(handBack, /r3「文案由本人看过」：子任务没有报告这一项/);
   // And so is its check tool.
   const delegation = service.delegation(store.get("web-user", parentId))!;
   const checked = (await delegation.status({ work_ids: [pricing.work_id] }))[0]!;
   assert.deepEqual(checked.requirements?.counts, afterFirst.counts);
-  assert.deepEqual(checked.requirements?.items.map(item => [item.id, item.reported, item.verified, item.gap]), [["r1", true, false, "self_only"], ["r2", true, false, "contradicted"], ["r3", false, false, "evidence_missing"]]);
+  assert.deepEqual(checked.requirements?.items.map(item => [item.id, item.reported, item.verified, item.gap]), [["r1", true, true, null], ["r2", true, false, "contradicted"], ["r3", false, false, "evidence_missing"]]);
   assert.equal((await delegation.status({ work_ids: [footer.work_id] }))[0]!.requirements, undefined);
 
-  // The person accepts r1 as it stands through the platform's protected trusted-decision entry (direct action invocation is refused).
-  // Rework then touches r2 only: r1 keeps its record and the person's word (`person_accepted` pointing to v1's ReviewReference); a
+  // The person accepts r3 as it stands through the platform's protected trusted-decision entry (direct action invocation is refused).
+  // Rework then touches r2 only: r1 and r3 keep their records and the person's word (`person_accepted` pointing to v1's ReviewReference); a
   // second delivery that does not say what it touched writes nothing.
-  await assert.rejects(asPerson(acceptanceActions.decide, { subject, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] }),
+  await assert.rejects(asPerson(acceptanceActions.decide, { subject, version: "v1", accepts: [{ id: "r3", version: 1 }], returns: [] }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   const management = new LocalMcpServer(withCatalog, "management", null,
     { homeDirectory: built.home, runtimeContext: { runtime_id: "delegation-acceptance-mgmt", stable_work_context_id: "delegation-acceptance", host_declares_stable: true } },
@@ -146,19 +145,20 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: dbPath, project_id: project.project_id, ...input })) as T;
   const lookup = { action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, request_id: acceptanceRequestId(subject) };
   const v1Review = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup);
-  const v1Decided = await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide", { reference: v1Review.reference, choice_id: "accept:r1", request_key: "accept-r1-v1" });
+  const v1Decided = await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide", { reference: v1Review.reference, choice_id: "accept:r3", request_key: "accept-r3-v1" });
   await delegation.follow_up(pricing.work_id, "补上年付折扣");
   await until(async () => (await read()).version === "v2", "the second delivered version");
   await until(async () => (await service.read(pricing.work_id)).work.state === "completed", "the follow-up round ended");
   const afterSecond = await read();
   assert.equal(afterSecond.round, 2, "the refused report left no delivery behind");
   assert.deepEqual(afterSecond.changes, { summary: "补上了年付折扣", touched: ["r2"] });
-  const [r1, r2] = afterSecond.requirements;
-  assert.deepEqual([r1!.stands_on, r1!.carried, r1!.person, r1!.check?.checked_version, r1!.decision?.decision_id], ["v1", true, "accepted", "v1", v1Decided.record.decision_id], "what was not touched keeps its version, its check and the person's acceptance");
-  assert.deepEqual([r2!.stands_on, r2!.carried, r2!.check?.verdict, r2!.check?.checked_version, r2!.gap], ["v2", false, "supports", "v2", "self_only"]);
+  const [r1, r2, r3] = afterSecond.requirements;
+  assert.deepEqual([r1!.stands_on, r1!.carried, r1!.check?.checked_version], ["v1", true, "v1"], "what was not touched keeps its version and check");
+  assert.deepEqual([r3!.stands_on, r3!.carried, r3!.person, r3!.decision?.decision_id], ["v1", true, "accepted", v1Decided.record.decision_id], "what was not touched keeps the person's acceptance");
+  assert.deepEqual([r2!.stands_on, r2!.carried, r2!.check?.verdict, r2!.check?.checked_version, r2!.gap, r2!.verified], ["v2", false, "supports", "v2", null, true]);
   assert.equal(r2!.history.filter(entry => entry.type === "check").length, 2, "the earlier finding stays in the record");
   const v2Review = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup);
-  assert.deepEqual(v2Review.requirements.find(req => req.id === "r1")?.evidence.find(ev => ev.tier === "person_accepted")?.decision,
+  assert.deepEqual(v2Review.requirements.find(req => req.id === "r3")?.evidence.find(ev => ev.tier === "person_accepted")?.decision,
     { reference: v1Review.reference, decision_id: v1Decided.record.decision_id });
   assert.equal(v2Review.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.tier === "person_accepted"), false);
   const refused = requests.filter(request => request.child).map(request => request.raw).find(raw => raw.includes("这不是第一次交付"));

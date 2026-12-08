@@ -56,21 +56,17 @@ test('PCSYNC-17/20 retained project lifecycle journals tombstone and explicit re
   assert.equal(restore.base,3);assert.deepEqual(restore.value,first.value);
 });
 
-test('PCSYNC-15/20 old project rename observations refuse before idempotence, events or sync queue writes',t=>{
+test('PCSYNC-15/20 single-user project rename applies directly without local CAS while same-name no-op writes no events or sync queue',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true);
   f.replica.receive({key:p.project_id,operationId:'remote:1',base:0,revision:1,value:value(p.project_id)});
   const events=f.db.prepare('SELECT * FROM project_events ORDER BY rowid').all();
-  for(const name of ['旧页面草稿','新名称']){
-    assert.throws(()=>f.projects.commands.renameProject(p.project_id,name,'alice',p.display_name),{code:'catalog.project_name_conflict'});
-    assert.equal(f.projects.query.getProject(p.project_id).display_name,'新名称');assert.equal(f.replica.counts().pending,0);
-    assert.deepEqual(f.db.prepare('SELECT * FROM project_events ORDER BY rowid').all(),events);
-  }
-  // A missing wire token cannot be replaced with a fresh server-side read.
-  assert.throws(()=>Reflect.apply(f.projects.commands.renameProject,undefined,[p.project_id,'无观察值','alice']),{code:'catalog.project_name_conflict'});
-  assert.equal(f.replica.counts().pending,0);
   assert.equal(f.projects.commands.renameProject(p.project_id,'新名称','alice','新名称').display_name,'新名称');
-  assert.equal(f.replica.counts().pending,0,'fresh no-op does not enqueue');
-  f.projects.commands.renameProject(p.project_id,'已核对后保存','alice','新名称');
+  assert.equal(f.replica.counts().pending,0,'same-name no-op does not enqueue');
+  assert.deepEqual(f.db.prepare('SELECT * FROM project_events ORDER BY rowid').all(),events);
+  // P1-17: single-user local rename succeeds without expectedDisplayName or with a stale one; multi-device conflicts stay in C-12 sync replica.
+  assert.equal(f.projects.commands.renameProject(p.project_id,'无观察值','alice').display_name,'无观察值');
+  assert.equal(f.replica.counts().pending,1);
+  assert.equal(f.projects.commands.renameProject(p.project_id,'已核对后保存','alice',p.display_name).display_name,'已核对后保存');
   assert.equal(f.replica.counts().pending,1);assert.equal(f.projects.query.getProject(p.project_id).display_name,'已核对后保存');
 });
 

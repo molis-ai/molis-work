@@ -9,7 +9,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import type { Duplex } from 'node:stream';
-import { ensureStorageSpace, personalStorageSpace, runWithMolisWorkHome, type StorageSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, resetSecretStoreCache, runWithMolisWorkHome, type StorageSpace } from '@molis-ai/molis-work-storage';
 import { createPersonalAccountHttp } from './personal-http.js';
 import { createPersonalNativeSession } from './personal-native-session.js';
 import { personalCloudConfig } from './personal-auth.js';
@@ -241,6 +241,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   const retire=(entry:Surface,graceful=false)=>{
     options.webSessions?.revokeScope(entry.token);
     entry.releaseAuthority?.();
+    resetSecretStoreCache();
     surfaces.delete(entry.space.spaceId);
     disconnectSurface(entry,graceful);
     const disposed=closeSpaceSurface(entry.server);

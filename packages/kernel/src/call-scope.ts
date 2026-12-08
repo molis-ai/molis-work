@@ -22,8 +22,24 @@ interface Expectation {
   open: boolean;
 }
 const expected = new AsyncLocalStorage<Expectation | undefined>();
+const callEndedListeners = new Set<(callId: string) => void>();
 
 export const newCallId = (): string => randomUUID();
+
+/** Subscribe to call-scope completion (succeeded, failed or cancelled), used by `UnifiedPermissionService` to drop unspent `once` grants. */
+export function onCallEnded(listener: (callId: string) => void): () => void {
+  callEndedListeners.add(listener);
+  return () => {
+    callEndedListeners.delete(listener);
+  };
+}
+
+/** Notify subscribers that a call scope has ended; listener errors never propagate or block later listeners. */
+export function notifyCallEnded(callId: string): void {
+  for (const listener of [...callEndedListeners]) {
+    try { listener(callId); } catch { /* Best-effort cleanup hook; revocation/disposal of other listeners still runs. */ }
+  }
+}
 
 const openScope = (): CallScope | undefined => {
   const scope = scopes.getStore();
@@ -81,12 +97,18 @@ export async function withCallId<T>(id: string, run: () => Promise<T> | T): Prom
   if (openScope()?.id === id) return run();
   const scope: CallScope = { id, open: true, recorded: false };
   try { return await scopes.run(scope, run); }
-  finally { scope.open = false; }
+  finally {
+    scope.open = false;
+    notifyCallEnded(id);
+  }
 }
 
 export function withCallIdSync<T>(id: string, run: () => T): T {
   if (openScope()?.id === id) return run();
   const scope: CallScope = { id, open: true, recorded: false };
   try { return scopes.run(scope, run); }
-  finally { scope.open = false; }
+  finally {
+    scope.open = false;
+    notifyCallEnded(id);
+  }
 }

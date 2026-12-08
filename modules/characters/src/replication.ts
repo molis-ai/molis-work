@@ -8,26 +8,44 @@ import {
   initializeReplica,
   namespacedReplicaDatabase,
   readDatabaseSpace,
+  readReplicaExtras,
   replicaMarkSql,
   replicaTransaction,
   queueReplicaChange,
+  writeReplicaExtras,
 } from "@molis-ai/molis-work-storage";
 
-function invalid(): never { throw syncError("invalid", "角色草稿同步数据不合法"); }
-function limit(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > 100000000) throw syncError("limit", "角色草稿超过账号容量上限（100 MB）");
+interface CharacterExtras {
+  envelope?: Record<string, unknown>;
+  record?: Record<string, unknown>;
 }
+
+const ENVELOPE_REQUIRED = ["format", "spaceId", "record"] as const;
+const RECORD_REQUIRED = ["character_id", "owner_actor_id", "state", "title", "instructions", "host_tools", "created_at", "updated_at"] as const;
+const RECORD_OPTIONAL = ["action_tools", "import_snapshot"] as const;
+
+function invalid(): never { throw syncError("invalid", "角色草稿同步数据不合法"); }
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
 }
-function exactOptional(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): void {
-  if (required.some(key => !Object.hasOwn(value, key))
-    || Object.keys(value).some(key => !required.includes(key) && !optional.includes(key))) invalid();
+/** Tolerates and extracts unknown future fields (#105) while requiring every declared mandatory key. */
+function splitKnown(
+  value: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): { rest: Record<string, unknown> | undefined } {
+  if (required.some(key => !Object.hasOwn(value, key))) invalid();
+  const known = new Set([...required, ...optional]);
+  const rest: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!known.has(key)) Object.defineProperty(rest, key, { value: entry, enumerable: true, writable: true, configurable: true });
+  }
+  return { rest: Object.keys(rest).length ? rest : undefined };
 }
-function parseRecord(value: unknown, id: string, actorId: string): CharacterRecord {
+function parseRecord(value: unknown, id: string, actorId: string): { record: CharacterRecord; extraRecord: Record<string, unknown> | undefined } {
   const x = object(value);
-  exactOptional(x, ["character_id", "owner_actor_id", "state", "title", "instructions", "host_tools", "created_at", "updated_at"], ["action_tools", "import_snapshot"]);
+  const { rest: extraRecord } = splitKnown(x, RECORD_REQUIRED, RECORD_OPTIONAL);
   if (x.character_id !== id || x.owner_actor_id !== actorId
     || !["active", "disabled", "tombstoned"].includes(String(x.state))
     || typeof x.created_at !== "string" || !Number.isFinite(Date.parse(x.created_at))
@@ -37,16 +55,32 @@ function parseRecord(value: unknown, id: string, actorId: string): CharacterReco
     parsed = parseCharacterContent(x);
   } catch { invalid(); }
   return {
-    character_id: id,
-    owner_actor_id: actorId,
-    state: x.state as CharacterRecord["state"],
-    title: parsed.title,
-    instructions: x.instructions as string,
-    host_tools: parsed.host_tools,
-    created_at: x.created_at as string,
-    updated_at: x.updated_at as string,
-    ...(parsed.action_tools === undefined ? {} : { action_tools: parsed.action_tools }),
-    ...(parsed.import_snapshot === undefined ? {} : { import_snapshot: parsed.import_snapshot }),
+    record: {
+      character_id: id,
+      owner_actor_id: actorId,
+      state: x.state as CharacterRecord["state"],
+      title: parsed.title,
+      instructions: x.instructions as string,
+      host_tools: parsed.host_tools,
+      created_at: x.created_at as string,
+      updated_at: x.updated_at as string,
+      ...(parsed.action_tools === undefined ? {} : { action_tools: parsed.action_tools }),
+      ...(parsed.import_snapshot === undefined ? {} : { import_snapshot: parsed.import_snapshot }),
+    },
+    extraRecord,
+  };
+}
+
+function mergeCharacterExtras(
+  envelope: { format: 1; spaceId: string; record: CharacterRecord },
+  extras: CharacterExtras | undefined,
+): Record<string, unknown> {
+  if (!extras) return envelope;
+  return {
+    ...extras.envelope,
+    format: envelope.format,
+    spaceId: envelope.spaceId,
+    record: { ...extras.record, ...envelope.record },
   };
 }
 
@@ -71,6 +105,7 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
 }): SyncReplicaAdapter {
   const binding = readDatabaseSpace(db);
   if (binding?.kind !== "personal" || binding.spaceId !== context.spaceId) throw syncError("scope", "角色草稿不属于当前个人空间");
+  const ledger = namespacedReplicaDatabase(db, "characters");
   const idFromKey = (key: string): string => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { invalid(); }
@@ -78,7 +113,17 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       || parts[1] !== "character" || typeof parts[2] !== "string" || !parts[2] || parts[2].length > 200) invalid();
     return parts[2];
   };
-  return createSqliteReplica(namespacedReplicaDatabase(db, "characters"), {
+  const parseWire = (value: unknown, id: string) => {
+    const wire = object(value);
+    const { rest: extraEnvelope } = splitKnown(wire, ENVELOPE_REQUIRED);
+    if (wire.format !== 1 || wire.spaceId !== context.spaceId) invalid();
+    const { record, extraRecord } = parseRecord(wire.record, id, actorId);
+    const extras: CharacterExtras = {};
+    if (extraEnvelope) extras.envelope = extraEnvelope;
+    if (extraRecord) extras.record = extraRecord;
+    return { record, extras: Object.keys(extras).length ? extras : undefined };
+  };
+  return createSqliteReplica(ledger, {
     authorize: context.authorize,
     conflictState: context.conflictState,
     belongsToProject(key) { idFromKey(key); return false; },
@@ -92,10 +137,14 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       } | undefined;
       if (!row) return null;
       if (row.owner_actor_id !== actorId) throw syncError("scope", "角色标识已属于另一位用户");
-      const record = parseRecord(JSON.parse(row.record), id, actorId);
-      const value = { format: 1, spaceId: context.spaceId, record };
-      limit(value);
-      return value;
+      const { record } = parseRecord(JSON.parse(row.record), id, actorId);
+      const extras = readReplicaExtras(ledger, key) as CharacterExtras | undefined;
+      return mergeCharacterExtras({ format: 1, spaceId: context.spaceId, record }, extras);
+    },
+    readReceived(key, value) {
+      const id = idFromKey(key);
+      const { record, extras } = parseWire(value, id);
+      return mergeCharacterExtras({ format: 1, spaceId: context.spaceId, record }, extras);
     },
     apply(key, value) {
       const id = idFromKey(key);
@@ -105,16 +154,14 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       if (current && current.owner_actor_id !== actorId) throw syncError("scope", "角色标识已属于另一位用户");
       if (value === null) {
         db.prepare("DELETE FROM character_records WHERE character_id=? AND owner_actor_id=?").run(id, actorId);
+        writeReplicaExtras(ledger, key, undefined);
         return;
       }
-      limit(value);
-      const wire = object(value);
-      exactOptional(wire, ["format", "spaceId", "record"]);
-      if (wire.format !== 1 || wire.spaceId !== context.spaceId) invalid();
-      const record = parseRecord(wire.record, id, actorId);
+      const { record, extras } = parseWire(value, id);
       db.prepare(`INSERT INTO character_records(character_id,owner_actor_id,updated_at,record) VALUES (?,?,?,?)
         ON CONFLICT(character_id) DO UPDATE SET updated_at=excluded.updated_at,record=excluded.record`)
         .run(id, actorId, record.updated_at, JSON.stringify(record));
+      writeReplicaExtras(ledger, key, extras as Record<string, unknown> | undefined);
       context.authorize();
     },
   });

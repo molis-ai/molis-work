@@ -36,8 +36,6 @@ interface OperationMark extends OperationIdentity {
 }
 const PREFIX = "memory-operation:";
 function renewalDeadline(request: MemoryChangeRequest): string {
-  if (!Number.isSafeInteger(request.expected_version) || request.expected_version! < 1)
-    throw memoryErrors.invalid("续期需要页面所见的版本");
   if ([request.text, request.kind, request.classification, request.applies, request.to, request.version].some(value => value !== undefined))
     throw memoryErrors.invalid("续期只能修改截止时间，请单独提交其它修改");
   const value = request.expires_at, millis = typeof value === "string" ? Date.parse(value) : NaN;

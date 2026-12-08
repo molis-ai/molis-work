@@ -1,3 +1,4 @@
+// SLIM-13: Prologue SDK approval bridge aligns with host UnifiedPermissionService and permanent-by-default grants.
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";

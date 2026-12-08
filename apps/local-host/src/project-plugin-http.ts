@@ -157,7 +157,7 @@ export function installedCodeClient(release: InstalledRelease, address: { versio
 }
 
 function installedPluginWords(release: InstalledRelease) {
-  return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null));
+  return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null), release.packaged.iconDataUris);
 }
 
 function installedPluginPage(input: {
@@ -210,7 +210,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
       const upgrade = describePluginTablesRefusal(home, item.plugin_id, options.store.path, { code });
       if (upgrade) return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: {
         surface, label, scope: "project", reason: failure ?? "", plugin_id: item.plugin_id, code,
-        upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: upgrade.reason === "upgrade_activation_failed" ? `${prefix}/settings/plugins` : null },
+        upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: null },
       } }];
     }
     const reason = installed.recoveryErrors.get(item.plugin_id);

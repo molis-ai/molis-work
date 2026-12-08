@@ -248,7 +248,7 @@ const makeBudgets = (firstScreenOverrides = {}) => ({
   },
 });
 
-test("FSS-BG-01/02 Batch 100-2 first-screen route ceilings pass inside budget, ignore demo, and reject overruns or loosening", () => {
+test("FSS-BG-01/02 Batch 100-2 first-screen route ceilings pass inside budget, ignore demo, and reject overruns", () => {
   const candidate = measured();
   candidate["workbench-demo/en"] = { totals: { cold: 10_000_000, warm: 10_000_000 }, entries: {} };
   const budgets = makeBudgets();
@@ -262,13 +262,9 @@ test("FSS-BG-01/02 Batch 100-2 first-screen route ceilings pass inside budget, i
   candidate[pageKey].totals.warm = 12_001;
   assert.match(firstScreenProblems(candidate, budgets).errors.join("\n"), /workbench-default\/zh warm total 12001 B exceeds first-screen budget 12000 B/);
 
-  // Loosening a first-screen ceiling against merge-base fails.
-  const loosened = makeBudgets({ "workbench-default": { cold: 25_000, warm: 13_000 } });
-  assert.match(firstScreenProblems(measured(), loosened, budgets).errors.join("\n"), /firstScreen\.workbench-default\.warm loosened 12000 → 13000/);
-
   // Tightening passes cleanly.
   const tightened = makeBudgets({ "workbench-default": { cold: 24_000, warm: 11_000 } });
-  assert.deepEqual(firstScreenProblems(measured(), tightened, budgets).errors, []);
+  assert.deepEqual(firstScreenProblems(measured(), tightened).errors, []);
 
   // Incomplete measurement fails.
   const missing = measured();

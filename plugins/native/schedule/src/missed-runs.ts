@@ -4,7 +4,7 @@ import {
   type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { type OverviewScheduledRunRow, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_PLUGIN_ID } from "./manifest.js";
 import { getScheduledOperation, saveScheduledOperation, scheduledOperationForJob } from "./operations.js";
@@ -206,17 +206,22 @@ export function createScheduleRunsHandlers(projectId: string, ports: {
 
 const OPEN_PART = /^[A-Za-z0-9._:-]+$/;
 const overviewTitle = (title: string) => title.trim() || "-";
+const SCHEDULE_RUN_PREFIXES = ["task:", "operation:", "reminder:"] as const;
 
-/**
- * Schedule's rows in the overview (specs/unified-partition-plugins §6.1「主库摘要表」, V17, batch 108), written again at the end of every
- * Schedule write, in its transaction: each job that is on, at its next time after `now`. Every wakeup is a Schedule write after its time,
- * so a repeating job's next time is written as soon as this one comes; the Home's runs panel then reads the overview and opens no project.
- * Missed runs are skipped immediately and never queued into the overview (User 12-06 §5.3).
- */
-export function writeScheduleRunRows(rows: PluginOverviewRows, db: ScheduleTaskDatabase, jobs: readonly ScheduleJobRecord[], now: number): void {
-  for (const kind of ["task", "operation", "reminder"] as const) rows.removePrefix("scheduled_run", `${kind}:`);
+interface StoredScheduledRunRow {
+  readonly row_id: string;
+  readonly title: string;
+  readonly due_at: string | null;
+  readonly missed_at: string | null;
+  readonly needs_json: string | null;
+  readonly open_surface: string | null;
+  readonly open_id: string | null;
+}
+
+function scheduleRunRows(db: ScheduleTaskDatabase, jobs: readonly ScheduleJobRecord[], now: number): Map<string, OverviewScheduledRunRow> {
   const at = new Date(now).toISOString();
   const open = (ref: string) => OPEN_PART.test(ref) ? { open: { surface: SCHEDULE_PROJECT_PLUGIN_ID, id: ref } } : {};
+  const desired = new Map<string, OverviewScheduledRunRow>();
   for (const job of [...jobs].sort((a, b) => Date.parse(a.next_due_at) - Date.parse(b.next_due_at))) {
     const kind = KIND_BY_CAPABILITY[job.capability_id];
     if (!kind || job.plugin_id !== SCHEDULE_PLUGIN_ID || !job.enabled) continue;
@@ -225,6 +230,57 @@ export function writeScheduleRunRows(rows: PluginOverviewRows, db: ScheduleTaskD
     if (!due || !current) continue;
     const row: OverviewScheduledRunRow = { row_id: missedRunId(kind, current.ref, due), title: overviewTitle(current.title), due_at: due, updated_at: at,
       ...(kind === "task" ? { needs: ["model"] } : {}), ...open(current.ref) };
+    desired.set(row.row_id, row);
+  }
+  return desired;
+}
+
+/**
+ * Schedule's rows in the overview (specs/unified-partition-plugins §6.1「主库摘要表」, V17, batch 108), written again at the end of every
+ * Schedule write, in its transaction: each job that is on, at its next time after `now`. Every wakeup is a Schedule write after its time,
+ * so a repeating job's next time is written as soon as this one comes; the Home's runs panel then reads the overview and opens no project.
+ * Missed runs are skipped immediately and never queued into the overview (User 12-06 §5.3).
+ */
+export function writeScheduleRunRows(rows: PluginOverviewRows, db: ScheduleTaskDatabase, jobs: readonly ScheduleJobRecord[], now: number): void {
+  for (const prefix of SCHEDULE_RUN_PREFIXES) rows.removePrefix("scheduled_run", prefix);
+  for (const row of scheduleRunRows(db, jobs, now).values()) rows.upsert("scheduled_run", row);
+}
+
+/**
+ * Diffs Schedule's desired `scheduled_run` overview rows against what `molis_overview_rows` already holds and writes only removals or
+ * changed rows. An idle reconcile pass touches zero rows, so `plugin-database-client` emits neither an overview rebuild nor an
+ * `attentionChanged` SSE sequence bump when nothing changed.
+ */
+export function syncScheduleRunRows(
+  tx: Pick<PluginDatabaseTransaction, "all">,
+  rows: PluginOverviewRows,
+  db: ScheduleTaskDatabase,
+  jobs: readonly ScheduleJobRecord[],
+  now: number,
+): void {
+  const desired = scheduleRunRows(db, jobs, now);
+  const existing = tx.all(
+    `SELECT row_id, title, due_at, missed_at, needs_json, open_surface, open_id
+       FROM ${OVERVIEW_TABLE}
+      WHERE kind = 'scheduled_run'
+        AND (instr(row_id, 'task:') = 1 OR instr(row_id, 'operation:') = 1 OR instr(row_id, 'reminder:') = 1)`,
+  ) as unknown as StoredScheduledRunRow[];
+  const existingById = new Map(existing.map(row => [row.row_id, row]));
+  for (const row of existing) {
+    if (!desired.has(row.row_id)) rows.remove("scheduled_run", row.row_id);
+  }
+  for (const row of desired.values()) {
+    const prev = existingById.get(row.row_id);
+    const needsJson = row.needs?.length ? JSON.stringify(row.needs) : null;
+    if (
+      prev
+      && prev.title === row.title
+      && prev.due_at === row.due_at
+      && prev.missed_at === (row.missed_at ?? null)
+      && prev.needs_json === needsJson
+      && prev.open_surface === (row.open?.surface ?? null)
+      && prev.open_id === (row.open?.id ?? null)
+    ) continue;
     rows.upsert("scheduled_run", row);
   }
 }

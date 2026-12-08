@@ -545,3 +545,122 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
     Object.defineProperty(globalThis, "NodeFilter", { value: prevNodeFilter, configurable: true });
   }
 });
+
+test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId without FIFO races, blocks forgery, and handles preemptive parent mint", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+
+  const parentWindow = new FakeEventTarget();
+  const childWindow = new FakeEventTarget();
+  const fakeDocument = new FakeEventTarget() as FakeEventTarget & { activeElement: unknown };
+  let userActivationActive = false;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+  Object.defineProperty(globalThis, "navigator", {
+    value: { get userActivation() { return { isActive: userActivationActive }; } },
+    configurable: true,
+  });
+
+  try {
+    let clock = 2_000;
+    const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true }) as unknown as HTMLIFrameElement & FakeEventTarget & { hidden: boolean; isConnected: boolean };
+    fakeDocument.activeElement = frame;
+
+    // Real async MessageChannel (FIFO asynchronous delivery, just like browser srcdoc iframes).
+    const channel = new MessageChannel();
+    const parentPort = channel.port1;
+    const childPort = channel.port2;
+    parentPort.start();
+    childPort.start();
+
+    const parentScope = makeScope(true);
+    const childScope = makeScope(true);
+    const gate = createFrameInteractionGate({
+      frame,
+      port: parentPort,
+      scope: parentScope,
+      now: () => clock,
+      targetWindow: parentWindow as unknown as EventTarget,
+    });
+    hardenFramePort(childPort);
+    const childWallet = installChildInteractionWallet(childPort, childScope, {
+      now: () => clock,
+      targetWindow: childWindow as unknown as EventTarget,
+      claimSecret: gate.claimSecret,
+    });
+
+    const consumedResults: Array<{ id: number; ok: boolean }> = [];
+    parentPort.addEventListener("message", (event: Event) => {
+      const data = (event as MessageEvent<FrameUp>).data;
+      if (data.type === "interaction-claim") {
+        gate.onClaim(data.secret, data.claimId);
+      } else if (data.type === "copy") {
+        consumedResults.push({ id: data.id, ok: gate.consume(data.credential) });
+      }
+    });
+
+    const flushPort = () => new Promise<void>((resolve) => setTimeout(resolve, 25));
+
+    // 1. Keyboard Enter inside focused iframe with empty wallet + userActivation=false:
+    //    Plugin calls childWallet.take() SYNCHRONOUSLY in the same event tick before parent replies.
+    childWindow.dispatchEvent(trustedEvent("keydown"));
+    const firstCred = childWallet.take();
+    assert.equal(typeof firstCred, "string", "synchronous take() during keydown must return correlated pending claim token");
+    assert.ok(firstCred!.startsWith("claim:"), "pending claim token uses claim correlation prefix");
+    assert.equal(childWallet.take(), undefined, "same gesture cannot be taken twice synchronously");
+
+    // Send forged claim BEFORE the real action — must fail without disturbing the real credential.
+    childPort.postMessage({ type: "copy", id: 1, text: "forged", credential: "claim:forged-id" } satisfies FrameUp);
+    // Send real action using correlated claim token.
+    childPort.postMessage({ type: "copy", id: 2, text: "real", credential: firstCred } satisfies FrameUp);
+    // Replay same correlated claim token — must fail.
+    childPort.postMessage({ type: "copy", id: 3, text: "replay", credential: firstCred } satisfies FrameUp);
+    // Uncorrelated action with undefined credential while userActivation=false — must fail (no blind FIFO pop).
+    childPort.postMessage({ type: "copy", id: 4, text: "no-cred" } satisfies FrameUp);
+
+    await flushPort();
+    assert.deepEqual(consumedResults, [
+      { id: 1, ok: false },
+      { id: 2, ok: true },
+      { id: 3, ok: false },
+      { id: 4, ok: false },
+    ]);
+
+    // 2. Late parent reply for the already-consumed claimId must NOT leave a stale token in the child wallet,
+    //    so the very next keyboard gesture immediately works!
+    consumedResults.length = 0;
+    childWindow.dispatchEvent(trustedEvent("keydown"));
+    const secondCred = childWallet.take();
+    assert.equal(typeof secondCred, "string");
+    assert.notEqual(secondCred, firstCred);
+    childPort.postMessage({ type: "copy", id: 5, text: "second-keydown", credential: secondCred } satisfies FrameUp);
+    await flushPort();
+    assert.deepEqual(consumedResults, [{ id: 5, ok: true }]);
+
+    // 3. Preemptive parent pointerdown + simultaneous child pointerdown before async reply arrives:
+    //    bindClaim attaches child's claimId to the single active credential; only ONE action succeeds.
+    consumedResults.length = 0;
+    frame.dispatchEvent(trustedEvent("pointerdown", frame));
+    childWindow.dispatchEvent(trustedEvent("pointerdown"));
+    const clickCred = childWallet.take();
+    assert.equal(typeof clickCred, "string");
+    childPort.postMessage({ type: "copy", id: 6, text: "click-action", credential: clickCred } satisfies FrameUp);
+    childPort.postMessage({ type: "copy", id: 7, text: "click-replay", credential: clickCred } satisfies FrameUp);
+    await flushPort();
+    assert.deepEqual(consumedResults, [
+      { id: 6, ok: true },
+      { id: 7, ok: false },
+    ]);
+
+    parentScope.dispose();
+    childScope.dispose();
+    parentPort.close();
+    childPort.close();
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+  }
+});

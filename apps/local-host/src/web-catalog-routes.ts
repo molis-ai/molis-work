@@ -155,13 +155,14 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
       response.end();
       return true;
     }
+    const eventCursor = serverOptions.homeDirectory ? await pluginPagesFor(serverOptions.homeDirectory).events.settledCursor(null) : undefined;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...noStore, "content-security-policy": composition.PAGE_CSP });
     const remembered = pruneProjectArrival(serverOptions.homeDirectory, new Set(projects.map(project => project.project_id)), request.headers[UI_LANGUAGE_PREVIEW_HEADER] === undefined);
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       plugin_directory: pagePluginDirectory(),
-      eventCursor: serverOptions.homeDirectory ? pluginPagesFor(serverOptions.homeDirectory).events.cursor : undefined,
+      eventCursor,
     }));
     return true;
   } },

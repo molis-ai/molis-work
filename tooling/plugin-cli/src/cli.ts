@@ -15,7 +15,7 @@ import { BUNDLED_PACK_OPTIONS_FILE, bundleContentProject } from "./pack-bundled.
  * directory or a package and installs it in one step. Those marked `host` run only through the Molis Work app's `molis-work plugin`.
  */
 const COMMANDS: readonly { line: string; host?: true }[] = [
-  { line: "create <directory> [--name <name>]" },
+  { line: "create <directory> [--name <name>] [--kind app|integration]" },
   { line: "pack <directory> [<output.json>]" },
   { line: "dev <directory> [--state <directory>] [--locale <language>]", host: true },
   { line: "install <directory | package.json> [<project-id>]", host: true },
@@ -101,7 +101,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     return 0;
   }
   const [command, ...rest] = args;
-  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name"])
+  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name", "kind"])
     : command === "pack" ? readArgs(rest, { min: 1, max: 2 }, [])
       : command === "dev" ? readArgs(rest, { min: 1, max: 1 }, ["state", "locale"])
         : command === "install" ? readArgs(rest, { min: 1, max: 2 }, [])
@@ -114,7 +114,15 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   if (command === "create") {
     try {
       const name = read.options.get("name");
-      const result = await createPluginProject({ directory: first, ...(name === undefined ? {} : { name }) });
+      const kind = read.options.get("kind");
+      if (kind !== undefined && kind !== "app" && kind !== "integration") {
+        throw cliErrors.command_failed(`--kind 只支持 app 或 integration，收到：${kind}`);
+      }
+      const result = await createPluginProject({
+        directory: first,
+        ...(name === undefined ? {} : { name }),
+        ...(kind === undefined ? {} : { kind }),
+      });
       say(output, "stdout", { created: true, ...result });
       return 0;
     } catch (error) {
@@ -156,8 +164,9 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   }
   try {
     if (!host) throw cliErrors.host_required("install 要在 Molis Work 本体的命令里跑：molis-work plugin install …；molis-work-plugin 是不带 Host 的独立工具，不另建一套安装");
-    const bundle = await isDirectory(first) ? await bundleDirectory(first, () => {}) : await readPluginPackageFile(first);
-    say(output, "stdout", await host.install({ bundle, project_id: second ?? PERSONAL_SPACE_PROJECT_ID }));
+    const advisories: ManifestAdvisory[] = [];
+    const bundle = await isDirectory(first) ? await bundleDirectory(first, notes => advisories.push(...notes)) : await readPluginPackageFile(first);
+    say(output, "stdout", { ...await host.install({ bundle, project_id: second ?? PERSONAL_SPACE_PROJECT_ID }), ...authorNotes(advisories) });
     return 0;
   } catch (error) {
     say(output, "stderr", { installed: false, ...failure(error, { code: "plugin.install_failed", message: "Plugin install failed" }) });

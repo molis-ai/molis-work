@@ -16,7 +16,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle } from "./fixtures/code-package.js";
-import { mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -223,7 +223,7 @@ test("S-96 RAC-1064 a grant revoked while the Host is looking, and a plugin that
 });
 
 // A signed package runs in the partitions it is installed in (batch 109-3; a Home scope is refused): installing it there granted what it declares.
-test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a read service stays its partition's default when the grant is narrowed", mac, async t => {
+test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a read service stays its partition's default when the grant is narrowed", sandboxTimeout, async t => {
   const served = await serveHomeRuntime(t), kept = await served.project("sandbox projects kept"), gone = await served.project("sandbox projects gone");
   const removal = await served.request(`/api/settings/projects/${gone.project_id}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: "sandbox-projects-delete" } });
   assert.equal(removal.status, 200, await removal.clone().text());
@@ -251,7 +251,7 @@ test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a
 });
 
 // The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.
-test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install grants, stays disabled after a Host restart, and answers once enabled", mac, async t => {
+test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install grants, stays disabled after a Host restart, and answers once enabled", sandboxTimeout, async t => {
   const home = await openTestHome(t), project = await home.createProject("projects grant restart");
   const caller = person(project.project_id), client = home.host.actionClient(project.reference);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: projectsPackage([project.project_id, "unknown"]) }) as { preview_id: string };

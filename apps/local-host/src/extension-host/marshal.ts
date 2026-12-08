@@ -38,7 +38,7 @@ const HANDLE = "molis.extension_host.handle";
  * How this side sends the services that cross as a form of their own: given a value, the plain object to send in its place (functions
  * and data, encoded as any other), or nothing. Only the Host sets it (`host-adapters.ts`); the worker sends no service.
  */
-let bridgeOf: (value: object, binding: unknown) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
+let bridgeOf: (value: object, binding: unknown, onDrop?: (cleanup: () => void) => void) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
 export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
 
 /** How this side maps a bridged transaction handle object back to its opaque Host-issued token (`worker-adapters.ts`). */
@@ -123,6 +123,13 @@ export class FunctionTable<Binding> {
     this.#cleanups.delete(binding);
     for (const cleanup of list) cleanup();
   }
+  /** Forget every remaining function and run every registered cleanup (when the channel fails or closes). */
+  dropAll(): void {
+    this.#entries.clear();
+    const lists = [...this.#cleanups.values()];
+    this.#cleanups.clear();
+    for (const list of lists) for (const cleanup of list) cleanup();
+  }
   get size(): number { return this.#entries.size; }
 }
 
@@ -168,7 +175,7 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
   }
   const until = table.outlive && lifetimeOf(value);
   if (until) binding = table.outlive!(binding, until);
-  const bridge = bridgeOf(value, binding);
+  const bridge = bridgeOf(value, binding, cleanup => table.onDrop(binding, cleanup));
   if (bridge) {
     const out: Record<string, unknown> = { [BRIDGE]: bridge.tag };
     seen.set(value, out);

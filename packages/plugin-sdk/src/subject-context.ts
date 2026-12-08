@@ -7,7 +7,7 @@ import { settingsReadActions } from "./view-placement-declarations.js";
 // Text a plugin gives about another owner's object, for the person's own page (`ui.subject_context`, BL-911): the Manifest check,
 // the read the Host calls for one kind, and the answer the page receives. Shared by the Manifest parser and the Host, so the two agree.
 
-const READ_RULE = "本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";
+const READ_RULE = "本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
 
 /** The refusals for `ui.subject_context`. Never throws. */
 export function subjectContextProblems(parsed: PluginManifest): string[] {

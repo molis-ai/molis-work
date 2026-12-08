@@ -1,3 +1,5 @@
+> 归档（2026-12-08）：本专项已完成或已由第 113／113.1 批吸收替代，仅作历史设计参考，不再作为现行开发依据。
+
 # 第 108 批 B2 独立复核修复
 
 状态：修复复验中。原 108 的受检提交为 #2348（80decbf761），主线后续修复 #2355 已于 9bc3775eff 合入。目标为隔离 Home 内部完整。2026-11-27 一骏已确认两个干净 v1、G4 前台常数开库及 107 原六项补写。原决定 66 的复验提交为 [98c5223](https://github.com/molis-ai/molis-work/commit/98c522313a13e4074e2c0f12c684b650ef0f5eda)。[复核修复 PR #2358](https://github.com/molis-ai/molis-work/pull/2358) 承接决定 69 的干净 v1。在新建 Home 验证生产写入、关闭与重开，同时将决定 66 存档中的 B2 库样本装到相同空间身份的隔离 Home，用当前所有者读取。原合同见[统一工作分区](../unified-partition-plugins/spec.md)与[批次记录](../post-anticorruption-roadmap/reference/batches/108.md)。

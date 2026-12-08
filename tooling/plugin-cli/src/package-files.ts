@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { agentPromptPath, manifestAdvisories, parsePluginPackageManifest, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { agentPromptPath, manifestAdvisories, manifestSvgIconPaths, parsePluginPackageManifest, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bundlePluginEntry } from "./bundle-entry.js";
 
@@ -132,14 +132,18 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
     await addTextFile(agentPromptPath(prompt.prompt_id), true);
     for (const locale of locales) await addTextFile(agentPromptPath(prompt.prompt_id, locale), false);
   }
-  // Package declared skill methods (`skills/<skill_id>/SKILL.md`, translations, and resources).
-  for (const method of manifest.methods ?? []) {
-    for (const path of [...(method.body ? [method.body] : []), ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
-      ...(method.resources ?? []).map(resource => resource.path)]) {
+  // Package declared skill methods (`manifest.methods` & `manifest.agent.skills`: `skills/<skill_id>/SKILL.md`, translations, and resources).
+  for (const skill of [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])]) {
+    for (const path of [...(skill.body ? [skill.body] : []), ...(skill.locales ?? []).map(locale => skillTranslationPath(skill.skill_id, locale)),
+      ...(skill.resources ?? []).map(resource => resource.path)]) {
       if (packedPaths.has(path)) continue;
       packedPaths.add(path);
       files.push(await file(path));
     }
+  }
+  // Package declared SVG icons (`ui.icon`, `ui.views[].icon`, `ui.views[].toolbar_actions[].icon`, Decision 87 A3).
+  for (const svgPath of manifestSvgIconPaths(manifest)) {
+    await addTextFile(svgPath, true);
   }
   // The Manifest already says which language files ship; nothing has to repeat them.
   await packDeclaredLocales(manifest, files, read);

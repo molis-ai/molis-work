@@ -23,6 +23,7 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
   return {
     pluginId: manifest.plugin_uuid, directory, publishedAt, digest,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
+      ...(isCodePackage(pkg) && pkg.agentSkillBodies ? { agentSkillBodies: pkg.agentSkillBodies } : {}),
       ...('agentPrompts' in pkg ? { agentPrompts: pkg.agentPrompts } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),

@@ -13,7 +13,7 @@
  * or sits inside a place the Home keeps data or secrets in.
  */
 import { execFile } from "node:child_process";
-import { existsSync, promises as fs, realpathSync } from "node:fs";
+import { existsSync, lstatSync, promises as fs, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,9 +229,10 @@ export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION
 }
 
 /**
- * Pure Linux network-namespace wrapper builder (tested on all platforms).
- * When `localAccess?.network` is not granted and a Linux namespace tool (`bwrap` or `unshare`) is available,
- * wraps the ExtensionHost in an isolated network namespace (`--unshare-net` / `-rn`) with read-only root bind when `!localAccess?.files`.
+ * Pure Linux sandbox wrapper builder (tested on all platforms).
+ * - When `!localAccess?.network` and a Linux namespace tool (`bwrap` or `unshare`) is available, isolates network (`--unshare-net` / `-rn`).
+ * - When `sandbox?.tool === "bwrap"` and `localAccess?.files` is granted with `protectedPaths`, masks every existing `C-03` protected directory
+ *   (`~/.ssh`, `~/.aws`, `~/.gnupg`, `<home>`) with `--tmpfs` (or `/dev/null` for files) and re-exposes canonical `roots` read-only, matching macOS Seatbelt.
  */
 export function linuxIsolatedLaunch(
   node: string,
@@ -239,16 +240,48 @@ export function linuxIsolatedLaunch(
   directory: string,
   sandbox: LinuxNetworkSandbox | null,
   localAccess?: LocalAccessPolicy,
+  options?: { readonly roots?: readonly string[]; readonly protectedPaths?: readonly string[] },
 ): ExtensionHostLaunch {
-  if (localAccess?.network || !sandbox) return { command: node, args: nodeArgs, cwd: directory };
+  if (!sandbox) return { command: node, args: nodeArgs, cwd: directory };
+  const needNetIsolation = !localAccess?.network;
+  const protectedCanonical = localAccess?.files && options?.protectedPaths?.length
+    ? [...new Set(options.protectedPaths.map(canonicalRoot))]
+    : [];
+  const needFsMask = sandbox.tool === "bwrap" && protectedCanonical.length > 0;
+  if (!needNetIsolation && !needFsMask) return { command: node, args: nodeArgs, cwd: directory };
   if (sandbox.tool === "bwrap") {
     const rootBind = localAccess?.files ? ["--bind", "/", "/"] : ["--ro-bind", "/", "/"];
+    const maskArgs: string[] = [];
+    if (needFsMask) {
+      for (const protectedPath of protectedCanonical) {
+        if (!existsSync(protectedPath)) continue;
+        try {
+          if (lstatSync(protectedPath).isDirectory()) maskArgs.push("--tmpfs", protectedPath);
+          else maskArgs.push("--ro-bind", "/dev/null", protectedPath);
+        } catch { /* unreadable path stays inaccessible */ }
+      }
+      const canonicalRoots = [...new Set((options?.roots ?? []).map(canonicalRoot))];
+      for (const root of canonicalRoots) {
+        if (protectedCanonical.some(p => within(root, p)) && existsSync(root)) {
+          maskArgs.push("--ro-bind", root, root);
+        }
+      }
+    }
     return {
       command: sandbox.command,
-      args: ["--unshare-net", "--die-with-parent", ...rootBind, "--dev", "/dev", "--proc", "/proc", "--", node, ...nodeArgs],
+      args: [
+        ...(needNetIsolation ? ["--unshare-net"] : []),
+        "--die-with-parent",
+        ...rootBind,
+        "--dev", "/dev",
+        "--proc", "/proc",
+        ...maskArgs,
+        "--", node, ...nodeArgs,
+      ],
       cwd: directory,
     };
   }
+  if (!needNetIsolation) return { command: node, args: nodeArgs, cwd: directory };
   return {
     command: sandbox.command,
     args: ["-rn", "--", node, ...nodeArgs],
@@ -306,8 +339,9 @@ export async function extensionHostLaunch(
   }
   if (process.platform === "linux") {
     const node = await fs.realpath(process.execPath);
-    const sandbox = localAccess?.network ? null : await detectLinuxNetworkSandbox();
-    return linuxIsolatedLaunch(node, nodeArgs, directory, sandbox, localAccess);
+    const sandbox = !localAccess?.network || localAccess?.files ? await detectLinuxNetworkSandbox() : null;
+    const protectedPaths = localAccess?.files ? protectedLocalRoots(options.home) : undefined;
+    return linuxIsolatedLaunch(node, nodeArgs, directory, sandbox, localAccess, { roots, ...(protectedPaths ? { protectedPaths } : {}) });
   }
   throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { kind: "unavailable" });
 }

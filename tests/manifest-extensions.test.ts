@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { bundlePluginProject } from "@molis-ai/molis-work-plugin-cli";
+import { buildDraft } from "@molis-ai/molis-work-plugin-studio";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DOM_EVENTS } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -519,4 +524,67 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   } finally {
     restoreText();
   }
+});
+
+test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package declared SVG icons and agent skills cleanly", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "molis-1132-svg-pack-"));
+  const out = join(dir, "studio-out");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const srcDir = join(dir, "plugin");
+  await mkdir(join(srcDir, "src"), { recursive: true });
+  await mkdir(join(srcDir, "assets"), { recursive: true });
+  await mkdir(join(srcDir, "skills/helper"), { recursive: true });
+  await mkdir(join(srcDir, "prompts"), { recursive: true });
+  await writeFile(join(srcDir, "assets/icon.svg"), CLEAN_SVG, "utf8");
+  await writeFile(join(srcDir, "assets/btn.svg"), CLEAN_SVG, "utf8");
+  await writeFile(join(srcDir, "prompts/role.md"), "You are a helpful plugin agent.\n", "utf8");
+  await writeFile(join(srcDir, "skills/helper/SKILL.md"), "---\nname: helper\ndescription: Helper skill\n---\nHelp cleanly.\n", "utf8");
+  await writeFile(join(srcDir, "src/index.ts"), `export default { kind: "app", actions: {}, views: [] };\n`, "utf8");
+  const manifest = makeManifest({
+    name: "SVG Pack Test",
+    agent: {
+      prompts: [{ prompt_id: "role", version: 1 }],
+      roles: [{ role_id: "role", name: "Role", workspace: "none" }],
+      skills: [{
+        skill_id: "helper",
+        name: "Helper",
+        summary: "Help",
+        description: "Helper skill",
+        body: "skills/helper/SKILL.md",
+        tools: ["read"],
+      }],
+    },
+    ui: {
+      contributions: [`${PLUGIN_UUID}.main`],
+      icon: { svg_path: "assets/icon.svg" },
+      views: [{
+        view_id: "main",
+        slot: "stage",
+        title: "Main",
+        icon: { svg_path: "assets/icon.svg" },
+        toolbar_actions: [{ id: "act", label_text: "Act", icon: { svg_path: "assets/btn.svg" }, event: "act" }],
+      }],
+    },
+  });
+  await writeFile(join(srcDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+
+  // 1. CLI bundlePluginProject packs SVG icons + agent.skills and passes readCodePackage end-to-end.
+  const cliBundle = await bundlePluginProject(srcDir);
+  const cliPaths = new Set(cliBundle.payload.files.map(file => file.path));
+  assert.ok(cliPaths.has("assets/icon.svg"), "CLI packs ui.icon svg_path");
+  assert.ok(cliPaths.has("assets/btn.svg"), "CLI packs toolbar_actions svg_path");
+  assert.ok(cliPaths.has("skills/helper/SKILL.md"), "CLI packs agent.skills body");
+  const parsed = readCodePackage(cliBundle.payload);
+  assert.ok(parsed.iconDataUris?.["assets/icon.svg"]?.startsWith("data:image/svg+xml;charset=utf-8,"));
+  assert.ok(parsed.iconDataUris?.["assets/btn.svg"]?.startsWith("data:image/svg+xml;charset=utf-8,"));
+  assert.equal(parsed.agentSkillBodies?.length, 1);
+  assert.equal(parsed.agentSkillBodies?.[0]?.entry_id, "helper");
+  assert.ok(parsed.agentSkillBodies?.[0]?.body.includes("Help cleanly."));
+
+  // 2. Studio buildDraft also copies declared SVG icons into its build outputs.
+  const studioResult = await buildDraft({ root: srcDir, out });
+  assert.equal(studioResult.ok, true, JSON.stringify(studioResult.errors));
+  assert.ok(studioResult.outputs.includes("assets/icon.svg"), "Studio copies ui.icon svg_path");
+  assert.ok(studioResult.outputs.includes("assets/btn.svg"), "Studio copies toolbar_actions svg_path");
+  assert.ok(studioResult.outputs.includes("skills/helper/SKILL.md"), "Studio copies skills tree");
 });

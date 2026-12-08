@@ -33,6 +33,8 @@ export interface InstalledRelease {
     /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`. */
     readonly code?: { readonly entrySha256: string; readonly clientSha256?: string };
     readonly agentBodies?: readonly PluginAgentBody[];
+    /** A code package's own `agent.skills` bodies (`skills/<id>/SKILL.md`), read with its Manifest before the install. */
+    readonly agentSkillBodies?: readonly PluginAgentBody[];
     /** A code package's Agent prompt bodies (`prompts/`), read with its Manifest before the install. */
     readonly agentPrompts?: readonly AgentPromptText[];
     readonly blueprint?: ContentPackage['blueprint'];

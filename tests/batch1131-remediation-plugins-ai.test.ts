@@ -192,6 +192,35 @@ test("P1-07 C-03: assertCodeRoots rejects sibling ..cache/..keys paths, seatbelt
   const withNetworkAllowed = linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "bwrap", command: "/usr/bin/bwrap" }, { network: true });
   assert.equal(withNetworkAllowed.command, "/usr/bin/node");
   assert.deepEqual(withNetworkAllowed.args, nodeArgs);
+
+  // Linux bwrap C-03 masking under local:files (both with and without local:network).
+  const fakeSsh = join(home, "fake-ssh");
+  await mkdir(fakeSsh, { recursive: true });
+  const bwrapFilesOnly = linuxIsolatedLaunch(
+    "/usr/bin/node",
+    nodeArgs,
+    "/app",
+    { tool: "bwrap", command: "/usr/bin/bwrap" },
+    { files: true },
+    { roots: [allowed], protectedPaths: [fakeSsh, home] },
+  );
+  assert.equal(bwrapFilesOnly.command, "/usr/bin/bwrap");
+  assert.ok(bwrapFilesOnly.args.includes("--unshare-net"), "files-only keeps network namespace isolated");
+  assert.ok(bwrapFilesOnly.args.includes("--tmpfs") && bwrapFilesOnly.args.includes(fakeSsh), "C-03 masks protected secret dir");
+  assert.ok(bwrapFilesOnly.args.includes(home), "C-03 masks Home dir");
+  assert.ok(bwrapFilesOnly.args.includes("--ro-bind") && bwrapFilesOnly.args.includes(allowed), "re-exposes plugin code root read-only");
+
+  const bwrapFilesAndNet = linuxIsolatedLaunch(
+    "/usr/bin/node",
+    nodeArgs,
+    "/app",
+    { tool: "bwrap", command: "/usr/bin/bwrap" },
+    { files: true, network: true },
+    { roots: [allowed], protectedPaths: [fakeSsh, home] },
+  );
+  assert.equal(bwrapFilesAndNet.command, "/usr/bin/bwrap");
+  assert.equal(bwrapFilesAndNet.args.includes("--unshare-net"), false, "network=true omits --unshare-net while keeping C-03 bwrap masking");
+  assert.ok(bwrapFilesAndNet.args.includes("--tmpfs") && bwrapFilesAndNet.args.includes(fakeSsh));
 });
 
 test("P1-07: ExtensionHost rejects load promptly on early child exit and preserves live route control across >520 short routed calls", { timeout: 60_000 }, async t => {

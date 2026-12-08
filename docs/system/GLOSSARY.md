@@ -233,7 +233,7 @@
 
 - 定义：**外部会话**是外部工具自己保有的对话会话，身份是 `(entry_id, location_key, native_id)` 派生的 `session_key`（前缀 `xs_`，`packages/contracts/src/services/sessions.ts`）。`horizontal/sessions` 在 `<Home>/home/home.db`（`EXTERNAL_SESSIONS_HOME_TABLES`）里存索引、目录关系缓存、来源进度、读取范围、本人归属决定与模型归属建议；对话全文按需向原来源实时只读并脱敏带入（`@session` 引用与检索），不向外部工具发消息或恢复进程。
 - **会话来源**是一个产品入口在某个位置的一份可读来源，由 `(entry_id, location_key)` 唯一标识（如本机默认目录 `local:default` 或已绑定连接 `connection:<id>`）。没有适配器的入口如实报 `unsupported`（区分 `tool_gap` 与 `adapter_pending`），不伪装成空列表。
-- **读取范围**是本人对每个会话来源显式设置的允许开关、可选的目录范围与连接选择（`session_read_scopes`），外加每个项目独立的「允许个人助理读取归入本项目的外部会话」开关（`session_project_ai_reads`，默认关闭）。默认不扫任何外部工具目录；每次列会话、读正文、工具内搜索、系统搜索与个人助理单轮引用都在返回前重新核对读取范围（`S-sessions-recheck-before-return`）。
+- **读取范围**是本人对每个会话来源显式设置的允许开关、可选的目录范围与连接选择（统一存放在 `UnifiedPermissionService` `permission_grants` 的 `sessions:scope:*`），外加每个项目独立的「允许个人助理读取归入本项目的外部会话」开关（`sessions:read`，默认关闭）。默认不扫任何外部工具目录；每次列会话、读正文、工具内搜索、系统搜索与个人助理单轮引用都在返回前重新核对读取范围（`S-sessions-recheck-before-return`）。
 - **待归类**指尚未由本人归入现存项目、也未能通过唯一项目文件夹或经双向核对的 Git worktree 自动归入单个项目的外部会话（覆盖 `left_unfiled`、`project_gone`、`ambiguous`、`tool_linked`、`relation_gone`、`no_relation` 六档；`reported` 是工具上报绑定下的独立归属状态，不属于待归类）。模型归属建议（`sessions.attribution.suggest`）只给出候选、理由与依据，最终归属只由本人决定（`S-sessions-person-decides`）。
 
 **Agent role（角色声明）**

@@ -26,7 +26,7 @@ import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { pluginReachable, projectReachablePlugins } from "./project-action-availability.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
-import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { partitionPluginMembers, readPartitionPluginMembershipSet, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
@@ -299,8 +299,26 @@ export class PartitionPluginHost {
       partitioned: pluginId => this.entries.has(pluginId) || this.hasPackaged(pluginId),
       members: async partitionId => {
         const base = (await this.members(partitionId)).members;
-        const extra = this.packagedPluginsIn(partitionId);
-        return extra.length ? [...new Set([...base, ...extra])] : base;
+        const extra = new Set(this.packagedPluginsIn(partitionId));
+        try {
+          const installed = readHomePluginInstallations(this.home, undefined, { availableOnly: true });
+          if (installed.length > 0) {
+            const read = await readPartitionPluginMembershipSet(
+              this.home,
+              partitionId,
+              this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin",
+            );
+            if (read.state === "known") {
+              for (const row of installed) {
+                const pluginId = row.manifest.plugin_uuid;
+                if (!read.value.disabled.has(pluginId) && read.value.members.has(pluginId)) extra.add(pluginId);
+              }
+            } else if (read.state === "every") {
+              for (const row of installed) extra.add(row.manifest.plugin_uuid);
+            }
+          }
+        } catch { /* unreadable install store stays fail-closed */ }
+        return extra.size ? [...new Set([...base, ...extra])] : base;
       },
       installation: pluginId => {
         const entry = this.entries.get(pluginId);

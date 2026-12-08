@@ -30,7 +30,7 @@ CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/
 
 ### 1.2 受控缩减清单与按需本机工具
 
-- **受控缩减清单（只删不加，当前工作树绝对核对）**：仅保留 `tooling/gates/platform-plugin-names.json`（护栏 7）、`APP_IMPORT_ALLOWLIST` / `PLUGIN_MODULE_IMPORT_ALLOWLIST`（`packages/test-kit/src/boundaries.ts`，由 `layer-exception-unused` 双向拒留）与 `tooling/gates/table-owners.json`（双向核对）。
+- **受控缩减清单（只删不加，当前工作树绝对核对）**：仅保留 `tooling/gates/platform-plugin-names.json`（护栏 3）、`APP_IMPORT_ALLOWLIST` / `PLUGIN_MODULE_IMPORT_ALLOWLIST`（`packages/test-kit/src/boundaries.ts`，由 `layer-exception-unused` 双向拒留）与 `tooling/gates/table-owners.json`（双向核对）。
 - **已退役的 merge-base 数值棘轮**：`113-2` 已从 CI 移除 `baseline.json`、`limits.json`、Biome 按文件计数、兼容标记计数、合同纯度/宿主导出/Module Repository 导出/typed 能力计数、处理器输入 `as` 计数、`typecheck:tests` 基线、API/动作快照、页面资源/首屏字节阻断、DOM 事件与内核 `K1–K5` 门禁。这些规则**并未取消**，转为下列按需工具与评审标准：
   - `pnpm lint`（Biome 编辑器与本机提醒）
   - `pnpm typecheck:tests`（检查 `tests/` 类型诊断）
@@ -42,7 +42,7 @@ CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/
 ### 1.3 防线前移与单轮聚焦评审
 
 - 非 `C-01..C-12` 与真实物理/DoS 底线（`L5`）的质量规则，一律前移至开发规范、三套 Skill 与 Plugin Studio `Advanced Settings`（纯软指引，绝不在运行期强杀或拒载）。
-- 按决定 85/86，日常 PR 实行**单轮聚焦逐提交评审**，以下六类硬标准可阻断合入：① `C-01..C-12` 安全底线（含任何 `S-*` 或拒绝边界由拒变放须有用户明确出处并单列对照表）；② **运行期限制三问准入**（未通过三问的新拦截/强杀/弹窗/锁一律驳回）；③ **权限单链防嵌套**（严禁在 `UnifiedPermissionService` 外私建平行 `*-authority.ts` / TTL / 二次白名单）；④ **不干涉与平台零特例**（严禁替插件/用户做主、硬编码插件名/私有钩子/业务限额/固定轮询）；⑤ **枢纽文件写锁、Wave 0 冻结合同、跨包边界与零过渡脚手架**（禁向 `contracts` 塞临时布尔/标志或建全局 `Map`/`WeakMap` 过渡胶水）；⑥ **功能闭环、Zero Dead Code 六项清单（实现/胶水/开关/错误码/三语词条/旧不变量与脆测）与脆测防滑坡合规**（详见 [`repository-systematic-review.md`](../prompts/repository-systematic-review.md#pull-request-single-pass-focused-review-decisions-85--86)）。风格建议仅作非阻断备注，不打回重跑 CI。
+- 按决定 85/86，日常 PR 实行**单轮聚焦逐提交评审**，以下六类硬标准可阻断合入：① `C-01..C-12` 安全底线（含任何 `S-*` 或拒绝边界由拒变放须有用户明确出处并单列对照表）；② **运行期限制三问准入**（未通过三问的新拦截/强杀/弹窗/锁一律驳回）；③ **权限单链防嵌套**（严禁在 `UnifiedPermissionService` 外私建平行 `*-authority.ts` / TTL / 二次白名单）；④ **不干涉与平台零特例**（严禁替插件/用户做主、硬编码插件名/私有钩子/业务限额/固定轮询）；⑤ **枢纽文件写锁、Wave 0 冻结合同、跨包边界与零过渡脚手架**（禁向 `contracts` 塞临时布尔/标志或建全局 `Map`/`WeakMap` 过渡胶水）；⑥ **功能闭环、Zero Dead Code 六项清单（实现/胶水/开关/错误码/三语词条/旧不变量与脆测）与脆测防滑坡合规**（详见 [`repository-systematic-review.md`](../prompts/repository-systematic-review.md#pull-request-single-pass-focused-review-decisions-85-86--87)）。风格建议仅作非阻断备注，不打回重跑 CI。
 
 ---
 
@@ -156,7 +156,7 @@ Biome（[`biome.jsonc`](../../biome.jsonc) 与 `tooling/gates/lint/*.grit`）作
 
 ### 5.3 测试防腐与卫生规范
 
-- **类型与导入干净**：新增及改动的测试保持 0 TypeScript 错误（按需运行 `pnpm typecheck:tests`）；只经包公开入口或测试端口导入，不插进他包内部 `src/` 或 `dist/`；单测试进程严禁混载同一包的 `src` 与 `dist`（护栏 5，可用 `node scripts/test-imports.mjs --write` 修复）。
+- **类型与导入干净**：新增及改动的测试保持 0 TypeScript 错误（按需运行 `pnpm typecheck:tests`）；只经包公开入口或测试端口导入，不插进他包内部 `src/` 或 `dist/`；单测试进程严禁混载同一包的 `src` 与 `dist`（护栏 4，可用 `node scripts/test-imports.mjs --write` 修复）。
 - **有效拒绝断言**：`assert.throws` / `assert.rejects` 禁止两参数传字符串或 `undefined`（护栏 5，`F-TEST-03`），须给 `RegExp`、错误对象、校验函数或三参数形式；安全不变量测试必须断言拒绝本身并登记在 `docs/system/security-invariants/`。
 - **物理隔离防串崩（决定 85）**：新插件与模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件，`<5 ms` 启动），触及存量插件时按童子军法则迁移其整机重型单测并清重；禁止断言无关插件存在、内置插件总数、精确本地化文案或私有 DOM/CSS 细节。
 - **性能与防膨胀**：修 bug 与补断言优先并入对应功能/owner 测试文件，不按单次修复新开碎文件；浏览器测试复用同夹具 Chrome 实例、用 `data-testid` 或 ARIA 角色等待真实就绪条件，**禁止超过 500ms 的硬编码 `sleep`**；不把抓图脚本写进 `*.test.ts`；对应 spec 验收编号写入测试名或注释。

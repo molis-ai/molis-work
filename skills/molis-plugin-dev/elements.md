@@ -24,7 +24,7 @@ Plugins have no version number. Identity is `plugin_uuid` plus content digest (p
 - **Kept data belongs to the UUID**: Reinstalling the same UUID takes over data kept at uninstall; clearing data on uninstall starts fresh.
 - **Uninstall and reinstall NEVER clear grants**: Long-lived grants in `UnifiedPermissionService` persist across uninstall/reinstall/disable and can be revoked anytime in **Settings › Permissions & Grants** (`C-09`).
 
-See [`docs/platform/PLUGIN-DEVELOPMENT.md`](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级) for the complete flow.
+See [`docs/platform/PLUGIN-DEVELOPMENT.md`](../../docs/platform/PLUGIN-DEVELOPMENT.md#replacing-an-installed-plugin) for the complete flow.
 
 ## Permissions & Capabilities
 
@@ -111,7 +111,7 @@ const refresh: PluginRefreshPolicy = {
 - **File handlers (`file_handlers`, S07)**: Declare optional `file_handlers?: Array<{ extensions?: string[]; mime_types?: string[]; preview_view?: string; import_action?: string; export_action?: string }>` at Manifest top level to register preview, import, or export handlers for matching extensions or MIME types. Validation is Postel unknown-key tolerant while checking extension/MIME syntax and declared view/action references.
 - **Shell, custom icons & view toolbars (`ui.icon`, `toolbar_actions`, S02, S11)**:
   - `ui.icon?: string | { svg_path: string }`: Choose a named icon from `PLUGIN_ICON_NAMES` or supply a packaged SVG via `{ svg_path }` (must stay inside the package root per `C-03`). Packaged SVGs pass through a strict **`C-05` allowlist sanitizer** (safe geometric SVG elements/attributes only; unconditionally strips `<script>`, `on*` handlers, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, external `<use>`, `javascript:`/`data:` URLs, `href`/`xlink:href`, `<style>`/`@import`/`url()`) and render **exclusively** via `<img src="data:image/svg+xml;charset=utf-8,...">` — never inline untrusted SVG DOM.
-  - `ui.views[].toolbar_actions?: Array<{ id: string; label_text: string; icon?: string; action_id?: string; event?: string }>`: Declares view-header toolbar buttons rendered and dispatched by the workbench through the standard `plugin-frame` bridge.
+  - `ui.views[].toolbar_actions?: Array<{ id: string; label_text: string | TextRef; icon?: UiIconDeclaration; action_id?: string; event?: string }>`: Declares view-header toolbar buttons rendered and dispatched by the workbench through the standard `plugin-frame` bridge (handle `event` actions in the iframe via `host.onToolbarAction`).
   - Other `ui.views[]` metadata: optional `deep_link_aliases`, `record_kinds` (handle via `host.onOpenRecord((req, signal) => boolean)` and highlight hits with `markRecordText` from `@molis-ai/molis-work-plugin-sdk/open-record`), `embeddable: true`, `keys` (for `side` views), and `keep_alive`. Directory projections automatically expose `plugin_uuid` (`?openPlugin=<plugin_uuid>`) and `uses` (declared service blocks & permissions) so platform pages locate capability providers without naming plugins.
 - **Fulfilled by existing blocks (do not add duplicate top-level keys)**: `capture` (except desktop drop wheel), `context_providers`, `scheduling`, `settings`, `acceptance`, `home.widgets`, and `ui.assets` are fulfilled by existing action roles (`intake`, `composer_source`), `services.due`, `ui.views`, `settings_entries`, and `overview_projection`. Also omit `data_export`, `search.sources`, `mainline.events_action`, `badges.query_action`, and `migration_action` (use `supersedes` + `services.predecessor` for predecessor migration).
 
@@ -141,7 +141,7 @@ Settings support a Studio-wide layer plus optional per-role overrides (`roles[<r
 
 ## HTTP
 
-Declare `routes[]` (`route_id`, `method`, `path` with `:param`, optional `stream: "ndjson"`, optional `max_body_bytes` up to `MAX_ROUTE_BODY_BYTES` 96 MiB or streaming/`BlobHandle`). Host mounts routes under `/api/plugins/<plugin_uuid>/` and injects `project_id` from context; handlers forward thinly to registered actions via `bindPluginActionRoute`. Undeclared paths never reach the plugin. Mutating calls must use revision checks or idempotency keys.
+Declare `routes[]` (`route_id`, `method`, `path` with `:param`, optional `stream: "ndjson"`, optional `max_body_bytes` up to `MAX_ROUTE_BODY_BYTES` 96 MiB or streaming/`BlobHandle`). Host mounts routes under `/api/plugins/<plugin_uuid>/` and injects `project_id` from context; handlers forward thinly to registered actions via `bindPluginActionRoute`. Undeclared paths never reach the plugin. Mutating calls must be idempotent or merge-safe for local saves (never block single-user local saves on stale CAS; enforce explicit version/etag checks only for `C-12` multi-device sync and protected human decisions — see [continuity.md](continuity.md)).
 
 ## `actions` & `action_scenes`
 

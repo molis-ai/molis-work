@@ -1084,7 +1084,6 @@
   "tests/prologue-stream.test.ts": 2,
   "tests/prologue-subagent-conversation.test.ts": 3,
   "tests/prologue-subagents.test.ts": 4,
-  "tests/prologue-taskboard.test.ts": 3,
   "tests/prologue-tool-declaration.test.ts": 6,
   "tests/prologue-work-jobs.test.ts": 21,
   "tests/prologue-work-waits.test.ts": 3,

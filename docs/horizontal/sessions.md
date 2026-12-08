@@ -30,11 +30,11 @@
 
 1. **九档优先级（由高到低）：** 本人已归入现存项目（`confirmed`，若会话后来搬去别的项目目录另附只读提示 `later_suggestion`）→ 本人留作待归类（`left_unfiled`）→ 本人归入的项目已删除（`project_gone`，保留决定供重新归属）→ 文件夹或经双向核对的 Git worktree 唯一命中一个项目（`automatic`；工具自报了别的项目时附 `tool_reported_other`）→ 命中多个项目（`ambiguous`）→ 工具上报的项目仍存在（`reported`）→ 仅命中另一台设备的来源链接（`tool_linked`）→ 工具上报的项目已不存在（`relation_gone`）→ 没有任何项目线索（`no_relation`）。`reported` 不属于「待归类」，它是工具上报绑定下的独立归属状态。
 2. **模型归属建议（`sessions.attribution.suggest`）：** 只在本人在界面点击「帮我判断未归类的」时运行；按目录分组（单次至多 20 组，超出拒 `sessions.too_many_groups`），只读每组最近最多 3 条会话的脱敏标题、目录和开头摘录，送入 Prologue `hostTextGeneration` 的 `fencedMaterials` 非可信数据围栏。建议只缓存在 `session_suggestions`，绝不自动改写 `session_attributions`；卡片显示建议、理由和 evidence，并列出其他候选。
-3. **归属不授读取。** 自动归入或人工归入只决定整理位置；项目的 AI 是否能读，另由 `session_project_ai_reads` 的独立开关决定（默认关）。
+3. **归属不授读取。** 自动归入或人工归入只决定整理位置；项目的 AI 是否能读，另由 `UnifiedPermissionService` 中该项目的独立 `sessions:read` 开关决定（默认关）。
 
 ## 读取重查、搜索与个人助理单轮边界
 
 1. **返回前逐条重查（`S-sessions-recheck-before-return`）：** `sessions.list`、`sessions.history.read`、`sessions.history.authorize`、`sessions.tool.search`、`sessions.search.entries`、`sessions.subject.read` 每次返回前都重新核对来源读取范围、目录白名单、连接器启用状态与调用方受众；关掉来源或缩窄目录后，已缓存的 `session_key` 立即拒 `sessions.not_allowed`／`sessions.not_found`（等待途中变化拒 `sessions.scope_changed`）。云端 `cli` 连接在读取原文/工具搜索前核对账号指纹；账号切换后不返回正文，来源报 `needs_login`/`account_changed`，列表可能仍显示已缓存的标题/目录直到下一次读取或刷新。
    - **子代理外部会话直读口径（`getSession`）：** 列表（`sessions.list`）与检索（`sessions.search.entries`、`sessions.tool.search`）默认过滤 `subagent = 1` 的子代理轨迹，不将其混入顶层会话列表；而单条按精确 `session_key` 读取的入口（`store.getSession`，覆盖 `sessions.history.read`、`sessions.history.authorize`、`sessions.subject.read` 与 `sessions.attribution.set`）**允许直接读取子代理外部会话**，并与普通会话执行同等活跃来源、读取范围、项目归属及调用方授权复核。
 2. **非可信原文（`S-sessions-untrusted-text`）：** 正文统一按纯文本分段返回，不拼 HTML，二进制与图片只标 `[附件未读取]`，单条 64 KB、单页 256 KB、全文扫描 32 MB 有界截断。
-3. **只有本人做决定、AI 只在当前轮显式引用（`S-sessions-person-decides`）：** 面向本人的管理与原文读取动作只对非委托 `user` 开放（其中 `sessions.history.authorize` 按现有历史读取许可核验 `user` / `agent` 指定 `session_keys` 的范围版本与归属）；插件、工作流、MCP、项目内 Coding／角色 Agent、主动助理、记忆提炼、评测与 `knowledge.*` 一律拿不到外部会话正文。个人助理只在本人把外部会话作为当前查看对象或显式选区发起这一轮、且会话未归项目或所归项目已由本人打开 `session_project_ai_reads` 时，经 `sessions.subject.read` 读取有界标题/目录/工具名或使用本人明确选中的片段；选区正文进本轮不可信围栏，不进下一轮历史、落盘材料或记忆来源。
+3. **只有本人做决定、AI 只在当前轮显式引用（`S-sessions-person-decides`）：** 面向本人的管理与原文读取动作只对非委托 `user` 开放（其中 `sessions.history.authorize` 按现有历史读取许可核验 `user` / `agent` 指定 `session_keys` 的范围版本与归属）；插件、工作流、MCP、项目内 Coding／角色 Agent、主动助理、记忆提炼、评测与 `knowledge.*` 一律拿不到外部会话正文。个人助理只在本人把外部会话作为当前查看对象或显式选区发起这一轮、且会话未归项目或所归项目已由本人打开 `sessions:read`（`UnifiedPermissionService`）时，经 `sessions.subject.read` 读取有界标题/目录/工具名或使用本人明确选中的片段；选区正文进本轮不可信围栏，不进下一轮历史、落盘材料或记忆来源。

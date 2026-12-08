@@ -43,14 +43,10 @@ const codingSessionErrors = defineErrorCodes("coding", {
   not_waiting: "conflict",
   never_run: "conflict",
   wait_target_gone: "not_found",
-  question_drafts_long: "too_large",
   choose_workspace: "invalid",
   compact_unclear: "invalid",
   compact_nothing: "invalid",
   materials_busy: "conflict",
-  question_drafts_invalid: "invalid",
-  draft_invalid: "invalid",
-  budget_range: "invalid",
   wait_choose: "invalid",
 });
 

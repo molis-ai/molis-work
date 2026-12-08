@@ -1,14 +1,14 @@
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA } from "../services/project-approvals.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { ACTION_SUBJECT_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionSubject } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type ReviewEvidence, type ReviewOwner, type ReviewReference } from "../platform/reviews.js";
+import { REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "../platform/reviews.js";
 
 /**
  * Requirements, what was delivered against them, how each was checked and what the person decided (specs/proactive-assistant §7.3.1,
  * PWA-144～147; `modules/acceptance`). A platform capability: the object the requirements hang on is any provider's — an Assistant
  * task, a to-do, a Goal — named by (provider, kind, id), and nothing here knows Goals. The shapes follow the shared review contract
- * (`platform/reviews`, specs/agent-approval §3.5): a requirement has its own version, evidence is tiered by the platform and never by
- * the reporter, and a person's decision names the exact requirement versions and delivered version it is about.
+ * (`platform/reviews`, specs/agent-approval §3.5): a requirement has its own version, checks record truthful facts without platform
+ * evidence tiers (D-35), and a person's decision names the exact requirement versions and delivered version it is about.
  */
 export const ACCEPTANCE_PROVIDER_ID = "system.acceptance";
 export const ACCEPTANCE_READ_PERMISSION = "acceptance:read";
@@ -51,12 +51,6 @@ export type AcceptanceCheckKind = "engineering" | "hands_on";
  * command that did not end well.
  */
 export type AcceptanceGap = "evidence_missing" | "evidence_stale" | "wrong_object" | "evidence_unreadable" | "check_failed";
-/**
- * The platform's own finding when the report arrives; no input carries it (`ReviewEvidence["tier"]` without the person's). `machine_checked`:
- * commands the platform ran in the round that made the version; `peer_reviewed`: a session the platform knows, other than the one that made
- * the version, checked that version against readable evidence (contract-design §10.9 question 2).
- */
-export type AcceptanceTier = Exclude<ReviewEvidence["tier"], "person_accepted">;
 
 export interface AcceptanceReportInput {
   requirement_id: string;
@@ -72,13 +66,13 @@ export interface AcceptanceReportInput {
 export interface AcceptanceCheck {
   kind: AcceptanceCheckKind;
   verdict: "supports" | "contradicts";
-  tier: AcceptanceTier;
   gap: AcceptanceGap | null;
   requirement_version: number;
   checked_version: string;
   method: string;
   observed: string;
   evidence: AcceptanceEvidenceRef[];
+  reported_by: string;
   reported_at: string;
 }
 
@@ -120,8 +114,8 @@ export interface AcceptanceRequirementState {
   check: AcceptanceCheck | null;
   hands_on: AcceptanceCheck | null;
   verified: boolean;
-  /** Why it is not verified. `self_only`: nothing but the executor's own word. */
-  gap: AcceptanceGap | "self_only" | "contradicted" | null;
+  /** Why it is not verified. */
+  gap: AcceptanceGap | "contradicted" | null;
   person: "accepted" | "returned" | "pending" | "not_needed";
   decision: AcceptancePersonDecision | null;
   /** A decision synced from another device whose trusted-decision record has not arrived here yet: it does not count until it does. */
@@ -218,12 +212,12 @@ export const acceptanceActions = {
     input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text, touches: { type: "array", uniqueItems: true, items: id },
       made_in: { type: "object", properties: { run_id: id }, required: ["run_id"] } }, required: ["subject", "version"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
   report: { capability_id: "acceptance.reports.submit", operation: "command", action: { ...metadata,
-    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。算不算「核验通过」由平台自己核对后给出：只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令没有正常结束，都照常保存但不算通过。工程检查和产品实操分开报告。",
+    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。平台如实记录报告方、核对方法、观察结果与引用的证据，不按档位降级；引用的证据缺失、读不到、来自旧版本、核对的不是这个对象或命令没有正常结束时，照常保存并记下缺口。工程检查和产品实操分开报告。",
     kind: "operation", effect: "local_write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, items: REPORT } },
       required: ["subject", "reports"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
   read: { capability_id: "acceptance.read", operation: "query", action: { ...metadata,
-    title: "逐项看要求、证据与认可", description: "读取一件或几件工作（subjects）的各项要求此刻的状态：所核版本、方法、证据与可信层级、缺口、用户的认可或退回、各轮的记录，以及执行、核验、认可三个各自的进度。按所问的顺序返回 views；没挂要求的对象返回空的一份。只读。",
+    title: "逐项看要求、证据与认可", description: "读取一件或几件工作（subjects）的各项要求此刻的状态：所核版本、报告方、方法、结果与证据、缺口、用户的认可或退回、各轮的记录，以及执行、核验、认可三个各自的进度。按所问的顺序返回 views；没挂要求的对象返回空的一份。只读。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_READ_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, items: SUBJECT } }, required: ["subjects"] } as const),
     output_schema: { type: "object", properties: { views: { type: "array", items: VIEW } }, required: ["views"] } } } as ActionDefinition<AcceptanceReadRequest, AcceptanceReadResult>,

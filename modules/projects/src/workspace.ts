@@ -135,13 +135,12 @@ export class ProjectWorkspaceService {
     return this.requireDirectory(linked!.workspace_id);
   }
 
-  /** One change of `projects.directories.*`, committed from the revision the person read (§3). */
+  /** One change of `projects.directories.*`, applied atomically in a local transaction (no single-user CAS refusal). */
   change(input: ChangeDirectoriesInput): ProjectDirectories {
     const projectId = this.requiredProjectId(input.project_id);
     const actorId = this.requiredActorId(input.actor_id);
     return this.repository.transaction(() => {
       const current = this.directories(projectId);
-      if (current.revision !== input.expected_revision) throw new ActionError("actions.conflict", "项目目录已经变了，请刷新后再改");
       const change = input.change;
       switch (change.kind) {
         case "add": this.link(projectId, actorId, change.workspace_path, "explicit"); break;

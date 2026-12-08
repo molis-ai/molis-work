@@ -16,6 +16,7 @@ use tauri::{AppHandle, WebviewWindow};
 pub(crate) struct DirectoryScope {
     pub directory: File,
     pub path: String,
+    pub refreshed: Option<DirectoryRecord>,
     url: Retained<NSURL>,
 }
 impl Drop for DirectoryScope {
@@ -24,6 +25,49 @@ impl Drop for DirectoryScope {
             self.url.stopAccessingSecurityScopedResource();
         }
     }
+}
+
+fn resolve_stale_bookmark(
+    stale: bool,
+    start_ok: bool,
+    recreate: impl FnOnce() -> Result<String, String>,
+) -> Result<Option<String>, String> {
+    if !start_ok {
+        return Err(tr(
+            "没能恢复文件夹访问权限，请重新选择。",
+            "Couldn’t restore folder access. Please select the folder again.",
+            "フォルダーのアクセス権を復元できませんでした。もう一度選択してください。",
+        )
+        .into());
+    }
+    if !stale {
+        return Ok(None);
+    }
+    match recreate() {
+        Ok(bookmark) => Ok(Some(bookmark)),
+        Err(error) => {
+            eprintln!("context_directories_macos stale bookmark refresh failed: {error}");
+            Ok(None)
+        }
+    }
+}
+
+fn create_bookmark_data(url: &NSURL) -> Result<String, String> {
+    let data = url
+        .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+            NSURLBookmarkCreationOptions::WithSecurityScope
+                | NSURLBookmarkCreationOptions::SecurityScopeAllowOnlyReadAccess,
+            None,
+            None,
+        )
+        .map_err(|_| {
+            tr(
+                "没能保存文件夹授权，请重新选择。",
+                "Couldn’t save folder permission. Please select it again.",
+                "フォルダーの権限を保存できませんでした。もう一度選択してください。",
+            )
+        })?;
+    Ok(STANDARD.encode(data.to_vec()))
 }
 
 pub(crate) fn access(record: &DirectoryRecord) -> Result<DirectoryScope, String> {
@@ -53,22 +97,9 @@ pub(crate) fn access(record: &DirectoryRecord) -> Result<DirectoryScope, String>
             "フォルダーのアクセス許可が期限切れです。もう一度選択してください。",
         )
     })?;
-    if stale.as_bool() {
-        return Err(tr(
-            "文件夹位置或授权已变化，请重新选择。",
-            "This folder moved or its permission changed. Please select it again.",
-            "フォルダーの場所または権限が変更されました。もう一度選択してください。",
-        )
-        .into());
-    }
-    if !unsafe { url.startAccessingSecurityScopedResource() } {
-        return Err(tr(
-            "没能恢复文件夹访问权限，请重新选择。",
-            "Couldn’t restore folder access. Please select the folder again.",
-            "フォルダーのアクセス権を復元できませんでした。もう一度選択してください。",
-        )
-        .into());
-    }
+    let start_ok = unsafe { url.startAccessingSecurityScopedResource() };
+    let refreshed_bookmark =
+        resolve_stale_bookmark(stale.as_bool(), start_ok, || create_bookmark_data(&url))?;
     let result = (|| {
         let path = url
             .path()
@@ -84,11 +115,18 @@ pub(crate) fn access(record: &DirectoryRecord) -> Result<DirectoryScope, String>
         Ok((path, directory))
     })();
     match result {
-        Ok((path, directory)) => Ok(DirectoryScope {
-            directory,
-            path,
-            url,
-        }),
+        Ok((path, directory)) => {
+            let refreshed = refreshed_bookmark.map(|bookmark| DirectoryRecord {
+                path: path.clone(),
+                bookmark,
+            });
+            Ok(DirectoryScope {
+                directory,
+                path,
+                refreshed,
+                url,
+            })
+        }
         Err(error) => {
             unsafe {
                 url.stopAccessingSecurityScopedResource();
@@ -99,20 +137,7 @@ pub(crate) fn access(record: &DirectoryRecord) -> Result<DirectoryScope, String>
 }
 
 fn bookmark(url: &NSURL) -> Result<DirectoryRecord, String> {
-    let data = url
-        .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
-            NSURLBookmarkCreationOptions::WithSecurityScope
-                | NSURLBookmarkCreationOptions::SecurityScopeAllowOnlyReadAccess,
-            None,
-            None,
-        )
-        .map_err(|_| {
-            tr(
-                "没能保存文件夹授权，请重新选择。",
-                "Couldn’t save folder permission. Please select it again.",
-                "フォルダーの権限を保存できませんでした。もう一度選択してください。",
-            )
-        })?;
+    let encoded = create_bookmark_data(url)?;
     let path = url
         .path()
         .ok_or_else(|| {
@@ -125,7 +150,7 @@ fn bookmark(url: &NSURL) -> Result<DirectoryRecord, String> {
         .to_string();
     let record = DirectoryRecord {
         path,
-        bookmark: STANDARD.encode(data.to_vec()),
+        bookmark: encoded,
     };
     // Granting a path string without a bookmark that actually resolves is never success.
     access(&record)?;
@@ -238,5 +263,24 @@ mod tests {
         drop(scope);
         std::fs::remove_dir(&path).unwrap();
         assert!(access(&restored).is_err());
+    }
+
+    #[test]
+    fn stale_bookmark_refreshes_when_access_succeeds_and_fails_when_access_denied() {
+        assert_eq!(
+            resolve_stale_bookmark(true, true, || Ok("fresh-bookmark".to_string())).unwrap(),
+            Some("fresh-bookmark".to_string())
+        );
+        assert_eq!(
+            resolve_stale_bookmark(false, true, || panic!("fresh bookmark need not recreate"))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_stale_bookmark(true, true, || Err("temporary error".to_string())).unwrap(),
+            None
+        );
+        assert!(resolve_stale_bookmark(true, false, || Ok("unused".to_string())).is_err());
+        assert!(resolve_stale_bookmark(false, false, || Ok("unused".to_string())).is_err());
     }
 }

@@ -59,8 +59,11 @@ test("Issue personal records transfer with identity, image data and editor CAS",
   assert.deepEqual(received.images, [image]);
   assert.equal(received.title, "显示问题");
   assert.ok(received.version > original.version);
-  await assert.rejects(b!.update({ id: original.id, expected_version: original.version, title: "旧草稿" }, caller), /已被其他窗口修改/);
-  assert.equal(f.replicas[1]!.next(), null);
+  // Single-user local update saves directly without requiring matching expected_version.
+  const updated = await b!.update({ id: original.id, title: "本地继续编辑" }, caller);
+  assert.equal(updated.title, "本地继续编辑");
+  assert.equal(updated.version, received.version + 1);
+  assert.ok(f.replicas[1]!.next());
 });
 
 test("Issue deletion and malformed payload are isolated to the authenticated owner", async t => {

@@ -198,7 +198,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["revision"]), body: {} }) },
   "coding.save-plan": { definition: define("plans.save", "保存编码计划", "按读取时的修订从规划轮次形成计划，或保存修改后的计划",
       ["coding.action.plans-save.title", "coding.action.plans-save.description"], "local_write",
-      open({ ...session, expected_revision: { type: "integer", minimum: 0 } }, ["session_id", "expected_revision"]), ["storage:private"], LOCAL),
+      open({ ...session, expected_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.confirm-plan": { definition: define("plans.confirm", "确认编码计划", "把当前计划确认为固定版本，之后可按此计划执行",
       ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"], "local_write", open(session), ["artifact:read", "artifact:write"], LOCAL),

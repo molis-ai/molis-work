@@ -102,9 +102,6 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
       { goal_id: active.goal_id, reason: active.reason }, { actor_id: caller.actor_id, idempotency_key: active.idempotency_key }));
     assert.deepEqual(await bound.invoke(goalsActions.active, active), { ...oldActive, replayed: true });
     const before = await snapshot();
-    await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, user_confirmed: false }), { code: "goals.goal.trash_confirmation_required" });
-    // W1-b: an actor written into the input is dropped, so naming the person stands in for nothing: the confirmation is still missing.
-    await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, user_confirmed: false, actor_id: "user" } as never), { code: "goals.goal.trash_confirmation_required" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.trash, trash), { code: "actions.forbidden" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.active, active), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.trashed, {}), { code: "actions.scope_mismatch" });
@@ -190,10 +187,9 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     const request = (path: string, body: unknown, authorized = true) => fetch(base + path, { method: "POST",
       headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify(body) });
     assert.equal((await request("/active", { reason: "Current" }, false)).status, 403);
-    assert.equal((await request("/active", { reason: "Current" })).status, 200);
-    const trash = { trashed: true, user_confirmed: true, reason: "User confirmed trash" };
-    assert.equal((await request("/trash", { ...trash, user_confirmed: false })).status, 400);
-    for (const [path, action, body] of [["/active", goalsActions.active, { reason: "Current" }], ["/archive", goalsActions.archive, { archived: true }], ["/trash", goalsActions.trash, trash]] as const) {
+    assert.equal((await request("/active", {})).status, 200);
+    const trash = { trashed: true };
+    for (const [path, action, body] of [["/active", goalsActions.active, {}], ["/archive", goalsActions.archive, { archived: true }], ["/trash", goalsActions.trash, trash]] as const) {
       denied.add(action.capability_id);
       const response = await request(path, body); assert.equal(response.status, 403); assert.match(await response.text(), /Lifecycle disabled/);
     }

@@ -241,7 +241,7 @@ const WORDS = (maxLength: number) => ({ type: "string", minLength: 1, maxLength,
 const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] } as const;
 /** One person's change, each kind with exactly its own fields (`AgentStepAmendment`). */
 const AMENDMENT = { oneOf: [
-  { type: "object", required: ["kind", "node", "reason"], properties: { kind: { const: "skip" }, node: STEP, reason: WORDS(300) } },
+  { type: "object", required: ["kind", "node"], properties: { kind: { const: "skip" }, node: STEP, reason: { type: "string", maxLength: 300 } } },
   { type: "object", required: ["kind", "after", "title", "acceptance"],
     properties: { kind: { const: "insert" }, after: STEP, title: WORDS(120), acceptance: WORDS(300), mine: { const: true }, origin: { type: "string", minLength: 1, maxLength: 200 }, parent_id: STEP, story_points: STORY_POINTS, estimate_source: { enum: ["agent", "human"] }, estimate_reason: WORDS(500) } },
   { type: "object", required: ["kind", "node", "note"], properties: { kind: { const: "unblock" }, node: STEP, note: WORDS(500) } },
@@ -253,8 +253,8 @@ const AMENDMENT = { oneOf: [
     properties: { kind: { const: "estimate" }, node: STEP, story_points: STORY_POINTS, reason: WORDS(500) } },
   { type: "object", required: ["kind", "node", "progress", "basis"],
     properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "reason"],
-    properties: { kind: { const: "remove-scope" }, node: STEP, reason: WORDS(300) } },
+  { type: "object", required: ["kind", "node"],
+    properties: { kind: { const: "remove-scope" }, node: STEP, reason: { type: "string", maxLength: 300 } } },
   { type: "object", required: ["kind", "node", "action", "note"],
     properties: { kind: { const: "reconcile" }, node: STEP, action: { enum: ["confirm-done", "rerun"] }, note: WORDS(500) } },
 ] } as const;

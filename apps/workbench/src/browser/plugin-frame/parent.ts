@@ -624,7 +624,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
     if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
-    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret); return; }
+    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
     if (message.type === "shelf-settings-invoke") {
       if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
         const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;

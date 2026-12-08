@@ -104,7 +104,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
   const change = (definition: ActionDefinition<unknown, ProjectDirectories>, read: (input: Record<string, unknown>) => DirectoryChange): ActionHandlerBinding => ({
     capability_id: definition.capability_id, availability: needsCatalog,
     handle: async (caller, value) => {
-      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision: string };
+      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision?: string };
       const asked = read(rest);
       await caller.beforeEffect();
       const committed = await withCatalog(caller, catalog => catalog.commit(() => {

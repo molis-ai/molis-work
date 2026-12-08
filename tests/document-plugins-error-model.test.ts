@@ -275,7 +275,7 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   }
 });
 
-test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); Workflows still answers 409 workflows.conflict", async t => {
+test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70) and saves directly at Workflows (P1-17)", async t => {
   const recordOf = (body: Record<string, unknown>) => Object.values(body).find((value): value is { id: string; version: number; title: string; description: string } =>
     typeof value === "object" && value !== null && "id" in value && "version" in value);
   for (const [owner, routes] of [["form", await formRoutes(t)], ["dataset", await datasetRoutes(t)], ["ppt", await pptRoutes(t)]] as const) {
@@ -295,7 +295,11 @@ test("real routes: a save made on a version another writer has since changed mer
   assert.equal(workflow.status, 200, JSON.stringify(workflow.body));
   const saved = workflow.body.workflow as { workflow_id: string; revision: number };
   const answer = await flows.post(`/${saved.workflow_id}`, { title: "改过", revision: saved.revision + 40 });
-  assert.deepEqual([answer.status, answer.body.code], [409, "workflows.conflict"], JSON.stringify(answer.body));
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.equal((answer.body.workflow as { title: string; revision: number }).title, "改过");
+  const noRevision = await flows.post(`/${saved.workflow_id}`, { title: "无版本号保存" });
+  assert.equal(noRevision.status, 200, JSON.stringify(noRevision.body));
+  assert.equal((noRevision.body.workflow as { title: string }).title, "无版本号保存");
 });
 
 test("real routes: a publish in an environment with no publisher is refused by the plugin's availability object: 409 <owner>.unavailable at Pages, PPT, Dataset and Form", async t => {

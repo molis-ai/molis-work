@@ -57,13 +57,12 @@ export async function assertAcceptanceObjectReadable(
 }
 
 function checkEvidence(requestId: string, itemId: string, check: AcceptanceCheck, owner: Extract<ReviewTarget["owner"], { kind: "system"; scope: "project" }>): ReviewEvidence {
-  const passed = check.verdict === "supports" && (check.tier === "machine_checked" || check.tier === "peer_reviewed") && check.gap === null;
   return {
-    tier: passed ? check.tier : "self_reported",
+    tier: "self_reported",
     target: {
       owner,
       subject: { kind: "acceptance_check", id: `${requestId}:${itemId}:${check.kind}` },
-      version: digest([check.requirement_version, check.checked_version, check.verdict, check.tier, check.gap, check.method, check.observed, check.evidence]),
+      version: digest([check.requirement_version, check.checked_version, check.verdict, check.gap, check.method, check.observed, check.evidence, check.reported_by]),
     },
   };
 }

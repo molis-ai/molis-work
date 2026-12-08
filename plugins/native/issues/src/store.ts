@@ -19,8 +19,8 @@ export interface IssueSummary {
 }
 export interface Issue extends IssueSummary { images: IssueImage[] }
 export interface IssueCreate { title: string; type: IssueType; description: string; images?: IssueImage[] }
-export interface IssueUpdate { id: string; expected_version: number; title?: string; type?: IssueType; description?: string; images?: IssueImage[] }
-export interface IssueDelete { id: string; expected_version: number }
+export interface IssueUpdate { id: string; expected_version?: number; title?: string; type?: IssueType; description?: string; images?: IssueImage[] }
+export interface IssueDelete { id: string; expected_version?: number }
 export interface IssueList extends PageRequest { readonly type?: IssueType; readonly id?: string }
 export type IssueListResult = Page<IssueSummary>;
 
@@ -38,9 +38,12 @@ function fields(input: Partial<IssueCreate>): void {
   if (input.images !== undefined) validateIssueImages(input.images);
   if (input.type !== undefined && !ISSUE_TYPES.includes(input.type)) throw new ActionError("actions.input_invalid", "请选择问题类型");
 }
-function expected(input: IssueDelete): void {
+function expectedId(input: { id: string }): void {
   text(input.id, "问题 ID", 100, true);
-  if (!Number.isSafeInteger(input.expected_version) || input.expected_version < 1) throw new ActionError("actions.input_invalid", "请提供读取时的问题版本");
+}
+function expectedDiscard(input: IssueDelete): void {
+  expectedId(input);
+  if (!Number.isSafeInteger(input.expected_version) || input.expected_version! < 1) throw new ActionError("actions.input_invalid", "请提供读取时的问题版本");
 }
 
 /** Business SQL stays with Issue; this object cannot select a Home or open a database. */
@@ -92,20 +95,19 @@ export class IssueStore {
     });
   }
   async update(input: IssueUpdate, caller: ActionExecutionContext, validate?: () => void): Promise<Issue> {
-    expected(input); fields(input);
+    expectedId(input); fields(input);
     if (![input.title, input.type, input.description, input.images].some(value => value !== undefined)) throw new ActionError("actions.input_invalid", "请说明要修改的内容");
     return this.db.transaction(caller.beforeEffect, db => {
       validate?.();
       const current = this.read(input.id, db);
-      const result = db.run("UPDATE issues SET title=?,type=?,description=?,images_json=?,updated_at=?,version=version+1 WHERE id=? AND submitter_id=? AND version=?",
-        [input.title ?? current.title, input.type ?? current.type, input.description ?? current.description, JSON.stringify(input.images ?? current.images), new Date().toISOString(), input.id, this.owner, input.expected_version]);
-      if (Number(result.changes) !== 1) throw new ActionError("actions.conflict", "这条问题已被其他窗口修改，请保留草稿并刷新详情核对");
+      db.run("UPDATE issues SET title=?,type=?,description=?,images_json=?,updated_at=?,version=version+1 WHERE id=? AND submitter_id=?",
+        [input.title ?? current.title, input.type ?? current.type, input.description ?? current.description, JSON.stringify(input.images ?? current.images), new Date().toISOString(), input.id, this.owner]);
       return this.read(input.id, db);
     });
   }
   /** Takes back a record nobody has changed since it was made (the undo of a capture); a changed one stays. */
   async discard(input: IssueDelete, caller: ActionExecutionContext): Promise<{ id: string; discarded: true }> {
-    expected(input);
+    expectedDiscard(input);
     return this.db.transaction(caller.beforeEffect, db => {
       const current = this.read(input.id, db);
       if (current.version !== 1 || input.expected_version !== 1
@@ -116,12 +118,10 @@ export class IssueStore {
     });
   }
   async delete(input: IssueDelete, caller: ActionExecutionContext): Promise<{ id: string; deleted: true }> {
-    expected(input);
+    expectedId(input);
     return this.db.transaction(caller.beforeEffect, db => {
       this.read(input.id, db);
-      if (Number(db.run("DELETE FROM issues WHERE id=? AND submitter_id=? AND version=?", [input.id, this.owner, input.expected_version]).changes) !== 1) {
-        throw new ActionError("actions.conflict", "这条问题已被修改，请刷新详情后再确认删除");
-      }
+      db.run("DELETE FROM issues WHERE id=? AND submitter_id=?", [input.id, this.owner]);
       return { id: input.id, deleted: true };
     });
   }

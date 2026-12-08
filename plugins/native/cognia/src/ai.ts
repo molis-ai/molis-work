@@ -44,8 +44,8 @@ export async function generateCogniaDraft(stores: CogniaStores, input: Record<st
   const asked = typeof input.question === "string" && input.question.trim() ? question.trim().split(/\r?\n|\r/u)[0]!.trim() : materials.map(m => m.title).join(" / ");
   const title = cutCharacters(heading?.[1]?.trim() || asked, 500).trim();
   const cited = (heading ? heading[2] ?? "" : raw).replace(/\[S(\d+)\]/gu, marker => references.some(r => "[" + r.label + "]" === marker) ? marker : "");
-  requireCognia(cited.trim(), "模型没有返回正文，未保存草稿；请重试。", cogniaErrors.model_invalid);
-  const body = stringField(cited, "草稿正文超过 100,000 字符，未保存；请缩小范围后重试。", 100_000);
+  const body = cited.trim();
+  requireCognia(body, "模型没有返回正文，未保存草稿；请重试。", cogniaErrors.model_invalid);
   const uncited = !/\[S\d+\]/u.test(body);
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
   return stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => store.addDraft({ id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(), ...(uncited ? { uncited: true as const } : {}) }));

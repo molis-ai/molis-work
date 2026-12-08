@@ -45,6 +45,7 @@ export function renderDiscussionBottomStream(): string {
       <span class="mw-disc-source-copy" data-discussion-source-copy></span>
       ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.discussion.jump-source"), attrs: { "data-discussion-jump-source": "" } })}
     </div>
+    <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
     <div class="mw-disc-scroll" data-discussion-messages data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
       <p class="mw-disc-empty" data-discussion-empty>${uiText("workbench.discussion.empty")}</p>
     </div>
@@ -201,6 +202,8 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
 .mw-disc-dock-status{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-note-size,12px);color:var(--muted)}
 .mw-disc-dock-status.is-error{color:var(--danger)}
+.mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--danger);background:var(--surface);border-bottom:1px solid var(--line)}
+.mw-disc-status[hidden]{display:none}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}
 .mw-disc-side[hidden]{display:none}
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
@@ -257,6 +260,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   };
 
   let state = {
+    projectId: "",
     booted: false,
     booting: null,
     member: null,
@@ -272,6 +276,11 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     dockedRight: false,
     bottomActive: false,
     events: null,
+    eventsRoomId: "",
+    refreshTimer: 0,
+    refreshInFlight: false,
+    refreshPending: false,
+    error: "",
     seq: 0,
   };
 
@@ -282,8 +291,71 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     try {
       const k = draftKey(threadId);
       if (text) localStorage.setItem(k, text); else localStorage.removeItem(k);
-    } catch { /* storage unavailable */ }
+      return true;
+    } catch { return false; }
   };
+
+  const errorText = (error) => {
+    if (typeof molisWorkRequest?.text === "function") return molisWorkRequest.text(error) || say("request-failed");
+    return (error && typeof error.message === "string" && error.message) || say("request-failed");
+  };
+
+  const paintStatus = () => {
+    const msg = state.error || "";
+    const isErr = Boolean(msg);
+    const dockStatus = document.querySelector("[data-discussion-dock-status]");
+    if (dockStatus) {
+      dockStatus.textContent = msg;
+      dockStatus.classList.toggle("is-error", isErr);
+    }
+    const bottomStatus = document.querySelector("[data-discussion-status]");
+    if (bottomStatus) {
+      bottomStatus.textContent = msg;
+      bottomStatus.hidden = !isErr;
+    }
+  };
+
+  const setError = (message) => {
+    state.error = message || "";
+    paintStatus();
+  };
+
+  const closeEvents = () => {
+    if (state.refreshTimer) {
+      clearTimeout(state.refreshTimer);
+      state.refreshTimer = 0;
+    }
+    if (state.events) {
+      try { state.events.close(); } catch { /* already closed */ }
+      state.events = null;
+      state.eventsRoomId = "";
+    }
+  };
+
+  const flushDiscussionDraft = () => {
+    const dockInput = document.querySelector("[data-discussion-dock-input]");
+    if (dockInput) {
+      const kept = writeDraft(dockInput.value);
+      dockInput.toggleAttribute("data-draft-kept", kept);
+    }
+    const island = document.querySelector("[data-assistant-island]");
+    if (island?.dataset.receiver === "discussion") {
+      const bottomInput = island.querySelector("[data-assistant-composer] .mw-composer__input");
+      if (bottomInput) {
+        const kept = writeDraft(bottomInput.value);
+        bottomInput.toggleAttribute("data-draft-kept", kept);
+      }
+    }
+    return Promise.resolve();
+  };
+
+  document.addEventListener("molis-work:draft-flush", (event) => {
+    const saving = flushDiscussionDraft();
+    const detail = event && event.detail;
+    if (detail && typeof detail.waitUntil === "function") detail.waitUntil(saving);
+  });
+  window.addEventListener("pagehide", closeEvents);
+  window.addEventListener("beforeunload", closeEvents);
 
   const imApi = (path, body) =>
     molisWorkRequest("/im/api" + path, {
@@ -392,7 +464,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const wasFollowing = scrollEl.dataset.follow !== "detached";
     const prevTop = scrollEl.scrollTop;
     const existing = new Map([...scrollEl.querySelectorAll(":scope > [data-message]")].map((node) => [node.dataset.message, node]));
-    if (emptyEl) emptyEl.hidden = state.messages.length > 0;
+    if (emptyEl) emptyEl.hidden = state.messages.length > 0 || Boolean(state.error);
     const onQuote = (msg) => {
       state.quote = { id: msg.id, author: msg.author?.display_name || "", body: msg.body || "" };
       paintAll();
@@ -404,17 +476,19 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       if (!state.room) return;
       const title = (msg.body || "").trim().slice(0, 48) || say("topic-untitled");
       try {
+        setError("");
         const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads", { client_id: crypto.randomUUID(), title, source_message_id: msg.id });
         await refreshRoom();
         if (res.thread?.id) await selectTarget(res.thread.id);
-      } catch { /* surface error on next refresh */ }
+      } catch (error) { setError(errorText(error)); }
     };
     const onShare = async (msg) => {
       if (!state.room || !state.target.threadId) return;
       try {
+        setError("");
         await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads/" + encodeURIComponent(state.target.threadId) + "/share", { client_id: crypto.randomUUID(), message_id: msg.id });
         await refreshRoom();
-      } catch { /* ignore */ }
+      } catch (error) { setError(errorText(error)); }
     };
     const keep = new Set();
     let prev = null;
@@ -513,7 +587,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     if (dockInput && document.activeElement !== dockInput && dockInput.dataset.draftFor !== draftKey()) {
       dockInput.value = readDraft();
       dockInput.dataset.draftFor = draftKey();
+      dockInput.toggleAttribute("data-draft-kept", true);
     }
+    paintStatus();
     for (const bar of document.querySelectorAll("[data-discussion-subjects], [data-im-draft-objects]")) {
       bar.replaceChildren(...state.subjects.map((subject, index) => {
         const chip = el("span", "mw-disc-chip", subject.label || subject.id);
@@ -558,6 +634,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       threadId ? imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads/" + encodeURIComponent(threadId)).catch(() => null) : Promise.resolve(null),
     ]);
     if (mine !== state.seq) return;
+    state.error = "";
     state.messages = page?.messages || [];
     if (readState?.unread) state.unread = readState.unread;
     state.sourceMessage = threadState?.context?.at(-1) || null;
@@ -569,41 +646,93 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   const refreshRoom = async () => {
     if (!state.room) return;
     const info = await imApi("/rooms/" + encodeURIComponent(state.room.id));
+    state.error = "";
     state.room = info.room || state.room;
     state.members = info.members || [];
     state.threads = info.threads || [];
     await refreshMessages();
   };
 
+  const runCoalescedRefresh = async () => {
+    if (!state.room) return;
+    if (state.refreshInFlight) { state.refreshPending = true; return; }
+    state.refreshInFlight = true;
+    try {
+      await refreshRoom();
+    } catch (error) {
+      setError(errorText(error));
+      paintAll();
+    } finally {
+      state.refreshInFlight = false;
+      if (state.refreshPending && state.room) {
+        state.refreshPending = false;
+        scheduleRefresh();
+      }
+    }
+  };
+
+  const scheduleRefresh = () => {
+    if (state.refreshTimer || !state.room) return;
+    state.refreshTimer = setTimeout(() => {
+      state.refreshTimer = 0;
+      void runCoalescedRefresh();
+    }, 150);
+  };
+
   const subscribe = () => {
-    if (state.events || !state.room) return;
+    if (!state.room) { closeEvents(); return; }
+    if (state.events) {
+      if (state.eventsRoomId === state.room.id) return;
+      closeEvents();
+    }
     const src = new EventSource("/im/api/rooms/" + encodeURIComponent(state.room.id) + "/events");
-    const onChange = () => { void refreshRoom().catch(() => {}); };
+    const onChange = () => { scheduleRefresh(); };
     for (const type of ["ready", "reset", "change"]) src.addEventListener(type, onChange);
     src.onmessage = onChange;
     state.events = src;
+    state.eventsRoomId = state.room.id;
   };
 
   const ensureReady = async () => {
+    const pid = projectId();
+    if (!pid) { closeEvents(); return false; }
+    if (state.projectId && state.projectId !== pid) {
+      closeEvents();
+      state.booted = false;
+      state.booting = null;
+      state.member = null;
+      state.room = null;
+      state.members = [];
+      state.threads = [];
+      state.unread = {};
+      state.messages = [];
+      state.sourceMessage = null;
+      state.quote = null;
+      state.subjects = [];
+      state.error = "";
+    }
+    state.projectId = pid;
     if (state.booted && state.room) return true;
     if (state.booting) return state.booting;
-    const pid = projectId();
-    if (!pid) return false;
     state.booting = (async () => {
       try {
         await molisWorkRequest("/projects/" + encodeURIComponent(pid) + "/api/im/connect", { body: {} }).catch(() => null);
         const sess = await imApi("/session");
         state.member = sess?.member || null;
         state.booted = true;
+        state.error = "";
         if (state.member) {
           const opened = await imApi("/projects/" + encodeURIComponent(pid) + "/room", {});
           state.room = opened?.room || null;
           if (state.room) { await refreshRoom(); subscribe(); }
+          else paintAll();
         } else {
           paintAll();
         }
         return Boolean(state.room);
-      } catch {
+      } catch (error) {
+        setError(errorText(error));
+        paintAll();
         return false;
       } finally {
         state.booting = null;
@@ -617,26 +746,38 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const changed = state.target.threadId !== nextId;
     state.target = { kind: nextId ? "thread" : "main", threadId: nextId };
     if (changed) state.quote = null;
-    if (await ensureReady()) await refreshMessages();
-    else paintAll();
+    try {
+      if (await ensureReady()) await refreshMessages();
+      else paintAll();
+    } catch (error) {
+      setError(errorText(error));
+      paintAll();
+    }
   };
 
   const sendMessage = async (rawText) => {
     const body = String(rawText || "").trim();
     if (!body && !state.subjects.length) return { state: "failed", message: say("write-placeholder") };
-    if (!await ensureReady() || !state.room) return { state: "failed", message: say("request-failed") };
+    if (!await ensureReady() || !state.room) return { state: "failed", message: state.error || say("request-failed") };
     const payload = {
       client_id: crypto.randomUUID(),
       body,
       ...(state.quote ? { quote_id: state.quote.id } : {}),
       ...(state.subjects.length ? { subjects: state.subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
     };
-    await imApi(roomPath() + "/messages", payload);
-    state.quote = null;
-    state.subjects = [];
-    writeDraft("");
-    await refreshMessages();
-    return { state: "sent" };
+    try {
+      await imApi(roomPath() + "/messages", payload);
+      state.error = "";
+      state.quote = null;
+      state.subjects = [];
+      writeDraft("");
+      await refreshMessages();
+      return { state: "sent" };
+    } catch (error) {
+      const message = errorText(error);
+      setError(message);
+      return { state: "failed", message };
+    }
   };
 
   const jumpToSource = async () => {
@@ -678,11 +819,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         const name = String(input?.value || "").trim();
         if (!name) return;
         try {
+          setError("");
           await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
           state.booted = false;
           await ensureReady();
           paintAll();
-        } catch { /* ignore */ }
+        } catch (error) { setError(errorText(error)); }
       });
     }
     for (const btn of document.querySelectorAll("[data-discussion-quote-clear], [data-discussion-dock-quote-clear]")) {
@@ -707,11 +849,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         const body = String(newTopicForm.querySelector("[data-discussion-topic-body]")?.value || "").trim();
         if (!title) return;
         try {
+          setError("");
           const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads", { client_id: crypto.randomUUID(), title, ...(body ? { body } : {}) });
           newTopicForm.reset(); newTopicForm.hidden = true;
           await refreshRoom();
           if (res.thread?.id) await selectTarget(res.thread.id);
-        } catch { /* ignore */ }
+        } catch (error) { setError(errorText(error)); }
       });
     }
     const searchInput = document.querySelector("[data-discussion-search]");
@@ -734,7 +877,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
               return b;
             }) : [el("p", "mw-disc-empty", say("search-empty"))]));
             searchResults.hidden = false;
-          } catch { searchResults.hidden = true; }
+          } catch (error) {
+            const errRow = el("div", "mw-disc-search-error", errorText(error));
+            errRow.setAttribute("role", "alert");
+            searchResults.replaceChildren(errRow);
+            searchResults.hidden = false;
+          }
         }, 220);
       });
     }
@@ -777,18 +925,27 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const dockInput = document.querySelector("[data-discussion-dock-input]");
     if (dockForm && dockInput && !dockForm.dataset.bound) {
       dockForm.dataset.bound = "1";
-      dockInput.addEventListener("input", () => { writeDraft(dockInput.value); });
+      let lastCompositionEnd = 0;
+      dockInput.addEventListener("compositionend", () => { lastCompositionEnd = Date.now(); });
+      dockInput.addEventListener("input", () => {
+        const kept = writeDraft(dockInput.value);
+        dockInput.toggleAttribute("data-draft-kept", kept);
+      });
       dockInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); dockForm.requestSubmit(); }
+        if (event.isComposing || event.keyCode === 229 || Date.now() - lastCompositionEnd < 500) return;
+        if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); dockForm.requestSubmit(); }
       });
       dockForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const text = dockInput.value;
         if (!text.trim() && !state.subjects.length) return;
-        try {
-          const out = await sendMessage(text);
-          if (out.state === "sent") { dockInput.value = ""; }
-        } catch { /* keep draft */ }
+        const out = await sendMessage(text);
+        if (out.state === "sent") {
+          dockInput.value = "";
+          dockInput.toggleAttribute("data-draft-kept", true);
+        } else if (out.message) {
+          setError(out.message);
+        }
       });
     }
     const objectDialog = document.querySelector("[data-discussion-object-dialog]");
@@ -870,15 +1027,20 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       state.bottomActive = false;
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
-      if (await ensureReady()) await refreshMessages();
-      else paintAll();
+      try {
+        if (await ensureReady()) await refreshMessages();
+        else paintAll();
+      } catch (error) { setError(errorText(error)); paintAll(); }
     },
     openInSide: async () => {
       bindDom();
       state.dockedRight = true;
-      if (await ensureReady()) await refreshMessages();
-      else paintAll();
+      try {
+        if (await ensureReady()) await refreshMessages();
+        else paintAll();
+      } catch (error) { setError(errorText(error)); paintAll(); }
     },
+    closeEvents,
     send: sendMessage,
     activeTitle,
     memberCount: () => state.members.length,

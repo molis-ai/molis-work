@@ -86,13 +86,13 @@ test("UPP-15 S-person-settings-private the SDK refuses a secret, a connection or
   });
 });
 
-test("UPP-15 person settings are kept per installation and key, with a revision that refuses a stale write", async () => withSettings(settings => {
+test("UPP-15 person settings are kept per installation and key, incrementing revision without single-user CAS refusal", async () => withSettings(settings => {
   assert.equal(settings.get(person, INSTALL, declarations, "default_service"), null);
   const first = settings.set(person, owner, declarations, "default_service", { provider: "fal" });
   assert.equal(first.revision, 1);
   assert.equal(first.portable, true);
-  assert.throws(() => settings.set(person, owner, declarations, "default_service", { provider: "other" }, { expected_revision: 0 }), { code: "actions.conflict" });
-  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "other" }, { expected_revision: 1 }).revision, 2);
+  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "stale-ok" }, { expected_revision: 0 }).revision, 2);
+  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "other" }).revision, 3);
   assert.throws(() => settings.set(person, owner, declarations, "undeclared", 1), { code: "actions.input_invalid" }, "only a declared key");
   assert.throws(() => settings.set(person, owner, declarations, "default_service", { folder: "/Users/someone/Pictures" }), { code: "actions.input_invalid" },
     "a portable value that names a path on this machine is refused before it is kept");

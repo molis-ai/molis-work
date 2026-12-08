@@ -20,11 +20,8 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
     throw new ActionError("actions.forbidden", "工作目录操作需要当前项目页面");
   if (!body || Object.keys(body).some(key => !["operation", "value", "expected_revision"].includes(key)) || !["add", "set_read_write", "read_instructions"].includes(String(body.operation))
     || typeof body.value !== "string" || !body.value.trim() || body.value.length > 4096) throw new ActionError("actions.input_invalid", "工作目录请求无效");
-  // Making a folder read-write and turning on instruction reading are confirmed against the folders the shell read for its dialog: that
-  // revision comes with the request and the change commits from it, so a change made elsewhere since is refused (`actions.conflict`).
-  // Adding a folder asks only about the path, so it commits from the revision read here.
-  const confirmed = body.operation !== "add";
-  if (confirmed ? typeof body.expected_revision !== "string" || !body.expected_revision : Object.hasOwn(body, "expected_revision"))
+  const expectedRevision = typeof body.expected_revision === "string" && body.expected_revision ? body.expected_revision : undefined;
+  if (body.expected_revision !== undefined && expectedRevision === undefined)
     throw new ActionError("actions.input_invalid", "工作目录请求无效");
   const beforeEffect = async () => {
     page.assertCurrent();
@@ -38,13 +35,13 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
   // (batch12-design §3.2). Only on: turning it off is the project settings' switch.
   if (body.operation === "read_instructions") {
     if (body.value !== "on") throw new ActionError("actions.input_invalid", "工作目录请求无效");
-    const after = await actions.invoke(projectDirectoryActions.setInstructions, { off: false, expected_revision: body.expected_revision as string }, control);
+    const after = await actions.invoke(projectDirectoryActions.setInstructions, { off: false, ...(expectedRevision ? { expected_revision: expectedRevision } : {}) }, control);
     return { instructions: after.instructions };
   }
   if (body.operation === "set_read_write") {
     // A folder that is not the project's is refused by `set_access` itself, under its own code.
     const workspaceId = body.value;
-    await actions.invoke(projectDirectoryActions.setAccess, { workspace_id: workspaceId, access: "read_write", expected_revision: body.expected_revision as string }, control);
+    await actions.invoke(projectDirectoryActions.setAccess, { workspace_id: workspaceId, access: "read_write", ...(expectedRevision ? { expected_revision: expectedRevision } : {}) }, control);
     return { workspace: { workspace_id: workspaceId } };
   }
   // The person adds it from what they see now: the revision is read in the same request, so a change in between is a conflict, not lost.

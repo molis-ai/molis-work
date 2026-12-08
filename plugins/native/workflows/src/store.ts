@@ -128,10 +128,9 @@ export class WorkflowsStore {
     return workflow;
   }
 
-  /** Every edit is saved at once; `revision` stops two windows from overwriting each other silently. */
-  update(workflowId: string, patch: { title?: string; chain?: WorkflowChain; revision: number }): Workflow {
+  /** Every edit is saved directly in a local transaction (no single-user CAS refusal). */
+  update(workflowId: string, patch: { title?: string; chain?: WorkflowChain; revision?: number }): Workflow {
     const current = this.get(workflowId);
-    if (patch.revision !== current.revision) throw workflowsErrors.conflict("这条流程在别处改过了，已载入最新的样子");
     const next: Workflow = {
       ...current,
       title: patch.title === undefined ? current.title : normalizeTitle(patch.title),

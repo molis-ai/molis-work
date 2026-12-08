@@ -188,7 +188,12 @@ export function feedSources(page: FeedPage) {
     const sync = q<HTMLButtonElement>("[data-feed-current-sync]"); if (sync) { sync.hidden = id === "all" || id === "other"; sync.dataset.feedSourceSync = id; sync.disabled = chosen?.dataset.feedSourceCanSync !== "true" || chosen.dataset.feedSourceState === "syncing"; }
     const workbench = q("[data-feed-workbench]") || host.root;
     workbench.dataset.selectedSource = id;
-    if (intent !== "restore" || changed) { workbench.dataset.railOpen = "false"; const menu = q<HTMLDetailsElement>("[data-feed-source-menu]"); if (menu) menu.open = false; q("[data-feed-rail-toggle]")?.setAttribute("aria-expanded", "false"); }
+    if (intent !== "restore" || changed) {
+      workbench.dataset.railOpen = "false";
+      const menu = q<HTMLDetailsElement>("[data-feed-source-menu]"); if (menu) menu.open = false;
+      q("[data-feed-rail-toggle]")?.setAttribute("aria-expanded", "false");
+      if (changed) all<HTMLDetailsElement>("[data-source-detail] .source-runtime-actions details[open]").forEach(node => node.open = false);
+    }
     if (changed && page.panel === "messages") show("messages");
   };
   page.listen("toggle", event => { const menu = event.target instanceof HTMLDetailsElement && event.target.matches("[data-feed-source-menu]") ? event.target : null; if (!menu) return; (q("[data-feed-workbench]") || host.root).dataset.railOpen = String(menu.open); q("[data-feed-rail-toggle]", menu)?.setAttribute("aria-expanded", String(menu.open)); });

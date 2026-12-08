@@ -73,7 +73,7 @@ export function feedClient(host: FeedHost): void {
     subjects: RefreshSubject[];
     waiters: Array<{ signal: AbortSignal; resolve: () => void; reject: (error: unknown) => void }>;
   };
-  let refreshInFlight = false, queuedRefresh: QueuedRefresh | null = null, drawn = root.outerHTML, messagesStale = false;
+  let refreshInFlight = false, queuedRefresh: QueuedRefresh | null = null, drawn = root.innerHTML, messagesStale = false;
   const runRefresh = async (batch: QueuedRefresh, signal: AbortSignal, check: () => void) => {
     check();
     const subjects = batch.allSubjects ? undefined : batch.subjects;
@@ -90,7 +90,7 @@ export function feedClient(host: FeedHost): void {
       throw error;
     });
     check();
-    const html = next.outerHTML;
+    const html = next.innerHTML;
     const refreshDetail = !more && stage.detailAffected(subjects);
     const refreshRules = batch.anyEvent && (!subjects?.length || subjects.some(row => row.kind === "feed_rule"));
     drawingSignal = signal;
@@ -144,6 +144,12 @@ export function feedClient(host: FeedHost): void {
           const old = previous.querySelector<HTMLDetailsElement>(`[data-feed-task-details="${details.dataset.feedTaskDetails}"]`);
           if (old) details.open = old.open;
         }
+        const runtimeDelete = previous.querySelector<HTMLDetailsElement>(".source-runtime-actions details");
+        const nextRuntimeDelete = replacement.querySelector<HTMLDetailsElement>(".source-runtime-actions details");
+        if (runtimeDelete && nextRuntimeDelete) {
+          if (runtimeDelete.textContent === nextRuntimeDelete.textContent) nextRuntimeDelete.replaceWith(runtimeDelete);
+          else nextRuntimeDelete.open = runtimeDelete.open;
+        }
         const tab = previous.querySelector<HTMLElement>('[data-source-detail-tab][aria-selected="true"]')?.dataset.sourceDetailTab;
         if (tab) {
           for (const button of replacement.querySelectorAll<HTMLElement>("[data-source-detail-tab]")) {
@@ -170,7 +176,7 @@ export function feedClient(host: FeedHost): void {
       }
       const dialog = page.q("[data-feed-sources-dialog]"), nextDialog = page.q("[data-feed-sources-dialog]", next);
       if (dialog && nextDialog) { const draft = page.q<HTMLFormElement>("[data-feed-add-form]", dialog), nextDraft = page.q<HTMLFormElement>("[data-feed-add-form]", nextDialog); if (draft && nextDraft) nextDraft.replaceWith(draft); for (const account of page.all<HTMLFormElement>("[data-feed-add-account]", dialog)) { const replacement = page.q<HTMLFormElement>('[data-feed-add-account="' + CSS.escape(account.dataset.feedAddAccount!) + '"]', nextDialog); if (replacement) replacement.replaceWith(account); } dialog.replaceChildren(...nextDialog.childNodes); nextDialog.replaceWith(dialog); }
-      const scroll = stage.scroll(); root.replaceChildren(...next.childNodes); drawn = html;
+      const scroll = stage.scroll(), rootTop = root.scrollTop; root.replaceChildren(...next.childNodes); drawn = html;
       for (const saved of controls) {
         const control = page.q<FeedField>("[" + saved.attr + "]");
         if (control) { control.value = saved.value; if (saved.field === focus) nextFocus = control; }
@@ -178,6 +184,7 @@ export function feedClient(host: FeedHost): void {
       const filterPanel = page.q("[data-feed-filter-panel]"); if (filterPanel) filterPanel.hidden = !filterOpen;
       page.q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(filterOpen));
       page.select(page.selection, "restore", page.panel);
+      if (rootTop) root.scrollTop = rootTop;
       check();
       if (more) stage.keepDepth();
       const detail = stage.restoreScroll(scroll, refreshDetail, signal);
@@ -266,9 +273,18 @@ export function feedClient(host: FeedHost): void {
     if (changed) { page.change(); stage.resetPage(); stage.clearFocus(); }
     page.selection = id; if (panel) page.panel = panel; else if (intent !== "restore") page.panel = "messages";
     sources.select(id, intent); stage.filter();
-    if (changed && host.mount?.surface !== "source-directory") {
-      if (page.panel === "messages" || interruptedRefresh) { messagesStale = false; void page.refresh().catch(page.error); }
-      else messagesStale = true;
+    const surface = host.mount?.surface;
+    if (changed && surface !== "source-directory") {
+      if (surface === "source-workbench") {
+        // The source workbench already renders every source panel; only refresh on selection when an in-flight refresh was aborted or the panel is not yet drawn.
+        const missingDetail = id !== "all" && !page.q('[data-source-detail="' + CSS.escape(id) + '"]');
+        if (missingDetail) void page.refresh().catch(page.error);
+        else if (interruptedRefresh) void page.refresh({ trigger: "invalidated", signal: page.signal() }).catch(page.error);
+      } else if (page.panel === "messages" || interruptedRefresh) {
+        messagesStale = false; void page.refresh().catch(page.error);
+      } else {
+        messagesStale = true;
+      }
     }
     // Opening a view without naming a panel shows its messages, also when it was already selected with a panel open.
     if (panel || intent !== "restore" || page.panel !== "messages") sources.show(page.panel); rules.hydrate();

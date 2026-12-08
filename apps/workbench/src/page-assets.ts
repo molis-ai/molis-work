@@ -208,11 +208,13 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     .replace(/#([0-9a-fA-F])\1([0-9a-fA-F])\2([0-9a-fA-F])\3\b/g, "#$1$2$3")
     .replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([.\d]+)\)/g, "rgb($1 $2 $3/$4)")
     .replace(/\boutline:\s*none\b/g, "outline:0")
+    .replace(/\bborder:\s*none\b/g, "border:0")
     .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2\s+\3\b/g, "$1:$2 $3")
-    .replace(/\b130ms\b/g, ".13s")
-    .replace(/\b250ms\b/g, ".25s")
-    .replace(/\b420ms\b/g, ".42s")
-    .replace(/\b640ms\b/g, ".64s")
+    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2(?=[;}\s])/g, "$1:$2 $3")
+    .replace(/\b(margin|padding):\s*(\S+)\s+\2(?=[;}\s])/g, "$1:$2")
+    .replace(/\b(min|max|clamp|minmax|repeat|cubic-bezier)\(([^()]+)\)/g, (_, fn: string, args: string) => `${fn}(${args.replace(/,\s+/g, ",")})`)
+    .replace(/\b([1-9])00ms\b/g, ".$1s")
+    .replace(/\b([1-9])([1-9])0ms\b/g, ".$1$2s")
     .replace(/\b0\.(\d)/g, ".$1")
     .replace(/\s*-webkit-appearance:\s*none;/g, "");
   {

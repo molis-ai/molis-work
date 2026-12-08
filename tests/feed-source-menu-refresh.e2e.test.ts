@@ -298,6 +298,7 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   };
   const directory = await pluginFrameBrowser(t, b, 'feed:source-directory'), preview = await pluginFrameBrowser(t, b, 'sources');
   await b.setViewport(1440, 960, false);
+  await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, b.sessionId));
   await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
   // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.

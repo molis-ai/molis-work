@@ -57,7 +57,10 @@ ${BUTTON_STYLES}
   }
   .mw-input-group .mw-input, .mw-number .mw-input {
     border: 0; outline: 0; min-height: 26px; padding: 0; min-width: 0; background: transparent; box-shadow: none; border-radius: 0;
-    &:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) { border: 0; outline: 0; background: transparent; box-shadow: none; }
+  }
+  .mw-input-group .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]),
+  .mw-number .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) {
+    border: 0; outline: 0; background: transparent; box-shadow: none;
   }
 
   .mw-form, .frame-empty.mw-empty, .mw-inset-group, .mw-dir, .mw-dir__list, .mw-dir__body { display: flex; flex-direction: column; }

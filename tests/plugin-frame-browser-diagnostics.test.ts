@@ -1212,7 +1212,12 @@ test("X1-12b a single-tab leader whose localStorage cursor moved during SSR repl
         document: doc, window: new EventTarget(), AbortController, AbortSignal, TextDecoder, clearTimeout, setTimeout,
         BroadcastChannel: Channel,
         localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } },
-        navigator: { locks: { async request(_k: string, _opts: unknown, cb: () => Promise<void>) { if (grantsLock) await cb(); } } },
+        navigator: { locks: { async request(k: string, opts: { ifAvailable?: boolean; signal?: AbortSignal }, cb: (lock: unknown) => Promise<void>) {
+          assert.ok(!(opts?.ifAvailable && opts?.signal), "Web Locks forbids combining ifAvailable and signal");
+          await new Promise<void>(resolve => setImmediate(resolve));
+          if (grantsLock) await cb({ name: k, mode: "exclusive" });
+          else if (opts?.ifAvailable) await cb(null);
+        } } },
         molisWorkRequest: (_path: string, options: { headers: Record<string, string> }) => {
           resume = options.headers["last-event-id"];
           return Promise.resolve(new Response(body.readable));
@@ -1222,20 +1227,27 @@ test("X1-12b a single-tab leader whose localStorage cursor moved during SSR repl
   };
   const leader = makeEnv(true);
   const leaderShell = leader.subscribe({ frame() {} });
+  const leaderEarlyFrames: ShellEventFrame[] = [];
+  // Even when a rendered view subscribes BEFORE navigator.locks resolves, a leader must not emit a spurious reset.
+  const leaderEarlyView = leader.subscribe({ visible: () => true, frame: frame => leaderEarlyFrames.push(frame) }, true);
   await new Promise<void>(resolve => setImmediate(resolve));
   const leaderFrames: ShellEventFrame[] = [];
   const leaderView = leader.subscribe({ visible: () => true, frame: frame => leaderFrames.push(frame) }, true);
   assert.equal(leader.resume(), `${boot}:27`);
+  assert.deepEqual(leaderEarlyFrames, [], "early view on leader receives no spurious reset while lock acquisition is pending");
   assert.deepEqual(leaderFrames, [], "leader resumes from atRender without emitting a spurious reset");
-  leaderView.close(); leaderShell.close(); await leader.closeBody();
+  leaderEarlyView.close(); leaderView.close(); leaderShell.close(); await leader.closeBody();
 
   const follower = makeEnv(false);
   const followerShell = follower.subscribe({ frame() {} });
+  const followerEarlyFrames: ShellEventFrame[] = [];
+  const followerEarlyView = follower.subscribe({ visible: () => true, frame: frame => followerEarlyFrames.push(frame) }, true);
   await new Promise<void>(resolve => setImmediate(resolve));
   const followerFrames: ShellEventFrame[] = [];
   const followerView = follower.subscribe({ visible: () => true, frame: frame => followerFrames.push(frame) }, true);
-  assert.deepEqual(followerFrames.map(frame => frame.kind), ["reset"], "follower behind localStorage cursor still receives an eager reset");
-  followerView.close(); followerShell.close(); await follower.closeBody();
+  assert.deepEqual(followerEarlyFrames.map(frame => frame.kind), ["reset"], "early view on confirmed follower receives reset once ifAvailable probe sees lock held");
+  assert.deepEqual(followerFrames.map(frame => frame.kind), ["reset"], "late view on confirmed follower receives eager reset");
+  followerEarlyView.close(); followerView.close(); followerShell.close(); await follower.closeBody();
 });
 
 test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {

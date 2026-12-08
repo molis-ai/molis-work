@@ -88,9 +88,9 @@ export function openNow(page: SchedulePage): { readonly id?: string; readonly ki
  * Reads are numbered: one started later (the person's change while a background read was under way, or the other way round) is
  * newer than any answer of an earlier one, so an earlier read that answers after it draws nothing and ends as the later one does.
  */
-export function refreshStage(page: SchedulePage, openId?: string, kind: RowKind = "task", preserveConfirmation = false, markRead = true, signal?: AbortSignal): Promise<boolean> {
+export function refreshStage(page: SchedulePage, openId?: string, kind: RowKind = "task", preserveConfirmation = false, markRead = true, signal?: AbortSignal, defer?: () => boolean): Promise<boolean> {
   const turn = ++page.refreshing;
-  const next = drawStage(page, turn, openId, kind, preserveConfirmation, markRead, signal);
+  const next = drawStage(page, turn, openId, kind, preserveConfirmation, markRead, signal, defer);
   page.latestRefresh = next;
   return next;
 }
@@ -102,7 +102,7 @@ async function superseded(page: SchedulePage, preserveConfirmation: boolean): Pr
   return drawn;
 }
 
-async function drawStage(page: SchedulePage, turn: number, openId: string | undefined, kind: RowKind, preserveConfirmation: boolean, markRead: boolean, signal?: AbortSignal): Promise<boolean> {
+async function drawStage(page: SchedulePage, turn: number, openId: string | undefined, kind: RowKind, preserveConfirmation: boolean, markRead: boolean, signal?: AbortSignal, defer?: () => boolean): Promise<boolean> {
   const { list, workbench, host } = page;
   try {
     const scrollTop = list.scrollTop, template = document.createElement("template"), asked = openNow(page);
@@ -111,7 +111,7 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     const query = { ...shown ? { input: { page_size: String(shown) } } : {}, ...signal ? { signal } : {} };
     const html = await host.view.readDocument(Object.keys(query).length ? query : undefined);
     if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
-    if (signal?.aborted) return false;
+    if (signal?.aborted || defer?.()) return false;
     template.innerHTML = html.trim();
     const now = openNow(page), moved = now.kind !== asked.kind || now.id !== asked.id;
     const nextList = template.content.querySelector("[data-schedule-list]"), nextWorkspace = template.content.querySelector("[data-schedule-stage-workspace]");

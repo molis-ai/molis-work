@@ -208,6 +208,7 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     .replace(/#([0-9a-fA-F])\1([0-9a-fA-F])\2([0-9a-fA-F])\3\b/g, "#$1$2$3")
     .replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([.\d]+)\)/g, "rgb($1 $2 $3/$4)")
     .replace(/\boutline:\s*none\b/g, "outline:0")
+    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2\s+\3\b/g, "$1:$2 $3")
     .replace(/\b130ms\b/g, ".13s")
     .replace(/\b250ms\b/g, ".25s")
     .replace(/\b420ms\b/g, ".42s")

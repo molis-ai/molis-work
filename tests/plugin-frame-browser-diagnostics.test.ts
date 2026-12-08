@@ -1193,6 +1193,51 @@ test("X1-12 a change between server rendering and page subscription reaches the 
   page.close(); shell.close(); await writer.close();
 });
 
+test("X1-12b a single-tab leader whose localStorage cursor moved during SSR replays from atRender without a spurious reset, while a follower still resets", async () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
+  const boot = "3f7d8a8c-c685-47a4-8830-558ed41f9f95";
+  const makeEnv = (grantsLock: boolean) => {
+    const session = "a".repeat(64);
+    const key = JSON.stringify(["molis-work-events", session.slice(0, 32), "/api/events"]);
+    const storage = new Map<string, string>([[key, `${boot}:28`]]);
+    const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: {} },
+      querySelector: (selector: string) => selector.includes("event-cursor") ? { content: `${boot}:27` }
+        : selector.includes("page-session") ? { content: `proof.account.${session}` } : null });
+    class Channel { onmessage?: (e: { data: unknown }) => void; postMessage() {} close() {} }
+    let resume: string | undefined;
+    const body = new TransformStream<Uint8Array, Uint8Array>();
+    const subscribe: (reader: { frame(event: ShellEventFrame): void; visible?(): boolean }, fromRenderedPage?: boolean) => { close(): void } =
+      runInNewContext(script + "; Shell.subscribeShellEvents", {
+        document: doc, window: new EventTarget(), AbortController, AbortSignal, TextDecoder, clearTimeout, setTimeout,
+        BroadcastChannel: Channel,
+        localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } },
+        navigator: { locks: { async request(_k: string, _opts: unknown, cb: () => Promise<void>) { if (grantsLock) await cb(); } } },
+        molisWorkRequest: (_path: string, options: { headers: Record<string, string> }) => {
+          resume = options.headers["last-event-id"];
+          return Promise.resolve(new Response(body.readable));
+        },
+      });
+    return { subscribe, resume: () => resume, closeBody: () => body.writable.close() };
+  };
+  const leader = makeEnv(true);
+  const leaderShell = leader.subscribe({ frame() {} });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const leaderFrames: ShellEventFrame[] = [];
+  const leaderView = leader.subscribe({ visible: () => true, frame: frame => leaderFrames.push(frame) }, true);
+  assert.equal(leader.resume(), `${boot}:27`);
+  assert.deepEqual(leaderFrames, [], "leader resumes from atRender without emitting a spurious reset");
+  leaderView.close(); leaderShell.close(); await leader.closeBody();
+
+  const follower = makeEnv(false);
+  const followerShell = follower.subscribe({ frame() {} });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const followerFrames: ShellEventFrame[] = [];
+  const followerView = follower.subscribe({ visible: () => true, frame: frame => followerFrames.push(frame) }, true);
+  assert.deepEqual(followerFrames.map(frame => frame.kind), ["reset"], "follower behind localStorage cursor still receives an eager reset");
+  followerView.close(); followerShell.close(); await follower.closeBody();
+});
+
 test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;

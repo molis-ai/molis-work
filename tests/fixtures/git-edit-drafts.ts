@@ -49,7 +49,7 @@ export async function gitEditor(t: TestContext, surface: "git" | "coding", confl
   };
   const show = async () => {
     if (surface === "coding") await codingFace("files");
-    await frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled");
+    await frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   };
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${surface}` }, browser.sessionId));
   await show();

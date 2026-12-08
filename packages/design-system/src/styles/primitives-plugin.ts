@@ -27,12 +27,11 @@ ${BUTTON_STYLES}
     width: 100%; color: var(--ink); font: inherit; font-size: 13px; appearance: none;
     &:hover:where(:not(:disabled, :focus-visible)) { border-color: var(--control-input); }
   }
-  .mw-input[type="search"]::-webkit-search-decoration,
-  .mw-input[type="search"]::-webkit-search-cancel-button { appearance: none; }
+  .mw-input[type="search"] { &::-webkit-search-decoration, &::-webkit-search-cancel-button { appearance: none; } }
   .mw-textarea { min-height: 72px; padding: 8px 12px; resize: vertical; height: auto; }
   .mw-select {
     padding-right: 32px;
-    background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236d6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 8px center/14px 14px no-repeat;
+    background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236d6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 8px center/14px no-repeat;
   }
   /* Dark theme's generic select rule resets repeat, position and size with its background shorthand. */
   html[data-resolved-theme="dark"] .mw-select {
@@ -56,16 +55,18 @@ ${BUTTON_STYLES}
     }
     &:disabled { color: var(--faint); border-color: var(--control-border); background-color: transparent; }
   }
-  .mw-input-group .mw-input, .mw-number .mw-input { border: 0; outline: 0; min-height: 26px; padding: 0; min-width: 0; background: transparent; box-shadow: none; border-radius: 0; }
-  .mw-input-group .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]), .mw-number .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) { border: 0; outline: 0; background: transparent; box-shadow: none; }
+  .mw-input-group .mw-input, .mw-number .mw-input {
+    border: 0; outline: 0; min-height: 26px; padding: 0; min-width: 0; background: transparent; box-shadow: none; border-radius: 0;
+    &:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) { border: 0; outline: 0; background: transparent; box-shadow: none; }
+  }
 
-  .mw-form, .frame-empty.mw-empty, .mw-inset-group { display: flex; flex-direction: column; }
+  .mw-form, .frame-empty.mw-empty, .mw-inset-group, .mw-dir, .mw-dir__list, .mw-dir__body { display: flex; flex-direction: column; }
 
   .mw-badge, .mw-status, .mw-loading, kbd, .mw-kbd, .mw-choice, .mw-choice__label, .mw-number, .mw-severity-grid, .mw-group, .mw-signal, .mw-inset-row__end { display: inline-flex; align-items: center; }
   .mw-check, .mw-radio, .mw-avatar, .mw-menu__check, .mw-choice__check, .mw-calendar :is(td span, .mw-calendar__day), .mw-glyph-status, .mw-inset-row__lead { display: inline-grid; place-items: center; }
-  .mw-input-group, .mw-menu__item, .mw-toolbar, .mw-calendar__header { display: flex; align-items: center; gap: 8px; }
-  .mw-badge, .mw-menu__shortcut, .mw-signal, .mw-inset-row__end { font-variant-numeric: tabular-nums; }
-  .mw-menu__item > [data-slot="menu-item-label"], .mw-menu__item--described > [data-slot="menu-item-label"] > span, .mw-inset-row__title, [data-mw-select-label] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-input-group, .mw-menu__item, .mw-toolbar, .mw-calendar__header, .mw-card__footer { display: flex; align-items: center; gap: 8px; }
+  .mw-badge, .mw-menu__shortcut, .mw-signal, .mw-inset-row__end, .mw-dir-row__count, .mw-date-input { font-variant-numeric: tabular-nums; }
+  .mw-menu__item > [data-slot="menu-item-label"], .mw-menu__item--described > [data-slot="menu-item-label"] > span, .mw-inset-row__title, [data-mw-select-label], .mw-help-card__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mw-fieldset, .mw-check-group, .mw-radio-group { border: 0; padding: 0; display: grid; gap: 8px; }
   .mw-popover, .mw-menu, .mw-number, .mw-preview-card, .mw-card, .mw-table-wrap, .mw-inset-group { background: var(--paper); }
 
@@ -344,8 +345,8 @@ export const PRIMITIVE_PLUGIN_CALENDAR = `
       width: 26px; height: 26px; margin: 0 auto; border: 0; border-radius: 50%; background: transparent; color: inherit; font: inherit; cursor: pointer;
       &:hover { background: var(--nav-hover); color: var(--ink); }
     }
-    td[aria-current="date"]:not(.is-selected) :is(.mw-calendar__day, span) { color: var(--accent); font-weight: var(--weight-control); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
-    td.is-selected :is(.mw-calendar__day, span) { background: var(--action); color: var(--action-ink); font-weight: var(--weight-control); box-shadow: var(--lift-1); }
+    td[aria-current="date"]:not(.is-selected) :is(.mw-calendar__day, span) { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+    td.is-selected :is(.mw-calendar__day, span) { background: var(--action); color: var(--action-ink); box-shadow: var(--lift-1); }
   }
   .mw-calendar--compact { width: 200px; }
   .mw-calendar__header { justify-content: space-between; font-size: 12px; color: var(--ink); }
@@ -435,7 +436,6 @@ export const PRIMITIVE_PLUGIN_LAYOUT_SHELL = `
 /** Lower-specificity layout-shell primitives for framed plugins so a plugin's own responsive overrides win cleanly. */
 export const PRIMITIVE_PLUGIN_LAYOUT_SHELL_FRAME = `
   .mw-sidebar, .mw-sidebar__body, .mw-frame, .mw-frame__panel { min-height: 0; }
-  .mw-sidebar { min-width: 0; }
   .mw-group { gap: 4px; padding: 4px; }
   :where(.mw-layout-primitives) {
     .mw-sidebar, .mw-frame { display: flex; flex-direction: column; min-width: 0; height: 100%; }
@@ -458,16 +458,17 @@ export const PRIMITIVE_PLUGIN_LAYOUT_SHELL_FRAME = `
     .mw-sidebar--directory {
       width: 240px;
       .mw-sidebar__body { padding: 0; }
-      .mw-dir { flex: 1; min-height: 0; padding: 8px 8px 12px; overflow: auto; }
+      .mw-dir { flex: 1; min-height: 0; overflow: auto; }
     }
-    .mw-sidebar__header { min-height: 36px; padding: 12px 12px 8px; font-size: 13px; font-weight: var(--weight-title); }
-    .mw-sidebar__footer { padding: 8px 8px 12px; }
+    .mw-sidebar__footer, .mw-sidebar--directory .mw-dir { padding: 8px 8px 12px; }
+    .mw-sidebar__header, .mw-frame__heading h2 { font-weight: var(--weight-title); }
+    .mw-sidebar__header { min-height: 36px; padding: 12px 12px 8px; font-size: 13px; }
     .mw-sidebar__body { flex: 1; }
     .mw-frame { background: var(--paper); }
     .mw-frame__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 24px 32px 8px; }
     .mw-frame__heading {
       min-width: 0;
-      h2 { margin: 0; color: var(--ink); font-size: 17px; font-weight: var(--weight-title); letter-spacing: -.02em; line-height: 24px; }
+      h2 { margin: 0; color: var(--ink); font-size: 17px; letter-spacing: -.02em; line-height: 24px; }
       p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 16px; }
     }
     .mw-frame__action { flex: none; }
@@ -487,9 +488,10 @@ export const PRIMITIVE_PLUGIN_CARD_TABLE = `
   }
   .mw-card__header { display: flex; justify-content: space-between; gap: 12px; padding: 20px 20px 0; }
   .mw-card__title { margin: 0; font-size: 15px; }
-  .mw-card__description { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .mw-card__description, .mw-card__footer, .mw-inset-row__end { color: var(--muted); font-size: 12px; }
+  .mw-card__description { margin: 4px 0 0; line-height: 1.5; }
   .mw-card__panel { padding: 12px 20px 20px; color: var(--ink-soft); font-size: 13px; line-height: 1.6; > :first-child { margin-top: 0; } > :last-child { margin-bottom: 0; } }
-  .mw-card__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 20px 20px; color: var(--muted); font-size: 12px; }
+  .mw-card__footer { flex-wrap: wrap; padding: 0 20px 20px; }
   .mw-scroll { overflow: auto; min-height: 0; }
   .mw-table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
   .mw-table {
@@ -526,9 +528,9 @@ export const PRIMITIVE_PLUGIN_CARD_TABLE = `
   .mw-inset-row__body { min-width: 0; display: grid; gap: 3px; }
   .mw-inset-row__title { margin: 0; color: var(--ink); font-size: 13px; line-height: 22px; }
   .mw-inset-row__signals { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
-  .mw-inset-row__end { gap: 8px; min-height: 22px; color: var(--muted); font-size: 12px; }
+  .mw-inset-row__end { gap: 8px; min-height: 22px; }
   .mw-inset-row__drawer { grid-column: 2 / -1; display: none; margin-top: 8px; > div { overflow: hidden; min-height: 0; } }
-  .mw-field__label, .mw-fieldset legend, .mw-badge, .mw-status, .mw-avatar, .mw-menu__label, .mw-tabs__tab, .mw-toggle, .mw-choice, .mw-collapsible summary, .mw-label, .mw-check-group legend, .mw-radio-group legend, .mw-calendar__header, .mw-calendar__grid th, .mw-preview-card strong, .mw-card__title, .mw-table th, .mw-inset-row__title { font-weight: var(--weight-control); }
+  .mw-field__label, .mw-fieldset legend, .mw-badge, .mw-status, .mw-avatar, .mw-menu__label, .mw-tabs__tab, .mw-toggle, .mw-choice, .mw-collapsible summary, .mw-label, .mw-check-group legend, .mw-radio-group legend, .mw-calendar__header, .mw-calendar__grid th, .mw-calendar :is(td[aria-current="date"]:not(.is-selected), td.is-selected) :is(.mw-calendar__day, span), .mw-preview-card strong, .mw-card__title, .mw-table th, .mw-inset-row__title, .mw-dir__heading, .mw-dir-row__copy strong, .mw-dir .mw-empty :is(h1, h2, strong) { font-weight: var(--weight-control); }
 `;
 
 export const PRIMITIVE_PLUGIN_LAYOUT = PRIMITIVE_PLUGIN_LAYOUT_SHELL + PRIMITIVE_PLUGIN_CARD_TABLE;

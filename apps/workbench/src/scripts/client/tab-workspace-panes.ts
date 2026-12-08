@@ -266,7 +266,7 @@ ${TAB_WORKSPACE_CLONES_PART}
           pool.append(child);
           return;
         }
-        if (!child.querySelector(":scope > iframe[data-plugin-frame]")) {
+        if (!child.querySelector(":scope > iframe[data-plugin-frame]") && !(isFramedSurface(child.dataset.workSurface, child) && child.dataset.uiClientState === "loading")) {
           child.hidden = true;
           delete child.dataset.paneTab;
           delete child.dataset.paneKey;
@@ -395,7 +395,7 @@ ${TAB_WORKSPACE_CLONES_PART}
     collectMounted().forEach((node) => {
       if (mountedNow.has(node) || node.parentElement === pool) return;
       rememberScroll(node);
-      if (node.querySelector("iframe[data-plugin-frame]")) {
+      if (node.querySelector("iframe[data-plugin-frame]") || (isFramedSurface(node.dataset.workSurface, node) && !node.hasAttribute("data-pane-clone") && node.dataset.uiClientState === "loading")) {
         node.hidden = true;
       } else if (node.hasAttribute("data-pane-clone")) {
         const ownerPane = paneById(node.closest("[data-tab-pane]")?.dataset.tabPane);

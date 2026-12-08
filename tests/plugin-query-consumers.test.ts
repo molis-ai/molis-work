@@ -204,7 +204,11 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
   const expected = ["workbench", "source-workbench", "directory", "source-directory", "overlay"];
   assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  for (const surface of expected) assert.equal(html.split(`data-owner-probe="${surface}"`).length - 1, 1, surface);
+  const framed = new Set(["workbench", "source-workbench"]);
+  for (const surface of expected) {
+    const marker = framed.has(surface) ? `data-owner-probe=\\"${surface}\\"` : `data-owner-probe="${surface}"`;
+    assert.equal(html.split(marker).length - 1, 1, surface);
+  }
   assert.equal(new Set(draws.map(draw => (draw.model as StagePageModel).data)).size, 1, "all surfaces use the one stage read result");
   assert.equal(seen[0]!.caller.project_id, one.project_id);
   // FULL15: exercise the actual URL producer as well as the shell's page-owner presentation fixture.

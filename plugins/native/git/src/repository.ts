@@ -68,8 +68,7 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
   const { vcs } = context, id = query.workspace_id;
   try {
     if (!await vcs.available("git")) return { outcome: "not-a-repository", message: "这个目录不是 Git 仓库" };
-    const beforeHead = await headCommit(vcs, id);
-    const porcelain = await statusText(vcs, id);
+    const [beforeHead, porcelain] = await Promise.all([headCommit(vcs, id), statusText(vcs, id)]);
     const status = parsePorcelainStatus({ stdout: porcelain });
     if (query.kind === "status") {
       if (beforeHead !== await headCommit(vcs, id)) failure("changed", "分支在读取时变化，请刷新");
@@ -81,20 +80,28 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
     const candidates = query.side === "index" ? status.staged : [...status.unstaged, ...status.untracked];
     const selected = candidates.find(item => item.path.join("/") === name);
     if (!selected) failure("missing", "这处改动已不在所选范围，请刷新 Git 状态");
-    const index = await indexEntry(vcs, id, name);
     const previousPath = query.side === "index" ? selected.orig_path : undefined;
-    const beforeEntry = query.side === "index" ? await treeEntry(vcs, id, beforeHead, previousPath?.join("/") ?? name) : index.entry;
-    const before = await blobText(vcs, folder(id), beforeEntry);
+    let index: { raw: string; entry: Entry | null };
+    let beforeEntry: Entry | null;
+    let before: string;
     let after = "", afterExists = false, fingerprint: string | undefined, diskMode: GitFileMode | undefined;
     let afterMode: GitFileMode | null = null;
-    const trackMode = query.side === "worktree" ? await tracksFileMode(vcs, id) : true;
+    let trackMode = true;
     if (query.side === "index") {
-      after = await blobText(vcs, folder(id), index.entry);
+      [index, beforeEntry] = await Promise.all([indexEntry(vcs, id, name), treeEntry(vcs, id, beforeHead, previousPath?.join("/") ?? name)]);
+      [before, after] = await Promise.all([blobText(vcs, folder(id), beforeEntry), blobText(vcs, folder(id), index.entry)]);
       afterExists = index.entry !== null;
       afterMode = index.entry?.mode as GitFileMode ?? null;
-    }
-    else {
-      const read = await context.files({ workspace_id: id, path: segments, kind: "text" });
+    } else {
+      const worktreeRead = context.files({ workspace_id: id, path: segments, kind: "text" });
+      worktreeRead.catch(() => undefined);
+      const fileModeRead = tracksFileMode(vcs, id);
+      fileModeRead.catch(() => undefined);
+      index = await indexEntry(vcs, id, name);
+      beforeEntry = index.entry;
+      const [beforeText, tracks, read] = await Promise.all([blobText(vcs, folder(id), beforeEntry), fileModeRead, worktreeRead]);
+      before = beforeText;
+      trackMode = tracks;
       if (read.outcome === "text") {
         after = read.text;
         afterExists = true;
@@ -105,12 +112,16 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
       }
       else if (read.outcome !== "missing") failure(read.outcome === "directory" || read.outcome === "bytes" ? "unsupported" : read.outcome, "工作区内容不能作为完整文本差异读取：" + read.outcome);
     }
-    const afterIndex = await indexEntry(vcs, id, name);
-    if (index.raw !== afterIndex.raw || beforeHead !== await headCommit(vcs, id)) failure("changed", "暂存区或分支在读取时变化，请刷新");
     if (query.side === "worktree") {
-      const verify = await context.files({ workspace_id: id, path: segments, kind: "text" });
+      const [afterIndex, afterHead, verify, afterTrackMode] = await Promise.all([
+        indexEntry(vcs, id, name), headCommit(vcs, id), context.files({ workspace_id: id, path: segments, kind: "text" }), tracksFileMode(vcs, id),
+      ]);
+      if (index.raw !== afterIndex.raw || beforeHead !== afterHead) failure("changed", "暂存区或分支在读取时变化，请刷新");
       if (afterExists ? verify.outcome !== "text" || verify.fingerprint !== fingerprint || verify.mode !== diskMode : verify.outcome !== "missing") failure("changed", "文件在读取时变化，请刷新");
-      if (trackMode !== await tracksFileMode(vcs, id)) failure("changed", "Git 文件权限配置在读取时变化，请刷新");
+      if (trackMode !== afterTrackMode) failure("changed", "Git 文件权限配置在读取时变化，请刷新");
+    } else {
+      const [afterIndex, afterHead] = await Promise.all([indexEntry(vcs, id, name), headCommit(vcs, id)]);
+      if (index.raw !== afterIndex.raw || beforeHead !== afterHead) failure("changed", "暂存区或分支在读取时变化，请刷新");
     }
     const snapshot = { path: segments, ...(previousPath ? { previous_path: previousPath } : {}), side: query.side,
       before_exists: beforeEntry !== null, after_exists: afterExists, before, after,

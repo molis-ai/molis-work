@@ -313,7 +313,10 @@ mod tests {
         assert_eq!(decode_chunked(b"4\r\nbody\r\n"), None);
         assert_eq!(decode_chunked(b"4\r\nbody\r\n0\r\n"), None);
         assert_eq!(decode_chunked(b""), None);
-        assert_eq!(decode_chunked(b"4\r\nbody\r\n0\r\n\r\n"), Some(b"body".to_vec()));
+        assert_eq!(
+            decode_chunked(b"4\r\nbody\r\n0\r\n\r\n"),
+            Some(b"body".to_vec())
+        );
         assert_eq!(
             decode_chunked(b"4\r\nbody\r\n0\r\nX-Trailer: ok\r\n\r\n"),
             Some(b"body".to_vec())

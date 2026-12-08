@@ -494,7 +494,10 @@ mod tests {
             // File reached through a directory symlink pointing outside is refused.
             assert!(copy_files_under_home(
                 &home,
-                &[symlink_dir.join("secret.txt").to_string_lossy().into_owned()],
+                &[symlink_dir
+                    .join("secret.txt")
+                    .to_string_lossy()
+                    .into_owned()],
                 &board,
             )
             .is_err());

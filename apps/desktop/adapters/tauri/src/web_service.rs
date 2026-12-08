@@ -757,13 +757,12 @@ mod embedded_runtime_version_tests {
         );
         let output = command.output().expect("spawn /usr/bin/env");
         assert!(output.status.success());
-        let env_map: std::collections::BTreeMap<String, String> =
-            String::from_utf8(output.stdout)
-                .unwrap()
-                .lines()
-                .filter_map(|line| line.split_once('='))
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect();
+        let env_map: std::collections::BTreeMap<String, String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         assert_eq!(
             env_map.get("MOLIS_WORK_DESKTOP_PID").map(String::as_str),
             Some(std::process::id().to_string().as_str())

@@ -452,16 +452,13 @@ pub async fn context_directory_preview(
             .cancel_scan
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let mut records = load_records(path)?;
-        let record = records
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| {
-                tr(
-                    "请先连接这个文件夹。",
-                    "Connect this folder first.",
-                    "先にこのフォルダーを接続してください。",
-                )
-            })?;
+        let record = records.get(&id).cloned().ok_or_else(|| {
+            tr(
+                "请先连接这个文件夹。",
+                "Connect this folder first.",
+                "先にこのフォルダーを接続してください。",
+            )
+        })?;
         #[cfg(target_os = "macos")]
         {
             use tauri::Emitter;
@@ -638,16 +635,13 @@ pub async fn context_directory_stage(
     valid_journey(&journey)?;
     operation(app, window, move |_, _, path| {
         let mut records = load_records(path)?;
-        let record = records
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| {
-                tr(
-                    "请先连接这个文件夹。",
-                    "Connect this folder first.",
-                    "先にこのフォルダーを接続してください。",
-                )
-            })?;
+        let record = records.get(&id).cloned().ok_or_else(|| {
+            tr(
+                "请先连接这个文件夹。",
+                "Connect this folder first.",
+                "先にこのフォルダーを接続してください。",
+            )
+        })?;
         #[cfg(target_os = "macos")]
         {
             let scope = crate::context_directories_macos::access(&record)?;

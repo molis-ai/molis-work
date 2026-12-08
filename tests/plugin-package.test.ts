@@ -31,12 +31,15 @@ test("UUID-01 the CLI packs a plugin and refuses inconsistent manifests, travers
     assert.equal(byDefault.status, 0, byDefault.stderr);
     assert.equal(JSON.parse(byDefault.stdout).output, join(realpathSync(directory), "plugin.json"));
     const output = join(directory, "package.json");
-    const code = readFileSync(join(project, "index.mjs"), "utf8");
     const packed = invoke("pack", project, output);
     assert.equal(packed.status, 0, packed.stderr);
     const data = JSON.parse(readFileSync(output, "utf8"));
     const verified = parsePluginPackage(data);
-    assert.equal(Buffer.from(verified.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8"), code);
+    // P0-07: CLI `pack` bundles `index.mjs` with esbuild into a self-contained ESM module (no bare workspace SDK/contracts imports).
+    const bundledEntry = Buffer.from(verified.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8");
+    assert.ok(bundledEntry.includes("Local sample is ready"), "bundled entrypoint preserves the plugin's own source");
+    assert.equal(bundledEntry.includes('from "@molis-ai/molis-work-plugin-sdk"'), false, "SDK imports are bundled into index.mjs");
+    assert.equal(bundledEntry.includes('from "@molis-ai/molis-work-contracts"'), false, "contracts imports are bundled into index.mjs");
     assert.deepEqual(verified.payload.files.filter(file => file.path.startsWith("locales/")).map(file => file.path).sort(), ["locales/en.json", "locales/ja.json", "locales/zh.json"]);
     const untouched = readFileSync(output, "utf8");
     assert.equal(invoke("pack", project, output).status, 1);

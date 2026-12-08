@@ -202,12 +202,14 @@ test('Decision 105: child rows and child tables this version does not know make 
   assert.deepEqual(next.children.dataset_versions!.map(v=>[v.id,v.reviewer]),[[versions[1]!.id,'bob']]);assert.doesNotMatch(JSON.stringify(next),/alice/);
 });
 
-test('Decision 105: fields this version does not know count toward the copy\'s byte limit',t=>{
+// Decision 70 / SLIM-20: hardcoded client-side 100 MB caps are retired (sync server enforces dynamic account quota);
+// unknown Decision 105 fields exceeding the retired 100 MB limit replicate without a hardcoded client byte refusal.
+test('Decision 105 / SLIM-20: unknown fields replicate without a hardcoded client 100 MB cap',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);a.update(p.id,{title:'改动'});const m=ra.next()!,big=wire(m.value);
   big.extra='x'.repeat(100_000_001);
   rb.receive({...m,operationId:crypto.randomUUID(),value:big,revision:f.nextRevision()});
-  assert.equal(rb.counts().conflicts,1);assert.match(rb.conflicts()[0]!.reason,/100 MB/);assert.equal(b.get(p.id).title,'safe');
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.get(p.id).title,'改动');
 });
 
 test('Disabled project and revoked account never yield queued uploads; local Home is not admitted',t=>{

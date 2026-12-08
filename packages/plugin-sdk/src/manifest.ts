@@ -183,8 +183,8 @@ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<strin
   const blueprint: unknown = manifest.blueprint;
   if (blueprint === undefined) return [];
   if (manifest.kind !== "content") return [{ path: "blueprint", reason: "只有 kind: content 的包可以声明场景包" }];
-  if (!isRecord(blueprint) || !Array.isArray(blueprint.locales)) {
-    return [{ path: "blueprint", reason: "场景包必须声明 locales 译文列表，单语言写空列表" }];
+  if (!isRecord(blueprint) || Object.keys(blueprint).some(key => key !== "locales") || !Array.isArray(blueprint.locales)) {
+    return [{ path: "blueprint", reason: "场景包必须只声明 locales 译文列表，单语言写空列表" }];
   }
   const locales = ui.locales;
   if (!isRecord(locales) || !Array.isArray(locales.available)) return [{ path: "blueprint", reason: "场景包必须声明 ui.locales" }];

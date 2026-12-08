@@ -56,7 +56,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
-    ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema, protocolSchemaFits),
+    ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
     ...fragmentOfferDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...fileSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...placementDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -208,8 +208,8 @@ function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody)
   const problems: string[] = [];
   if (a.output_type === SUBJECT_STATE_TYPE) {
     if (operation !== "query" || a.scope !== "project" || a.kind !== "query" || !a.subject_kinds.length
-      || a.input_type !== SUBJECT_REFERENCE_TYPE || !protocolSchemaFits(a.input_schema, SUBJECT_STATE_INPUT_SCHEMA, true)
-      || !protocolSchemaFits(a.output_schema, SUBJECT_STATE_OUTPUT_SCHEMA, false)) {
+      || a.input_type !== SUBJECT_REFERENCE_TYPE || canonicalSchema(a.input_schema) !== canonicalSchema(SUBJECT_STATE_INPUT_SCHEMA)
+      || canonicalSchema(a.output_schema) !== canonicalSchema(SUBJECT_STATE_OUTPUT_SCHEMA)) {
       problems.push(`能力 ${key} 没有兑现对象状态协议 v1 的输入输出合同`);
     }
   } else if (a.output_type === SUBJECT_CONTEXT_TYPE || a.input_type === SUBJECT_REFERENCE_TYPE) {

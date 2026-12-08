@@ -16,7 +16,7 @@ import { partitionPluginScope, pluginInstallActions } from "@molis-ai/molis-work
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
-import { mac, operationsOf, person, ref, refused } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, operationsOf, person, ref, refused } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
@@ -76,7 +76,7 @@ function exportablePackage(): PluginPackageBundle {
   }, { pluginId: THIRD_PARTY_ID });
 }
 
-test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and installed third-party plugins through the same contract", mac, async t => {
+test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and installed third-party plugins through the same contract", sandboxTimeout, async t => {
   const home = await openTestHome(t);
   const projectA = await home.createProject("Export A");
   const projectB = await home.createProject("Export B");

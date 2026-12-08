@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -15,7 +14,7 @@ import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginP
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, withStage } from "./fixtures/code-package.js";
-import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
+import { homePackage, sandboxTimeout, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { installedPackageHost, projectInstallation } from "./fixtures/installed-package-host.js";
 
@@ -77,7 +76,7 @@ async function projectRig(t: TestContext) {
 }
 
 for (const damage of ["missing", "altered"] as const) {
-  test(`B27-UN-01 S-94 a package whose kept package is ${damage} is listed with its code and comes off from its trusted row`, mac, async t => {
+  test(`B27-UN-01 S-94 a package whose kept package is ${damage} is listed with its code and comes off from its trusted row`, sandboxTimeout, async t => {
     const r = await projectRig(t);
     await r.install(codeBundle(packageAuthor()));
     await r.add("before the damage");
@@ -116,7 +115,7 @@ for (const damage of ["missing", "altered"] as const) {
   });
 }
 
-test("B27-UN-01 S-94 a project package whose kept package is gone is listed with its code and comes off at the project settings door, its data kept", mac, async () => {
+test("B27-UN-01 S-94 a project package whose kept package is gone is listed with its code and comes off at the project settings door, its data kept", sandboxTimeout, async () => {
   const h = await installedPackageHost();
   try {
     await h.install(codeBundle(packageAuthor()));
@@ -140,7 +139,7 @@ test("B27-UN-01 S-94 a project package whose kept package is gone is listed with
   } finally { await h.close(); }
 });
 
-test("B27-UN-03 S-94 an old request does not take off the installation that replaced it, and a plugin's page cannot take one off", mac, async t => {
+test("B27-UN-03 S-94 an old request does not take off the installation that replaced it, and a plugin's page cannot take one off", sandboxTimeout, async t => {
   const r = await projectRig(t), publisher = packageAuthor();
   await r.install(codeBundle(publisher));
   const first = (await r.row())!.uninstall_target!;
@@ -166,7 +165,7 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
   assert.equal((await r.row())?.state, "running", "still running");
 });
 
-test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", mac, async t => {
+test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", sandboxTimeout, async t => {
   const r = await projectRig(t), publisher = packageAuthor();
   await r.install(codeBundle(publisher, withOwnerFiles));
   await r.add("to be deleted");
@@ -206,7 +205,7 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 
-test("B27-UN-04 S-94 a package that declares no files: while its clean-up has not finished, a reinstall and an upgrade are refused too; the retry finishes it", mac, async t => {
+test("B27-UN-04 S-94 a package that declares no files: while its clean-up has not finished, a reinstall and an upgrade are refused too; the retry finishes it", sandboxTimeout, async t => {
   const r = await projectRig(t), publisher = packageAuthor();
   await r.install(codeBundle(publisher));
   await r.add("to be deleted");
@@ -240,7 +239,7 @@ test("B27-UN-04 S-94 a package that declares no files: while its clean-up has no
 });
 
 // A signed package with code is installed into a project's partition only (batch 109-3): the Home door's repair has no such package to repair.
-for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, mac, async t => {
+for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, sandboxTimeout, async t => {
   const root = await openTestHome(t), publisher = packageAuthor();
   const project = await root.createProject("Package recovery");
   let host = root.host, served = root;

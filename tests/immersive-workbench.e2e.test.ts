@@ -7,13 +7,13 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/code-package.js";
-import { mac, person, ref } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
-test("BL-912 U1 opening an installed package draws its stage icon on the tab", mac, async t => {
+test("BL-912 U1 opening an installed package draws its stage icon on the tab", sandboxTimeout, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, localHost, databasePath, origin, navigate, command, sessionId, waitFor, evaluate } = browser;

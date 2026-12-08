@@ -12,6 +12,15 @@ import { openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, homeSqlitePath, openPartitionLibrary, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import m_plugin_owner_files_registration_assert from "node:assert/strict";
+import { existsSync as m_plugin_owner_files_registration_existsSync, mkdtempSync, readFileSync as m_plugin_owner_files_registration_readFileSync, rmSync as m_plugin_owner_files_registration_rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as m_plugin_owner_files_registration_join } from "node:path";
+import m_plugin_owner_files_registration_test from "node:test";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { grantPartitionFixture, serveHomeRuntime as m_plugin_owner_files_registration_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionOwnerFiles as m_plugin_owner_files_registration_partitionOwnerFiles, partitionOwnerFilesProbe as m_plugin_owner_files_registration_partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
 /** A partition library of an installed plugin, at `<partitionRoot>/libraries/<plugin_uuid>.db`, bound to the Home's storage space. */
 function partitionLibrary(home: string, partitionRoot: string, pluginUuid: string, declaration: PluginDatabaseDeclaration): string {
@@ -493,3 +502,62 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     "symlinked partition DB must be refused (C-03)",
   );
 });
+
+
+// --- Consolidated from tests/security-invariants-plugin-owner-files-registration.test.ts ---
+{
+const libraryOf = (probe: ReturnType<typeof ownerFilesProbe>, extra: Record<string, unknown> = {}) => ({ version: 1,
+  schema: "CREATE TABLE own (id TEXT);", read_permission: probe.read, write_permission: probe.write, ...extra });
+
+// "SHF-IO-S01 all trusted declaration failures precede managed Home stores" handed the Host bad declarations as Home fixtures
+// (`pluginFixtures.home`). Batch 109-3 removed the Home runtime for every plugin but the Home's own surfaces, and with it that fixture list:
+// the start-list checks (`assertOwnerFilesEntries`, `assertDatabaseEntries`) still run before the Home store opens, over the shipped entries
+// only, which no test can hand a bad declaration.
+
+// A per-partition plugin (batch 109-3: the only kind with files of its own besides a Home platform surface) keeps its library in the
+// partition's `libraries/<plugin_uuid>.db` and its files under `plugin-files/<plugin_uuid>/`: one UUID, two places.
+m_plugin_owner_files_registration_test("RAC-323 a root may hold the plugin's own library: a plugin whose Manifest declares both, in the same store, starts, and its files and library are apart", async t => {
+  const probe = ownerFilesProbe("ownerprobe", "project");
+  probe.definition.manifest = { ...probe.definition.manifest, databases: { partition: libraryOf(probe) } };
+  const f = await m_plugin_owner_files_registration_serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root, space } = await m_plugin_owner_files_registration_partitionOwnerFiles(f, probe);
+  await run.write(writer => writer.writeFile("catalog.json", Buffer.from("beside the library"), "create"));
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_readFileSync(m_plugin_owner_files_registration_join(root, "catalog.json"), "utf8"), "beside the library");
+  m_plugin_owner_files_registration_assert.ok(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(partitionRoot(f.home, space.project_id), "libraries", `${probe.id}.db`)), "the library is the partition's, named for the same UUID");
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(root, `${probe.id}.db`)), false, "not among its files");
+  m_plugin_owner_files_registration_assert.ok(probe.contexts.at(-1)!.services?.database, "and it has its library too");
+  await m_plugin_owner_files_registration_assert.rejects(run.write(writer => writer.writeFile(`${probe.id}.db`, Buffer.from("bad"), "replace")), { code: "host.owner_file_invalid" }, "the library's file is not one of its declared entries");
+});
+
+// The three "SHF-IO-S01 … cross-scope entries" cases put one plugin id in the Home and in a project at once. With no Home runtime for a
+// fixture since batch 109-3, there is no second scope for an entry to be in, and the check that refused it went with that runtime.
+
+m_plugin_owner_files_registration_test("SHF-IO-S01 deep-frozen declaration cannot be retargeted after trusted startup", async t => {
+  const probe = m_plugin_owner_files_registration_partitionOwnerFilesProbe();
+  const f = await m_plugin_owner_files_registration_serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const space = await f.project("Frozen declaration");
+  await grantPartitionFixture(f.host, space, probe.id);
+  Object.assign(probe.owner_files.entries[0]!, { name: "outside.json" });
+  Object.assign(probe.owner_files, { entries: [{ name: "changed", kind: "directory" }], write_permission: probe.read });
+  const { run, root } = await m_plugin_owner_files_registration_partitionOwnerFiles({ ...f, project: async () => space }, probe);
+  await run.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("original")));
+  m_plugin_owner_files_registration_assert.equal(await run.read(client => Buffer.from(client.read("catalog.json")!).toString()), "original");
+  await m_plugin_owner_files_registration_assert.rejects(run.write(writer => writer.writeFile("outside.json", Buffer.from("bad"), "create")));
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(root, "outside.json")), false);
+  m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_readFileSync(m_plugin_owner_files_registration_join(root, "catalog.json"), "utf8"), "original");
+});
+
+m_plugin_owner_files_registration_test("SHF-IO-S07 actual project platform refuses ownerFiles declarations and ordinary project/Home definitions receive no service", async t => {
+  const home = mkdtempSync(m_plugin_owner_files_registration_join(tmpdir(), "owner-files-project-")), probe = ownerFilesProbe("project-owner", "project");
+  const project = ownerFilesProject(home);
+  t.after(async () => { await project.close(); m_plugin_owner_files_registration_rmSync(home, { recursive: true, force: true }); });
+  await m_plugin_owner_files_registration_assert.rejects(project.platform.start([probe.entry()]), /项目插件/u);
+  m_plugin_owner_files_registration_assert.equal(probe.contexts.length, 0); m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(home, "plugin-files")), false);
+  const bare = ownerFilesProbe("project-owner", "project");
+  m_plugin_owner_files_registration_assert.deepEqual((await project.platform.start([{ definition: bare.withoutFiles() }])).running, [bare.id]);
+  m_plugin_owner_files_registration_assert.equal(bare.contexts.at(-1)!.services?.ownerFiles, undefined);
+  // No Home runtime runs an ordinary plugin since batch 109-3: the Host's fixture without files runs in a partition, with no files service.
+  const plain = ownerFilesProbe("plainowner", "project"), served = await m_plugin_owner_files_registration_serveHomeRuntime(t, { pluginFixtures: { project: [plain.withoutFiles()] } });
+  await grantPartitionFixture(served.host, await served.project("Plain owner"), plain.id); m_plugin_owner_files_registration_assert.equal(plain.contexts.at(-1)!.services?.ownerFiles, undefined);
+});
+}

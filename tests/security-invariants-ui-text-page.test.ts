@@ -8,6 +8,11 @@ import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import m_running_plugin_text_assert from "node:assert/strict";
+import m_running_plugin_text_test from "node:test";
+import type { PluginManifest as m_running_plugin_text_PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { runningPluginText, type RunningRelease } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 
 const header = "x-molis-work-page-session";
 async function pageSession(origin: string, path: string) {
@@ -197,3 +202,38 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
     assert.equal((await changed.json()).code, "actions.provider_changed");
   } finally { resume.resolve(); f.host.inspectActions = inspect; }
 });
+
+
+// --- Consolidated from tests/security-invariants-running-plugin-text.test.ts ---
+{
+// S-31/S-page-entry-actions identity: a word may only be read from a release whose installation record still names this very
+// running Manifest (state, plugin, generation, signature and digest). The test uses the Host's public reader, not a
+// private import, so the refusal itself is exercised.
+const manifest = { plugin_uuid: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", publisher: { publisher_id: "Example" } } as m_running_plugin_text_PluginManifest;
+const source = { activation: { install_id: "install-1", installation_generation: 2 }, manifest };
+const release: RunningRelease = { plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "install-1" };
+const record = () => ({ state: "running", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", installation_generation: 2,
+  manifest_digest: pluginManifestDigest(manifest) });
+const platform = (overrides: { source?: typeof source | null; record?: ReturnType<typeof record> } = {}) => ({
+  supervisor: { activeInstance: (id: string) => id === manifest.plugin_uuid && overrides.source !== null ? { source: () => overrides.source ?? source } : undefined },
+  runtime: { get: () => overrides.record ?? record() },
+} as never);
+
+m_running_plugin_text_test("identity 1: a matching running release returns its Manifest and reader", () => {
+  const found = runningPluginText(platform(), release);
+  m_running_plugin_text_assert.equal(found?.manifest, manifest);
+  m_running_plugin_text_assert.equal(found?.reader, null, "a fake activation has no registered text reader");
+});
+
+m_running_plugin_text_test("identity 2: no platform, no source, and each durable identity mismatch refuse", () => {
+  m_running_plugin_text_assert.equal(runningPluginText(null, release), null);
+  m_running_plugin_text_assert.equal(runningPluginText(platform({ source: null }), release), null);
+  m_running_plugin_text_assert.equal(runningPluginText(platform(), { ...release, install_id: "other" }), null, "release install id");
+  const wrong = (field: string) => ({ ...record(), [field]: field === "installation_generation" ? 3 : `other-${field}` });
+  for (const field of ["state", "plugin_id", "installation_generation", "manifest_digest"]) {
+    m_running_plugin_text_assert.equal(runningPluginText(platform({ record: wrong(field) }), release), null, field);
+  }
+  const otherManifest = { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } as m_running_plugin_text_PluginManifest;
+  m_running_plugin_text_assert.equal(runningPluginText(platform({ source: { activation: source.activation, manifest: otherManifest } }), release), null, "manifest plugin id");
+});
+}

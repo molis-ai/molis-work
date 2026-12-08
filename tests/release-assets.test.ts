@@ -19,6 +19,10 @@ test("Home and npm keep SDK runtime and provenance, excluding source archives fr
     "vendor/prologue-sdk/history/old.tgz": "nested historical archive",
     "vendor/prologue-sdk/README.md": "SDK provenance",
     "vendor/prologue-sdk/source.patch": "SDK patch",
+    "vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz": "intelligence archive",
+    "vendor/intelligence-client/README.md": "intelligence provenance",
+    "vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz": "search archive",
+    "vendor/search-evidence-layer/README.md": "search provenance",
     "vendor/other/sbom.cdx.json": "other vendor provenance",
     "vendor/other/current.tgz": "unrelated vendor asset",
     "sdk/package.json": JSON.stringify({ name: "@prologue/sdk", version: "1.0.0", files: ["dist"] }),
@@ -35,10 +39,23 @@ test("Home and npm keep SDK runtime and provenance, excluding source archives fr
     for (const [name, entries] of [["home", homeEntries], ["npm", npmEntries]] as const) {
       const output = path.join(directory, name);
       await copyReleaseEntries(source, output, entries);
-      for (const relative of ["vendor/prologue-sdk/README.md", "vendor/prologue-sdk/source.patch", "vendor/other/sbom.cdx.json", "vendor/other/current.tgz"]) {
+      for (const relative of [
+        "vendor/prologue-sdk/README.md",
+        "vendor/prologue-sdk/source.patch",
+        "vendor/intelligence-client/README.md",
+        "vendor/search-evidence-layer/README.md",
+        "vendor/other/sbom.cdx.json",
+        "vendor/other/current.tgz",
+      ]) {
         assert.equal(await readFile(path.join(output, relative), "utf8"), files[relative as keyof typeof files]);
       }
-      for (const relative of ["vendor/prologue-sdk/current.tgz", "vendor/prologue-sdk/old.tgz", "vendor/prologue-sdk/history/old.tgz"]) {
+      for (const relative of [
+        "vendor/prologue-sdk/current.tgz",
+        "vendor/prologue-sdk/old.tgz",
+        "vendor/prologue-sdk/history/old.tgz",
+        "vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
+        "vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
+      ]) {
         await assert.rejects(access(path.join(output, relative)), { code: "ENOENT" });
         assert.equal(await readFile(path.join(source, relative), "utf8"), files[relative as keyof typeof files]);
       }

@@ -17,7 +17,7 @@ import { completeContentPackagePayload, contentPackageDraft, contentPackagePaylo
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
-import { caller, installedPackageHost, mac } from "./fixtures/installed-package-host.js";
+import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // S-skill-import (batch 08, 08-8): importing Skills from this machine reads only the chosen local Agent's Skills folders (Character
 // import's scan, its roots, links and size limits) and makes one content package of the Skills the person picks. It is
@@ -437,7 +437,7 @@ test("SKC-10 imports span projects, selections and uninstall retain a single cur
   } finally { await h.done(); }
 });
 
-test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill import lists active third-party sandbox scenes, binds them in scope, and refuses them immediately after disable", mac, async () => {
+test("BL-skill-settings-installed-plugin-scenes S-skill-import: local Skill import lists active third-party sandbox scenes, binds them in scope, and refuses them immediately after disable", sandboxTimeout, async () => {
   const userHome = await mkdtemp(join(tmpdir(), "molis-work-import-scenes-")), was = process.env.HOME;
   process.env.HOME = userHome;
   try {

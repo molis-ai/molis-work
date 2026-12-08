@@ -17,7 +17,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginPackageStore, createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";
-import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { fixture, sandboxTimeout, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -191,7 +191,7 @@ const notesIn = (file: string) => {
   try { return db.prepare("SELECT text FROM notes ORDER BY id").all().map(row => (row as { text: string }).text); } finally { db.close(); }
 };
 
-test("RAC2866 RAC2870 real installed partition libraries persist and remain isolated by package and by partition; invalid scope/names/DDL fail at preview before any owner record (batch 109-3)", mac, async t => {
+test("RAC2866 RAC2870 real installed partition libraries persist and remain isolated by package and by partition; invalid scope/names/DDL fail at preview before any owner record (batch 109-3)", sandboxTimeout, async t => {
   const r = await partitionRig(t), publisher = packageAuthor();
   const preview = await r.install(partitionBundle(publisher));
   assert.equal(preview.runtime_scope, "project", "a package with a partition library is installed into the partition the person installs it in");
@@ -237,7 +237,7 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
 });
 
-test("B27-UN-02 S-94 keeping data keeps the package's partition library; discarding removes it and its side files, and another package's library is untouched (batch 109-3)", mac, async t => {
+test("B27-UN-02 S-94 keeping data keeps the package's partition library; discarding removes it and its side files, and another package's library is untouched (batch 109-3)", sandboxTimeout, async t => {
   const r = await partitionRig(t), publisher = packageAuthor(), pkg = partitionBundle(publisher), second = idFor("second");
   await r.install(pkg); await r.call({ op: "db.write", text: "one" });
   await r.install(partitionBundle(publisher, { id: second })); await r.call({ op: "db.write", text: "beside" }, second);
@@ -250,7 +250,7 @@ test("B27-UN-02 S-94 keeping data keeps the package's partition library; discard
   await r.install(pkg); assert.deepEqual(await r.query({ op: "db.read" }), [], "a reinstall starts from an empty library");
 });
 
-test("RAC2867 a true signed partition transaction rolls back a real COMMIT refusal, and the next transaction commits on its own (batch 109-3)", mac, async t => {
+test("RAC2867 a true signed partition transaction rolls back a real COMMIT refusal, and the next transaction commits on its own (batch 109-3)", sandboxTimeout, async t => {
   const r = await partitionRig(t);
   await r.install(partitionBundle(packageAuthor(), { schema: "CREATE TABLE parents(id INTEGER PRIMARY KEY); CREATE TABLE notes(id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, parent INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);" }));
   const refusal = await r.call({ op: "db.write", statements: [
@@ -267,7 +267,7 @@ test("RAC2867 a true signed partition transaction rolls back a real COMMIT refus
 // RAC-239 under partition semantics (batch 109-3): a signed package keeps what it has in a project inside that project's own partition (its
 // library file, under the partition's folder) and as that partition's membership, so deleting the project clears it without any purge of the
 // package's own; the same package's library in another partition, and its one Home installation, stay.
-test("RAC-239 deleting a project clears what a sandboxed package kept there without any purge of its own: its partition's library and its membership there", mac, async t => {
+test("RAC-239 deleting a project clears what a sandboxed package kept there without any purge of its own: its partition's library and its membership there", sandboxTimeout, async t => {
   const r = await partitionRig(t), publisher = packageAuthor();
   await r.install(partitionBundle(publisher)); await r.call({ op: "db.write", text: "doomed" });
   await r.install(partitionBundle(publisher), 1); await r.call({ op: "db.write", text: "kept" }, ID, 1);
@@ -302,7 +302,7 @@ function observeStarts(t: TestContext) {
   return (pluginId: string) => [...starts.values()].filter(ids => ids.has(pluginId));
 }
 
-test("109-3 ruling (b) item 1: a signed package with a partition library runs as its own instance per partition, is installed only where the person installed it, and enabled there", mac, async t => {
+test("109-3 ruling (b) item 1: a signed package with a partition library runs as its own instance per partition, is installed only where the person installed it, and enabled there", sandboxTimeout, async t => {
   const starts = observeStarts(t), r = await partitionRig(t), publisher = packageAuthor();
   await r.install(partitionBundle(publisher));
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
@@ -327,7 +327,7 @@ test("109-3 ruling (b) item 1: a signed package with a partition library runs as
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "first" }]);
 });
 
-test("109-3 item 4: a signed package's enable_with dependencies are enabled in the partition it is installed into, built-in and installed alike", mac, async t => {
+test("109-3 item 4: a signed package's enable_with dependencies are enabled in the partition it is installed into, built-in and installed alike", sandboxTimeout, async t => {
   const r = await partitionRig(t), publisher = packageAuthor(), dependency = idFor("dependency");
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   await r.install(partitionBundle(publisher, { id: dependency }), 1);
@@ -345,7 +345,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
 });
 
-test("109-3 user decision (3): an integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
+test("109-3 user decision (3): an integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", sandboxTimeout, async t => {
   const r = await partitionRig(t), pkg = integrationPackage(packageAuthor()), pluginId = pkg.payload.manifest.plugin_uuid, integration = "example-feed";
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   const registry = await homeIntegrationRegistry(realpathSync(r.h.home));
@@ -420,7 +420,7 @@ async function sourceAccountRig(t: TestContext) {
   return { r, pluginId, project_id, registry, seen, pull, holdNext: () => { hold = true; }, arrival, release: () => released() };
 }
 
-test("S-95 C7 RAC-2464 real ExtensionHost: an integration that keeps its call's account and sends through it after the call has ended is refused, and nothing is sent", mac, async t => {
+test("S-95 C7 RAC-2464 real ExtensionHost: an integration that keeps its call's account and sends through it after the call has ended is refused, and nothing is sent", sandboxTimeout, async t => {
   const f = await sourceAccountRig(t);
   const kept = await f.pull("keep");
   assert.equal(kept.result.ok, true); if (kept.result.ok) assert.equal(kept.result.events[0]!.payload.summary, "kept");
@@ -447,11 +447,11 @@ async function stoppedWhileOut(t: TestContext, stop: "disable" | "uninstall", ke
   assert.equal(f.seen.length, 1);
 }
 
-test("S-95 C7 RAC-2463 real ExtensionHost: an integration switched off while its pull's request is out keeps nothing of the answer", mac, t => stoppedWhileOut(t, "disable", undefined));
+test("S-95 C7 RAC-2463 real ExtensionHost: an integration switched off while its pull's request is out keeps nothing of the answer", sandboxTimeout, t => stoppedWhileOut(t, "disable", undefined));
 
-test("S-95 C7 RAC-2463 real ExtensionHost: an integration uninstalled while its pull's request is out keeps nothing of the answer", mac, t => stoppedWhileOut(t, "uninstall", false));
+test("S-95 C7 RAC-2463 real ExtensionHost: an integration uninstalled while its pull's request is out keeps nothing of the answer", sandboxTimeout, t => stoppedWhileOut(t, "uninstall", false));
 
-test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {
+test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", sandboxTimeout, async t => {
   // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).
   const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = packageAuthor();
   // Installing granted every permission the package declares: its slot, materials and files need no further step.
@@ -502,7 +502,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   assert.equal((await r.call({ op: "material.original", key: "original" }, isolated)).code, "material.original.not_registered", "another installation cannot read this one's original");
 });
 
-test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
+test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", sandboxTimeout, async t => {
   // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<plugin_uuid>/`).
   const r = await partitionRig(t), publisher = packageAuthor(), pkg = bundle(publisher);
   await r.install(pkg);

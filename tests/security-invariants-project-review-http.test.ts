@@ -329,7 +329,7 @@ function watchWrite(t: TestContext, library: string, hooks: { onUpdate?: () => v
 }
 
 test("APR-17/18 S-17 an installed code package commits its review and project write together through real Web and management MCP", {
-  skip: process.platform !== "darwin", timeout: 90_000,
+  timeout: 90_000,
 }, async t => {
   let authorized = true;
   const env = await openTestHome(t, { assertAccountCurrent() {

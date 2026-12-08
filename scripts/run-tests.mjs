@@ -23,6 +23,7 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 //                           given): one declaring `// @requires-platform darwin`, or one whose cases include some skipped unless on
 //                           darwin (hasMacOnlyCases in scripts/ci-linux-probe/select.mjs, which the security-invariants gate reads
 //                           the same way), so the macOS job runs them without a hand-kept list.
+//   --fail-on-all-skipped   treat a file whose every test case skipped (0/N executed) as a failure instead of a pass
 //   --exclude-gate-meta     leave out CI/gate/health/runner self-tests (scripts/run-tests/strata.mjs) before --shard picks.
 //   --exclude-visual-audit  leave out the full-screen VUX crawl tests (scripts/run-tests/strata.mjs) before --shard picks.
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
@@ -32,7 +33,7 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 // with builds and health checks. Under Decision 85 (T0 fast loop), 1..3 explicit non-browser unit test files without `--shard` or
 // `--gate-rules` bypass the global slot so inner-loop tests finish in seconds without queueing behind other worktrees.
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
-const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
+const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--fail-on-all-skipped] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
 const die = (message) => { console.error(`run-tests: ${message}\n${USAGE}`); process.exit(2); };
 const whole = (name, value, least) => {
   const number = Number(value);
@@ -48,6 +49,7 @@ const options = {
   verbose: false,
   retries: 0,
   bail: false,
+  failOnAllSkipped: false,
   shard: undefined,
   skipMacosOnly: false,
   withMacosCases: false,
@@ -74,6 +76,7 @@ for (let index = 0; index < args.length; index++) {
   else if (name === "--gate-rules") options.gateRules = value() ?? die("--gate-rules needs a selection");
   else if (name === "--exclude-visual-audit") options.excludeVisualAudit = true;
   else if (name === "--bail") options.bail = true;
+  else if (name === "--fail-on-all-skipped") options.failOnAllSkipped = true;
   else if (name === "--shard") {
     const shard = /^(\d+)\/(\d+)$/.exec(value() ?? "");
     if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) die(`--shard needs <k>/<n> with 1 <= k <= n, not "${args[index]}"`);
@@ -165,10 +168,10 @@ if (nativeToolchain && targets.some(file => relative(root, resolve(file)) === "t
   process.env.RUSTUP_TOOLCHAIN = nativeToolchain;
 }
 
-// A one-file shard, or a single file with an explicit timeout or retries, still needs the coordinator's timeout, retries and timed summary.
-if (targets.length > 1 || options.shard || options.retries > 0 || options.hasExplicitTimeout) {
+// A one-file shard, or a single file with an explicit timeout, retries, or --fail-on-all-skipped, still needs the coordinator's summary and verdict.
+if (targets.length > 1 || options.shard || options.retries > 0 || options.hasExplicitTimeout || options.failOnAllSkipped) {
   const { runParallel } = await import("./run-tests/pool.mjs");
-  process.exitCode = await runParallel(root, targets, { jobs, browserJobs, timeoutSeconds: options.timeoutSeconds, testArgs, verbose: options.verbose, retries: options.retries, bail: options.bail, inOrder: Boolean(options.shard) });
+  process.exitCode = await runParallel(root, targets, { jobs, browserJobs, timeoutSeconds: options.timeoutSeconds, testArgs, verbose: options.verbose, retries: options.retries, bail: options.bail, inOrder: Boolean(options.shard), failOnAllSkipped: options.failOnAllSkipped });
 } else {
   // Test processes, including spawned web servers, inherit an isolated credential
   // home. Production's Keychain selection and existing ciphertext stay untouched.

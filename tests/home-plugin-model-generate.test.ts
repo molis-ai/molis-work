@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test, { type TestContext } from "node:test";
@@ -10,7 +9,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { mac, projectInstallation } from "./fixtures/installed-package-host.js";
+import { sandboxTimeout, projectInstallation } from "./fixtures/installed-package-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // BL-714 (PG-011, S-66, S-91; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §2): a signed code package reaches
@@ -104,7 +103,7 @@ export default {
   }, { pluginId });
 }
 
-test("RAC-2610 a package installed in a project asks the project's instance: the model is asked once, with the instruction the package registered in the project", mac, async t => {
+test("RAC-2610 a package installed in a project asks the project's instance: the model is asked once, with the instruction the package registered in the project", sandboxTimeout, async t => {
   const h = await modelHome(t);
   const pluginId = await h.install("89952316-f116-43cf-8afc-44be63f148aa", [{ id: "summary", body: "PROJECT_SUMMARY" }]);
   assert.equal(await h.ask("summary", pluginId), "GENERATED");
@@ -112,7 +111,7 @@ test("RAC-2610 a package installed in a project asks the project's instance: the
   assert.match(h.systems[0]!, /PROJECT_SUMMARY/, "with the project's registration");
 });
 
-test("RAC-2611 each installation asks with the instructions it registered itself: a sibling's same-named instruction is the sibling's text, and one only the sibling registered is refused", mac, async t => {
+test("RAC-2611 each installation asks with the instructions it registered itself: a sibling's same-named instruction is the sibling's text, and one only the sibling registered is refused", sandboxTimeout, async t => {
   const h = await modelHome(t);
   await h.install(PACKAGE_PLUGIN_ID, [{ id: "summary", body: "FIRST_SUMMARY" }, { id: "only-first", body: "FIRST_ONLY" }]);
   await h.install(SECOND_PLUGIN_ID, [{ id: "summary", body: "SECOND_SUMMARY" }]);
@@ -127,7 +126,7 @@ test("RAC-2611 each installation asks with the instructions it registered itself
   assert.equal(h.systems.length, before, "the model was not reached");
 });
 
-test("RAC-2612 a package that asks with an instruction it did not register is refused, and the model is not reached", mac, async t => {
+test("RAC-2612 a package that asks with an instruction it did not register is refused, and the model is not reached", sandboxTimeout, async t => {
   const h = await modelHome(t);
   await h.install();
   await h.ask("summary");
@@ -137,7 +136,7 @@ test("RAC-2612 a package that asks with an instruction it did not register is re
   assert.equal(h.systems.some(system => system.includes("FORGED")), false, "no text the package wrote itself reached the model");
 });
 
-test("RAC-2613 a package that was switched off is not offered, cannot ask the model, and comes back when switched on", mac, async t => {
+test("RAC-2613 a package that was switched off is not offered, cannot ask the model, and comes back when switched on", sandboxTimeout, async t => {
   const h = await modelHome(t);
   await h.install();
   await h.ask("summary");

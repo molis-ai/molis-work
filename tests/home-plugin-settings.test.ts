@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -13,7 +12,7 @@ import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace } from "./fixtures/code-package.js";
-import { SECOND_PLUGIN_ID, fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { SECOND_PLUGIN_ID, fixture, sandboxTimeout, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
@@ -61,7 +60,7 @@ async function personalSpaceHost(t: TestContext) {
   };
 }
 
-test("RAC-2601 the personal space's installed list says why a package is not running: none while it runs, and the reason once its kept package is gone", mac, async t => {
+test("RAC-2601 the personal space's installed list says why a package is not running: none while it runs, and the reason once its kept package is gone", sandboxTimeout, async t => {
   const h = await personalSpaceHost(t);
   await h.install(codeBundle(packageAuthor()));
   const before = await h.list();
@@ -101,7 +100,7 @@ function partitionDoor(home: TestHome, projectId: string) {
 
 const callerIn = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [] });
 
-test("RAC-2605 a package installed in a partition is switched off and on and taken off through that partition's settings door: the partition loses and regains its actions, another project never has them, the Host settings door cannot do it, and removing the data removes it", mac, async t => {
+test("RAC-2605 a package installed in a partition is switched off and on and taken off through that partition's settings door: the partition loses and regains its actions, another project never has them, the Host settings door cannot do it, and removing the data removes it", sandboxTimeout, async t => {
   const home = await openTestHome(t);
   const one = await home.createProject("一"), two = await home.createProject("二");
   const clientOf = (project: typeof one) => home.host.actionClient(project.reference);
@@ -141,7 +140,7 @@ test("RAC-2605 a package installed in a partition is switched off and on and tak
   assert.deepEqual(await notes(), [], "its private data is gone");
 });
 
-test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project", mac, async t => {
+test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project", sandboxTimeout, async t => {
   const home = await openTestHome(t);
   const one = await home.createProject("一");
   // A package only in project one, one in the personal space, and a personal Skill pack confirmed from project one (a member of every partition).
@@ -158,7 +157,7 @@ test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 
   for (const pluginId of listed.filter(id => id.startsWith("io.molis.work."))) assert.ok(members.includes(pluginId), `${pluginId} is listed only as a member of the personal space`);
 });
 
-test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", mac, async t => {
+test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", sandboxTimeout, async t => {
   const h = await fixture(t);
   await h.install(codeBundle(packageAuthor()));
   await h.install(codeBundle(packageAuthor(), (files, manifest) => withActionNamespace(files, manifest, "fixture.second-notes"), { pluginId: SECOND_PLUGIN_ID }));

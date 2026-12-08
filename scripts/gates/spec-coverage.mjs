@@ -124,6 +124,45 @@ function testMentions(snapshot, prefixes) {
   return { mentions: new Map([...mentions].map(([id, files]) => [id, [...files].sort()])), filesRead };
 }
 
+/** Non-retired `<PREFIX>-<num>` ids (including slash/range forms) mentioned in companion `.md` files of the owning spec directory. */
+function collectSpecDirectoryIds(snapshot, prefixOwners) {
+  const valid = new Set();
+  const dirPrefixes = new Map();
+  for (const [prefix, owners] of prefixOwners) {
+    if (RESERVED_PREFIXES.has(prefix)) continue;
+    for (const label of owners.keys()) {
+      const dir = label.startsWith("archive/") ? `specs/${label}/` : `specs/${label}/`;
+      if (!dirPrefixes.has(dir)) dirPrefixes.set(dir, new Set());
+      dirPrefixes.get(dir).add(prefix);
+    }
+  }
+  for (const [dir, prefixes] of dirPrefixes) {
+    const joined = [...prefixes].join("|");
+    const singleOrSlash = new RegExp(`(?<![A-Za-z0-9_-])(~~)?(?:W\\d+-\\d+-)?(${joined})-(\\d{2,3}(?:/\\d{2,3})*)(?![0-9A-Za-z-])`, "g");
+    const rangePat = new RegExp(`(?<![A-Za-z0-9_-])(?:W\\d+-\\d+-)?(${joined})-(\\d{2,3})\\s*(?:～|〜|–|\\.\\.|至)\\s*(?:(?:${joined})-)?(\\d{2,3})(?![0-9A-Za-z-])`, "g");
+    for (const file of snapshot.files) {
+      if (!file.startsWith(dir) || !file.endsWith(".md")) continue;
+      const text = snapshot.read(file);
+      if (text === null) continue;
+      const { lines } = readMarkdown(text);
+      for (const line of lines) {
+        for (const match of line.matchAll(singleOrSlash)) {
+          if (match[1]) continue; // struck through = retired, never rescues a retired id
+          for (const number of match[3].split("/")) valid.add(`${match[2]}-${number}`);
+        }
+        for (const match of line.matchAll(rangePat)) {
+          const start = Number(match[2]), end = Number(match[3]);
+          if (end >= start && end - start <= 100) {
+            const width = match[2].length;
+            for (let n = start; n <= end; n++) valid.add(`${match[1]}-${String(n).padStart(width, "0")}`);
+          }
+        }
+      }
+    }
+  }
+  return valid;
+}
+
 /**
  * What the specs promise and what the tests cite.
  * Returns { specs, archived, problems, testFilesRead }; a problem is { kind, where, message } and is what `--strict` would fail on.
@@ -188,7 +227,10 @@ export function specCoverage(snapshot) {
     problem("duplicate-id", id, `defined ${places.length} times (${places.map((place) => `${place.file}:${place.line}`).join(", ")}); an id is never reused`);
   }
 
-  const { mentions, filesRead } = testMentions(snapshot, new Set(prefixOwners.keys()));
+  // Never scan test files for reserved prefixes (BL, PMR) even if a spec erroneously triggered reserved-prefix above.
+  const scanPrefixes = new Set([...prefixOwners.keys()].filter((prefix) => !RESERVED_PREFIXES.has(prefix)));
+  const { mentions, filesRead } = testMentions(snapshot, scanPrefixes);
+  const companionDefined = collectSpecDirectoryIds(snapshot, prefixOwners);
   for (const entry of specs) {
     for (const definition of entry.definitions) {
       const files = mentions.get(definition.id) ?? [];
@@ -204,8 +246,11 @@ export function specCoverage(snapshot) {
   for (const [id, files] of mentions) {
     const places = defined.get(id);
     const also = files.length > 1 ? ` (also ${files.length - 1} other test file${files.length > 2 ? "s" : ""})` : "";
-    if (!places) problem("stale-reference", files[0], `cites ${id}, which no spec defines${also}`);
-    else if (places.every((place) => place.retired)) problem("stale-reference", files[0], `cites ${id}, which ${places[0].file} retired${also}`);
+    if (!places) {
+      if (!companionDefined.has(id)) problem("stale-reference", files[0], `cites ${id}, which no spec defines${also}`);
+    } else if (places.every((place) => place.retired)) {
+      problem("stale-reference", files[0], `cites ${id}, which ${places[0].file} retired${also}`);
+    }
   }
 
   return { specs, archived, problems, testFilesRead: filesRead };

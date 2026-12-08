@@ -641,9 +641,9 @@ test("UUID-02 S-84 the review can replace the same UUID with a different author 
   assert.equal(h.projectRecords[0]!.publisher_id, "Second");
 });
 
-const mac = { skip: process.platform !== "darwin", timeout: 60_000 };
+const sandboxTimeout = { timeout: 60_000 };
 
-test("RAC-382 S-84 confirming in a real Host installs the package and starts it in the sandbox", mac, async () => {
+test("RAC-382 S-84 confirming in a real Host installs the package and starts it in the sandbox", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-host-"));
   const databasePath = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
@@ -687,7 +687,7 @@ const methodPackage = (publisher: ReturnType<typeof packageAuthor>, options: { v
 
 // A code package's signed bodies are its methods' (Skills) and its roles' prompts (X-3): the preview shows each, and the installed ones stay
 // registered until the person confirms.
-test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares the complete installed text before confirmation", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor(), prefix = "😀".repeat(200);
   const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
   const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" },
@@ -734,7 +734,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
 
 // X-3 (security review 12-05 item 1): an empty prompt body is the author's unfinished draft (decision 70), so it is neither refused when the
 // package is read (RAC-2636 in security-invariants-sandbox-agent-bodies) nor when the installed plugin starts and registers its roles.
-test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and starts: the role is registered with its body as written", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and starts: the role is registered with its body as written", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = packageAuthor();
   try {
     await h.install(methodPackage(publisher, { version: "1.0.0", methods: [packageMethod("shared", "共享名称", "审阅")],

@@ -12,6 +12,21 @@ import {ensureStorageSpace,personalStorageSpace,type AggregateCopyContext} from 
 
 
 import type {ProjectCopyAsset,ProjectCopyIdentity} from '@molis-ai/molis-work-contracts/services/placement';
+import m_copy_passive_assert from 'node:assert/strict';
+import m_copy_passive_test from 'node:test';
+import { bindRuntimeSyncCollection, type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
+import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
+import { imageRuntimeFixture, imageTerminal, imageSyncFixture, imageCopyFixture } from './fixtures/images-runtime.js';
+import m_images_copy_assert from 'node:assert/strict';
+import m_images_copy_test from 'node:test';
+import { mkdtempSync as m_images_copy_mkdtempSync, rmSync as m_images_copy_rmSync, readFileSync as m_images_copy_readFileSync, readdirSync as m_images_copy_readdirSync, writeFileSync } from 'node:fs';
+import { join as m_images_copy_join } from 'node:path';
+import { tmpdir as m_images_copy_tmpdir } from 'node:os';
+import { imagesActions } from '@molis-ai/molis-work-plugin-images';
+import { ensureStorageSpace as m_images_copy_ensureStorageSpace, personalStorageSpace as m_images_copy_personalStorageSpace, type AggregateCopyContext as m_images_copy_AggregateCopyContext } from '@molis-ai/molis-work-storage';
+import { projectCopyIdentities, previewProjectCopy } from '@molis-ai/molis-work-service-placement';
 // Each plugin's library is named for its UUID (`libraries/<plugin_uuid>.db`).
 const PLUGIN_UUIDS={form:'320281a5-951e-4d88-8059-982a0578e75e',dataset:'2c190cf4-acdf-4090-b805-ddfbc6327da3',ppt:'a1be8c16-c50b-45ea-9235-3bc9a4df9e89',lingguang:'1664eed4-14e6-4a1d-816d-0583cff24bab'} as const;
 
@@ -68,3 +83,76 @@ for(const [name,open,factory] of [['form',openFormStore,openFormCopyOwner],['dat
  port.close();port.close();assert.throws(()=>port.owner.snapshot('original'),/原复制接口已关闭/);assert.throws(()=>port.owner.apply(assets[0]!),/原复制接口已关闭/);assert.deepEqual(readFileSync(filename),before);assert.deepEqual(readdirSync(dirname(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name]))),files);
  // Production source binding is passive and tested via openRuntimeProjectCopyDirectory; there is no source pathname opener.
 });
+
+
+// --- Consolidated from tests/security-invariants-copy-passive.test.ts ---
+{
+m_copy_passive_test('copy source discovery never activates a dormant owner or creates source data', async () => {
+  const manifest=createPersonalNotesSample().definition.manifest;
+  let starts=0;
+  const lifecycle:PluginHostLifecycle={manifest:()=>manifest,contract:()=>undefined,generation:()=>1,
+    installation:()=>undefined,enabledPluginIds:()=>[manifest.plugin_uuid],activeInstance:()=>undefined,
+    async ensureStarted(){starts++;throw new Error('SOURCE_WOULD_BE_MUTATED');}};
+  const binding=await bindRuntimeSyncCollection(lifecycle,manifest.plugin_uuid,'notes',{authorize(){},record:()=>null},{activeOnly:true});
+  m_copy_passive_assert.equal(binding,null);m_copy_passive_assert.equal(starts,0);
+});
+
+m_copy_passive_test('passive copy owner retains revocation fence across asset preparation',async()=>{
+  const manifest=createPersonalNotesSample().definition.manifest;
+  let alive=true,starts=0,prepared=0,resume!:()=>void;
+  const waiting=new Promise<void>(resolve=>{resume=resolve;});
+  const record={install_id:'copy-source',installation_generation:'one',plugin_id:manifest.plugin_uuid,
+    publisher_id:manifest.publisher!.publisher_id,state:'running',grants:['storage:private']} as PluginInstanceRecord;
+  const replica={next:()=>null,acknowledge(){},receive(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}} satisfies SyncReplicaAdapter;
+  const instance={install_id:record.install_id,active:()=>alive,contribution:{kind:'app' as const,sync:[{collection_id:'notes',replica,copy:()=>({kinds:[manifest.plugin_uuid+':note'],read:()=>null,snapshot:()=>[],references:()=>[],fork:(asset:{key:string;value:unknown})=>asset,apply(){},async prepare(){await waiting;prepared++;}})}]}};
+  const lifecycle:PluginHostLifecycle={manifest:()=>manifest,contract:()=>undefined,generation:()=>1,installation:()=>undefined,
+    enabledPluginIds:()=>[manifest.plugin_uuid],activeInstance:()=>instance,async ensureStarted(){starts++;return instance;}};
+  const binding=await bindRuntimeSyncCollection(lifecycle,manifest.plugin_uuid,'notes',{authorize(){},record:()=>record},{activeOnly:true});
+  m_copy_passive_assert.ok(binding?.copy);m_copy_passive_assert.equal(starts,0);
+  const owner=binding.copy('source'),pending=owner.prepare!({key:'one',value:{}});
+  alive=false;resume();await m_copy_passive_assert.rejects(pending,{code:'actions.forbidden'});m_copy_passive_assert.equal(prepared,1);
+  m_copy_passive_assert.throws(()=>owner.snapshot('project'),{code:'actions.forbidden'});m_copy_passive_assert.equal(starts,0);
+});
+}
+
+
+// --- Consolidated from tests/security-invariants-images-copy.test.ts ---
+{
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
+async function fixture(t:import('node:test').TestContext){
+ const root=m_images_copy_mkdtempSync(m_images_copy_join(m_images_copy_tmpdir(),'images-copy-'));const source=m_images_copy_join(root,'local'),target=m_images_copy_join(root,'personal'),local=m_images_copy_ensureStorageSpace(source),personal=m_images_copy_ensureStorageSpace(target,m_images_copy_personalStorageSpace('https://auth.example.test','work','alice'));
+ let calls=0,active=true;const authorize=()=>{if(!active)throw new Error('ACCOUNT_CHANGED');};
+ const runtime=await imageRuntimeFixture(t,{home:source,respond:(_input,response)=>{calls++;response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({data:[{b64_json:png.toString('base64')}]}));}});
+ const {connection}=await runtime.connection('only-in-source-secret-store',{name:'Saved source label'});
+ const {job}=await runtime.client('original').invoke(imagesActions.start,{request_id:'original-request',connection_id:connection.id,prompt:'Keep literal original source ID'});
+ const saved=await imageTerminal(runtime.client('original'),job.id);m_images_copy_assert.equal(saved.status,'succeeded');const targetRuntime=await imageRuntimeFixture(t,{home:target});t.after(()=>m_images_copy_rmSync(root,{recursive:true,force:true}));
+
+ const maps=projectCopyIdentities({operationId:'same-copy-request',sourceSpaceId:local.spaceId,targetSpaceId:personal.spaceId,projects:[{id:'original',title:'Independent copy'}]}),identity=maps.forProject('original');
+ const context=(direction:'source'|'target',check=authorize):m_images_copy_AggregateCopyContext=>({direction,spaceId:direction==='source'?local.spaceId:personal.spaceId,authorize:check,project(id){m_images_copy_assert.equal(id,direction==='source'?'original':maps.project('original'));return {title:direction==='source'?'Source':'Independent copy'};},hasArtifact:()=>false,canUploadProject:()=>false});
+ return {source,target,runtime,targetRuntime,local,personal,saved,identity,context,maps,calls:()=>calls,revoke(){active=false;}};
+}
+
+m_images_copy_test('S-123 image copy preserves full saved bytes with independent identities and never copies connections or starts generation',async t=>{
+ const f=await fixture(t),a=await imageCopyFixture(f.runtime,f.context('source'),'original'),b=await imageCopyFixture(f.targetRuntime,f.context('target'),f.maps.project('original'));t.after(()=>{a.close();b.close();});
+ const before=m_images_copy_readFileSync(f.runtime.library('original'));writeFileSync(m_images_copy_join(f.runtime.assetsDirectory('original'),'unreferenced-private.txt'),'not recorded by the owner');
+ const preview=previewProjectCopy({sourceSpaceId:f.local.spaceId,projectIds:['original'],sources:[{ownerId:'9be7b865-e8f0-45b5-9a69-56d79237ad94',owner:a.owner}],authorize(){}});m_images_copy_assert.equal(preview.view.assetCount,1);m_images_copy_assert.deepEqual(preview.view.blockers,[]);
+ const asset=a.owner.fork(preview.confirm(preview.view.fingerprint)[0]!.asset,f.identity);await b.owner.prepare!(asset);b.owner.apply(asset);b.owner.apply(asset);
+ const received=b.owner.snapshot(f.maps.project('original'));m_images_copy_assert.equal(received.length,1);const wire=received[0]!.value as {record:{id:string;project_id:string;prompt:string};images:{id:string;data_base64:string}[]};m_images_copy_assert.notEqual(wire.record.id,f.saved.id);m_images_copy_assert.notEqual(wire.images[0]!.id,f.saved.images[0]!.id);m_images_copy_assert.equal(wire.record.prompt,'Keep literal original source ID');m_images_copy_assert.deepEqual(Buffer.from(wire.images[0]!.data_base64,'base64'),png);m_images_copy_assert.equal(f.calls(),1,'only the explicitly started source fixture generation ran');
+ m_images_copy_assert.doesNotMatch(JSON.stringify(received),/source-auth|only-in-source-secret-store|connection_id|runner_id|base_url/);m_images_copy_assert.equal(m_images_copy_readdirSync(f.targetRuntime.assetsDirectory(f.maps.project('original'))).length,1);m_images_copy_assert.deepEqual(m_images_copy_readFileSync(f.runtime.library('original')),before);
+ m_images_copy_assert.throws(()=>a.owner.apply(asset));m_images_copy_assert.throws(()=>b.owner.apply(a.owner.snapshot('original')[0]!));const sync=await imageSyncFixture(f.runtime,'original');try{m_images_copy_assert.throws(()=>sync.replica(f.context('source')),/空间不匹配/);}finally{sync.close();}
+ f.revoke();m_images_copy_assert.throws(()=>b.owner.apply(asset),/ACCOUNT_CHANGED/);
+});
+
+m_images_copy_test('AC-19 S-123 image copy rejects corrupted bytes before writing files and rejects closed source handles',async t=>{
+ const f=await fixture(t),a=await imageCopyFixture(f.runtime,f.context('source'),'original'),b=await imageCopyFixture(f.targetRuntime,f.context('target'),f.maps.project('original'));t.after(()=>{a.close();b.close();});
+ const asset=a.owner.snapshot('original')[0]!,bad=structuredClone(asset);(bad.value as {images:{data_base64:string;byte_length:number}[]}).images[0]!.data_base64='eA==';(bad.value as {images:{byte_length:number}[]}).images[0]!.byte_length=1;
+ m_images_copy_assert.throws(()=>a.owner.fork(bad,f.identity));m_images_copy_assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);a.close();m_images_copy_assert.throws(()=>a.owner.snapshot('original'),/已关闭/);
+});
+
+m_images_copy_test('S-123 image copy final authority refusal rolls back both the saved record and normal sync queue',async t=>{
+ const f=await fixture(t),a=await imageCopyFixture(f.runtime,f.context('source'),'original');let b:Awaited<ReturnType<typeof imageCopyFixture>>|undefined,inspecting=false,reject=true,observed=false;
+ const check=()=>{if(b&&!inspecting&&reject){inspecting=true;try{if(b.owner.snapshot(f.maps.project('original')).length){observed=true;reject=false;throw new Error('FINAL_AUTHORITY_REVOKED');}}finally{inspecting=false;}}};
+ b=await imageCopyFixture(f.targetRuntime,f.context('target',check),f.maps.project('original'));t.after(()=>{a.close();b?.close();});const asset=a.owner.fork(a.owner.snapshot('original')[0]!,f.identity);await b.owner.prepare!(asset);m_images_copy_assert.throws(()=>b!.owner.apply(asset),/FINAL_AUTHORITY_REVOKED/);m_images_copy_assert.ok(observed,'the refusal happened after the actual SQL row existed');m_images_copy_assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);
+ const sync=await imageSyncFixture(f.targetRuntime,f.maps.project('original'));try{m_images_copy_assert.equal(sync.replica(f.context('target')).counts().pending,0);}finally{sync.close();}
+});
+}

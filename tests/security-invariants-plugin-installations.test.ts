@@ -11,6 +11,26 @@ import type { PluginDefinition, PluginInstallationClient, PluginInstallationView
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import m_always_on_assert from "node:assert/strict";
+import m_always_on_test from "node:test";
+import type { PluginDefinition as m_always_on_PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import m_plugin_availability_assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join as m_plugin_availability_join } from "node:path";
+import m_plugin_availability_test from "node:test";
+import type { PluginDefinition as m_plugin_availability_PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import m_registration_not_trust_assert from "node:assert/strict";
+import m_registration_not_trust_test from "node:test";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { homeProbe, partitionInstallation, serveHomeRuntime as m_registration_not_trust_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import m_route_grants_assert from "node:assert/strict";
+import m_route_grants_test from "node:test";
+import type { PluginDefinition as m_route_grants_PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { partitionInstallation as m_route_grants_partitionInstallation, serveHomeRuntime as m_route_grants_serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonly permissionService?: true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-installations-")), file = join(directory, "project.db");
@@ -96,3 +116,169 @@ test("SYS-15-I2: turned off by the person, revoked, foreign and stopped installa
   await a.platform.runtime.start(a.installation().install_id);
   assert.throws(() => a.client!.list(), { code: "plugin.grant_denied" });
 });
+
+
+// --- Consolidated from tests/security-invariants-always-on.test.ts ---
+{
+// S-34 (44B): there is no 常开插件. No declaration makes a plugin one that every project has and nobody can remove: a Manifest that
+// still writes `always_on` is an ordinary plugin, its install asks no consent for it, and the Runtime uninstalls it like any other.
+// Shelf, the last one, is a platform part the runtime hosts (`system.shelf`), with no install record to keep or remove.
+
+function definition(extra: Record<string, unknown>): m_always_on_PluginDefinition {
+  const manifest = {
+    plugin_uuid: "692453e8-b7d9-4512-bea5-22567466e3fb", version: "1.0.0", name: "Stays on", kind: "app",
+    publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
+  } as PluginManifest;
+  return { manifest, async start() { return { kind: "app", views: [] }; }, async stop() {} } as m_always_on_PluginDefinition;
+}
+
+m_always_on_test("RAC-386 S-34 a Manifest that writes always_on installs as an ordinary plugin, asks no consent for it, and is uninstalled", async () => {
+  const consents = new MemoryPluginConsentLedger();
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS, consents });
+  const { install } = runtime.install({ definition: definition({ always_on: true }), deployment: "local", grants: [] });
+  await runtime.start(install.install_id);
+  m_always_on_assert.deepEqual(consents.consents(install.plugin_id), [], "nothing is agreed to on its behalf");
+  await runtime.uninstall(install.install_id);
+  m_always_on_assert.equal(runtime.list()[0]!.state, "uninstalled", "no declaration keeps a plugin from being removed");
+});
+}
+
+
+// --- Consolidated from tests/security-invariants-plugin-availability.test.ts ---
+{
+m_plugin_availability_test("SYS-15-F4 availability reads owned settings, cannot write, and expires before deferred reads", async t => {
+  // A per-partition plugin, with files of its own in its partition (batch 109-3: no Home runtime runs an ordinary plugin).
+  const probe = partitionOwnerFilesProbe("availabilityfiles"), pending: Promise<unknown>[] = [];
+  const command = { ...probe.writeAction, action: { ...probe.writeAction.action, permissions: [probe.read, probe.write] } };
+  let reads = 0;
+  const definition: m_plugin_availability_PluginDefinition = { ...probe.definition,
+    manifest: { ...probe.definition.manifest, actions: probe.definition.manifest.actions!.map(row => row.capability_id === command.capability_id ? command : row) },
+    async start(context) {
+      const contribution = await probe.definition.start!(context), files = context.services!.ownerFiles!;
+      return { ...contribution, actions: contribution.actions!.map(binding => binding.capability_id !== command.capability_id ? binding : {
+        ...binding, availability: () => {
+          m_plugin_availability_assert.equal(Buffer.from(files.read("catalog.json")!).toString(), "chosen-model"); reads++;
+          pending.push(m_plugin_availability_assert.rejects(files.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("illegal"))), { code: "actions.forbidden" }));
+          pending.push(Promise.resolve().then(() => m_plugin_availability_assert.throws(() => files.read("catalog.json"), { code: "actions.expired" })));
+          return { available: false as const, code: "actions.connection_required", reason: "The chosen model is unavailable" };
+        },
+      }) };
+    },
+  };
+  // The plugin writes the chosen model into its own files in its own start (no host initializer: PG-103).
+  probe.behavior.start = async context => {
+    if (context.grants.includes(probe.write)) await context.services!.ownerFiles!.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("chosen-model")));
+  };
+  const entry = { ...probe.entry(), definition };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [entry] } });
+  const { root, space } = await partitionOwnerFiles(f, probe), caller = probe.caller(space.project_id);
+  const client = f.host.actionClient(space.reference), directory = await client.discover(caller);
+  m_plugin_availability_assert.equal(directory.find(row => row.capability_id === command.capability_id)?.availability.available, false);
+  await m_plugin_availability_assert.rejects(client.invoke(caller, command, {}), { code: "actions.connection_required" });
+  await Promise.all(pending); m_plugin_availability_assert.ok(reads >= 2);
+  m_plugin_availability_assert.equal(readFileSync(m_plugin_availability_join(root, "catalog.json"), "utf8"), "chosen-model");
+  m_plugin_availability_assert.equal(existsSync(m_plugin_availability_join(root, "documents")), false);
+});
+}
+
+
+// --- Consolidated from tests/security-invariants-registration-not-trust.test.ts ---
+{
+// RAC-565 (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §B1, S-08, S-15): being built in is the Host's start list, the
+// generated `apps/local-host/src/plugin-registry.generated.ts` that lists the workspace's own packages. A plugin that is not on it is not made one
+// by what it carries: a `registration` export naming a built-in's key, `bundled` and `personal` is never read. Since batch 109 every plugin runs in
+// each partition, so these run the plugin in a project. Who may provide under a plugin id (ac-trust T6, S-68) stays one check elsewhere; these
+// assert only the result.
+
+/** What a built-in's package exports beside its plugin, as another package could carry it too. */
+const carried = { project_plugin_id: "todo", bundled: true, personal: true };
+
+m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
+  const probe = homeProbe("carriesregistration", "1.0.0", "project");
+  const { host, request, project } = await m_registration_not_trust_serveHomeRuntime(t, { pluginFixtures: { project: [Object.assign(probe.definition, { registration: carried })] } });
+  const one = await project("Carries a registration");
+  m_registration_not_trust_assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200, "it runs in the project, under its own plugin id");
+  const { install } = await partitionInstallation(host, one, probe.id);
+
+  m_registration_not_trust_assert.equal(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
+  m_registration_not_trust_assert.equal(install.plugin_id, probe.id, "installed under its own plugin id, not the key it carries");
+
+  const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, one.reference))
+    .filter(view => view.provider.plugin_id === probe.id);
+  m_registration_not_trust_assert.ok(actions.length > 0, "its actions are listed");
+  for (const view of actions) {
+    m_registration_not_trust_assert.equal(view.provider.provider_id, probe.id, `${view.capability_id} is provided under its own plugin id, not the key it carries`);
+    m_registration_not_trust_assert.equal(view.provider.plugin_install_id, install.install_id, `${view.capability_id} reads its own installation's grants`);
+  }
+});
+
+m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id does not start beside it", { timeout: 60_000 }, async t => {
+  const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "todo")!;
+  const probe = homeProbe("takesbuiltinid", "1.0.0", "project");
+  const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_uuid: todo.manifest.plugin_uuid }, registration: carried };
+  const { host, request, personal } = await m_registration_not_trust_serveHomeRuntime(t, { pluginFixtures: { project: [impostor] } });
+  const space = await personal(["todo"]);
+  // The built-in answers its own routes in the partition; the fixture's never run, and nothing of it is installed beside the built-in.
+  const items = `/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_uuid}/items?view=all`;
+  const answered = await request(items);
+  m_registration_not_trust_assert.equal(answered.status, 200, await answered.clone().text());
+  m_registration_not_trust_assert.deepEqual((await answered.json() as { items: unknown[] }).items, [], "Todo's own list");
+  const own = await request(`/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_uuid}/state`);
+  m_registration_not_trust_assert.equal(own.status, 404, "the fixture's route is not there"); await own.text();
+  m_registration_not_trust_assert.equal(probe.contexts.length, 0, "the fixture never started");
+  const { platform } = await partitionInstallation(host, space, todo.manifest.plugin_uuid);
+  m_registration_not_trust_assert.equal(platform.supervisor.manifest(todo.manifest.plugin_uuid)?.name, todo.manifest.name, "the running plugin is the built-in");
+  m_registration_not_trust_assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === todo.manifest.plugin_uuid).map(record => record.install_id), [todo.manifest.plugin_uuid],
+    "one installation under the id, the built-in's");
+});
+}
+
+
+// --- Consolidated from tests/security-invariants-route-grants.test.ts ---
+{
+const OWNER_PERMISSION = "home:write";
+
+/** A plugin whose `owned` route declares a permission the person also holds as owner. Installing grants it; the test takes it away again. */
+function ownerNamedRoute() {
+  const id = "8933c5f3-fc07-4d2e-8758-a3308673d58b", reached: string[] = [];
+  const definition: m_route_grants_PluginDefinition = { manifest: { plugin_uuid: id, name: "Owner route",
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [{ permission: OWNER_PERMISSION, reason: "A route that names one of the person's own permissions" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    routes: [{ route_id: "open", method: "GET", path: "/open" }, { route_id: "owned", method: "POST", path: "/owned", permission: OWNER_PERMISSION }] },
+  async start() {
+    return { kind: "app", routes: ["open", "owned"].map(route_id => ({ route_id, handle() { reached.push(route_id); return { status: 200, body: { route_id } }; } })) };
+  } };
+  return { id, definition, reached };
+}
+
+// Batch 109-3: no Home runtime runs an ordinary plugin; every plugin runs in each partition it is in, and the personal space is the partition
+// `personal`. The case that ran on a Home instance runs in the personal space's partition, beside an ordinary project's.
+for (const scope of ["personal", "project"] as const) {
+  m_route_grants_test(`S-15 a route whose permission the person also holds as owner is refused while the installation behind it lacks that grant (${scope})`, { timeout: 60_000 }, async t => {
+    const probe = ownerNamedRoute();
+    const { host, request, project, personal } = await m_route_grants_serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+    const current = scope === "project" ? await project("Owner permission on a route") : await personal();
+    const prefix = `/projects/${current.project_id}/api/plugins/${probe.id}`;
+    const open = await request(`${prefix}/open`);
+    m_route_grants_assert.equal(open.status, 200, await open.clone().text());
+    m_route_grants_assert.deepEqual(probe.reached, ["open"], "the plugin runs and this entry dispatches its routes");
+
+    // Installing granted the route's permission with the rest (install means grant). An installation that does not hold it (only the
+    // Runtime's own grant() takes one away now) is refused the route, whatever the caller holds; given it back, the same route answers.
+    const regrant = async (held: boolean) => {
+      const partition = await m_route_grants_partitionInstallation(host, current, probe.id);
+      await partition.regrant(held ? [...new Set([...partition.install.grants, OWNER_PERMISSION])] : partition.install.grants.filter(permission => permission !== OWNER_PERMISSION));
+    };
+    await regrant(false);
+    const refused = await request(`${prefix}/owned`, { method: "POST", body: {} });
+    m_route_grants_assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [403, "actions.forbidden"]);
+    m_route_grants_assert.deepEqual(probe.reached, ["open"], "the refused route never reached the plugin");
+    await regrant(true);
+    const granted = await request(`${prefix}/owned`, { method: "POST", body: {} });
+    m_route_grants_assert.equal(granted.status, 200, await granted.clone().text());
+    m_route_grants_assert.deepEqual(probe.reached, ["open", "owned"]);
+  });
+}
+}

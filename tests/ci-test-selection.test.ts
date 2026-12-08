@@ -340,6 +340,11 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   }
   const security = jobBlock("security-invariants");
   assert.match(security, /if \[ -n "\$SELECTED" \]; then\n\s+read -r -a files <<< "\$SELECTED"\n\s+node scripts\/run-tests\.mjs --shard .+ "\$\{files\[@\]\}"\n\s+else\n\s+pnpm test:security --shard /, "an empty list never reaches run-tests.mjs (it would run every test): the whole list goes through test:security");
+  // P0-04 / A4-2: Linux security-invariants enforces Chrome hard preflight (--no-sandbox wrapper) and --fail-on-all-skipped so browser security E2Es never silently skip green.
+  assert.match(security, /test -n "\$chrome" \|\| .*exit 1/, "security-invariants hard-fails if Linux Chrome is unavailable");
+  assert.match(security, /--no-sandbox/, "security-invariants wraps Linux Chrome with --no-sandbox");
+  assert.match(security, /--fail-on-all-skipped/, "security-invariants selected-files path enforces --fail-on-all-skipped");
+  assert.match(readFileSync(path.join(repoRoot, "package.json"), "utf8"), /"test:security":\s*"node scripts\/run-tests\.mjs --fail-on-all-skipped /, "test:security enforces --fail-on-all-skipped");
   // Decision 44 (2026-11-14): a security file that fails is run once more and a pass on the retry is listed as flaky, as in the full suite.
   assert.equal(security.match(/--retries 1\b/g)?.length, 2, "both the selected files and the whole test:security list retry a failed file once");
   const product = jobBlock("product-subset");

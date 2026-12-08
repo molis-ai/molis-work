@@ -443,3 +443,22 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
   assert.match(output, /left out 1 visual-audit files of 1/);
   assert.match(output, /shard 1\/1 of 0 files has no file/);
 });
+
+test("P0-04 A4-2 --fail-on-all-skipped fails when every case in a file skips and passes when at least one case executes", () => {
+  const made = directory();
+  const allSkipped = path.join(made, "all-skipped.test.mjs");
+  const mixed = path.join(made, "mixed.test.mjs");
+  writeFileSync(allSkipped, 'import test from "node:test";\ntest("skipped case", { skip: true }, () => {});\n');
+  writeFileSync(mixed, 'import test from "node:test";\ntest("runs", () => {});\ntest("skipped case", { skip: true }, () => {});\n');
+
+  const defaultRun = spawnSync(process.execPath, [runner, "--jobs", "1", allSkipped], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(defaultRun.status, 0, `${defaultRun.stdout}${defaultRun.stderr}`);
+
+  const strictFail = spawnSync(process.execPath, [runner, "--jobs", "1", "--fail-on-all-skipped", allSkipped], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(strictFail.status, 1, `${strictFail.stdout}${strictFail.stderr}`);
+  assert.match(`${strictFail.stdout}${strictFail.stderr}`, /failed \(1\):/);
+  assert.match(`${strictFail.stdout}${strictFail.stderr}`, /all-skipped\.test\.mjs/);
+
+  const strictMixed = spawnSync(process.execPath, [runner, "--jobs", "1", "--fail-on-all-skipped", mixed], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(strictMixed.status, 0, `${strictMixed.stdout}${strictMixed.stderr}`);
+});

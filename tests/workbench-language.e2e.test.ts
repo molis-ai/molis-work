@@ -326,7 +326,7 @@ export default host => {
   }, { pluginId, name: words.zh.name });
 }
 
-test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen language and keeps its record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
+test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen language and keeps its record data", { timeout: 120_000 }, async t => {
   const problemsBefore = new Set(hostTextProblems());
   const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(packageAuthor(), plugin);
   // The workbench opens an installed package's stage under its plugin UUID.

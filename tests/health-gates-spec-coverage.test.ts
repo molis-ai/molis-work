@@ -442,3 +442,14 @@ test("on this repository the report prints and exits 0", () => {
   assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
   assert.match(run.stdout, /^Spec acceptance ids \(report only/);
 });
+
+test("SLIM-01 companion spec docs count as non-stale definitions and reserved prefixes (BL/PMR) never pollute stale-reference", () => {
+  const dir = scratch(base((files) => {
+    files["specs/alpha/slices/slice-a.md"] = lines("# Slice A", "", "- **QXALPHA-12** defined in a companion slice doc", "- QXALPHA-20..22 range in slice doc");
+    files["specs/bad-reserved/spec.md"] = criteria("Bad", "1. **BL-01** reserved [人工]");
+    files["tests/alpha.test.ts"] += lines("// QXALPHA-12 QXALPHA-21 BL-999");
+  }));
+  const report = JSON.parse(check(dir, "--json").out) as { problems: Array<{ kind: string; where: string; message: string }> };
+  assert.ok(report.problems.some(p => p.kind === "reserved-prefix" && p.where === "specs/bad-reserved/spec.md"), "reserved-prefix is still reported on the spec");
+  assert.deepEqual(report.problems.filter(p => p.kind === "stale-reference"), [], "companion doc IDs, ranges, and reserved BL-* IDs are never false stale-references");
+});

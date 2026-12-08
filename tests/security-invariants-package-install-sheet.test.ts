@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
@@ -87,7 +87,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
 });
 
 // Confirming installs and starts the package, and a code package runs only where the ExtensionHost starts: macOS (`extension_host.unsupported_platform` elsewhere).
-test("S-package-install-sheet PBU-47-2 a used preview is not confirmed twice", mac, async t => {
+test("S-package-install-sheet PBU-47-2 a used preview is not confirmed twice", sandboxTimeout, async t => {
   const c = await sheetHome(t), page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));
   const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
@@ -117,7 +117,7 @@ test("S-package-install-sheet PBU-47-3 a preview is confirmed only by the page w
   assert.equal(await c.state(), before, "nothing was installed");
 });
 
-test("S-package-install-sheet PBU-47-4 the person's one consent installs with every permission the package asks for; an upgrade keeps them all", mac, async t => {
+test("S-package-install-sheet PBU-47-4 the person's one consent installs with every permission the package asks for; an upgrade keeps them all", sandboxTimeout, async t => {
   const c = await sheetHome(t), publisher = packageAuthor();
   const page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));

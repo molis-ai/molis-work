@@ -21,7 +21,7 @@ import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 // A project of the demo Home with a Host that installs packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
 // upgrade, switch off and on, take off).
 
-export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
+export const sandboxTimeout = { timeout: 90_000 };
 export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: DEMO_PROJECT_ID };
 
 export function projectInstallation({ install_id, installation_generation, manifest_digest }: Omit<SurfaceInstallationRef, "scope">): SurfaceInstallationRef & { scope: "project" } {

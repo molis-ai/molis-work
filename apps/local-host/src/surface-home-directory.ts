@@ -4,6 +4,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_ICON_NAMES, pluginTextOwner, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
@@ -169,21 +170,25 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
-    const directory = { id: route?.shell ?? key, plugin_id: id, name: exact?.name ?? stage?.manifest.name ?? id,
-      chosen: builtin !== undefined, ui: { views: exact?.ui.views ?? [] } };
+    const directory: PluginDirectoryEntry = exact
+      ? { id: route?.shell ?? key, plugin_id: id, chosen: builtin !== undefined, ...projectDirectoryWords(exact) }
+      : { id: route?.shell ?? key, plugin_id: id, name: stage?.manifest.name ?? id, chosen: builtin !== undefined, ui: { views: [] } };
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words,
       forms, enable, unavailable }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
-  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => ({
-    record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: PLUGIN_ICON_NAMES.find(icon => icon === (entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon)) },
+  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => {
+    const rawIcon = entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon ?? entry.ui.icon;
+    return {
+    record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: typeof rawIcon === "string" ? PLUGIN_ICON_NAMES.find(icon => icon === rawIcon) : undefined },
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
       revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
       home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
         manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },
-  }));
+    };
+  });
 }
 
 const facts = (entries: readonly HomeDirectoryEntry[]) => JSON.stringify(entries.map(({ plugin, route }) =>

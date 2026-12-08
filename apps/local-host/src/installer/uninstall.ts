@@ -8,7 +8,6 @@ import { resolveConfiguredHome } from "../product-home.js";
 import { homeStores } from "../home-stores.js";
 import { hostLog } from "../host-log.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PERSONAL_SPACE_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { RuntimeIntegrationService } from "./runtime-integration.js";
 import { SUPPORTED_RUNTIME_IDS } from "./runtime-integration-contract.js";
 import { MolisWorkWebServiceManager } from "./web-service.js";
@@ -81,7 +80,7 @@ export class MolisWorkUninstallService {
     ];
     const preservedPaths = purgeUserData
       ? [agentRuntimeDirectory(this.homeDirectory)]
-      : [path.join(this.homeDirectory, "projects"), path.join(this.homeDirectory, PERSONAL_SPACE_DIRECTORY), path.join(this.homeDirectory, "backups"), path.join(this.homeDirectory, "logs")];
+      : [path.join(this.homeDirectory, "projects"), path.join(this.homeDirectory, "backups"), path.join(this.homeDirectory, "logs")];
     const status = conflicts.length > 0 ? "conflict" : changes.length > 0 ? "ready" : "no_change";
     const plan: MolisWorkUninstallPlan = {
       plan_id: `uninstall-plan-${randomUUID()}`,

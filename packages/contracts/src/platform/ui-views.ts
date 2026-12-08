@@ -5,6 +5,30 @@ import type { PluginRefreshPolicy } from "./refresh.js";
 import type { UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewHue, UiViewRail, UiViewSlot } from "./ui.js";
 
 /**
+ * Icon declared on a plugin (`ui.icon`) or view (`ui.views[].icon`) (S11):
+ * either a platform icon name from `PLUGIN_ICON_NAMES`, or a packaged SVG file relative to the plugin package root
+ * (validated inside package root per `C-03`, strictly sanitized per `C-05`, and rendered only via `<img src="data:image/svg+xml;charset=utf-8,...">`).
+ */
+export type UiIconDeclaration = string | { readonly svg_path: string };
+
+/**
+ * One shell-rendered button in a plugin view's header toolbar (`ui.views[].toolbar_actions`, S11).
+ * Clicking invokes the plugin's declared `action_id` through the trusted Host action gateway and/or delivers a bounded
+ * `toolbar-action` event to the plugin's `srcdoc` frame via the `plugin-frame` bridge.
+ */
+export interface UiViewToolbarActionDeclaration {
+  readonly id: string;
+  /** Button label: plain single-line text or a localized `TextRef` resolved from the plugin's own language files. */
+  readonly label_text: string | TextRef;
+  /** Optional icon name from `PLUGIN_ICON_NAMES` or a packaged SVG (`{ svg_path }`). */
+  readonly icon?: UiIconDeclaration;
+  /** Optional `capability_id` of one of this Manifest's own actions to invoke when clicked. */
+  readonly action_id?: string;
+  /** Optional event name delivered to the plugin page via `host.onToolbarAction` when clicked. */
+  readonly event?: string;
+}
+
+/**
  * A kind of thing a person can make new from a Goal, as the Host places it on the plugin's first navigator or island view: read from a
  * station's blank intake (`<station>.create`, contract-design §2.3), never declared on a view.
  */
@@ -57,11 +81,13 @@ export interface UiViewDeclaration {
   /** Contribution that renders this view. Defaults to `<plugin_id>.<view_id>`. */
   readonly contribution_id?: string;
   /**
-   * Icon name from the platform's icon set (the SDK's `PLUGIN_ICON_NAMES`). The
-   * Manifest reader refuses a name outside the set; a Plugin never ships artwork
-   * into the shell.
+   * Icon name from the platform's icon set (`PLUGIN_ICON_NAMES`), or a packaged SVG (`{ svg_path }`, S11).
+   * Packaged SVGs are validated inside the package root (`C-03`), strictly sanitized (`C-05`), and rendered
+   * exclusively via `<img src="data:image/svg+xml;charset=utf-8,...">`.
    */
-  readonly icon?: string;
+  readonly icon?: UiIconDeclaration;
+  /** Optional header toolbar action buttons rendered by the workbench shell and dispatched via the `plugin-frame` bridge (S11). */
+  readonly toolbar_actions?: readonly UiViewToolbarActionDeclaration[];
   /** The view can host bounded objects opened from elsewhere. */
   readonly accepts_objects?: boolean;
   /** A side view follows the focused stage object of its own plugin. Omitted means a persistent tool. */

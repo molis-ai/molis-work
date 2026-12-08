@@ -105,7 +105,7 @@ async function listenDispatcher(
 // Batch 61: the web search service's Home library `web-search/` (the default source and its last use; never a key).
 // BL-b44-feed-home-dir-and-styles: the platform's secrets and evidence bodies sit in `security/` (once `feed/`).
 // Batch 106: the due registry, the evidence ledger and the settings that follow the person, each a Home library of its own.
-// Batch 108: Todo, Issues, Cognia, Images and Jelly keep a library in each partition (under `personal-space/` and `projects/`), none in the Home;
+// Batch 108 / 113.1 A5-2: Todo, Issues, Cognia, Images and Jelly keep a library in each partition (under `projects/personal/` and `projects/<id>/`), none in the Home;
 // batch 109: Work Brief too, and Feed's body holds are the evidence ledger's.
 // Decision 69 clean-v1: retired `materials/` transcription cache exclusion removed from `homeStores()`.
 // Batch 113-3: the unified permission service's Home library `permissions/` (lasting grants only).
@@ -113,7 +113,7 @@ async function listenDispatcher(
 // 113 S line: every Home-level plugin library is `libraries/<plugin_uuid>.db` and every plugin's files `plugin-files/<plugin_uuid>/` (Shelf's
 // included, once `shelf/`), so no plugin adds a store of its own.
 // 113-5 ⑥ (D2-04): the knowledge cards' tables sit in `home/home.db` and their words in `search/search.db`; `knowledge/` is retired.
-// 113-5 K2-dir: the studio's drafts and builds sit in the personal partition (`personal-space/plugin-files/plugin-studio/`); `plugin-builder/` is retired.
+// 113-5 K2-dir / 113.1 A5-2: the studio's drafts and builds sit in the personal partition (`projects/personal/plugin-files/plugin-studio/`); `plugin-builder/` is retired.
 // 113-4 SLIM-05: all platform Home SQLite tables converge into the 4 unified Home blocks (`home`, `observation`, `search`, `sync`);
 // `databases.home` / `plugin-libraries/` / `libraries/` / `recovery/` are retired; every plugin keeps its library in `<partition>/libraries/<uuid>.db`.
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
@@ -121,7 +121,7 @@ test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的
   assert.deepEqual(homeStores().stores.map(store => store.path).sort(), [
     "spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials",
     "home", "observation", "search", "sync",
-    "projects", "personal-space", "outputs", "logs", "backups", "plugin-packages",
+    "projects", "outputs", "logs", "backups", "plugin-packages",
     "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
     "artifacts", "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
     "browser", "plugin-files", "cache",
@@ -145,7 +145,7 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     }
     // Under SLIM-05, every installed plugin's library sits inside its partition (`<partition>/libraries/<uuid>.db`), purged with the partition root.
     const installedUuid = "5f0c2b1e-8d4a-4c3b-9e7f-1a2b3c4d5e6f";
-    const installedLibrary = pluginLibraryFile(join(home, "personal-space"), installedUuid);
+    const installedLibrary = pluginLibraryFile(join(home, "projects", "personal"), installedUuid);
     await mkdir(dirname(installedLibrary), { recursive: true });
     await writeFile(installedLibrary, "an installed plugin's rows\n");
     written.push(installedLibrary);
@@ -173,7 +173,7 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
         `purge 计划要包含 ${store.path}`,
       );
     }
-    assert.ok(plan.changes.some((change) => change.target === join(home, "personal-space")), "purge 计划要包含分区库所在的 personal-space");
+    assert.ok(plan.changes.some((change) => change.target === join(home, "projects")), "purge 计划要包含分区库所在的 projects（含 projects/personal）");
     const result = await service.confirm({
       plan_id: plan.plan_id,
       decision: "confirmed",

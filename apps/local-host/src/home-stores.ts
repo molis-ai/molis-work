@@ -27,7 +27,6 @@ import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation"
 import { EXTERNAL_SESSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-sessions";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import { ORIGINAL_FILES_HOME_TABLES } from "./material-original-files.js";
-import { PERSONAL_SPACE_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { SYNC_HOME_TABLES } from "@molis-ai/molis-work-module-sync-replication";
 import { PLUGIN_STUDIO_HOME_TABLES } from "@molis-ai/molis-work-plugin-studio";
 import {
@@ -88,7 +87,6 @@ const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ 
 export function homeStores(homeDirectory?: string): HomeStoreRegistry {
   const registered = registry ??= homeStoreRegistry([
     ...owned("apps/local-host", ...at("projects", "logs")),
-    ...owned("apps/local-host", ...at(PERSONAL_SPACE_DIRECTORY)),
     ...owned("modules/projects", ...at("outputs")),
     ...owned("apps/local-host", RUN_HOME_STORE),
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),

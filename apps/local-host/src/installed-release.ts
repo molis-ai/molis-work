@@ -37,6 +37,8 @@ export interface InstalledRelease {
     readonly agentPrompts?: readonly AgentPromptText[];
     readonly blueprint?: ContentPackage['blueprint'];
     readonly localePacks?: PluginLocaleReader | null;
+    /** Sanitized `data:image/svg+xml;charset=utf-8,...` URIs for packaged SVG icons (`C-05`), keyed by `svg_path`. */
+    readonly iconDataUris?: Readonly<Record<string, string>>;
   };
 }
 

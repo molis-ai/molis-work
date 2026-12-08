@@ -295,10 +295,10 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
 }
 
 function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], refuse: (message: string) => Error): void {
-  const reserved = `${PROJECTS_DIRECTORY}/${PERSONAL_SPACE_PROJECT_ID}`;
+  const retiredPersonal = "personal-space";
   for (const prefix of snapshotRoots(entries)) {
     const rels = entries.map(entry => entry.path).filter(path => path.startsWith(prefix) && path !== prefix.slice(0, -1)).map(path => path.slice(prefix.length));
-    const forged = rels.find(path => fold(path) === reserved || fold(path).startsWith(reserved + "/"));
+    const forged = rels.find(path => fold(path) === retiredPersonal || fold(path).startsWith(retiredPersonal + "/"));
     if (forged !== undefined) throw refuse(`个人空间只能在 ${PERSONAL_SPACE_DIRECTORY}/ 里，这里出现了：${prefix}${forged}`);
     const byPartition = (test: (path: string) => boolean) => rels.filter(test).map(path => [fold(partitionOfRelativePath(path)!), path] as const);
     const mains = new Map(byPartition(partitionMain)), libraries = byPartition(partitionLibrary);

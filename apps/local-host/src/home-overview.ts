@@ -181,7 +181,12 @@ function stateWord(state: string): { text: string } | undefined {
     return undefined;
   }
 }
-const iconOf = (manifest: PluginManifest): string => (manifest.ui?.views as ReadonlyArray<{ icon?: string }> | undefined)?.find(view => typeof view.icon === "string")?.icon ?? "apps";
+const iconOf = (manifest: PluginManifest): string => {
+  for (const view of manifest.ui?.views ?? []) {
+    if (typeof view.icon === "string") return view.icon;
+  }
+  return typeof manifest.ui?.icon === "string" ? manifest.ui.icon : "apps";
+};
 
 /**
  * One `background_task` row as the Home lists it, or null when it is not listed: ended well, or ended and reported more than

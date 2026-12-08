@@ -1,4 +1,6 @@
 import type {
+  TextRef,
+  UiIconDeclaration,
   UiViewCreateEntry,
   UiViewDeclaration,
   UiViewGroup,
@@ -20,6 +22,7 @@ export interface UiPlacedView {
   title: string;
   contribution_id: string;
   icon: string | null;
+  icon_svg_data_uri?: string;
   accepts_objects: boolean;
   context_binding?: "focused-object";
   order: number;
@@ -37,7 +40,16 @@ export interface UiViewRegistryManifest {
   readonly plugin_id: string;
   readonly name: string;
   /** A Manifest's own views; the directory's also carry what the Host placed on them from the plugin's intakes. */
-  readonly ui: { readonly views?: readonly (UiViewDeclaration & UiViewIntakeEntries)[] };
+  readonly ui: {
+    readonly icon?: UiIconDeclaration;
+    readonly icon_svg_data_uri?: string;
+    readonly views?: readonly (Omit<UiViewDeclaration, "title_text" | "icon" | "toolbar_actions"> & {
+      readonly title_text?: TextRef;
+      readonly icon?: UiIconDeclaration;
+      readonly icon_svg_data_uri?: string;
+      readonly toolbar_actions?: readonly unknown[];
+    } & UiViewIntakeEntries)[];
+  };
 }
 
 export interface UiViewRegistryInput<Manifest extends UiViewRegistryManifest = UiViewRegistryManifest> {
@@ -71,6 +83,10 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
       if (!entry.enabled) continue;
       const manifest = entry.manifest;
       for (const view of manifest.ui.views ?? []) {
+        const viewIcon = typeof view.icon === "string" ? view.icon : null;
+        const viewSvg = view.icon_svg_data_uri;
+        const icon = viewIcon ?? (viewSvg ? null : typeof manifest.ui.icon === "string" ? manifest.ui.icon : null);
+        const iconSvgDataUri = viewIcon ? undefined : (viewSvg ?? manifest.ui.icon_svg_data_uri);
         views.push({
           manifest,
           plugin_id: manifest.plugin_id,
@@ -79,7 +95,8 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           slot: view.slot,
           title: view.title,
           contribution_id: view.contribution_id ?? defaultContributionId(manifest, view.view_id),
-          icon: view.icon ?? null,
+          icon,
+          ...(iconSvgDataUri ? { icon_svg_data_uri: iconSvgDataUri } : {}),
           accepts_objects: view.accepts_objects === true,
           ...(view.context_binding ? { context_binding: view.context_binding } : {}),
           order: view.order ?? 100,

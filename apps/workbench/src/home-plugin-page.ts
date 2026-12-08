@@ -5,7 +5,7 @@ import { SIDE_PAGE_SCRIPT, sideViewBridgeScript } from "./side-view-document.js"
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, type DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument } from "./document-shell.js";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -21,7 +21,7 @@ import { scriptJson } from "./plugin-directory.js";
 
 
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
-export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features"> } }, html: string | null, message: string | null, controlToken: string,
+export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features"> & { readonly views?: PluginManifest["ui"]["views"] } } }, html: string | null, message: string | null, controlToken: string,
   locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
   const { htmlLang, appearance } = locale;
   const name = escapeHtml(entry.manifest.name), id = entry.project_plugin_id;
@@ -34,6 +34,16 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
   const searchRow = sanitizedSearchRow ? { selector: sanitizedSearchRow.selector, idDataset: sanitizedSearchRow.id_dataset } : client?.searchRow;
   const recordRow = sanitizedRecordRow ? { selector: sanitizedRecordRow.selector, idDataset: sanitizedRecordRow.id_dataset } : client?.recordRow;
   const styleFeatures = !client ? sanitizePluginFrameStyleFeatures(entry.manifest.ui?.style_features) : undefined;
+  const openingView = entry.manifest.ui?.views?.find(view => view.slot === "stage") ?? entry.manifest.ui?.views?.find(view => view.slot === "navigator");
+  const toolbarActions: DirectoryViewToolbarAction[] | undefined = openingView?.toolbar_actions?.length
+    ? openingView.toolbar_actions.map(action => ({
+      id: action.id,
+      label_text: typeof action.label_text === "string" ? action.label_text : ("literal" in action.label_text ? action.label_text.literal : action.id),
+      ...(typeof action.icon === "string" ? { icon: action.icon } : {}),
+      ...(action.action_id ? { action_id: action.action_id } : {}),
+      ...(action.event ? { event: action.event } : {}),
+    }))
+    : undefined;
   const homeConfig = {
     route,
     side: Boolean(side),
@@ -47,6 +57,7 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
       ...(searchRow !== undefined ? { searchRow } : {}),
       ...(recordRow !== undefined ? { recordRow } : {}),
       ...(styleFeatures?.length ? { styleFeatures } : {}),
+      ...(toolbarActions?.length ? { toolbarActions } : {}),
     },
     lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_uuid)}/`,
   };

@@ -12,7 +12,7 @@ import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
+import { manifestSvgIconPaths, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
@@ -27,6 +27,8 @@ export interface CodePackage {
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
   readonly client?: Uint8Array;
+  /** Sanitized `data:image/svg+xml;charset=utf-8,...` URIs for declared packaged SVG icons (`C-05`), keyed by `svg_path`. */
+  readonly iconDataUris?: Readonly<Record<string, string>>;
 }
 
 const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid('插件包：' + detail); };
@@ -66,8 +68,9 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const files = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')] as const));
   if (files.size !== payload.files.length) refuse('包内文件路径重复');
   const prompts = readPackagedPrompts(manifest, files);
+  const iconPaths = manifestSvgIconPaths(manifest);
   const wanted = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client,
-    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest), ...prompts.paths]);
+    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest), ...prompts.paths, ...iconPaths]);
   // A path is the publisher's text: each one is named, quoted and cut short, as every package refusal names a file.
   const outside = [...files.keys()].filter(path => !wanted.has(path));
   if (outside.length) refuseDeclarations(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));
@@ -80,10 +83,33 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const client = files.get(PLUGIN_PACKAGE_FILES.client);
   if (client && !client.length) refuse(PLUGIN_PACKAGE_FILES.client + ' 是空的');
 
+  const iconDataUris: Record<string, string> = {};
+  const iconProblems: Array<{ path: string; reason: string }> = [];
+  for (const svgPath of iconPaths) {
+    const bytes = files.get(svgPath);
+    if (!bytes?.length) {
+      iconProblems.push({ path: svgPath, reason: '声明的 SVG 图标文件缺失或为空' });
+      continue;
+    }
+    let rawSvg: string;
+    try { rawSvg = utf8(bytes); } catch {
+      iconProblems.push({ path: svgPath, reason: 'SVG 图标必须是有效的 UTF-8 文字' });
+      continue;
+    }
+    const sanitizedUri = svgIconToDataUri(rawSvg);
+    if (!sanitizedUri) {
+      iconProblems.push({ path: svgPath, reason: 'SVG 图标不合法或不包含安全的几何图形（C-05）' });
+      continue;
+    }
+    iconDataUris[svgPath] = sanitizedUri;
+  }
+  if (iconProblems.length) refuseDeclarations(iconProblems);
+
   const skills = readPackagedSkills(manifest.methods ?? [], files);
   if (skills.problems.length) refuseDeclarations(skills.problems);
   if (prompts.problems.length) refuseDeclarations(prompts.problems);
   return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
     agentPrompts: prompts.prompts, code,
-    ...(client ? { client } : {}) };
+    ...(client ? { client } : {}),
+    ...(Object.keys(iconDataUris).length ? { iconDataUris } : {}) };
 }

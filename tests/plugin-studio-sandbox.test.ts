@@ -75,7 +75,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY)), []);
 
-  const partition = () => join(home, "personal-space");
+  const partition = () => join(home, "projects", "personal");
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
@@ -141,7 +141,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
 
 test("SLIM-17 a call that never returns holds up neither reset nor deleting the draft; the caller's cancellation ends its wait", async () => {
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
-  const partition = () => join(home, "personal-space");
+  const partition = () => join(home, "projects", "personal");
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
@@ -176,7 +176,7 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
 
 /** A draft whose build is `source`, built, and where the sandbox calls find it. */
 async function builtDraft(title: string, source: string, declared: Record<string, unknown> = {}) {
-  const drafts = new StudioDrafts(home, () => join(home, "personal-space"));
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create(title);
   const folders = drafts.folders(draft.build_uuid);
   writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), ...declared }));
@@ -219,7 +219,7 @@ test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on t
 
 test("SLIM-17 a build whose start throws is reported with its stack; closing the Host removes every sandbox", async () => {
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
-  const drafts = new StudioDrafts(home, () => join(home, "personal-space"));
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Broken");
   const folders = drafts.folders(draft.build_uuid);
   writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), databases: undefined }));

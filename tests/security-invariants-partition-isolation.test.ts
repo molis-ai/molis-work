@@ -72,7 +72,7 @@ test("UPP-06 S-partition-isolation each (plugin, partition) instance reaches onl
       const rows = opened.get(lease.scope.partition_id)!.reader.prepare("SELECT partition_id FROM notes").all().map(row => row.partition_id);
       assert.deepEqual(rows, [lease.scope.partition_id], "each partition's library holds only what its own instance wrote");
     }
-    assert.equal(existsSync(join(home, "personal-space", "libraries", `${PLUGIN}.db`)), true);
+    assert.equal(existsSync(join(home, "projects", "personal", "libraries", `${PLUGIN}.db`)), true);
     const [, inA, inB] = leases.map(lease => lease.scope);
     assert.throws(() => inA!.assertOwnPath(inB!.libraryPath()), forbidden, "A's instance is refused B's library");
     assert.throws(() => inA!.assertOwnPath(join(inB!.root, "plugin-files")), forbidden, "and B's plugin files");

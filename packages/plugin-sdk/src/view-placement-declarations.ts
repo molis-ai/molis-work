@@ -1,7 +1,8 @@
 import { isRecord } from "./json-value.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, type UiIconDeclaration, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ICON_NAMES } from "./ui/icon-names.js";
+import { isSafePackagedSvgPath } from "./ui/svg-sanitize.js";
 
 // The checks for where a view says its plugin is listed, made new and started from (W5-06 2b): its icon, its tab-strip `hue` (PG-075), its rail `group`,
 // what it `creates` and its project home `start`. Only a view that opens its plugin from the rail (`navigator`, `island`) may say
@@ -20,6 +21,51 @@ const ADDRESS_QUERY_LIMIT = 8, ADDRESS_HASH_LIMIT = 8;
 const ADDRESS_QUERY_NAME = /^[A-Za-z0-9_-]{1,32}$/u;
 const ADDRESS_HASH = /^#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}$/u;
 const ADDRESS_RESERVED_QUERY = new Set(["project", "settings", "settingsPath", "embed"]);
+const TOOLBAR_ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
+const TOOLBAR_EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+const SINGLE_LINE_CONTROL = /[\u0000-\u001f\u007f]/u;
+
+/** Validates a platform sprite icon name or packaged `{ svg_path }` icon declaration (S11, C-03). Postel-tolerant of unknown keys on objects. */
+export function uiIconDeclarationProblems(value: unknown, label: string): string[] {
+  if (value === undefined) return [];
+  if (typeof value === "string") {
+    if (!words(value)) return [`${label} 必须是平台图标名或 { svg_path }`];
+    if (!(PLUGIN_ICON_NAMES as readonly unknown[]).includes(value)) return [`${label} 的图标 ${JSON.stringify(value)} 不在平台图标集里`];
+    return [];
+  }
+  if (isRecord(value)) {
+    if (!isSafePackagedSvgPath(value.svg_path)) {
+      return [`${label}.svg_path 必须是包内相对 .svg 路径，不能越根或包含特殊字符（C-03）`];
+    }
+    return [];
+  }
+  return [`${label} 必须是平台图标名或 { svg_path }`];
+}
+
+function packagedSvgPathOf(icon: UiIconDeclaration | undefined): string | null {
+  if (!isRecord(icon)) return null;
+  return isSafePackagedSvgPath(icon.svg_path) ? icon.svg_path : null;
+}
+
+/** Collects every unique safe packaged `svg_path` referenced by `ui.icon`, `ui.views[].icon`, and `ui.views[].toolbar_actions[].icon`. */
+export function manifestSvgIconPaths(manifest: Pick<PluginManifest, "ui">): string[] {
+  const paths = new Set<string>();
+  const add = (icon: unknown): void => {
+    const found = packagedSvgPathOf(icon as UiIconDeclaration | undefined);
+    if (found) paths.add(found);
+  };
+  add(manifest.ui?.icon);
+  for (const view of Array.isArray(manifest.ui?.views) ? manifest.ui.views : []) {
+    if (!isRecord(view)) continue;
+    add(view.icon);
+    if (Array.isArray(view.toolbar_actions)) {
+      for (const action of view.toolbar_actions) {
+        if (isRecord(action)) add(action.icon);
+      }
+    }
+  }
+  return [...paths];
+}
 /** The station ids the Manifest's own actions can create (`workflow_content` with the `create` role). */
 /** The ids of the Manifest's own actions a settings page may read its data with: unique, a query that only reads, for the person. */
 export function settingsReadActions(parsed: PluginManifest): ReadonlySet<string> {
@@ -32,11 +78,10 @@ export function settingsReadActions(parsed: PluginManifest): ReadonlySet<string>
     .map(action => action.capability_id));
 }
 
-export function viewPlacementProblems(view: UiViewDeclaration, readables: ReadonlySet<string>): string[] {
+export function viewPlacementProblems(view: UiViewDeclaration, readables: ReadonlySet<string>, declaredActions?: ReadonlySet<string>): string[] {
   const problems: string[] = [];
   const id = view.view_id;
-  if (view.icon !== undefined && !words(view.icon)) problems.push(`视图 ${id} 的 icon 必须是图标名`);
-  else if (view.icon !== undefined && !(PLUGIN_ICON_NAMES as readonly unknown[]).includes(view.icon)) problems.push(`视图 ${id} 的图标 ${JSON.stringify(view.icon)} 不在平台图标集里`);
+  problems.push(...uiIconDeclarationProblems(view.icon, `视图 ${id} 的 icon`));
   if (view.hue !== undefined && (typeof view.hue !== "string" || !HUES.has(view.hue))) problems.push(`视图 ${id} 的 hue ${String(view.hue)} 不是设计系统的颜色名（${UI_VIEW_HUES.join("、")}）`);
   const opens = view.slot === "navigator" || view.slot === "island";
   if (Object.hasOwn(view, "title_en")) problems.push(`视图 ${id} 不接收 title_en：请声明 title_text 并在语言文件中写词`);
@@ -108,6 +153,52 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
     if (view.slot !== "stage" && view.slot !== "navigator") problems.push(`视图 ${id} 的 stage_surfaces 只用于打开舞台的视图（stage 或 navigator）`);
     if (!Array.isArray(surfaces) || surfaces.length === 0 || surfaces.some(surface => !words(surface))) problems.push(`视图 ${id} 的 stage_surfaces 必须是非空的表面名数组`);
     else if (new Set(surfaces).size !== surfaces.length || surfaces.filter(surface => surface === "workbench").length !== 1) problems.push(`视图 ${id} 的 stage_surfaces 不能重复，且必须包含 workbench 一次`);
+  }
+  const toolbarActions: unknown = view.toolbar_actions;
+  if (toolbarActions !== undefined) {
+    if (!Array.isArray(toolbarActions)) {
+      problems.push(`视图 ${id} 的 toolbar_actions 必须为数组`);
+    } else {
+      const seenActionIds = new Set<string>();
+      for (let index = 0; index < toolbarActions.length; index += 1) {
+        const entry = toolbarActions[index];
+        const at = `视图 ${id} 的 toolbar_actions[${index}]`;
+        if (!isRecord(entry)) {
+          problems.push(`${at} 必须为对象`);
+          continue;
+        }
+        if (typeof entry.id !== "string" || !TOOLBAR_ACTION_ID.test(entry.id)) {
+          problems.push(`${at}.id 不合法`);
+        } else if (seenActionIds.has(entry.id)) {
+          problems.push(`${at}.id 重复：${entry.id}`);
+        } else {
+          seenActionIds.add(entry.id);
+        }
+        if (typeof entry.label_text === "string") {
+          if (!words(entry.label_text) || SINGLE_LINE_CONTROL.test(entry.label_text)) {
+            problems.push(`${at}.label_text 必须是非空单行文字`);
+          }
+        } else if (!isRecord(entry.label_text)) {
+          problems.push(`${at}.label_text 必须是非空单行文字或 TextRef`);
+        }
+        problems.push(...uiIconDeclarationProblems(entry.icon, `${at}.icon`));
+        const hasActionId = entry.action_id !== undefined;
+        const hasEvent = entry.event !== undefined;
+        if (!hasActionId && !hasEvent) {
+          problems.push(`${at} 至少需要声明 action_id 或 event 之一`);
+        }
+        if (hasActionId) {
+          if (!words(entry.action_id)) {
+            problems.push(`${at}.action_id 必须为非空动作 ID`);
+          } else if (declaredActions && !declaredActions.has(entry.action_id)) {
+            problems.push(`${at}.action_id 指向未在 actions 中声明的动作 ${entry.action_id}`);
+          }
+        }
+        if (hasEvent && (typeof entry.event !== "string" || !TOOLBAR_EVENT_NAME.test(entry.event))) {
+          problems.push(`${at}.event 不合法`);
+        }
+      }
+    }
   }
   for (const field of ["creates", "start"] as const) {
     if (Object.hasOwn(view, field)) problems.push(`视图 ${id} 不再声明 ${field}：${field === "creates" ? "能新建的种类写在内容站的 create: { title }" : "起点写在创建入口的 intake.start"}（contract-design §2.3、§2.4）`);

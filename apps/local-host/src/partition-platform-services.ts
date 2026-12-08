@@ -16,8 +16,7 @@ import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
-import { PERSONAL_SPACE_DIRECTORY, partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -179,7 +178,7 @@ export function partitionIdsOnDisk(home: string): string[] {
   return partitionRootsOnDisk(home).flatMap(root => {
     const name = path.basename(root);
     if (name.startsWith(".")) return [];
-    return [root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name];
+    return [name];
   });
 }
 

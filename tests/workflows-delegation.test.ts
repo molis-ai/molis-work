@@ -12,6 +12,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /**
  * Workflows on the Plugin Runtime reaches every station, action step and judgment rule through the action directory (`actions:delegate`) as the
@@ -115,14 +116,14 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   // The plugin holds nothing of what a station or a step needs (the one Feed shares with it, model:invoke, is its own): those belong to the caller (W5-01-WORKFLOWS-03).
   for (const permission of [...FEED_PERMISSIONS.filter(item => item !== "model:invoke"), "projects:settings", "delegate:admin"]) assert.equal(workflowsManifest.permissions.some(item => item.permission === permission), false, permission);
 
-  const database: PluginDatabase = { get: () => undefined, all: () => [], transaction: () => { throw new Error("no write is made while starting"); } };
+  const database: PluginDatabase = { get: () => null, all: () => [], transaction: () => { throw new Error("no write is made while starting"); } };
   const directory: PluginActionDirectory = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("nothing is reached while starting"); }, check: async () => {} };
   const contextWith = (grants: readonly string[], services: PluginStartContext["services"]): PluginStartContext => ({ install_id: "workflows-test", installation_generation: "1", plugin_id: WORKFLOWS_PLUGIN_ID, provider_id: WORKFLOWS_PLUGIN_ID,
     deployment: "local", grants: [...grants], project_id: "p", services,
     requireGrant: permission => { if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`); } });
   const unused = async (): Promise<never> => { throw new Error("unused"); };
-  const services: NonNullable<PluginStartContext["services"]> = { database, actions: { directory, discover: async () => [], invoke: unused, invokeQuery: unused },
-    ui: { register: () => {}, unregister: () => {} } };
+  const services: NonNullable<PluginStartContext["services"]> = { database, actions: { directory, availability: () => ({ available: false, code: "actions.unavailable", reason: "unused" }), discoverOne: async () => undefined, discover: async () => [], invoke: unused, invokeQuery: unused },
+    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } };
   const { database: omittedDatabase, ...noDatabase } = services;
   const { actions: omittedActions, ...noActions } = services;
   const started = await createWorkflowsPlugin().start(contextWith(required, services));
@@ -163,7 +164,7 @@ test("W5-01-WORKFLOWS-03 from the page, a station and a step are reached as the 
   const refused = await s.call("POST", "/workflows", { title: "没有权限的一步", chain: s.chain(ADMIN) });
   assert.notEqual(refused.status, 200);
   assert.equal(refused.body.code, "workflows.unavailable");
-  assert.deepEqual(s.reached, []);
+  assert.deepEqual(s.reached, [] as Reached[]);
 
   const id = await s.run(SETTINGS);
   const continued = await s.call("POST", `/workflows/instances/${id}/continue`, {});
@@ -194,7 +195,7 @@ test("W5-01-WORKFLOWS-04 an MCP client that holds continue and the Feed station 
 
   // The client holds the permission the step needs (it is the one `continue` needs), so only the person's refusal separates them.
   await assert.rejects(mcp.client.invoke(mcp.caller, ref(workflowsActions.continue), { id }), { code: "workflows.unavailable" });
-  assert.deepEqual(s.reached, [], "the step never ran");
+  assert.deepEqual(s.reached, [] as Reached[], "the step never ran");
   assert.equal(attempted(await s.instance(id)), undefined, "and the run holds no attempt for a retry to be told about");
   assert.equal(s.log(NOTE.capability_id).length, 0, "no call to the step reached the log");
 
@@ -214,10 +215,10 @@ test("W5-01-WORKFLOWS-05 an Agent whose action list leaves the step out is refus
   assert.ok(feed.length >= 2);
   const without = s.agent([{ ...ref(workflowsActions.continue), provider_id: WORKFLOWS_PLUGIN_ID }, ...feed]);
   await assert.rejects(s.client.invoke(without, workflowsActions.continue, { id }), { code: "workflows.unavailable" });
-  assert.deepEqual(s.reached, []);
+  assert.deepEqual(s.reached, [] as Reached[]);
   assert.equal(attempted(await s.instance(id)), undefined);
   const listed = s.agent([{ ...ref(workflowsActions.continue), provider_id: WORKFLOWS_PLUGIN_ID }, ...feed, stepRef(NOTE)]);
-  const done = await s.client.invoke(listed, workflowsActions.continue, { id });
+  const done = await typedActionClient(s.client).invoke(listed, workflowsActions.continue, { id });
   assert.equal(done.instance.status, "done");
   assert.deepEqual(s.reached.map(row => [row.capability_id, row.actor_id, row.audience, row.delegated_by]), [[NOTE.capability_id, "agent:wf-test", "workflow", WORKFLOWS_PLUGIN_ID]]);
 });

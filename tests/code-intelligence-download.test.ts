@@ -105,7 +105,7 @@ test("Q5: a downloaded server is actually started for a round and closed with it
     });
     void installs;
     const result = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
-    assert.match(result, /a\.ts:3:10/u);
+    assert.match(result as string, /a\.ts:3:10/u);
     await intelligence.close();
     assert.match(readFileSync(process.env.FAKE_LSP_LOG, "utf8"), /exited/u);
   } finally { delete process.env.FAKE_LSP_LOG; home.close(); }
@@ -146,7 +146,7 @@ test("Q5: scoped packages and build versions can be installed; a local command i
         tools: { root: home.tools, allow: () => true },
       });
       const result = await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
-      assert.match(result, /a\.ts:3:10/u);
+      assert.match(result as string, /a\.ts:3:10/u);
       await intelligence.close();
       assert.equal(existsSync(join(home.tools, "not-downloaded")), false);
     } finally { process.env.PATH = saved; delete process.env.FAKE_LSP_LOG; }

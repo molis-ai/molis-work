@@ -2,18 +2,15 @@ import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-stor
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import test, { after, type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, runWithLocale, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -31,7 +28,7 @@ const deletion = (id: string, key = `delete-${id}`) => ({ project_id: id, actor_
 const scratchDirectories: string[] = [];
 after(async () => { for (const directory of scratchDirectories) await rm(directory, { recursive: true, force: true }); });
 
-async function scratchHome(t: TestContext): Promise<{ directory: string; home: string }> {
+async function scratchHome(_t: TestContext): Promise<{ directory: string; home: string }> {
   const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-service-"));
   const home = join(directory, "home");
   await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
@@ -129,7 +126,7 @@ test("the service lets go of the project's runtime before the directory moves, a
 });
 
 /** A running Web server (the resident Host) for the Home, with no terminal; `probe` runs in its projects when given. */
-async function residentHost(t: TestContext, home: string, probe?: ProjectTerminalProbe) {
+async function residentHost(_t: TestContext, home: string, probe?: ProjectTerminalProbe) {
   const localHost = createMolisWorkLocalHost({ homeDirectory: home, ...(probe ? { pluginFixtures: probe.fixtures } : {}) });
   // No injected token: the server writes the Home's own token file, which is where an MCP process finds it.
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost });

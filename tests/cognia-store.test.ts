@@ -10,6 +10,7 @@ import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type Im
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 const text = (path: string, body: string): ImportFile => ({ path, data: Buffer.from(body).toString("base64") });
 function fixture(fn: (store: CogniaStore, home: string, t: TestContext) => void | Promise<void>) { return async (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "cognia-store-")); const store = openCogniaStore(home); try { await fn(store, home, t); } finally { store.close(); rmSync(home, { recursive: true, force: true }); } }; }
 const preview = (store: CogniaStore, files: ImportFile[], locator = "local:/vault") => store.preview({ name: "vault", kind: "obsidian", locator, files });
@@ -188,7 +189,7 @@ test("a directory with more files than a batch holds is refused whole as too lar
 
 async function scanDirectory(t: TestContext, vault: string) {
   const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]);
-  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = f.host.actionClient(space.reference, false);
+  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = typedActionClient(f.host.actionClient(space.reference, false));
   assert.equal((await f.request(`/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`)).status, 200); // the partition instance is running before the person picks a folder for it
   const grant = await directoryForHome(f.home).select({plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: space.project_id, actor_id: caller.actor_id}, async () => ({status: "picked", path: vault}));
   assert.ok(grant);

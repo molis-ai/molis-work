@@ -48,12 +48,12 @@ test("RAC-418: the Manifest check refuses a file declaration that cannot work", 
   const withFile = (file: unknown) => {
     const manifest = structuredClone(pagesManifest);
     const resume = manifest.actions!.find(item => item.capability_id === "pages.artifacts.continue")!;
-    Object.assign(resume.action.intake!.accepts[0]!, { file });
+    Object.assign(resume.action.intake!.accepts![0]!, { file });
     return manifest;
   };
   parsePluginManifest(withFile({ extensions: [".md"], stored_text: true }));
   for (const bad of [{ extensions: [] }, { extensions: ["md"] }, { extensions: [".MD"] }, { extensions: [".md", ".md"] }, { extensions: [".md"], stored_text: "yes" }, { extensions: [".md"], mime: "x" }, "md", null]) {
-    assert.throws(() => parsePluginManifest(withFile(bad)), undefined, JSON.stringify(bad));
+    assert.throws(() => parsePluginManifest(withFile(bad)), Error, JSON.stringify(bad));
   }
   // A 成果 type no longer says who continues from it or which files: a type that still does is refused and told where it goes now.
   for (const field of ["file", "continue"] as const) for (const side of ["consumes", "produces"] as const) {

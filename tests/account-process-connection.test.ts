@@ -25,9 +25,9 @@ const run=promisify(execFile);
 // ASR-02/03/06: shipped process entrypoints attach through the installation's existing native proof, never a disk account selector.
 test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while old process credentials remain refused',async()=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'account-process-')));
- let user='alice',authOrigin='';
+ let user='alice';
  const peer=accountPeer(()=>user),auth=peer.server;
- authOrigin=await listen(auth);
+ await listen(auth);
  const env={MOLIS_WORK_ACCOUNT_CONFIG:'',MOLIS_WORK_SECRET_BACKEND:'file'};
  const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));Object.assign(process.env,env);
  const server=createDesktopWebHost({ptyClientFilePath:()=>'/unused-for-process-test'})({homeDirectory:home}),origin=await listen(server);
@@ -66,7 +66,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   assert.equal(existsSync(join(home,'projects','catalog.db')),false,'login-only installation has no root business catalog');
   mkdirSync(home+'-external',{recursive:true});
   const external=join(home+'-external','project.db');
-  initializeProjectDatabase(external);
+  await initializeProjectDatabase(external,'external');
   await snapshot({project_id:'external',database_path:external});
   const unlogged=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'unlogged-native-connect','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(unlogged.status,401);
   await login('alice');

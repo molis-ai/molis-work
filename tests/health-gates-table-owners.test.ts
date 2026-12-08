@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-// @ts-expect-error the gate modules are plain .mjs
 import { scanTables, tableOwnerProblems } from "../scripts/gates/table-owners.mjs";
 
 // specs/archive/repository-anti-corruption §4.11 (W2-06): a table is read and written only by the package that creates it

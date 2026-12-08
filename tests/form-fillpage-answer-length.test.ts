@@ -241,7 +241,7 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
 };
 const settle = async () => { for (let index = 0; index < 20; index += 1) await new Promise(resolve => setImmediate(resolve)); };
 
-const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: "text" });
+const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: "text", required: false, order: 0 });
 
 test("B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole", async t => {
   const home = await mkdtemp(join(tmpdir(), "form-fillpage-long-"));

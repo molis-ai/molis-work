@@ -16,6 +16,7 @@ import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-h
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture() {
   const home = await mkdtemp(join(tmpdir(), "feed-capture-scenes-"));
@@ -372,14 +373,15 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
   assert.deepEqual(feed.outRules.list(projectId), bindingsBefore, "refused save creates no Feed binding");
 
   // 3. Feed collection and reading remain completely usable while Functions management is denied.
-  const collected = await f.host.actionClient(space.reference).invoke(
+  const spaceActions = typedActionClient(f.host.actionClient(space.reference));
+  const collected = await spaceActions.invoke(
     await f.host.localPersonContext(space.reference),
     feedContentActions.receive,
     { request_id: "switch-off-content", title: "可选管理关闭后收到的消息", body: "关闭 Functions 管理不阻止这段原文进入 Feed。" },
   );
   const collectedId = collected.subject.id;
   assert.equal(feed.getFeedItem(projectId, collectedId).title, "可选管理关闭后收到的消息");
-  const readItem = await f.host.actionClient(space.reference).invoke(
+  const readItem = await spaceActions.invoke(
     await f.host.localPersonContext(space.reference),
     feedContentActions.read,
     { item_id: collectedId },
@@ -472,7 +474,7 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
     actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] }),
     { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_deleted" },
   );
-  assert.deepEqual(evaluatedKeys, [], "evaluating while bound judgment rule is deleted invokes nothing");
+  assert.deepEqual(evaluatedKeys, [] as string[], "evaluating while bound judgment rule is deleted invokes nothing");
 
   const reattached = (await actions.invoke(feedRuleActions.update, {
     rule_id: saved.rule_id,

@@ -296,7 +296,7 @@ test("UIC-05 UIC-06 UIV-01 UIV-02 UIV-03 VUX-16: keys, the input method, one sen
   await key(SHIFT);
   assert.equal((await state()).text, "把第 3 步的测试补上\n", "Shift+Enter breaks the line");
   assert.doesNotMatch((await state()).status, /回车已改为换行/);
-  assert.deepEqual(mount.sent, []);
+  assert.deepEqual(mount.sent, [] as typeof mount.sent);
   await page.evaluate(`(() => { const f = document.querySelector(".mw-composer__input"); f.value = Array.from({ length: 40 }, (_, i) => "第 " + i + " 行").join("\\n"); f.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
   const tall = await measure();
   assert.equal(Math.round(tall.h), Math.round(fieldHeight(tall.scroll, tall.min, Math.min(FIELD_FIT_MAX, tall.window * FIELD_FIT_ROOM))), "fieldHeight(content, min, max)");
@@ -310,7 +310,7 @@ test("UIC-05 UIC-06 UIV-01 UIV-02 UIV-03 VUX-16: keys, the input method, one sen
     for (const init of [{ isComposing: true, keyCode: 13 }, { isComposing: false, keyCode: 229 }]) f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init })); })()`);
   await key(META);
   await key(META, 229);
-  assert.deepEqual(mount.sent, [], "nothing goes while composing, by Enter or ⌘/Ctrl+Enter");
+  assert.deepEqual(mount.sent, [] as typeof mount.sent, "nothing goes while composing, by Enter or ⌘/Ctrl+Enter");
   await page.command("Input.insertText", { text: "测试" });
   assert.equal((await state()).text, "测试");
   // UIV-03: one send per request: the button locks while it is under way; ⌘↵ three times sends once.
@@ -743,7 +743,7 @@ test("B10-R6 QEA-66: unknown and failed sends keep recovery actions reachable on
       document.querySelector('#composer-probe textarea').value = '保留输入'; document.querySelector('#composer-probe textarea').dispatchEvent(new Event('input', { bubbles: true }));`);
     await c.page.click('#composer-probe [data-composer-send]');
     await c.page.wait(`document.querySelector('#composer-probe .mw-composer[data-state=${state}]')`);
-    const hit = await c.page.evaluate<{ height: number; width: number; overlaps: boolean }>(`(() => {
+    const hit: { height: number; width: number; overlaps: boolean } = await c.page.evaluate<{ height: number; width: number; overlaps: boolean }>(`(() => {
       const action = document.querySelector('#composer-probe [data-composer-status-action]').getBoundingClientRect();
       const send = document.querySelector('#composer-probe [data-composer-send]').getBoundingClientRect();
       return { height: action.height, width: action.width, overlaps: action.left < send.right && action.right > send.left && action.top < send.bottom && action.bottom > send.top }; })()`);

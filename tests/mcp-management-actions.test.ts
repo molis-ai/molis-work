@@ -47,7 +47,7 @@ async function setup(t: TestContext) {
     snapshot: boardSnapshot(runtime.store, PROJECT), events: runtime.store.readEventsDescending(PROJECT),
     proposals: goalApplicationOf(runtime).goalTree.listGoalTreeProposals({ project_id: PROJECT }),
   }));
-  const args = (input: Record<string, unknown>) => ({ database_path: databasePath, project_id: PROJECT, ...input });
+  const args = (input: object): Record<string, unknown> => ({ database_path: databasePath, project_id: PROJECT, ...input });
   return { home, databasePath, reference, host, server, closed, facts, args };
 }
 
@@ -67,7 +67,7 @@ function oneAction(host: MolisWorkLocalHost, id: unknown, capability: string | r
   assert.equal(typeof id, "string"); assert.match(String(id), UUID); assert.notEqual(id, FORGED);
   const rows = host.callLog!.find(String(id)), capabilities = [capability].flat();
   assert.equal(rows.length, capabilities.length, "a tool message identifies its actual settlements and no typed one");
-  assert.deepEqual(rows.map(row => [row.path ?? "action", row.capability_id, row.actor_id, row.audience, row.ok]).sort(),
+  assert.deepEqual(rows.map(row => [(row as { path?: string }).path ?? "action", row.capability_id, row.actor_id, row.audience, row.ok]).sort(),
     capabilities.map(name => ["action", name, LOCAL_PERSON_ACTOR_ID, "user", ok]).sort());
   assert.equal(recordCount(host) - before, capabilities.length, "one settlement each, including when the log folds a repeated outcome");
   assert.deepEqual(host.callLog!.find(FORGED), [], "the client cannot choose a recorded operation number");

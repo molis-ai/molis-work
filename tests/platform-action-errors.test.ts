@@ -109,11 +109,11 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   const project = await createProject("Platform owner failures"), target = await createProject("Move target");
   const reader = defineSubjectContextAction("example.platform.subject", "example_note", "Example note", []);
   const mover = defineObjectMoveAction("example.platform.move", ["example_note"], "Example note", []);
-  const write: ActionDefinition<{ id: string }, null> = { ...command, capability_id: "example.platform.write", action: {
-    ...command.action, audiences: ["user"], subject_kinds: ["example_note"], input_schema: {
+  const write = { ...command, capability_id: "example.platform.write", action: {
+    ...command.action, audiences: ["user" as const], subject_kinds: ["example_note"], input_schema: {
       type: "object", properties: { id: { type: "string" } }, required: ["id"],
     },
-  } };
+  } } as ActionDefinition<{ id: string }, null>;
   const offers = defineFragmentOffersAction("example.platform.fragment", ["example_note"], "Example note", [], [{
     offer_id: "check", title: "检查", intent: "understand", apply: "result", hint: "检查这段内容", granularities: ["range"],
     action: { capability_id: write.capability_id },

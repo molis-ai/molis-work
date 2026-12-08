@@ -112,17 +112,17 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
   const spark = sparks.create({ title: "S", body: "b" }), conversation = sparks.openConversation([spark.id]).conversation;
   const cases: Array<{ name: string; run: (state: ReturnType<typeof newState>) => Promise<unknown>; unchanged: () => unknown }> = [
     { name: "form.questions.draft", unchanged: () => forms.get(form.id).questions.length,
-      run: state => handle(createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
+      run: async state => handle(createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
         completeText: hostModel(state, JSON.stringify({ status: "done", questions: [{ title: "题目？", type: "text" }] })) }), formActions.draft.capability_id)
         .handle(revocable(state), { id: form.id, prompt: "加一题" }) },
     { name: "dataset.columns.ai", unchanged: () => datasets.get(dataset.id).columns.length,
-      run: state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "列") }), datasetActions.generateAi.capability_id)
+      run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "列") }), datasetActions.generateAi.capability_id)
         .handle(revocable(state), { id: dataset.id, prompt: "加一列" }) },
     { name: "ppt.outline_ai", unchanged: () => decks.get(deck.id).version,
-      run: state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## 一页\n- 要点") }), pptActions.outlineAi.capability_id)
+      run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## 一页\n- 要点") }), pptActions.outlineAi.capability_id)
         .handle(revocable(state), { id: deck.id, text: "整理" }) },
     { name: "lingguang.conversation.message", unchanged: () => sparks.conversation(conversation.id).messages.length,
-      run: state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "回复") }), lingguangActions.message.capability_id)
+      run: async state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "回复") }), lingguangActions.message.capability_id)
         .handle(revocable(state, "mcp"), { id: conversation.id, body: "hi" }) },
   ];
   function newState() { return { revoked: false, dispatched: 0, sawBeforeDispatch: [] as unknown[] }; }
@@ -153,7 +153,8 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
         events.push("transaction");
         return write({ get: (sql, parameters) => noted(() => transaction.get(sql, parameters)),
           all: (sql, parameters) => noted(() => transaction.all(sql, parameters)),
-          run: (sql, parameters) => noted(() => transaction.run(sql, parameters)) });
+          run: (sql, parameters) => noted(() => transaction.run(sql, parameters)),
+          savepoint: body => transaction.savepoint(body) });
       }) };
     const model: PluginModelClient = { choices: () => [], availability: () => ({ available: true }),
       async complete() {
@@ -166,8 +167,8 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
       } };
     const artifacts: PluginArtifactClient = { publish: () => { throw new Error("nothing is pinned here"); }, read: () => null, head: () => null, readOwn: () => null,
       listConsumable: () => [] };
-    const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, version: "0.0.0", deployment: "local", grants: [...grants],
-      project_id: "p", services: { database, artifacts, model, ui: { register: () => {}, unregister: () => {} } }, requireGrant: () => {} };
+    const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, deployment: "local", grants: [...grants],
+      project_id: "p", services: { database, artifacts, model, ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } }, requireGrant: () => {} };
     const handlers = (await createPptPlugin().start(context)).actions!;
     const caller: ActionExecutionContext = { actor_id: "owner", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS,
       beforeEffect: async () => { events.push("beforeEffect"); }, assert_authority_current: () => {} };
@@ -212,7 +213,7 @@ test("extracting tasks again adds no card for a task item longer than the card t
   assert.ok(task.length > 80);
   const item = (text: string) => ({ type: "task_item", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const { document } = await f.bound.invoke(pagesActions.create, { title: "Tasks", body: { type: "doc", content: [{ type: "task_list", content: [item(task), item("short task")] }] } });
-  const cards = async () => (await f.bound.invoke(pagesActions.get, { id: document.id })).document.body.content!.filter(node => node.type === "task_card").length;
+  const cards = async () => (await f.bound.invoke(pagesActions.get, { id: document.id })).document.body.content!.filter(node => (node as { type?: string }).type === "task_card").length;
   assert.equal((await f.bound.invoke(pagesActions.extract, { id: document.id })).cards, 2);
   for (let run = 0; run < 2; run++) assert.equal((await f.bound.invoke(pagesActions.extract, { id: document.id })).cards, 0, `extract again #${run + 1}`);
   assert.equal(await cards(), 2);

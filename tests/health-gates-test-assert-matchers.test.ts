@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-// @ts-expect-error the guardrail modules are plain .mjs
 import { findStringAssertMatchers, testAssertMatcherProblems } from "../scripts/gates/test-assert-matchers.mjs";
 
 // F-TEST-03 (scripts/gates/test-assert-matchers.mjs): a refusal test must check what was refused, so a 2-argument

@@ -121,7 +121,7 @@ test("LOGIC-04 a lost lease writes no failure sentence", async () => {
   let checks = 0;
   await assert.rejects(() => handleScheduleTaskWakeup(db, task.task_id, {
     async run() { throw new Error("模型没接上"); },
-  }, () => new Date("2026-09-20T01:05:00.000Z"), { beforeEffect() { checks += 1; if (checks > 1) throw new Error("lease lost"); } }));
+  }, () => new Date("2026-09-20T01:05:00.000Z"), { signal: new AbortController().signal, beforeEffect() { checks += 1; if (checks > 1) throw new Error("lease lost"); } }));
   const stored = getScheduleConversationTask(db, task.task_id)!;
   assert.deepEqual(stored.turns.map(turn => turn.kind), ["user"]);
   assert.equal(stored.last_error, null);
@@ -134,7 +134,7 @@ test("LOGIC-04 the lease that guards the failure sentence is asked inside its wr
   const asked: boolean[] = [];
   await assert.rejects(() => handleScheduleTaskWakeup(db, task.task_id, {
     async run() { throw new Error("模型没接上"); },
-  }, () => new Date("2026-09-20T01:05:00.000Z"), { beforeEffect() { asked.push(db.inTransaction); } }));
+  }, () => new Date("2026-09-20T01:05:00.000Z"), { signal: new AbortController().signal, beforeEffect() { asked.push(db.inTransaction); } }));
   assert.equal(asked.at(-1), true, "the last check before the sentence runs inside the transaction that writes it");
   assert.match(getScheduleConversationTask(db, task.task_id)!.turns.at(-1)?.text ?? "", /到点了，但这一轮没跑成：模型没接上/);
   db.close();
@@ -150,7 +150,7 @@ test("a concurrent calendar tick does not replace the lease of a running one-sho
     async run() { runs += 1; entered.resolve(); await gate.promise; return { text: "one result", important: false }; },
   }, () => clock.now, control));
   const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
-  const task = ports.createTask({ title: "slow", instructions: "wait", hour: 9, minute: 0 });
+  const task = ports.createTask({ title: "slow", instructions: "wait", hour: 9, minute: 0, notify_important: false });
   clock.now = new Date(2026, 8, 20, 9, 1);
   const running = schedule.tick();
   try {
@@ -522,8 +522,9 @@ test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with
     confirmAnswer = true;
     await click();
     assert.equal(requests.length, 1);
-    assert.match(requests[0]!.url, /\/tasks\/sct_del_1\/delete$/);
-    assert.equal(requests[0]!.method, "POST");
+    const deleted = requests[0] as { url: string; method?: string };
+    assert.match(deleted.url, /\/tasks\/sct_del_1\/delete$/);
+    assert.equal(deleted.method, "POST");
     assert.ok(!toasts.some(call => typeof call[1] === "object" && call[1] !== null && "undo" in call[1]), "irreversible delete never uses toast undo");
   } finally {
     restoreText();

@@ -23,7 +23,7 @@ const PLUGIN_ID = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const LOCALES = { default: "en", available: ["en", "zh"], text_prefix: "notes" };
 
 const manifestOf = (parts: Record<string, unknown> = {}, locales: unknown = LOCALES) =>
-  declarationManifest({ plugin_uuid: PLUGIN_ID, ui: { contributions: [], locales }, ...parts }) as PluginManifest;
+  declarationManifest({ plugin_uuid: PLUGIN_ID, ui: { contributions: [], locales }, ...parts }) as unknown as PluginManifest;
 const packText = (locale: string, messages: Record<string, unknown>, parts: Record<string, unknown> = {}) =>
   JSON.stringify({ format_version: 1, owner: PLUGIN_ID, locale, messages, ...parts });
 /** Whose files they are, as the platform reads it from the Manifest: never from a language file. */
@@ -62,8 +62,8 @@ test("FSS-35 FSS-38 Artifact title words require a default short line and use th
 test("FSS-53 a good set of files has nothing to say, and a Manifest without ui.locales reads nothing", () => {
   assert.deepEqual(inspectPluginLocales(manifestOf(), reader(GOOD)), []);
   const read = () => assert.fail("nothing is declared, so nothing is read");
-  assert.deepEqual(inspectPluginLocales(declarationManifest({ plugin_uuid: PLUGIN_ID }) as PluginManifest, read), []);
-  assert.equal(pluginLocaleReader(declarationManifest({ plugin_uuid: PLUGIN_ID }) as PluginManifest, read), null);
+  assert.deepEqual(inspectPluginLocales(declarationManifest({ plugin_uuid: PLUGIN_ID }) as unknown as PluginManifest, read), []);
+  assert.equal(pluginLocaleReader(declarationManifest({ plugin_uuid: PLUGIN_ID }) as unknown as PluginManifest, read), null);
   assert.deepEqual(pluginLocaleFilePaths(manifestOf()), ["locales/en.json", "locales/zh.json"]);
 });
 
@@ -217,7 +217,7 @@ test("FSS-53 a development project's languages read from its directory, a langua
   const locales = await loadDevelopmentLocalePacks(directory, manifestOf());
   assert.equal(locales!.pack("en")!.messages["notes.main.saved"], "Saved {count}");
   assert.deepEqual(locales!.problems(), []);
-  assert.equal(await loadDevelopmentLocalePacks(directory, declarationManifest({ plugin_uuid: PLUGIN_ID }) as PluginManifest), null);
+  assert.equal(await loadDevelopmentLocalePacks(directory, declarationManifest({ plugin_uuid: PLUGIN_ID }) as unknown as PluginManifest), null);
 }));
 
 test("FSS-53 a development project's language file that is a symbolic link out of the project is refused, and one that is not there says so", withProject(async (directory) => {
@@ -313,7 +313,7 @@ test("FSS-53 built-in registrations use the same declared language files as a pl
 });
 
 test("FSS-53 a package with no ui.locales is what it always was: no language file is asked for", withProject(async (directory) => {
-  const manifest = declarationManifest({ plugin_uuid: PLUGIN_ID }) as PluginManifest;
+  const manifest = declarationManifest({ plugin_uuid: PLUGIN_ID }) as unknown as PluginManifest;
   writeProject(directory, manifest, {});
   const bundle = await packPluginProject(directory, path.join(directory, "out.json"));
   assert.deepEqual(bundle.payload.files.map((one) => one.path).sort(), ["index.mjs", "manifest.json"]);
@@ -357,8 +357,6 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
     "notes.action.list.title": "List notes",
     "notes.action.list.description": "Read notes stored in this project",
   };
-  const file = path.join(directory, "manifest.json");
-
   // Missing default-locale keys block CLI packing.
   writeProject(directory, manifest, GOOD);
   let out = outputOf();

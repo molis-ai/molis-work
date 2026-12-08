@@ -70,7 +70,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     assert.equal(await within(old.discover()), PENDING);
     // BL-403: the Host routes requests to the running activation only. Held directly, the crashed activation's route is refused by
     // the Runtime with 403 before its handler runs; the action does not run (`calls` below).
-    const refused = await within(route.handle(request("owner", { value: 7 })));
+    const refused = await within(Promise.resolve(route.handle(request("owner", { value: 7 }))));
     assert.notEqual(refused, PENDING, "the crashed activation's route answers instead of hanging");
     assert.equal((refused as { value: { status: number } }).value.status, 403);
     assert.deepEqual(await contexts[1]!.services!.actions!.invoke(action, { value: 3 }), { doubled: 6 });
@@ -100,7 +100,7 @@ const routeRequest = (body: unknown, actor_id = "owner"): PluginRouteRequest => 
 /** A context whose Host action client fails with whatever the case throws. */
 function failingContext(failure: unknown, services: { actions?: boolean } = { actions: true }): PluginStartContext {
   return { actor_id: "owner", install_id: "install", requireGrant: () => undefined,
-    services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as PluginStartContext;
+    services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as unknown as PluginStartContext;
 }
 const exampleErrors = defineErrorCodes("example", { gone: "not_found", stale: "conflict", too_big: "too_large" });
 

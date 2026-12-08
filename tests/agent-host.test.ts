@@ -5,10 +5,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
+  AgentMcpLibrary,
   AgentRunHandle,
   AgentRunView,
   AgentRuntimeAdapter,
   AgentRuntimeCapability,
+  AgentRuntimeDescriptor,
+  AgentSessionStatus,
   AgentSessionView,
   AgentStartInput,
   AgentStartRequest,
@@ -41,6 +44,7 @@ function adapterFor(input: {
   /** Deliberately report a wider authority than the Manifest froze. */
   liesAbout?: { role_id?: string; execution?: "read-only" | "workspace-write" };
   onCancel?: () => void;
+  mcpLibrary?: AgentMcpLibrary;
 }): AgentRuntimeAdapter {
   const capabilities = emptyCapabilityMatrix();
   for (const capability of input.supported ?? []) capabilities[capability] = "supported";
@@ -81,7 +85,7 @@ function adapterFor(input: {
           host_tools: [],
           text_materials: [],
           budget: null,
-          ...(request.workspace === "none" ? { workspace: "none" as const } : { directory: request.directory }),
+          ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory }),
         },
       };
     },
@@ -105,10 +109,11 @@ function adapterFor(input: {
       }
       return { ref, command: "node --version", exit_code: 0, stdout: "v24.14.0\n", stderr: "", truncated: false };
     },
+    ...(input.mcpLibrary ? { mcpLibrary: input.mcpLibrary } : {}),
   };
 }
 
-function startRequest(roleId: string, runtimeId = "prologue"): AgentStartRequest {
+function startRequest(roleId: string, runtimeId = "prologue") {
   return {
     session: { session_id: "session-1", runtime_id: runtimeId },
     project_id: BOARD,
@@ -118,7 +123,7 @@ function startRequest(roleId: string, runtimeId = "prologue"): AgentStartRequest
     task: "修一个 bug",
     role_id: roleId,
     directory: { canonical_path: DIRECTORY, realpath_verified: true },
-  };
+  } satisfies AgentStartRequest;
 }
 
 /** The same start as a plugin asks for it: who it is for is the plugin's caller, never the input. */
@@ -548,7 +553,7 @@ test("the control surface owns the run state, not the event stream", async () =>
 test("an unconfigured model is reported as needing setup, not as a failure", async () => {
   const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host");
   const adapter = new PrologueAgentAdapter({
-    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, shutdown: async () => ({}) },
+    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
   });
   const health = await adapter.health();
@@ -562,7 +567,7 @@ test("the Host offers read-only roles and refuses unsupported writing roles", as
     await import("@molis-ai/molis-work-service-agent-host");
   const host = new Host();
   host.register(new PrologueAgentAdapter({
-    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, shutdown: async () => ({}) },
+    runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
   }));
   // Reader needs nothing beyond reading, so it stays available; Builder does not.
@@ -595,7 +600,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const context: Context = { project_id: BOARD };
 
   assert.deepEqual(
-    (await registry.invoke(context, agentHostCapabilities.listRuntimes, []))
+    (await registry.invoke(context, agentHostCapabilities.listRuntimes, []) as AgentRuntimeDescriptor[])
       .map((entry) => entry.runtime_id),
     ["fixture-read-only", "prologue"],
   );
@@ -619,7 +624,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   // A directory's batch read answers session by session, and a session of another project is never read into it.
   assert.deepEqual(await registry.invoke(otherContext, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]),
     [{ session_id: "session-1", error: "当前项目找不到这条会话" }]);
-  const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]);
+  const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]) as Array<AgentSessionStatus | { session_id: string; error: string }>;
   assert.ok(owned && !("error" in owned) && owned.session_id === "session-1" && owned.recovery === false, JSON.stringify(owned));
   await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]));
   await assert.rejects(() => registry.invoke(context, agentHostCapabilities.controlRun, [ownedSession,{run_id:"other-run",session_id:"other-session"},{kind:"stop"}]),
@@ -629,7 +634,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const handle = await registry.invoke(context, agentHostCapabilities.startRun, [
     "prologue",
     startInput("reader"),
-  ]);
+  ]) as AgentRunHandle;
   assert.equal(handle.frozen.execution, "read-only");
 
   await assert.rejects(
@@ -731,14 +736,13 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
   const host=new AgentHost();let starts=0,cancels=0;
-  const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++});
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
   const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
-  adapter.mcpLibrary={
+  const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
     list:async()=>[],save:async()=>{throw new Error('unused');},control:async()=>{},
     validateSources:async(_owner,refs)=>[...refs],
     validate:async(owner,refs)=>{assert.deepEqual(owner,granted.mcp_owner);assert.deepEqual(refs,[{...selected,server_label:'forged label'}]);return [{...selected,server_label:'Canonical service'}];},
-  };
+  }});
   const original=adapter.start.bind(adapter);
   adapter.start=async request=>{starts++;assert.equal(request.mcp_tools?.[0]?.server_label,'Canonical service');const run=await original(request);run.frozen.mcp_tools=structuredClone(request.mcp_tools!);return run;};
   host.register(adapter);

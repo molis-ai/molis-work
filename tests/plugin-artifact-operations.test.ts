@@ -66,7 +66,7 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
   const rig = harness();
   try {
     const actions = pluginActions(rig.store, DEMO_PROJECT_ID);
-    const caller = { actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "system" as const, permissions: ["*"] };
+    const caller = { actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["*"] };
     const directory = actions.registry.discover(caller);
     const declaration = manifest(), ops = rig.operations(declaration);
     declaration.plugin_uuid = "784bd0cd-31a4-48db-a25e-f4047b5e209b";

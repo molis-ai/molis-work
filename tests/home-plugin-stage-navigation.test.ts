@@ -193,7 +193,7 @@ test("RAC-2626 the tool bar's entries are the person's page only: no action view
     assert.ok(!view.includes("home_plugin_nav") && !view.includes("data-home-plugin-open") && !view.includes("data-work-surface-open"), "no navigation data in an action view");
   }
   // A plugin is shown nothing unless the Host issued it its caller (S-15); a context it writes itself is refused before any directory is read.
-  await assert.rejects(h.client.discover({ actor_id: "someone-else", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
+  await assert.rejects(async () => h.client.discover({ actor_id: "someone-else", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
 });
 
 test("RAC-2621.1 the first request after a start can be a package's page: the project registers its packages once it has started", mac, async t => {
@@ -250,7 +250,7 @@ test("RAC-2621.3 the framed page carries the project page's policy and a project
       const page = await browser.page();
       await page.viewport(1440, 900);
       const child = await pluginFrameBrowser(check, { sessionId: page.sessionId, command: browser.command.bind(browser),
-        on: browser.on.bind(browser), evaluate: page.evaluate.bind(page) }, stage.surface);
+        on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, stage.surface);
       await page.command("Page.navigate", { url: `${h.home.origin}${h.projectPath}?openSurface=${encodeURIComponent(stage.surface)}` });
       await child.waitFor("!!document.querySelector('[type=submit]')");
       assert.equal(await child.evaluate(`document.querySelector('[data-field=text]')?.form.querySelector('[type=submit]').textContent.trim()`), "添加");

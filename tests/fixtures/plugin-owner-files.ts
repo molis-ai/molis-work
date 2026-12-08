@@ -11,6 +11,7 @@ import { pluginActions } from "./plugin-actions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture, person } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { testPluginPlatformHome } from "./plugin-home.js";
 
 /** Business callbacks run only behind the real Runtime action registration and original gateway caller. */
 export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" = "home", version = "1.0.0") {
@@ -42,7 +43,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
         { ...readAction, handle: caller => behavior.read(client(), caller) },
         ...[writeAction, queryWrite, undeclared].map(entry => ({ ...entry, handle: (caller: ActionExecutionContext) => behavior.write(client(), caller) })),
       ] };
-    }, stop: context => behavior.stop(context),
+    }, stop: async context => { await behavior.stop(context); },
   };
   return { id, definition, owner_files, permissions, read, write, contexts, behavior, readAction, writeAction, queryWrite, undeclared,
     entry: () => ({ definition }),
@@ -95,7 +96,7 @@ export function ownerFilesProject(home: string, options: { withoutHome?: boolean
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     ...(options.withoutPrivateCleanup ? {} : { deleteInstallationData: (installId: string) => privateStorage.deleteInstallationData(installId) }),
-    home: options.withoutHome ? null : { directory: home, completeText: () => null } });
+    home: options.withoutHome ? null : testPluginPlatformHome(home, () => null) });
   return { platform, store, privateStorage, file, client: actions.client, projectId,
     async close() {
       try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }

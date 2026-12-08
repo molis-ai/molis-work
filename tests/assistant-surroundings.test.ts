@@ -12,14 +12,14 @@ import { EXECUTOR_MODES, roleViews } from "./fixtures/work-executor-fake.js";
 // answering in their contracts' shapes.
 const view = (capability_id: string, provider: string, available = true, reason = ""): ActionView => ({ capability_id, 
   provider: { provider_id: provider, title: provider === "system.connectors" ? "连接" : provider },
-  action: { title: capability_id, audiences: ["user", "agent"] }, availability: available ? { available: true } : { available: false, code: "x", reason } }) as ActionView;
+  action: { title: capability_id, audiences: ["user", "agent"] }, availability: available ? { available: true } : { available: false, code: "x", reason } }) as unknown as ActionView;
 
 /** An owner's answers, carried by the person's bound client as an executor plugin's reads are. */
 const bound = (owner: { discover(): Promise<readonly ActionView[]>; invoke(reference: { capability_id: string }, input: unknown): Promise<unknown> }): BoundActionClient =>
   (fakeBoundActionClient({ discover: owner.discover, invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => await owner.invoke(definition, input) as Output }));
 
 const mcp = (id: string, label: string, health: AgentMcpServerView["health"], tools: string[]): AgentMcpServerView => ({ id, version: 1, label, enabled: true, transport: "stdio",
-  timeout_ms: 1000, credential: "none", health, tools: tools.map(tool => ({ server: id, tool, version: "1", description: "" })), resources: [] });
+  timeout_ms: 1000, credential: "none", health, tools: tools.map(tool => ({ server: id, tool, version: "1", configuration_version: 1, description: "" })), resources: [] });
 
 const EXECUTOR = "6cf4632e-98e7-4733-8503-c8effcdc63f2";
 

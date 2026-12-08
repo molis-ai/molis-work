@@ -219,5 +219,5 @@ test("BL-155: the MCP parameter annotation rule has one copy, the action contrac
     annotated({ type: "number", "x-mcp-header": "X-Note" }),
     { type: "object", properties: { a: { type: "string", "x-mcp-header": "X-Dup" }, b: { type: "string", "x-mcp-header": "x-dup" } } },
   ];
-  for (const schema of bad) assert.equal(mcpInputContract(schema).availability.code, "actions.schema_unsupported");
+  for (const schema of bad) { const avail = mcpInputContract(schema).availability; assert.equal(avail.available ? undefined : avail.code, "actions.schema_unsupported"); }
 });

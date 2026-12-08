@@ -611,7 +611,7 @@ test("TODO-ORGANIZE-DATA-LIMIT: the pre-check lets a part whose data is exactly 
   let answer = "";
   const f = fixture(t, () => answer);
   for (let index = 0; index < 480; index += 1) await f.agent.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const answerCandidate = (title: string) => JSON.stringify({ candidates: [{ ref: "r1", kind: "request", title: "长材料", owner: { who: "你", stated: true },
+  const answerCandidate = (_title: string) => JSON.stringify({ candidates: [{ ref: "r1", kind: "request", title: "长材料", owner: { who: "你", stated: true },
     due: { date: null, time: null, phrase: null }, evidence: [{ material: 1, excerpt: "xxx" }], uncertain: [], depends_on: [] }], reference_only: [] });
   answer = answerCandidate("长材料");
   /** Extract with a material of `length` ASCII characters and report either the refused over-count or the prompt data's character count. */

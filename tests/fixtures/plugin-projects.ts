@@ -7,7 +7,6 @@ import {
   type PluginProjectsClient,
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { person } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 
@@ -24,7 +23,7 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [exist] },
     async start(context) {
       contexts.push(context);
-      return { kind: "app", views: [], actions: [{ ...exist, handle: (_caller, input) => client().exist(input.ids) }] };
+      return { kind: "app", views: [], actions: [{ ...exist, handle: (_caller, input) => client().exist((input as { ids: string[] }).ids) }] };
     } };
   return { id, definition, permissions, contexts, exist, client,
     /** The service is a platform service for a plugin of the Host's build, which holds every permission it declares; the fixture stands in for one. */

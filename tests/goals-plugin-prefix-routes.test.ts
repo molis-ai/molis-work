@@ -35,7 +35,7 @@ async function request<T = unknown>(served: TestHome, method: string, path: stri
   return { status: response.status, body: text === "" ? undefined : JSON.parse(text) as T };
 }
 
-const page = (served: TestHome, projectId: string) => `/projects/${projectId}`;
+const page = (_served: TestHome, projectId: string) => `/projects/${projectId}`;
 
 const proposalInput = (prefix: string) => ({ summary: "Create a parent and child only after approval", idempotency_key: prefix,
   items: [

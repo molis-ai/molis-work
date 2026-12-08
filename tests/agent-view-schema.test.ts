@@ -104,7 +104,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const directory = { canonical_path: root, realpath_verified: true };
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: "project-one" });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work" }) });
+  const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work", display_name: "work" }) });
   const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
   t.after(async () => { composition.dispose(); await localHost.close(); store.close(); await rm(root, { recursive: true, force: true }); });
   const consumer = withReaderRole(callerPlugin("material-schema", {}));
@@ -123,13 +123,15 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     async start(request) {
       starts.push(structuredClone(request));
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
-      view.frozen = { ...view.frozen, directory, role_id: request.role_id, execution: request.role!.execution,
+      const baseFrozen = view.frozen as Extract<AgentRunView["frozen"], { directory: unknown }>;
+      view.frozen = { ...baseFrozen, directory, role_id: request.role_id, execution: request.role!.execution,
         text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };
     },
     async readSession() { return whole; }, async read() { return view; },
     observe(_ref, listener) { listener(view); return () => {}; }, async control() {},
+    async readCommandOutput() { throw new Error("unused"); },
   };
   composition.agentHost.register(runtime);
   await startPlugin(localHost, reference, store, consumer, { actorId: "alice" });

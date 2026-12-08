@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import vm from "node:vm";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, imagesActions as actions, imagesErrors, type ImageGeneration, type ImageProviderRequest } from "@molis-ai/molis-work-plugin-images";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
@@ -290,7 +291,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     if (method === "POST" && url.endsWith("/jobs")) {
       const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
       posts.push(body);
-      const result = await client.invoke(actions.start, body as Parameters<typeof client.invoke<typeof actions.start>>[1]);
+      const result = await client.invoke(actions.start, body as unknown as (typeof actions.start extends ActionDefinition<infer Input, unknown> ? Input : never));
       accepted.push({ status: 202, id: result.job.id });
       if (posts.length === 1) {
         return new Response("not-json", { status: 200, headers: { "content-type": "application/json" } });

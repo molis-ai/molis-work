@@ -100,7 +100,7 @@ test("declared route matches decode once, preserve collection/offset boundaries 
   assert.deepEqual(page("/goals/" + long), { status: 404, error: "Goal 页面不存在" });
   assert.deepEqual(read("/api/goals/" + long + "/document"), { status: 404, error: "Goal 内容不存在" });
   assert.deepEqual(read("/api/board/refresh?goal_id=" + long), { status: 400, error: "Goal 请求参数无效" });
-  const other = { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "goal-page", params: { goal_id: "a" } };
+  const other = { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", kind: "page" as const, route_id: "goal-page", params: { goal_id: "a" } };
   assert.equal(goalsPageRouteOf(other), null);
   assert.equal(goalsReadRouteOf({ ...other, route_id: "board-refresh" }), null);
 });
@@ -131,7 +131,6 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   const DEMO_PROJECT_ID = project.project_id;
   await seedDemoGoals(project.database_path, DEMO_PROJECT_ID);
   const origin = served.origin;
-  const controlToken = served.controlToken;
   // Every request this test makes belongs to the project: its pages and its Runtime plugin routes are served under the project prefix.
   const projectOrigin = `${origin}/projects/${encodeURIComponent(DEMO_PROJECT_ID)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);

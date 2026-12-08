@@ -185,7 +185,7 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const observer = Promise.withResolvers<Parameters<typeof adapter.observe>[1]>();
-  t.mock.method(adapter, "observe", (_run, callback) => { observer.resolve(callback); return () => {}; });
+  t.mock.method(adapter, "observe", (_run: Parameters<typeof adapter.observe>[0], callback: Parameters<typeof adapter.observe>[1]) => { observer.resolve(callback); return () => {}; });
   t.mock.method(service.continuations, "state", async () => { entered.resolve(); await release.promise; return "completed" as const; });
   try {
     const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
@@ -193,7 +193,7 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
     const work = store.create({ actor_id: "user", title: change, scope: { kind: "personal" }, origin: null });
     const saved = store.update("user", work.work_id, null, { session_id: session.session_id });
     store.observed.set("user", work.work_id, "running");
-    service.continuations.watch(saved, { runtime_id: "prologue", session_id: session.session_id, run_id: "finished-round" });
+    service.continuations.watch(saved, { session_id: session.session_id, run_id: "finished-round" });
     // Freeze the read after the terminal notification; the production callback still owns the eventual write.
     (await observer.promise)({ phase: "completed" } as never);
     await entered.promise;

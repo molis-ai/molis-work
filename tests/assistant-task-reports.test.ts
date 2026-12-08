@@ -89,7 +89,7 @@ test("PWA-156 the report's round reads and does nothing else: no command, no sub
   const full = { manifest: {}, prompts: {}, authorizedDirectories: [], actions: async () => ({
     discover: async () => [view("demo.read", "query"), view("demo.write", "command")],
     delegate: {}, deliver: {}, memory: { list: async () => [] }, offer: async () => ({ offer_id: "o" }), direct: () => true,
-    invoke: async (reference: { capability_id: string }) => { invoked.push(reference.capability_id); return { ok: true }; } }) } as AgentStartAuthority;
+    invoke: async (reference: { capability_id: string }) => { invoked.push(reference.capability_id); return { ok: true }; } }) } as unknown as AgentStartAuthority;
   const client = await reportOnlyAuthority(full).actions!("prologue");
   assert.deepEqual((await client.discover()).map(one => one.capability_id), ["demo.read"], "only what reads is offered");
   for (const missing of ["delegate", "deliver", "memory", "offer"] as const) assert.equal(client[missing], undefined, `${missing} is not given`);

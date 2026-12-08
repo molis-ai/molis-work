@@ -142,7 +142,7 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
 
 test("a person takes a step on, records its result, adds a step for themselves and hands one back", { timeout: 60_000 }, async t => {
   let board = "", prefix = "", later = "";
-  const b = await bench(t, (side, body, turn) => {
+  const b = await bench(t, (_side, body, turn) => {
     const messages = JSON.stringify(body.messages);
     // The round's own request comes first; the ending review that follows also quotes the person's words, and is not the round.
     if (JSON.stringify(body.messages).includes("现在每一步谁在负责")) { later ||= JSON.stringify(body.messages); return response("step-1 用户已完成，step-2 在本会话，插入的一步由用户处理。"); }

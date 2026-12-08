@@ -55,7 +55,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), abort = new AbortController();
   t.after(() => release.resolve());
   const originalCall = library.call!.bind(library), originalList = library.list.bind(library); let gate = false, granted = true;
-  t.mock.method(library, "call", async (...args: Parameters<typeof originalCall>) => { const result = await originalCall(...args); gate = true; return result; });
+  t.mock.method(library as { call: typeof originalCall }, "call", async (...args: Parameters<typeof originalCall>) => { const result = await originalCall(...args); gate = true; return result; });
   t.mock.method(library, "list", async (...args: Parameters<typeof originalList>) => {
     const result = await originalList(...args); if (gate) { gate = false; entered.resolve(); await release.promise; } return result;
   });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -63,7 +63,7 @@ function consentProbe() {
       seen.push(caller);
       const input = raw as Directive, target: ActionDefinition = pluginConsentActions[input.action];
       if (input.mode === "own") return { working: true };
-      if (input.mode === "delegate") return context.services!.actions!.directory!.invoke(target, input.input, caller);
+      if (input.mode === "delegate") return context.services!.actions!.directory!.invoke(target, input.input, { ...caller, project_id: caller.project_id ?? undefined });
       if (input.mode === "query") return context.services!.actions!.invokeQuery(target, input.input);
       return context.services!.actions!.invoke(target, input.input, caller);
     } }] }; } };
@@ -130,12 +130,13 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
   const homeActionClient = f.host.homeActionClient.bind(f.host);
   t.mock.method(f.host, "homeActionClient", () => {
     const client = homeActionClient();
-    return { ...client, invoke(caller, action, input) {
+    const invoke: typeof client.invoke = (caller, action, input) => {
       if (action.capability_id === pluginConsentActions.revoke.capability_id) {
         return revokeScope.run(true, () => client.invoke(caller, action, input));
       }
       return client.invoke(caller, action, input);
-    } };
+    };
+    return { ...client, invoke };
   });
   const unboundByRevoke: boolean[] = [];
   const unbind = wiring.unbind.bind(wiring);

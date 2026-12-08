@@ -142,7 +142,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     const inspected = await home.host.inspectActions({
       actor_id: clientId, project_id: project.project_id,
       audience: clientId === agentId ? "agent" : "mcp",
-      principal: clientId === agentId ? { kind: "agent", agent_id: "prologue" } : { kind: "mcp_client", client_id: clientId },
+      principal: clientId === agentId ? { kind: "assistant" } : { kind: "mcp_client", client_id: clientId },
       permissions: allPermissions,
     }, project.reference);
     for (const { id, view } of probes) {

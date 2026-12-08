@@ -2,9 +2,8 @@ import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runnin
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";

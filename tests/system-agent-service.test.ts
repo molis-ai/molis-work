@@ -54,9 +54,9 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     await recordShippedEnabledConsentAtHome(home, project.project_id, c.listProjectPlugins(project.project_id));
     return project;
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
     workspacesFor: id => withCatalog({ homeDirectory: home }, c => c.listWorkspaceDirectory(id)) });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  const withCatalog: typeof catalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const mcp = new LocalMcpServer(withCatalog, "runtime", { projectId: project.project_id,
     databasePath: project.database_path, webBaseUrl: "http://127.0.0.1:4173" },
     { homeDirectory: home, runtimeContext: { runtime_id: "fixture", stable_work_context_id: null, host_declares_stable: false } }, host);

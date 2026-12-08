@@ -189,7 +189,7 @@ import {
 } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { highlightRanges } from "@molis-ai/molis-work-plugin-pages/code-highlight";
-import { Fragment, Slice } from "prosemirror-model";
+import { Fragment, Slice, type Node as PmNode } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection, type Command } from "prosemirror-state";
 import {
   renderMolisWorkWeb,
@@ -577,7 +577,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
 
 test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
-  const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"] })));
+  const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"], plugin_directory: undefined })));
   const html = owner + pluginDocuments(owner).join("\n");
   assert.match(html, /data-plugin-id="pages"/);
   assert.match(html, /data-pages="workbench"/);
@@ -782,7 +782,7 @@ test("Pages：新建、改标题和正文、重开还在", async () => {
     assert.equal(document.title, "周记");
     assert.equal(document.body.type, "doc");
     const body = {
-      type: "doc",
+      type: "doc" as const,
       content: [{
         type: "paragraph",
         content: [{ type: "text", marks: [{ type: "strong" }], text: "加粗一段" }],
@@ -833,7 +833,7 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     assert.equal(created.folder_id, folder.id);
     assert.equal(created.starred, true);
     assert.equal(created.title, "会议纪要");
-    assert.equal(created.body.content?.[0]?.type, "toc");
+    assert.equal((created.body.content?.[0] as { type?: string } | undefined)?.type, "toc");
     store.deleteFolder(folder.id);
     const after = store.get(created.id);
     assert.equal(after.folder_id, "");
@@ -4515,7 +4515,7 @@ test("链接只收可导航地址，脚本伪协议被丢掉", () => {
   assert.equal(safePagesHref(""), "");
 
   const mark = pagesSchema.marks.link.create({ href: "javascript:alert(1)" });
-  assert.equal(pagesSchema.marks.link.spec.toDOM?.(mark, false)[0], "span");
+  assert.equal((pagesSchema.marks.link.spec.toDOM?.(mark, false) as [string, ...unknown[]])[0], "span");
   const safe = pagesSchema.marks.link.create({ href: "https://molis.ai" });
   const dom = pagesSchema.marks.link.spec.toDOM?.(safe, false) as [string, Record<string, string>];
   assert.equal(dom[0], "a");
@@ -4604,7 +4604,7 @@ test("Tab 把这一块收进上一块，Shift+Tab 再提出来", () => {
   const para = (text: string, strong = false) => pagesSchema.node("paragraph", null, [
     pagesSchema.text(text, strong ? [pagesSchema.marks.strong.create()] : []),
   ]);
-  const caretIn = (doc: Node, text: string) => {
+  const caretIn = (doc: PmNode, text: string) => {
     let at = 1;
     doc.descendants((node, pos) => {
       if (node.isText && node.text === text) at = pos;
@@ -4992,6 +4992,7 @@ test("代码高亮给出的区间能对回原文，中文也不串位", () => {
   assert.ok(keyword, "中文注释之后仍应识别出关键字");
   assert.equal(mixed.slice(keyword.from, keyword.to), "const", "中文之后的区间不能串位");
   const comment = after.find((range) => range.className.includes("hljs-comment"));
+  assert.ok(comment);
   assert.equal(mixed.slice(comment.from, comment.to), "// 说明：这是中文注释");
 
   assert.deepEqual(highlightRanges(code, "brainfuck"), [], "没注册的语法不高亮");

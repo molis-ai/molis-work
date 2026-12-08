@@ -26,7 +26,7 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
   // The project has its output; the writers' worktrees are the Host's own, listed by their `worktree_id`, never folders of the project (plan A).
   const grants = folders([roots[0]!, roots[3]!]);
   const worktrees = roots.slice(1, 3).map((grant, i) => ({ worktree_id: grant.workspace_id, canonical_path: grant.canonical_path, branch: `writer/${i}`, base_commit: "abc123" }));
-  let owned = worktrees.slice();
+  let owned: Array<(typeof worktrees)[number] & { problem?: string }> = worktrees.slice();
   const starts: AgentStartRequest[] = []; let created = 0;
   // The writer directories the Host lists under the main workspace; the other writer actions are not asked here.
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), (definition, input) => {

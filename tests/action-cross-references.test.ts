@@ -265,8 +265,8 @@ test("problems come in the order of the definitions, then undo, job, fragment op
 
 const provider = { provider_id: "notes", title: "Notes", kind: "plugin" as const };
 /** Registers the definitions with a Kernel the way a provider does, handlers that do nothing; returns what the Kernel says. */
-function registered(...definitions: Part[]): ActionError | undefined {
-  const typed = definitions as ActionDefinition[];
+function registered(...definitions: Array<Part | object>): ActionError | undefined {
+  const typed = definitions as unknown as ActionDefinition[];
   try { new ActionService().registerProvider({ provider, definitions: typed, handlers: typed.map(definition => ({ ...definition, handle: () => ({}) })) }); return undefined; }
   catch (error) { if (error instanceof ActionError) return error; throw error; }
 }
@@ -274,7 +274,7 @@ function registered(...definitions: Part[]): ActionError | undefined {
 test("the Kernel refuses a registration whose references do not hold, with the problems found", () => {
   assert.equal(registered(add(), remove()), undefined);
   assert.equal(registered(start(), status()), undefined);
-  const refused = (...definitions: Part[]) => { const error = registered(...definitions); assert.equal(error?.code, "actions.definition_invalid"); return error!.message; };
+  const refused = (...definitions: Array<Part | object>) => { const error = registered(...definitions); assert.equal(error?.code, "actions.definition_invalid"); return error!.message; };
   assert.equal(refused(add()), "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
   assert.equal(refused(add(), remove({ scope: "home" })), "能力 notes.add 的撤销命令 notes.remove 不是同一范围的命令");
   assert.equal(refused(add({ output_schema: undefined }), remove()), "能力 notes.add 的撤销输入位置 note.id 不在本次输出的合同里");

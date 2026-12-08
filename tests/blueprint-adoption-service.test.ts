@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { type ProjectDeletionResult, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { SettingsValues, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -95,7 +95,7 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const repair = await user.invoke(a.apply, { ...request, preview_id: repaired.preview_id, request_id: "replace-offline" });
     const applied = repair.steps[0];
     assert.ok(applied?.state === "applied" && "receipt" in applied);
-    const write = { capability_id: "projects.settings.write" };
+    const write = { capability_id: "projects.settings.write" } as ActionDefinition<Record<string, unknown>, unknown>;
     const current = { key: "projects.runtime", layer: "project", expected_revision: applied.receipt.revision, request_id: "try-other" };
     await assert.rejects(user.invoke(write, { ...current, change: { set: "unregistered" } }), { code: "host.setting_invalid" });
     await assert.rejects(user.invoke(write, { ...current, change: { set: "unregistered" }, recovery: { undo_of: repair.adoption_id + ":engine" } }), { code: "host.setting_conflict" });
@@ -351,8 +351,8 @@ test("ONB-22/29/30: adopting a Shelf device preference from a project and contin
       assert.equal(undo.undo.steps[0]?.state,"restored",JSON.stringify(undo));
     } else {
       const prefs = shelfManifest.settings_entries!;
-      const current = await local.invoke<{ keys: string[] }, SettingsValues>(prefs.read, { keys: [key] });
-      await local.invoke(prefs.write, { key, layer: "personal", change: { set: true }, expected_revision: current.values[0]!.revision, request_id: "manual-wheel" });
+      const current = await local.invoke(prefs.read as ActionDefinition<{ keys: string[] }, SettingsValues>, { keys: [key] });
+      await local.invoke(prefs.write as ActionDefinition<Record<string, unknown>, unknown>, { key, layer: "personal", change: { set: true }, expected_revision: current.values[0]!.revision, request_id: "manual-wheel" });
       const undo = await runner.invoke(a.revert,{adoption_id:first.adoption_id,request_id:"keep-manual"});
       assert.deepEqual(undo.undo.steps[0],{part_id:"engine",state:"skipped",reason:"revision_changed"});
     }

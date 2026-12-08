@@ -59,9 +59,9 @@ test("S-57 the SDK reads connection slots only with the permission and valid ser
   refused(manifest({ connections: { slots: [{ ...slot, service_id: "Example_Mail" }] } }), /service_id/);
   refused(manifest({ connections: { slots: [{ ...slot, slot_id: "GitHub" }] } }), /slot_id/);
   refused(manifest({ connections: { slots: [slot, slot] } }), /重复/);
-  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" }] } }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" } as never] } }), /不认这些字段/);
   refused(manifest({ connections: { slots: [{ ...slot, reason: " " }] } }), /reason/);
-  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } as never }), /不认这些字段/);
 });
 
 test("S-57 the Host gives the service only to a plugin whose Manifest declares connections:use with its slots", async t => {
@@ -104,7 +104,7 @@ test("S-57 a request is refused outside the instance's own concurrent action dec
     await refusedIn({ url }, "plugin.connections_request_invalid");
   }
   // Every header a service takes a credential in (RAC-656: GitLab's and Figma's too) is the Host's to write.
-  for (const headers of [{ Authorization: "Bearer forged" }, { cookie: "a=b" }, { "Proxy-Authorization": "x" }, { "PRIVATE-TOKEN": "x" }, { "X-Figma-Token": "x" }, { host: "evil.example" }, { "x-ok": "a\r\nb" }, { "x-ok": "a\u0001b" }, { "x-ok": "中文" }]) {
+  for (const headers of ([{ Authorization: "Bearer forged" }, { cookie: "a=b" }, { "Proxy-Authorization": "x" }, { "PRIVATE-TOKEN": "x" }, { "X-Figma-Token": "x" }, { host: "evil.example" }, { "x-ok": "a\r\nb" }, { "x-ok": "a\u0001b" }, { "x-ok": "中文" }] as Array<Record<string, string>>)) {
     await refusedIn({ url: "https://api.github.com/user", headers }, "plugin.connections_request_invalid");
   }
   await refusedIn({ url: "https://api.github.com/user", body: "{}" }, "plugin.connections_request_invalid");
@@ -165,7 +165,7 @@ test("S-57 RAC-652 the person binds an installation slot only where an installat
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const bind = { install_id: install.install_id, plugin_id: probe.id, slot_id: "github", service_id: "github", connection_id: connection.connection_id };
   // "Here" is the project the installations run in.
-  const invoke = (input: typeof bind) => client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, input);
+  const invoke = (input: Omit<typeof bind, "connection_id"> & { connection_id: string | null }) => client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, input);
   const stored = (install_id: string, plugin_id: string) => withConnectorConnections(home, store => store.binding(pluginSlotScope(install_id), plugin_id, "github"))?.connection_id ?? null;
   await assert.rejects(invoke({ ...bind, slot_id: "gitlab" }), code("connector.plugin_slots.slot_undeclared"));
   await assert.rejects(invoke({ ...bind, service_id: "gmail" }), code("connector.plugin_slots.slot_undeclared"));
@@ -240,7 +240,7 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
   await grantConnections(host, space, probe);
   let active = true, granted = true, sent = 0, atDns: (() => void) | undefined;
   // The Host's port rechecks the call once the address is known (`dispatch.beforeEffect`); authority lost by then stops the request.
-  const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; } };
+  const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; }, describe: () => ({ bound: false } as never), release: () => {} };
   probe.behavior.send = async context => {
     const service = createPluginConnectionsClient(probe.definition.manifest, port, { install_id: context.install_id, installation_generation: context.installation_generation,
       assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "实例已停止"); },

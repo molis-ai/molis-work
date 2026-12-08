@@ -325,15 +325,15 @@ test("links: todo relations read from both ends; unreachable todos cannot be lin
   const send = (await f.me.invoke(actions.create, { title: "发送新版方案", due_date: "2026-10-02" })).item;
   const wait = (await f.me.invoke(actions.create, { title: "等待小李确认预算", status: "waiting", waiting: { who: "小李", what: "确认预算", follow_up_on: null } })).item;
   assert.equal(wait.status, "waiting");
-  const linked = await f.me.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: wait.id }, title: wait.title, relation: "blocked_by" } });
+  const linked = await f.me.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: wait.id }, title: wait.title, relation: "blocked_by" } as never });
   assert.equal(linked.item.links[0]!.relation, "blocked_by");
   const back = await f.me.invoke(actions.get, { id: wait.id });
   assert.deepEqual(back.backlinks, [{ item_id: send.id, title: send.title, relation: "blocked_by" }]);
-  await assert.rejects(f.me.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: wait.id }, title: "重复" } }), { code: "todo.invalid" });
+  await assert.rejects(f.me.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: wait.id }, title: "重复" } as never }), { code: "todo.invalid" });
   // A todo of another partition is not here to link to.
   const other = (await f.inA.invoke(actions.create, { title: "A 的事" })).item;
   await assert.rejects(f.agent.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: other.id }, title: "A 的事", relation: "related", open: null, outcome: null } }), { code: "todo.not_found" });
-  const outcome = await f.me.invoke(actions.link, { id: send.id, add: { kind: "outcome", subject: { kind: "page", id: "doc-1" }, title: "回复张总的草稿", outcome: "draft", open: { surface: "pages", id: "doc-1" } } });
+  const outcome = await f.me.invoke(actions.link, { id: send.id, add: { kind: "outcome", subject: { kind: "page", id: "doc-1" }, title: "回复张总的草稿", outcome: "draft", open: { surface: "pages", id: "doc-1" } } as never });
   assert.equal(outcome.item.links.length, 2);
   const undone = await f.me.invoke(actions.revert, { change_id: outcome.change_id });
   assert.equal(undone.items[0]!.links.length, 1);
@@ -606,9 +606,9 @@ test("RAC-1656: a todo's sources keep names, excerpts and reasons up to their sc
   // sourceInput in src/actions.ts allows a 200-character name, a 2000-character excerpt and a 500-character reason.
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
-  const { item } = await f.me.invoke(actions.create, { title: "有来源", sources: [{ kind: "material", title: wide(200), excerpt: wide(2000), reason: wide(500) }] });
+  const { item } = await f.me.invoke(actions.create, { title: "有来源", sources: [{ kind: "material", title: wide(200), excerpt: wide(2000), reason: wide(500) }] as never });
   assert.deepEqual(item.sources.map(source => [source.title, source.excerpt, source.reason]), [[wide(200), wide(2000), wide(500)]], "create keeps the source as given");
-  await assert.rejects(f.me.invoke(actions.create, { title: "来源名太长", sources: [{ kind: "material", title: wide(201) }] }), { code: "actions.input_invalid" }, "201 characters is still past the schema");
+  await assert.rejects(f.me.invoke(actions.create, { title: "来源名太长", sources: [{ kind: "material", title: wide(201) }] as never }), { code: "actions.input_invalid" }, "201 characters is still past the schema");
 });
 
 test("RAC-1657: a link's name keeps full todo titles past 200 characters (decision 70)", async t => {
@@ -616,7 +616,7 @@ test("RAC-1657: a link's name keeps full todo titles past 200 characters (decisi
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
   const { item } = await f.me.invoke(actions.create, { title: "有关联" });
-  const linked = (await f.me.invoke(actions.link, { id: item.id, add: { kind: "material", subject: { kind: "page", id: "doc-1" }, title: wide(250) } })).item;
+  const linked = (await f.me.invoke(actions.link, { id: item.id, add: { kind: "material", subject: { kind: "page", id: "doc-1" }, title: wide(250) } as never })).item;
   assert.deepEqual(linked.links.map(link => link.title), [wide(250)], "link keeps a >200-character name whole");
 });
 

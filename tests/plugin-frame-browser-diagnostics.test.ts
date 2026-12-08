@@ -5,7 +5,6 @@ import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { inputDeliveryDetails, inputDeliveryValues, type InputDeliverySource } from "./fixtures/plugin-frame-browser.js";
@@ -374,7 +373,7 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / �
     { key: "Escape", code: "Escape", altKey: false },
   ]) assert.equal(workbench.press({ ...init, isTrusted: false }), false, `a synthetic ${init.code} is left to the frame`);
   assert.deepEqual(workbench.sent, [], "no synthetic key crosses the port");
-  assert.deepEqual(workbench.heard, [], "no synthetic key reaches the shell's handlers");
+  assert.deepEqual(workbench.heard, [] as KeyboardEventInit[], "no synthetic key reaches the shell's handlers");
 
   // Pressed, they are dispatched in the workbench page as the keys its mainline switcher, work bar, tab strip and settings entry
   // listen for (⌘W by the letter, ⌘1…⌘9 by the key's place, ⌘, by the comma).

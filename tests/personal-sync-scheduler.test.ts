@@ -89,7 +89,7 @@ test("D0347: received Feed and Schedule content stays disabled after Runtime res
   await target.host.withProject(reference, async () => {
     const sched = openScheduleLib(f.homes[1], project.project_id);
     try {
-      const jobs = createOwnScheduleJobs(sched.reader as unknown as SqliteDatabase).list();
+      const jobs = createOwnScheduleJobs(sched.reader as unknown as Parameters<typeof createOwnScheduleJobs>[0]).list();
       assert.equal(jobs.filter(job => job.object_ref === "sync-task" || job.object_ref === ruleId || job.object_ref === "portable-source").length, 0, "received content registers no job after restart");
       const services = runningPartitionPlatformServices(f.homes[1]);
       assert.ok(services, "Home PartitionPlatformServices running");

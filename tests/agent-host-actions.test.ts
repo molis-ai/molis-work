@@ -84,7 +84,7 @@ test("RAC-188 the seven are plugin-only actions needing no permission, and a con
   const actions = consumer.actions(PROJECT);
   assert.deepEqual(await actions.invoke(agent.readMessages, [RUNTIME, "s1"]), [letter("m1")]);
   assert.deepEqual(await actions.invoke(agent.prioritizeSession, [RUNTIME, "s1"]), { notified: ["s2"], paths: ["src/x.ts"] });
-  const sent = { from_session: "s1", to_session: "s2", kind: "request", body: "补测试", attachments: [{ kind: "artifact", id: "a1", version: 1 }], ttl_ms: 60_000, hops: 1 } as const;
+  const sent = { from_session: "s1", to_session: "s2", kind: "request" as const, body: "补测试", attachments: [{ kind: "artifact" as const, id: "a1", version: 1 }], ttl_ms: 60_000, hops: 1 };
   assert.equal((await actions.invoke(agent.sendPeopleMessage, [RUNTIME, sent])).message_id, "m2");
   assert.equal((await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m2", "deliver", {}])).message_id, "m2");
   await actions.invoke(agent.cancelMessage, [RUNTIME, "m2"]);
@@ -210,7 +210,7 @@ async function projectWorkSetup(t: TestContext) {
     projectBoard: { read: answer("read", () => ({ items: [conversation("s2", "wait-2"), conversation("s3", "wait-3")],
       overlaps: [{ conversation: conversation("s2", "wait-2"), paths: ["src/x.ts"] }, { conversation: conversation("s3", "wait-3"), paths: ["src/x.ts"] }] })),
       queue: answer("queue", () => ({ ...conversation("s1", "wait-1"), waits_for: ["s2"] })), release: answer("release", () => undefined) },
-  } as AgentRuntimeAdapter);
+  } as unknown as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("project-work", {});
   const bystander = callerPlugin("project-work-bystander");
@@ -381,7 +381,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const ownerB = { project_id: PROJECT, plugin_id: pluginB.id, install_id: pluginB.context(PROJECT).install_id, actor_id: "web-user" };
   const authority = {
     manifest: {
-      roles: [{ role_id: "worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
+      roles: [{ role_id: "worker", name: "Worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
       prompts: [{ prompt_id: "worker", version: 1 }],
     },
     prompts: [{ prompt_id: "worker", version: 1, body: "Work on the requested file.", layer: "role" as const }],
@@ -501,7 +501,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
     recovery: { inspect: answer("inspect", () => structuredClone(recovery)), close: answer("close", () => structuredClone(recovery)) },
     checkpoints: { list: answer("checkpoints", () => []), prepareRewind: answer("rewind", () => { throw new Error("A read-only plugin prepares no rewind"); }) },
     subagents: { list: answer("subagents", () => []), command: answer("child-command", () => ({ state: "applied", run: { session_id: "child-session", run_id: "child-run" } })) },
-  } as AgentRuntimeAdapter);
+  } as unknown as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = withReaderRole(callerPlugin("rounds", Object.fromEntries(optionalPermissions.map(permission => [permission, false]))));
   const bystander = callerPlugin("rounds-bystander");

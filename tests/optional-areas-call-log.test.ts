@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -24,9 +24,10 @@ interface Fixture { home: string; base: string; host: MolisWorkLocalHost; catalo
 type HostOptions = NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>;
 const withProject = async (plugins: string[], run: (fixture: Fixture) => Promise<void>, hostOptions: Partial<HostOptions> = {}) => {
   const home = await mkdtemp(join(tmpdir(), "optional-areas-"));
+  let withCatalog: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
   const host = new MolisWorkLocalHost({ ...hostOptions, homeDirectory: home,
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   try {
     await withCatalog({ homeDirectory: home }, async catalog => {
       const created = await catalog.createProject({ display_name: "只有目标", actor_id: "test" });

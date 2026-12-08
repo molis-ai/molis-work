@@ -30,6 +30,7 @@ interface FakeNode {
   focus(): void;
   select(): void;
   removeEventListener(): void;
+  addEventListener(type: string, fn: (event: unknown) => void): void;
   showModal(): void;
   close(): void;
   readonly lastElementChild: FakeNode;
@@ -60,12 +61,12 @@ function element(): FakeNode {
     focus() {},
     select() {},
     removeEventListener() {},
+    addEventListener(type: string, fn: (event: unknown) => void) { node.listeners[type] = fn; },
     showModal() {},
     close() {},
-    get lastElementChild() { return node.children.at(-1) ?? node; },
+    get lastElementChild(): FakeNode { return node.children.at(-1) ?? (node as unknown as FakeNode); },
   };
-  node.addEventListener = (type: string, fn: (event: unknown) => void) => { node.listeners[type] = fn; };
-  return node as FakeNode & { addEventListener(type: string, fn: (event: unknown) => void): void };
+  return node as unknown as FakeNode;
 }
 
 function click(targetSelector: string, dataset: Record<string, string>) {
@@ -139,7 +140,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     const created = element();
     parts.set(selector, created);
     return created;
-  }) as FakeNode["querySelector"];
+  }) as unknown as FakeNode["querySelector"];
   workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
   workbench.addEventListener = (type: string, fn: (event: unknown) => void) => { workbench.listeners[type] = fn; };
   const documentStub = {
@@ -197,7 +198,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     assert.equal(editorBody, "A stored");
     editorBody = "A edited";
     titleInput.value = "A edited title";
-    change?.();
+    (change as (() => void) | null)?.();
     assert.equal(posts.length, 0);
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "B" }));
     await flush();
@@ -213,7 +214,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     let releaseSave: () => void = () => {};
     const blocked = new Promise<void>((resolve) => { releaseSave = resolve; });
     editorBody = "B edited";
-    change?.();
+    (change as (() => void) | null)?.();
     const pending = [...timers.values()];
     assert.equal(pending.length, 1);
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -241,7 +242,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     assert.equal(posts.some((post) => post.url === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A" && post.body.body === "B edited"), false);
     assert.equal(editorBody, "A edited");
     editorBody = "A again";
-    change?.();
+    (change as (() => void) | null)?.();
     for (const fn of timers.values()) fn();
     await flush();
     assert.equal(posts.at(-1)?.url, "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A");
@@ -305,7 +306,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     const created = element();
     parts.set(selector, created);
     return created;
-  }) as FakeNode["querySelector"];
+  }) as unknown as FakeNode["querySelector"];
   workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
   const documentStub = {
     querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null,
@@ -348,7 +349,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     editorBody = "unsaved";
     titleInput.value = "unsaved title";
-    change?.();
+    (change as (() => void) | null)?.();
     await workbench.listeners.click(click("[data-pages-promote]", {}));
     await flush();
     assert.equal(editorBody, "unsaved");

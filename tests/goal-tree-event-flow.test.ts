@@ -6,7 +6,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { buildDecisionGroups, hostEventDecisionAuthority, pendingDecisionCount } from "@molis-ai/molis-work-plugin-goals";
-import { materializeGoalEventHistory } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -76,7 +75,7 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
         project_id: "board",
         proposal_id: submitted.proposal.proposal_id,
         authority: {
-          ...hostEventDecisionAuthority("runtime_dialogue", "board", "forged-user", "forged-runtime"),
+          ...hostEventDecisionAuthority("runtime_dialogue" as unknown as Parameters<typeof hostEventDecisionAuthority>[0], "board", "forged-user", "forged-runtime"),
           whole_confirmation_prompted: true,
         },
         confirm_all_pending: true,
@@ -119,7 +118,7 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
         items: [{
           kind: "risk", operation: "create", payload: { description: "x" },
           source_refs: ["runtime"], reason: "旧", confidence: 0.5,
-        }],
+        } as unknown as Parameters<typeof data.app.goalTreeSubmission.submitGoalTreeProposal>[0]["items"][number]],
         idempotency_key: "tree-risk",
       }),
       (error: unknown) => error instanceof Error && (
@@ -166,7 +165,7 @@ test("BP goals proposal decision reason optional: a whole confirmation and an it
         { item_id: "rel-child", kind: "goal", operation: "create", payload: { title: "子", outcome: "子结果", goal_id: "bp-rel-child" },
           source_refs: ["runtime"], reason: "新子目标", confidence: 0.9 },
         { item_id: "rel-no-reason", kind: "relation", operation: "create", payload: { from_goal_id: "bp-rel-child", to_goal_id: "bp-whole", type: "part_of" },
-          source_refs: ["runtime"], reason: "父子", confidence: 0.9 },
+          source_refs: ["runtime"], reason: "父子", confidence: 0.9 } as unknown as Parameters<typeof data.app.goalTreeSubmission.submitGoalTreeProposal>[0]["items"][number],
       ],
       idempotency_key: "submit-rel",
     });

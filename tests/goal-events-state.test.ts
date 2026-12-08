@@ -10,7 +10,7 @@ import { readProjectGuidance } from "@molis-ai/molis-work-app-local-host";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-goals/contract";
-import { GoalProjectApplication, boardSnapshot, goalsQueryOf } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 const BOARD = "board-state";
 
@@ -289,7 +289,6 @@ test("progress summary uses this Goal cursor, goes stale on new facts, and ignor
       project_id: BOARD, goal_id: combinedGoal, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "combo-1",
       events: [{
         type_id: "delivery", type_version: 1, title: "交付", fields: { piece: "入口" },
-        judgments: [{ requirement_id: "combo-req", verdict: "supports" }],
       }],
       progress: { summary: "本批已可接续", next_step: "收尾" },
     });
@@ -301,7 +300,6 @@ test("progress summary uses this Goal cursor, goes stale on new facts, and ignor
         project_id: BOARD, goal_id: combinedGoal, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "combo-1",
         events: [{
           type_id: "delivery", type_version: 1, title: "交付", fields: { piece: "入口" },
-          judgments: [{ requirement_id: "combo-req", verdict: "supports" }],
         }],
         progress: { summary: "不同进展" },
       }),
@@ -334,7 +332,7 @@ test("scoped concerns, trusted user decisions, reuse, and runtime forgery", () =
     configure(data.app, goalId, "cfg-dec", {
       new_requirements: [{ requirement_id: "human-ok", statement: "用户确认可以试用" }],
     });
-    const reported = reportSupport(data.app, goalId, "report-dec", "human-ok");
+    reportSupport(data.app, goalId, "report-dec", "human-ok");
     const opened = data.app.goalEvents.applyConcern({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "con-open",
       action: "open", title: "重启还没验", statement: "只影响试用要求",
@@ -765,7 +763,6 @@ test("complete then cancel then resume stays consistent; invalid kind has no wri
     configure(data.app, goalId, "cfg-resume", { new_requirements: [{ requirement_id: "resume-req", statement: "可回读" }] });
     reportSupport(data.app, goalId, "rep-resume", "resume-req");
     personAccepts(data.app, goalId, "accept-resume", ["resume-req"]);
-    const version = data.app.goalEvents.readState(BOARD, goalId).config.version;
     const completed = data.app.goalEvents.submitClosure({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "close-ok",
       kind: "complete", result: "具体结果已可回读", reason: "要求已有支持", ...versions(data.app, goalId),
@@ -1282,17 +1279,6 @@ function operationCount(app: GoalProjectApplication, goalId: string, operation: 
   ).length;
 }
 
-function appliedClosureFlags(store: LocalProjectDatabase, goalId: string): Array<[number, number]> {
-  const rows = store.db.prepare(`
-    SELECT c.completion_applied AS completion_applied, c.superseded AS superseded
-    FROM goal_event_closures c
-    JOIN goal_work_events e ON e.event_id = c.event_id AND e.goal_id = c.goal_id
-    WHERE c.goal_id = ?
-    ORDER BY e.journal_seq ASC
-  `).all(goalId) as Array<{ completion_applied: number; superseded: number }>;
-  return rows.map((row) => [Number(row.completion_applied), Number(row.superseded)]);
-}
-
 /** A Goal whose one requirement the worker reports as supported and, unless `accepted` is false, the person accepts (PWA-144). */
 function readyGoal(app: GoalProjectApplication, goalId: string, requirementId: string, accepted = true) {
   app.goalEvents.createIntent({
@@ -1323,7 +1309,7 @@ function concernDecision(
   app: GoalProjectApplication,
   goalId: string,
   key: string,
-  concernId: string,
+  _concernId: string,
   effect: "accept_concerns" | "reject_concerns",
   scope: { requirement_ids?: string[]; concern_ids: string[] },
 ) {

@@ -22,10 +22,10 @@ test("the Goals grant fixture saves what the access settings save, for the actio
   const project = await home.createProject("授权夹具", ["goals"]);
   const rows = await grantGoalsMcp(home, project, CLIENT);
   const granted = new Set(rows.map(row => row.capability_id));
-  const forModels = Object.values(goalsActions).filter(action => action.action.audiences.includes("mcp"));
+  const forModels = Object.values(goalsActions).filter(action => (action.action.audiences as readonly string[]).includes("mcp"));
   assert.ok(forModels.length > 10 && forModels.every(action => granted.has(action.capability_id)), "every Goals action offered to a model's client is granted");
-  assert.ok(Object.values(goalsActions).some(action => !action.action.audiences.includes("mcp")), "Goals has actions that are the person's alone");
-  for (const action of Object.values(goalsActions).filter(action => !action.action.audiences.includes("mcp"))) {
+  assert.ok(Object.values(goalsActions).some(action => !(action.action.audiences as readonly string[]).includes("mcp")), "Goals has actions that are the person's alone");
+  for (const action of Object.values(goalsActions).filter(action => !(action.action.audiences as readonly string[]).includes("mcp"))) {
     assert.equal(granted.has(action.capability_id), false, `${action.capability_id} is the person's alone and is never granted to a client`);
   }
   assert.deepEqual(await actionsHeld(home.host, CLIENT), [...granted].sort(), "what the fixture reports is what the Host holds");

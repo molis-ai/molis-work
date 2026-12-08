@@ -97,7 +97,7 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   await goals.click('[data-goal-collapse]');
   assert.equal(await goals.evaluate("document.querySelector('[data-graph-stage]').getAttribute('style')"), camera);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).runs, before.runs);
+  assert.deepEqual((boardSnapshot(store, DEMO_PROJECT_ID) as { runs?: unknown }).runs, (before as { runs?: unknown }).runs);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
   await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open') && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");

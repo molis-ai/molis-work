@@ -857,7 +857,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
     appendChild() {},
   };
-  const actionMap = new Map([
+  const actionMap = new Map<string, { capability_id: string }>([
     ["work-brief.briefs.get", workBriefActions.get],
     ["work-brief.versions.list", workBriefActions.versions],
   ]);
@@ -985,7 +985,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
       }
       return makeHomeNode();
     },
-  });
+  }) as unknown as Record<string, unknown>;
   const makeHomeNode = (isGroups = false) => {
     const node = Object.assign(new EventTarget(), {
       ownerDocument: homeDoc,

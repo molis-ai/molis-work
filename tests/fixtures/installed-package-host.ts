@@ -13,8 +13,8 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
-  pluginControlActions, pluginInstallActions, readPartitionPrivateValues, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+  pluginControlActions, pluginInstallActions, readPartitionPrivateValues, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { catalogFixtureBoard } from "./demo-seed.js";
 import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 

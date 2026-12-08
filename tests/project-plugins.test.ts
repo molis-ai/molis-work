@@ -59,7 +59,7 @@ test("Project plugin HTTP persists only the selected project, rejects unauthoriz
   });
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(second.project_id).n, 1);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(second.project_id) as { n: number }).n, 1);
   } finally { db.close(); }
   const index = await (await fetch(origin + "/api/settings/project-plugins")).json();
     assert.deepEqual(index.projects.find((item: { project_id: string }) => item.project_id === second.project_id).plugins, ["inbox", "schedule"]);
@@ -102,10 +102,10 @@ test("Adding Feed also enables Inbox, Inbox can be added alone, and repeats stay
   assert.doesNotMatch(inboxOnlyPage, /data-plugin-id="feed"/);
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(project.project_id).n, 2);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(project.project_id) as { n: number }).n, 2);
     assert.deepEqual(
-      db.prepare("SELECT payload_json FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").all(project.project_id)
-        .map((row: { payload_json: string }) => JSON.parse(row.payload_json).plugin_id)
+      (db.prepare("SELECT payload_json FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").all(project.project_id) as Array<{ payload_json: string }>)
+        .map(row => JSON.parse(row.payload_json).plugin_id)
         .sort(),
       ["feed", "inbox"],
     );
@@ -169,9 +169,9 @@ test("Removing a project plugin leaves companions, removing a dependency takes d
   assert.deepEqual(catalog.listProjectPlugins(other.project_id), ["schedule"]);
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_removed' AND payload_json LIKE '%todo%'").get(project.project_id).n, 1);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added' AND payload_json LIKE '%todo%'").get(project.project_id).n, 1);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND payload_json LIKE '%shelf%'").get(project.project_id).n, 0);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND payload_json LIKE '%characters%'").get(project.project_id).n, 0);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_removed' AND payload_json LIKE '%todo%'").get(project.project_id) as { n: number }).n, 1);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added' AND payload_json LIKE '%todo%'").get(project.project_id) as { n: number }).n, 1);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND payload_json LIKE '%shelf%'").get(project.project_id) as { n: number }).n, 0);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND payload_json LIKE '%characters%'").get(project.project_id) as { n: number }).n, 0);
   } finally { db.close(); }
 });

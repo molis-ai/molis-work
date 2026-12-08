@@ -2,7 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionService, SYSTEM_IDENTITY_REASON, compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { ActionService, SYSTEM_IDENTITY_REASON, compileActionSchema, type CapabilityRegistry as KernelCapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -383,7 +383,7 @@ test("single capability lookups keep metadata and project isolation without copy
   const { CapabilityRegistry } = await import("@molis-ai/molis-work-kernel");
   class CountingRegistry extends CapabilityRegistry<ActionCallContext> {
     directoryCopies = 0;
-    override descriptors(...args: Parameters<CapabilityRegistry<ActionCallContext>["descriptors"]>) { this.directoryCopies++; return super.descriptors(...args); }
+    override descriptors(...args: Parameters<KernelCapabilityRegistry<ActionCallContext>["descriptors"]>) { this.directoryCopies++; return super.descriptors(...args); }
   }
   const registry = new CountingRegistry(); const service = new ActionService(registry);
   const read: ActionDefinition = { capability_id: "lookup.note.read", operation: "query", action: {
@@ -574,7 +574,7 @@ test("declared deadlines end the caller wait; the work's late write is kept, and
     const cancelled = assert.rejects(service.invoke({ ...context, signal: controller.signal }, definition, { text: "again" }), (e: unknown) => e instanceof Error && e.message === "cancelled by the person");
     await entering; controller.abort(new Error("cancelled by the person")); await cancelled;
     unblock(); await ended;
-    assert.ok(late instanceof Error);
+    assert.ok((late as unknown) instanceof Error);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "a cancelled call writes nothing");
   } finally { release(); db.close(); }
 });
@@ -1291,15 +1291,16 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
     ["plugin delegated workflow", { ...context, audience: "workflow", principal: { kind: "plugin", plugin_uuid: "p1" }, delegated_by: "p1", delegated_audience: "plugin" }],
     ["system delegated workflow", { ...context, audience: "workflow", principal: { kind: "system" }, delegated_by: "p1", delegated_audience: "user" }],
     ["human delegated with non-user delegated_audience", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "agent" }],
-    ["human delegated with scene_binding", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user", scene_binding: { scene_id: "s1", binding_id: "b1", provider_id: "p1" } }],
+    ["human delegated with scene_binding", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user", scene_binding: { scene_id: "s1", binding_id: "b1" } }],
   ];
   for (const [label, caller] of blocked) {
     for (const target of [erase, send]) {
-      assert.equal(service.discoverOne(caller, target)?.availability.code, "actions.unavailable", `${label} -> ${target.capability_id} discoverOne`);
+      const avail = service.discoverOne(caller, target)?.availability;
+      assert.equal(avail && !avail.available ? avail.code : undefined, "actions.unavailable", `${label} -> ${target.capability_id} discoverOne`);
       await assert.rejects(service.invoke(caller, target, {}), { code: "actions.unavailable" }, `${label} -> ${target.capability_id} invoke`);
     }
   }
-  assert.deepEqual(ran, [], "no blocked non-human or bare workflow caller may invoke irreversible actions");
+  assert.deepEqual(ran, [] as string[], "no blocked non-human or bare workflow caller may invoke irreversible actions");
 
   // Bare kernel without a Host pluginPermits port still refuses delegated calls outright.
   const bareKernel = new ActionService();

@@ -180,7 +180,7 @@ async function codingJobs() {
     if (id === agent.waitRun.capability_id) return { version: "v1", view: { ref: input[1], phase: "completed", frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] } } as Output;
     throw new Error(`Unexpected capability ${id}`);
   } };
-  const host = () => withFakeAgentHost({ store, homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, observeContinuations: events.observeContinuations, agentHost,
   });
   const platform = projectPluginPlatform(await ensureProjectPlugins(host()), "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;

@@ -30,7 +30,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
     async start(definition, context) {
       starts++;
       const hosted = { ...context, sync: { spaceId, assertActive() { if (!account) throw new Error('ACCOUNT_REVOKED'); context.requireGrant('storage:private'); } },
-        services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {} } } };
+        services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {}, invalidate() {} } } };
       const contribution=await definition.start(hosted);
       if(contribution.kind==='app')ownerContent=contribution.sync?.[0]?.content;
       return { contribution:maintain&&contribution.kind==='app'?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };

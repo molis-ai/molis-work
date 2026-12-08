@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { CONTEXT_ACTIONS_FACTORY_SCRIPT, createWorkbenchLocale, createWorkbenchRenderer, PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "@molis-ai/molis-work-app-workbench";
-import { installTextForTest, parseLocalePack, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, parseLocalePack, t as uiText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
 
 const ORIGIN = "http://127.0.0.1:4173";
@@ -435,11 +435,9 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   let sidePanelScript: string;
   try {
     const renderer = createWorkbenchRenderer({
-      locale: createWorkbenchLocale(() => "zh"),
-      desktop: { bootstrapScript: "", isDesktopHost: () => false },
-      controlTokenMeta: token => `<meta name="molis-work-page-session" content="${token}">`,
-      renderIconSprite: () => "",
-      themeBootstrapScript: "",
+      locale: { ...createWorkbenchLocale(() => "zh"), readText: uiText.text },
+      desktop: { bootstrapScript: "" },
+      catalogTextPacks: () => [],
     });
     const html = renderer.renderMolisWorkProjectIndex([], "tok");
     const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.includes("molis:side-key"));
@@ -491,7 +489,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
     const classes = new Set<string>();
     const el: MockEl = {
       attrs: {}, dataset: {},
-      style: Object.assign({} as Record<string, string>, { setProperty(k: string, v: string) { this[k] = v; } }),
+      style: Object.assign({} as Record<string, string>, { setProperty(this: Record<string, string>, k: string, v: string) { this[k] = v; } }),
       classList: { add(...c) { c.forEach(x => classes.add(x)); }, remove(...c) { c.forEach(x => classes.delete(x)); }, toggle(c, force) { if (force ?? !classes.has(c)) classes.add(c); else classes.delete(c); }, contains(c) { return classes.has(c); } },
       hidden: false, inert: false, isConnected: true, tabIndex: 0, id: "", className: "", textContent: "", title: "",
       parentElement: null, children: [], listeners: {},
@@ -612,7 +610,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
 
   // Panel closed: even a valid frame cannot trigger Mod+K.
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
-  assert.deepEqual(dispatchedKeys, [], "closed side panel refuses Mod+K");
+  assert.deepEqual(dispatchedKeys, [] as typeof dispatchedKeys, "closed side panel refuses Mod+K");
 
   // Open side panel: valid Mod+K and Mod+F from connected visible current frame relay to shell keydown.
   openSide();

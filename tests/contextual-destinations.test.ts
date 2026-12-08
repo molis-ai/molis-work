@@ -17,7 +17,7 @@ const view = (p: ActionView["provider"], capability_id: string, action: Partial<
     subject_kinds: [], input_schema: { type: "object", properties: { text: {}, expected_version: {} } }, ...action },
 } as ActionView);
 const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id: id, item_kind: `${id}_item`, title: id, verb: `记成${id}`, describe: `${id} 装什么`, examples: ["一句话"], ...over });
-const attach = (id: string, over: Record<string, unknown> = {}) => ({ attach_id: id, item_kind: "pages_document", title: id, verb: `放进${id}`, describe: `${id} 描述`, positions: ["cursor", "end"], ...over });
+const attach = (id: string, over: Partial<NonNullable<ActionView["action"]["attach"]>> = {}): NonNullable<ActionView["action"]["attach"]> => ({ attach_id: id, item_kind: "pages_document", title: id, verb: `放进${id}`, describe: `${id} 描述`, positions: ["cursor", "end"], ...over });
 const directory = (extra: ActionView[] = []): ActionView[] => [
   view(todo, "todo.items.create", { intake: intake("todo"), subject_kinds: ["todo_item"] }),
   view(pages, "pages.create", { intake: intake("page", { effect: "creates" }), subject_kinds: ["pages_document"] }),
@@ -81,7 +81,7 @@ test("W1-05: places narrow where something is offered, for destinations and for 
   assert.deepEqual(titles(contextualCandidates(fragments(), hand())), ["解释"]);
   assert.deepEqual(titles(contextualCandidates(fragments(["main"]), hand({ place: "side" }))), []);
   assert.deepEqual(titles(contextualCandidates(fragments(["main"]), hand({ place: "main" }))), ["解释"]);
-  const offers = (places?: string[]) => [
+  const offers = (places?: ReadonlyArray<NonNullable<SurfaceFocus["place"]>>) => [
     view(todo, "todo.offers", { ...defineSubjectOffersAction("todo.offers", ["todo_item"], "t", [], [{ offer_id: "done", title: "完成", action: { capability_id: "todo.finish" }, ...(places ? { places } : {}) }]).action }, "query"),
     view(todo, "todo.finish", { subject_kinds: ["todo_item"] }),
   ];

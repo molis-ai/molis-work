@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
@@ -113,7 +113,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
       finally { finished.resolve(); }
     };
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
-    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, description: "upgraded" } };
+    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, summary: "upgraded" } };
     const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
     const current = await project("Cancel a streamed action");
     const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
@@ -410,7 +410,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     [{ ...form, views: form.views?.map(view => ({ ...view, render() { throw new Error("page render failed"); } })) },
       "插件页面读取失败", "The plugin page could not be loaded"],
   ] as const) {
-    const fault = t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? contribution : original(id));
+    const fault = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? contribution : original(id));
     try {
       assert.equal(platform.runtime.get(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!).state, "running");
       for (const [locale, reason] of [["zh", zh], ["en", en]]) {
@@ -451,13 +451,13 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   assert.equal(await placeholder(), null, "after the restart the stage is drawn again");
 
   const state = platform.supervisor.state.bind(platform.supervisor), contribution = platform.supervisor.contribution.bind(platform.supervisor), get = platform.runtime.get.bind(platform.runtime);
-  const fault = (supervisor: Record<string, unknown> | null, instance?: string) => {
-    const mocks = [t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? null : contribution(id))];
-    if (supervisor) mocks.push(t.mock.method(platform.supervisor, "state", id => id === FORM_PLUGIN_ID ? { plugin_id: FORM_PLUGIN_ID, install_id: installId, code: null, message: null, ...supervisor } : state(id)));
-    if (instance) mocks.push(t.mock.method(platform.runtime, "get", id => id === installId ? { ...get(id), state: instance } : get(id)));
+  const fault = (supervisor: Partial<NonNullable<ReturnType<typeof state>>> | null, instance?: PluginLifecycleState) => {
+    const mocks: Array<{ mock: { restore(): void } }> = [t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? null : contribution(id))];
+    if (supervisor) mocks.push(t.mock.method(platform.supervisor, "state", (id: string) => id === FORM_PLUGIN_ID ? { plugin_id: FORM_PLUGIN_ID, install_id: installId, status: "running" as const, code: null, message: null, ...supervisor } : state(id)));
+    if (instance) mocks.push(t.mock.method(platform.runtime, "get", (id: string) => id === installId ? { ...get(id), state: instance } : get(id)));
     return () => mocks.forEach(mock => mock.mock.restore());
   };
-  const failed = { status: "failed", code: "plugin.start_failed", message: "启动时出错" };
+  const failed = { status: "failed" as const, code: "plugin.start_failed", message: "启动时出错" };
 
   // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart. The reason is the platform's own
   // words in the page's language, never the message the start threw (113 B1 security review).
@@ -549,8 +549,8 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   // The existing Host route returns { state } on 409. Its actual reason must reach the placeholder as text.
   const restart = platform.supervisor.restart.bind(platform.supervisor), reason = "重启被拒：<b>依赖仍不可用</b>";
   let refuse = true;
-  t.mock.method(platform.supervisor, "restart", async (id, options) => refuse && id === FORM_PLUGIN_ID
-    ? { ...platform.supervisor.state(id)!, status: "failed", code: "plugin.start_failed", message: reason }
+  t.mock.method(platform.supervisor, "restart", async (id: string, options?: Parameters<typeof restart>[1]) => refuse && id === FORM_PLUGIN_ID
+    ? { ...platform.supervisor.state(id)!, status: "failed" as const, code: "plugin.start_failed", message: reason }
     : restart(id, options));
   await click(button);
   await waitFor(`document.querySelector(${JSON.stringify(note)})?.textContent === ${JSON.stringify(reason)} && !document.querySelector(${JSON.stringify(button)}).disabled`);
@@ -599,12 +599,6 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.deepEqual(requests.at(-1), { url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/release-quarantine`, method: "POST", token: pageProof });
 });
 
-/** How many times the fixture's own stage fragment is drawn. Batch 15: its root carries the owner's mount (`data-plugin-owner` …), so the
- * composition can find it; the fragment's text is still exactly the plugin's. */
-function drawnStages(page: string, pluginId: string, name: string): number {
-  return [...page.matchAll(new RegExp(`<section\\b[^>]*\\bdata-plugin-owner="${pluginId.replaceAll(".", "\\.")}"[^>]*\\bdata-plugin-slot="workbench\\.main"[^>]*>${name}</section>`, "gu"))].length;
-}
-
 // PG094-STAGE-01: a Home instance without a declared stage adds no Host placeholder; the opaque frame boundary remains enforced.
 test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stopped stage placeholder and restart; forged unavailable markers stay isolated", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null);
@@ -624,7 +618,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   const forged = { ...form, views: form.views?.map(view => ({ ...view, render(request: Parameters<typeof view.render>[0]) {
     return view.render(request).replace('data-form="workbench"', 'data-form="workbench" data-project-plugin-unavailable="workbench" data-home-plugin-unavailable="workbench"');
   } })) };
-  const spoof = t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? forged : original(id));
+  const spoof = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? forged : original(id));
   try {
     await reloadPage(); await frame.waitFor(loaded);
     assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-project-plugin-unavailable][data-home-plugin-unavailable]'))"), true);

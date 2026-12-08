@@ -17,6 +17,7 @@ import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js"
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const proposalInput = (prefix: string) => ({ summary: "Create a parent and child only after approval", idempotency_key: prefix,
   items: [
@@ -38,7 +39,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session",
     project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
-  const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
+  const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
   const trusted: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "management", conversation_ref: "conversation://tree",
       message_ref: "message://approve", whole_confirmation_prompted: true } };

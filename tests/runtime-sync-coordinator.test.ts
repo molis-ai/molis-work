@@ -21,7 +21,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,grants:['storage:private']}]);
  f.closeWith(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
- const registrations=[];
+ const registrations: Array<ReturnType<typeof runtimeSyncRegistration>>=[];
  for(const id of ['content','journal']){
   const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,id,{authorize:check,record:id=>runtime.get(id)});assert.ok(binding);
   registrations.push(runtimeSyncRegistration(f.homes[0],f.space.spaceId,[{projectId:'project',binding}],check));

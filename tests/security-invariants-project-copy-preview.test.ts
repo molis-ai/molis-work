@@ -63,7 +63,7 @@ test('copy preview refuses lossy or executable JSON rather than silently omittin
 
 function copyPreview(value: unknown) {
   return previewProjectCopy({ sourceSpaceId: "space", projectIds: ["project"], authorize() {}, sources: [{ ownerId: "owner",
-    owner: { kinds: ["owner:thing"], snapshot: () => [{ key: "thing", value }], references: () => [], read: () => null } }] });
+    owner: { kinds: ["owner:thing"], snapshot: () => [{ key: "thing", value }], references: () => [], read: () => null, fork: asset => asset, apply: () => {} } }] });
 }
 
 test("S-121 a Proxy cannot answer the copy preview's check and its read differently: what is serialized is what was checked", () => {

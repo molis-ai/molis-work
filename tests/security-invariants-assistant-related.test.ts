@@ -21,7 +21,7 @@ function harness() {
     read: async () => ({ objects: [object("result", "pages_document", "doc-1"), object("result", "todo_item", "t1"), object("material", "shelf_item", "s1")] }),
   };
   const handler = assistantRelatedRegistration(() => service).handlers[0]!;
-  return { asked, invoke: (caller: ActionCallContext, input: unknown) => handler.handle(caller, input) };
+  return { asked, invoke: async (caller: ActionCallContext, input: unknown) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) };
 }
 
 const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };

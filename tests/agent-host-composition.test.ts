@@ -127,7 +127,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
       return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution,
         model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
         host_tools: [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
-        ...(request.workspace === "none" ? { workspace: "none" as const } : { directory: request.directory }) } };
+        ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory! }) } };
     },
   });
   try {
@@ -263,8 +263,8 @@ test("插件的角色从它自己的 Manifest 解析；只读的可用，会写�
   const item = await fixture(null);
   try {
     const roles = await (await directoryReader(item, "roles", { roles: [
-      { role_id: "reader", execution: "read-only", prompts: ["reader"], host_tools: [] },
-      { role_id: "writer", execution: "text-edit", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] }))
+      { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] },
+      { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] }))
       .invoke(agentHostCapabilities.availableRoles, [READ_ONLY]);
     const reader = roles.find((role) => role.role_id === "reader");
     const writer = roles.find((role) => role.role_id === "writer");
@@ -459,12 +459,12 @@ async function roundWorld(t: TestContext) {
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
   const reached = [roundNotes, ...Object.values(roundReach)];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: ROUND_PLUGIN, version: "1.0.0", name: "Round reader", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: ROUND_PLUGIN, name: "Round reader", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "agent:run", reason: "Run its background tasks" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...reached, roundBrief],
-    agent: { roles: [{ role_id: "brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
-      { role_id: "operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }], prompts: [{ prompt_id: "brief", version: 1 }] } },
+    agent: { roles: [{ role_id: "brief", name: "Brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
+      { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }], prompts: [{ prompt_id: "brief", version: 1 }] } },
     agent_prompts: [{ prompt_id: "brief", version: 1, body: "Read what the project offers.", layer: "role" }],
     async start(context) {
       contexts.push(context);
@@ -523,7 +523,7 @@ async function roundWorld(t: TestContext) {
       await during?.(gateway);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
-        ...(frozenRole.workspace ? { workspace: frozenRole.workspace } : {}), model_id: "probe",
+        ...(frozenRole.workspace === "none" ? { workspace: "none" as const } : frozenRole.workspace === "business" ? { workspace: "business" as const } : { directory: given.directory! }), model_id: "probe",
         prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
         ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };

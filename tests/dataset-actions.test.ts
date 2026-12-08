@@ -15,12 +15,13 @@ import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegiste
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 
 import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText }, catalogPolicy: true });
   const { reference: ref } = await createProject("Dataset actions", ["dataset"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
+  const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
 }
@@ -95,7 +96,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
   try { foreign = elsewhere.create({ title: "Private" }).id; assert.equal(store.get(dataset.id).artifact_version, 1); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition, { id: foreign }), { code: "dataset.not_found" });
+  for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition as never, { id: foreign } as never), { code: "dataset.not_found" });
   const another = await fixture(t);
   assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
   await f.host.closeProject(f.ref);
@@ -311,7 +312,6 @@ test("B2-G5-M1: a CSV that fits the import but whose table would not fit its sav
 // --- Non-Chrome harness for shipped DATASET_CLIENT_FACTORY_SCRIPT (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---
 
 const DATASET_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-const camel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
 const kebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
 const decodeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
 
@@ -575,7 +575,7 @@ async function mountDatasetClient(
   const body = new DatasetDomNode("body");
   installHostUiText();
   const datasetWords = registeredBuiltinText(datasetManifest)!;
-  const html = runWithLocale("zh", () => runWithRegisteredText(datasetWords, () => renderDatasetWorkbench({ primitives: { escape: String } })));
+  const html = runWithLocale("zh", () => runWithRegisteredText(datasetWords, () => renderDatasetWorkbench({ primitives: { escape: String, text: String } })));
   body.append(...parseDatasetHtml(html));
   const bench = body.querySelector("[data-dataset=workbench]")!;
   assert.ok(bench);

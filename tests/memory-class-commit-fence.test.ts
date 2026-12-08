@@ -28,7 +28,7 @@ for (const entrance of ["explicit", "outer"] as const) for (const revoke of ["cl
       signal: cancelled.signal, meta: { kind: "convention", source: "said", approved_by: { by: "person" as const },
         classification: { scenes: ["common"], lifecycle: "long-term" } } };
     let rejected: unknown;
-    await assert.rejects(entrance === "explicit" ? memory.withExecution(control).write(input)
+    await assert.rejects(entrance === "explicit" ? memory.withExecution!(control).write(input)
       : f.adapter().withEffect(control, () => memory.write(input)), error => { rejected = error; return true; });
     assert.ok(checks > 0, `the original asynchronous authority was actually exercised: ${String(rejected)}`);
     assert.deepEqual(await f.raw(person).list("personal", LOCAL_PERSON_ACTOR_ID), []);
@@ -45,12 +45,12 @@ test("an ordinary Session start inside Memory beforeEffect cannot inherit Memory
     beforeEffect: async () => {
       checks++;
       if (checks === 1) await f.adapter().createSession({ project_id: "scratch", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "fixture",
-        actor_id: LOCAL_PERSON_ACTOR_ID, workspace: "none", title: "Nested ordinary start" });
+        actor_id: LOCAL_PERSON_ACTOR_ID, workspace: "none", role_id: "assistant", title: "Nested ordinary start" });
       else current = false;
     },
     assert_current: () => assert.ok(current, "nested ordinary start must recheck the original authority"),
   };
-  await assert.rejects(f.memory().withCaller(caller).withExecution(control).write({ scope: "user", owner: LOCAL_PERSON_ACTOR_ID,
+  await assert.rejects(f.memory().withCaller(caller).withExecution!(control).write({ scope: "user", owner: LOCAL_PERSON_ACTOR_ID,
     text: "发布前核对结果", origin: "原确认", operation_id: "nested-ordinary-start", meta: { kind: "convention", source: "said",
       approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" } } }));
   assert.ok(checks >= 2, "the nested no-control start must execute the inherited asynchronous check");

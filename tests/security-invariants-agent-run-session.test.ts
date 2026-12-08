@@ -45,11 +45,11 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
  */
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685", version: "1.0.0",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
     name: "Round sessions", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    agent: { roles: [{ role_id: "builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
+    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
     agent_prompts: [{ prompt_id: "builder", version: 1, body: "Work in the project's workspace.", layer: "role" }],
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };
@@ -103,7 +103,7 @@ async function world(t: TestContext) {
     async read(run) {
       const round = held.find(entry => entry.ref.session_id === run.session_id && entry.ref.run_id === run.run_id);
       if (!round) throw new Error("Not used by this fixture");
-      return { ref: round.ref, frozen: round.frozen, offers: round.offers } as AgentRunView;
+      return { ref: round.ref, frozen: round.frozen, offers: round.offers } as unknown as AgentRunView;
     },
     observe() { throw new Error("Not used by this fixture"); },
     async control() { throw new Error("Not used by this fixture"); },

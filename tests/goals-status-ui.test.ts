@@ -46,7 +46,7 @@ test("factors contribution keeps owner content, live counts and accessible tab r
 
 test("D0013 a cancelled goal keeps the cancelled state and shared visual mark", () => {
   const renderer = goalsRenderers.status({ translate: t.text, escapeHtml, icon });
-  const item = { status: "cancelled" as const, display_status: "cancelled" as const };
+  const item = { status: "cancelled" as const, display_status: "cancelled" as const } as unknown as Parameters<typeof renderer.renderVisibleGoalStatus>[0];
   assert.match(renderer.renderVisibleGoalStatus(item), /goal-status--cancelled/);
   assert.equal(renderer.visibleGoalStatusIcon(item), renderStateRing({ state: "cancelled" }));
 });

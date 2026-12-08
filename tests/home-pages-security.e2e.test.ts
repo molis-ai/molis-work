@@ -156,7 +156,7 @@ test("C-05 C-10 HOME-CUT2: declarative home custom web block runs in strict hash
   await page.viewport(1280, 900);
   await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.navigate", { url: origin + "/" })]);
   await page.evaluate(`window.__mountProbe(${JSON.stringify(built.html)}, ${JSON.stringify(challenge)})`);
-  await page.wait("Boolean(window.__probeReport)", 15_000);
+  await page.wait("Boolean(window.__probeReport)", { timeoutMs: 15_000 });
   const report = await page.evaluate<Record<string, unknown>>("window.__probeReport");
   const frameHeight = await page.evaluate<number>("parseInt(document.querySelector('iframe')?.style.height || '0', 10)");
 

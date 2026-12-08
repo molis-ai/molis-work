@@ -12,7 +12,7 @@ import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fix
 const ORIGIN = "http://127.0.0.1:4999";
 const packs = chinesePagePacks("goals");
 const readText = pageTextForPacks("zh", packs);
-interface Sent { url: string; method: string; headers: Record<string, string>; cache: string; body?: string; signal?: AbortSignal }
+interface Sent { url: string; method: string; headers: Record<string, string>; cache: string; body?: string | Blob; signal?: AbortSignal }
 type Answer = (sent: Sent) => Promise<Response>;
 
 const helper = (answer: Answer) => {
@@ -65,7 +65,7 @@ test("PG094-09: archiving a Goal is one write with the control token, and its fa
   assert.equal(write!.cache, "no-store");
   assert.equal(write!.headers["x-molis-work-page-session"], "control-token");
   assert.equal(write!.headers["x-molis-work-idempotency-key"], "one-time-key");
-  assert.deepEqual(JSON.parse(write!.body!), { archived: true, reason: "用户在 Molis Work 手动归档 Goal" });
+  assert.deepEqual(JSON.parse(write!.body as string), { archived: true, reason: "用户在 Molis Work 手动归档 Goal" });
 
   // The Host's own reason, then the script's fallback when it gives none; the button comes back either way.
   const refused = await run(json(409, { error: "这条 Goal 还没有收尾", code: "goals.not_done" }));

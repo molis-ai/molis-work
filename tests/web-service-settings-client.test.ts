@@ -66,7 +66,7 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
       }
       if (path === "/api/settings/web-service") return answer({ state: "running", owned: failure !== "unowned" });
       assert.equal(init.headers["x-molis-work-page-session"], "token");
-      const suffix = path.split("/").at(-1)!; const input = JSON.parse(init.body!);
+      const suffix = path.split("/").at(-1)!; const input = JSON.parse(String(init.body!));
       requests.push({ suffix, body: input });
       const failed = failure === "preview" && suffix === "plan" || failure === "confirm" && suffix === "confirm";
       return answer(failed ? { error: "服务状态已变化，请重新预览" }

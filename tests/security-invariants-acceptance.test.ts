@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, composeAgentHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -122,7 +122,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   });
   const project = await env.createProject("Acceptance APR-15/16", ["todo"]), pid = project.project_id, ref = project.reference;
   await env.host.shelf?.ready();
-  await env.host.ensureWebCatalog(env.home).withCatalog({ homeDirectory: env.home },
+  await env.host.ensureWebCatalog(env.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: env.home },
     (catalog: { removeProjectPlugin(input: { project_id: string; plugin_id: string; actor_id: string }): unknown }) =>
       catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
   const personCtx = await env.host.localPersonContext(ref);
@@ -290,9 +290,9 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   const repeated = await env.web.post<{ record: ProjectTrustedDecision; replayed: boolean }>(`${approvalsPrefix}/decide`, commitRequest);
   assert.equal(repeated.replayed, true, "a same-key retry reads back the committed decision");
   await env.host.withProject(ref, ({ store }) => {
-    assert.equal(store.db.prepare("SELECT count(*) AS n FROM acceptance_decisions WHERE decision_id=? AND requirement_id='r2'").get(recovered.record.decision_id)?.n, 1,
+    assert.equal((store.db.prepare("SELECT count(*) AS n FROM acceptance_decisions WHERE decision_id=? AND requirement_id='r2'").get(recovered.record.decision_id) as { n: number } | undefined)?.n, 1,
       "the same-key replay does not append another item decision");
-    assert.equal(store.db.prepare("SELECT count(*) AS n FROM project_review_decisions WHERE decision_id=?").get(recovered.record.decision_id)?.n, 1);
+    assert.equal((store.db.prepare("SELECT count(*) AS n FROM project_review_decisions WHERE decision_id=?").get(recovered.record.decision_id) as { n: number } | undefined)?.n, 1);
   });
   assert.equal(repeated.record.decision_id, recovered.record.decision_id, "same-key retry retains the original decision");
   const afterCommitRetry = (await env.web.post<AcceptanceReadResult>(`${acceptancePrefix}/read`, { subjects: [gatedSubject] })).views[0]!;
@@ -382,11 +382,11 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
 
   const worker = (extra: Partial<ActionCallContext> = {}) => agent(a.project_id, {
     permissions: [...ALL, "homebg:read", "artifacts:read", "agent:evidence:read"],
-    runtime_session_id: "s-worker", agent_runtime_id: "fixture-evidence", ...extra,
+    runtime_session_id: "s-worker", ...extra,
   });
   const reviewer = (extra: Partial<ActionCallContext> = {}) => agent(a.project_id, {
     permissions: [...ALL, "homebg:read", "artifacts:read", "agent:evidence:read"],
-    runtime_session_id: "s-reviewer", agent_runtime_id: "fixture-evidence", ...extra,
+    runtime_session_id: "s-reviewer", ...extra,
   });
   await call(person(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: [
     { id: "r-machine", statement: "机器核验通过", requires_person: false },

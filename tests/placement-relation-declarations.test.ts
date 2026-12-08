@@ -15,9 +15,9 @@ import { fakeGoalDirectory, pluginActions } from "./fixtures/plugin-actions.js";
 
 type Declared = Pick<ActionDefinition, "action">;
 const goalsRelation: readonly ActionDefinition[] = [goalsActions.attachList, goalsActions.attachBind, goalsActions.attachRelease, goalsActions.attachCandidates, goalsActions.attachCreate];
-const problems = (definitions: unknown[]) => inspectActionDeclarations(definitions, undefined);
+const problems = (definitions: readonly unknown[]) => inspectActionDeclarations(definitions, undefined);
 const withRelation = (definition: Declared, placement_relation: unknown, patch: Record<string, unknown> = {}): Declared & { action: ActionMetadata } =>
-  ({ ...definition, action: { ...definition.action, ...patch, placement_relation } });
+  ({ ...definition, action: { ...definition.action, ...patch, placement_relation: placement_relation as ActionMetadata["placement_relation"] } });
 const asRole = (index: number, role: string, relation = "goal") => withRelation(goalsRelation[index]!, { relation, role, ...(role === "list" ? { target: { kind: "goal", noun: "Goal" } } : {}) });
 
 test("RAC-634 CD-02 Goals' five 「挂到…」 parts declare the Goal relation, one role each, in the platform's shape, and the check accepts them", () => {

@@ -128,7 +128,7 @@ test("BP form drafted questions kept: valid questions are kept as written, and o
   ] }]);
   const done = await f.call({});
   assert.equal(done.status, "done", "a status other than done keeps what was drafted so far");
-  assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: Array<{ label: string }> }) => [question.type, question.title, question.options?.map(option => option.label)]), [
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: readonly { label: string }[] }) => [question.type, question.title, question.options?.map(option => option.label)]), [
     ["text", "你最常用的工具是什么？", undefined],
     ["text", "选一个", undefined],
     ["text", "未知题型", undefined],

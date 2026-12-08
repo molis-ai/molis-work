@@ -69,7 +69,7 @@ test("AC-08, AC-11: two places answering the same question at once: one answer i
   const { bodies, open } = await fixture(t, "race");
   const adapter = await open();
   t.after(() => adapter.close());
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Race" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Race" });
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "帮我约一个下周的复盘会" });
   const deadline = Date.now() + 40_000;
   const pending = await waiting(adapter, handle.ref, deadline);

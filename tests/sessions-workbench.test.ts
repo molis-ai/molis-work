@@ -8,11 +8,11 @@ import type { ProjectDirectories, ProjectDirectoryPage } from "@molis-ai/molis-w
 import type {
   ExternalSessionHistoryOutput,
   ExternalSessionListOutput,
-  ExternalSessionProjectAiReadSetOutput,
+  ExternalSessionProjectAiRead,
   ExternalSessionScopeView,
   ExternalSessionAttributionSuggestOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { SessionToolMetaEntry } from "@molis-ai/molis-work-app-local-host";
+import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-http.js";
 import type { SessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -162,7 +162,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.deepEqual(ready1, { ready: false, has_allowed_source: true, project_ai_read_allowed: false, next_step: "open_project_ai_read" });
 
   const alphaPermit0 = scope1.project_ai_reads.find((r) => r.project.project_id === alpha.project_id)!;
-  await home.web.post<ExternalSessionProjectAiReadSetOutput>(
+  await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${alpha.project_id}/api/sessions/project-ai-read`,
     { allowed: true, expected_revision: alphaPermit0.revision },
   );
@@ -204,7 +204,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
 
   // 6. Cross-project AI read toggle + revision conflict (409).
   const betaPermitRow = scope1.project_ai_reads.find((r) => r.project.project_id === beta.project_id)!;
-  const toggledOn = await home.web.post<ExternalSessionProjectAiReadSetOutput>(
+  const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
     { allowed: true, expected_revision: betaPermitRow.revision },
   );

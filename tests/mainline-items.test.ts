@@ -15,6 +15,7 @@ import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } fr
 import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 import { observationBlock, observed } from "./fixtures/observation-block.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
  * Work items on the mainline (specs/work-mainline/contract-design.md §9, MLC-01–MLC-14): one person's container of work in one
@@ -322,7 +323,7 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id: one.item_id })).held, []);
   assert.deepEqual(await place({ kind: "none" }), { task: T1, serves: [N1], items: [] });
   assert.deepEqual([background.state.stops, background.state.servesCalls.filter(call => call.role !== "list")], [[], []], "the task was not stopped, redone or re-placed");
-  assert.deepEqual((await client.invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
+  assert.deepEqual((await typedActionClient(client).invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
   await assert.rejects(place({ kind: "item" }), code("actions.input_invalid"));
   await assert.rejects(place({ kind: "item", item_id: "nope" }), code("mainline.item_missing"));
   await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), (error: unknown) => error instanceof ActionError);
@@ -404,7 +405,7 @@ test("MLC-12 putting in, moving, switching and completing each leave one work re
   assert.ok(moved);
   const layer = host.observation!.layer; layer.flush();
   const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = observationBlock(t, home, () => layer)();
-  const kept = (record: { evidence: Array<{ role: string; ref: { kind: string; digest?: string } }> }) => record.evidence
+  const kept = (record: { evidence: readonly { role: string; ref: { kind: string; digest?: string } }[] }) => record.evidence
     .map(entry => entry.ref.kind === "snapshot" ? snapshotText(db, keys, entry.ref.digest!) ?? "" : "").join("\n");
   const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
     && record.project_id === projectId);

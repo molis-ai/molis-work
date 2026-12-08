@@ -4,15 +4,13 @@ import { once } from "node:events";
 import { existsSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
-import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
+import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
 import { openMemoryLedger, openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";
@@ -26,8 +24,6 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
  * process is only a catalog (the CLI, the uninstaller) with no memory or search service at all. The owner steps that
  * cannot run there stay pending in the receipt for a Host that can; a demo rebuild leaves them to it instead of waiting.
  */
-type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
-const input = { actor_id: "test-user", user_confirmed: true };
 const deletion = (id: string, key = `delete-${id}`) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: key });
 const pendingOwners = (receipt: { owner_steps: ReadonlyArray<{ owner_id: string; state: string }> }) => receipt.owner_steps.filter(step => step.state === "pending").map(step => step.owner_id);
 function recorder(id: string) {

@@ -214,9 +214,10 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
   await home.next("and the Home page hears it too");
   assert.equal(a.heard(), 2, "another project's change said nothing to this project's page");
   // A journal event of the project is a change of it (the Host's modules and plugins write through the journal).
-  const journal = new LocalSqliteJournal(openTestSqlite(":memory:") as never);
-  journal.db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('${projectA}');`);
-  journal.db.exec(LOCAL_JOURNAL_SCHEMA_SQL);
+  const db = openTestSqlite(":memory:");
+  const journal = new LocalSqliteJournal(db as unknown as ConstructorParameters<typeof LocalSqliteJournal>[0]);
+  db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('${projectA}');`);
+  db.exec(LOCAL_JOURNAL_SCHEMA_SQL);
   journal.appendEvent({ eventId: randomUUID(), projectId: projectA, actorId: "web-user", type: "test.changed", objectType: "test", objectId: "o1", reason: "", payload: null, at: new Date().toISOString() });
   await a.next("a journal event of its project");
   attentionChanged(null);

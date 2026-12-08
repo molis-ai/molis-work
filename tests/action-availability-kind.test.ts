@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import { actionHttpStatus, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -44,14 +44,15 @@ test("W3-02-G1-02 SDK owner binding preserves dependency and before-write availa
   service.registerProvider({ provider: { provider_id: "install", title: "Example", kind: "plugin", plugin_install_id: "install" }, definitions: [action],
     handlers: [{ ...action, availability: () => unavailable, handle: () => { writes++; return null; } }] });
   const bound = bindActionClient(service, () => caller);
-  const context: PluginStartContext = { actor_id: "owner", plugin_id: "c21ab03d-e2f2-41be-81b2-e954e7313cfc", install_id: "install", installation_generation: "1", provider_id: "install", version: "1.0.0",
+  const context: PluginStartContext = { actor_id: "owner", plugin_id: "c21ab03d-e2f2-41be-81b2-e954e7313cfc", install_id: "install", installation_generation: "1", provider_id: "install",
     // The dependency answers unavailable through the plugin's own action client, as `services.actions.availability` asks the Host.
     deployment: "local", grants: [], requireGrant: () => undefined, services: { actions: { ...bound, availability: () => unavailable, invokeQuery: async () => null as never },
-      ui: { register: () => undefined, unregister: () => undefined } } };
+      ui: { register: () => undefined, unregister: () => undefined, invalidate: () => undefined } } };
+  const execution: ActionExecutionContext = { ...caller, beforeEffect: async () => undefined };
   const beforeDependency = bindOwnerPluginAction(context, action, () => { writes++; return null; }, [action]);
-  await assert.rejects(Promise.resolve(beforeDependency.handle(caller, {})), rejected);
+  await assert.rejects(Promise.resolve(beforeDependency.handle(execution, {})), rejected);
   const beforeWrite = bindOwnerPluginAction(context, action, () => { writes++; return null; });
-  await assert.rejects(Promise.resolve(beforeWrite.handle(caller, {})), rejected);
+  await assert.rejects(Promise.resolve(beforeWrite.handle(execution, {})), rejected);
   assert.equal(writes, 0);
 });
 

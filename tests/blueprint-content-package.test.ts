@@ -8,7 +8,7 @@ import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-w
 import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
 const SAMPLE_CONTENT_TYPE = "molis.sample-content.v1";
-const SAMPLE_CONTENT_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"] } as const;
+const SAMPLE_CONTENT_SCHEMA = { type: "object" as const, properties: { title: { type: "string" as const } }, required: ["title"] };
 const sampleAdopterActions = {
   saveDraft: {
     capability_id: "sample.content.adopt", operation: "command",
@@ -178,7 +178,7 @@ test("SPC-C07: public Manifest parsing validates the content adopter's exact loc
   manifest.adopts = [{ type: SAMPLE_CONTENT_TYPE, title: { key: "common.home" }, schema: SAMPLE_CONTENT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
   assert.equal(parsePluginManifest(manifest), manifest);
   assert.equal(readProblems(() => parsePluginPackageManifest(manifest))[0]?.path, "adopts");
-  const [adopter] = manifest.adopts;
+  const [adopter] = manifest.adopts!;
   const wrongAction = { ...manifest, adopts: [{ ...adopter!, adopt: { ...adopter!.adopt, version: 2 } }] };
   assert.ok(readProblems(() => parsePluginManifest(wrongAction)).some(problem => problem.path === "adopts[0].adopt"));
   const missingCas = { ...saveDraft, action: { ...saveDraft.action, input_schema: { type: "object" } } };

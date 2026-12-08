@@ -46,7 +46,11 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     await actions.invoke(scheduleActions.createTask, { title: "原任务", instructions: "查阅原材料", time: "10:00" });
     const cache = new Map(), options = { databasePath, projectId, homeDirectory: home };
     const view = async () => ({ ...cachedMolisWorkWebView(cache, options),
-      stage_data: await declaredStageData(["goals", "feed", "inbox"], () => actions) });
+      stage_data: await declaredStageData(["goals", "feed", "inbox"], () => actions) as {
+        goals: unknown;
+        feed: { snapshot: { items: Array<{ item_id: string; body: string | null }> } };
+        inbox: InboxStageData;
+      } });
     // Schedule's stage reads its own data (`stage_data`), as the person and with only that read's permissions (T-133).
     const scheduleTasks = async () => ((await declaredStageData(["schedule"], action => bindActionClient(host.actionClient(reference),
       () => ({ ...caller, permissions: [...action.action.permissions] })))).schedule as { tasks: unknown[] } | undefined)?.tasks.length ?? 0;
@@ -179,18 +183,18 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
       { view_id: "foreign", slot: "side", title: "Other contribution", contribution_id: foreign }] } };
   const reads = { stage: 0, object: 0, other: 0 }, draws: UiRenderRequest[] = [], seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
   let held: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
-  const owner = (half: "home" | "project"): PluginDefinition => ({ manifest, start() {
+  const owner = (half: "home" | "project"): PluginDefinition => ({ manifest, async start() {
     return { kind: "app", actions: half === selected ? [...[stage, object].map(definition => ({ ...definition, async handle(caller: ActionExecutionContext, input: unknown) {
       reads[definition === stage ? "stage" : "object"]++; seen.push({ caller, input });
       const wait = held; held = undefined;
       if (wait && definition === object) { wait.entered.resolve(); await wait.release.promise; }
       return { half, sequence: reads.stage, input };
-    } })), { ...other, async handle() { reads.other++; return { half }; } }] : [{ ...other, handle() { reads.other++; return { half }; } }], views: half === selected ? [{
+    } })), { ...other, async handle() { reads.other++; return { half }; } }] : [{ ...other, async handle() { reads.other++; return { half }; } }], views: half === selected ? [{
       descriptor: { contribution_id: contribution, kind: "embedded", label: "Owner", slots: [], surfaces: [
         ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
         ...["directory", "source-directory"].map(surface_id => ({ surface_id, target_slot_id: "workbench.directory", format: "declarative-html" })),
         { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-      ] }, render(request) { draws.push(request); const model = request.model as StagePageModel<{ half: string; sequence: number }>;
+      ] }, render(request: UiRenderRequest) { draws.push(request); const model = request.model as StagePageModel<{ half: string; sequence: number }>;
         assert.equal(model.data?.half, selected); return `<article data-owner-probe="${request.surface}">${model.data.half}:${model.data.sequence}</article>`; } },
       { descriptor: { contribution_id: foreign, kind: "embedded", label: "Foreign", slots: [], surfaces: [{ surface_id: "foreign-object", target_slot_id: "workbench.main", format: "declarative-html" }] },
         render() { throw new Error("foreign contribution must never render"); } }] : [] };
@@ -254,12 +258,12 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
     const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
     const page = await fetch(origin); assert.equal(page.status, 200); assert.match(await page.text(), /Fixture owner title/);
     const board = await fetch(origin + "/api/board"); assert.equal(board.status, 200);
-    assert.equal((await board.json()).stage_data.feed.snapshot.items.some(row => row.item_id === item.item_id), true);
+    assert.equal(((await board.json()) as { stage_data: { feed: { snapshot: { items: Array<{ item_id: string }> } } } }).stage_data.feed.snapshot.items.some(row => row.item_id === item.item_id), true);
     for (const surface of ["persisted-detail", "frame-block"]) {
       const response = await fetch(`${origin}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
       assert.equal(response.status, 200); assert.match(await response.text(), /Fixture owner body/);
     }
-  } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(resolve)); await host.close(); await rm(home, { recursive: true, force: true }); }
+  } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
@@ -272,8 +276,8 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "metadata-fixture:judge", reason: "执行独立判断" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],
-  }, start() { return { kind: "app", actions: [{ ...rule, availability(caller) { views.push(caller); return { available: true }; },
-    handle(caller) { views.push(caller); executions++; return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } };
+  }, async start() { return { kind: "app", actions: [{ ...rule, availability(caller: ActionCallContext) { views.push(caller); return { available: true }; },
+    async handle(caller: ActionExecutionContext) { views.push(caller); executions++; return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } };
   const { host, home, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
   const one = await project("Inbox metadata"), base = `/projects/${one.project_id}`;
   await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, catalog => {

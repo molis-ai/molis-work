@@ -15,7 +15,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
-test.beforeEach(t => { t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("diff") })); });
+test.beforeEach(t => { if ("after" in t) t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("diff") })); });
 
 const PROBE = "a9a66c53-2179-4011-b804-a26de7548455", PROCESS_ONLY = "1d827147-ba29-4abf-9260-084fa330c11d";
 const SOURCE = "90d1a7d6-9096-4d23-adac-7efabb4822ae";
@@ -113,7 +113,7 @@ function assertRows(view: DiffView, after: string) {
   ]);
 }
 
-test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SDK and Diff, stay exact, recover and reopen", async t => {
+test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SDK and Diff, stay exact, recover and reopen", async _t => {
   const directory = mkdtempSync(join(tmpdir(), "plugin-fixed-input-sdk-")), databasePath = join(directory, "project.db");
   seedDemoBoard(databasePath);
   let project: ReturnType<typeof openProject> | undefined = openProject(databasePath);

@@ -101,6 +101,7 @@ test("FSS-58 a language directory's files parse, are the row's owner's, and agre
         assert.equal(`${parsed.value.locale}.json`, name, `${file}: the file is named for its language`);
         return parsed.value;
       });
+      assert.ok(catalog.ok);
       assert.deepEqual(inspectLocaleSet(packs, { default: catalog.value.default, directory }), [], directory);
       return packs;
     }

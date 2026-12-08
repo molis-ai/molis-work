@@ -338,7 +338,7 @@ test("QEA-107 a known answer is written only while its Skill is still there: the
     // still checks the owner in the same transaction as the write, so a Skill gone by then leaves nothing behind.
     assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone"); }), refused("skills.authored_unknown"));
     assert.deepEqual(store.cases(owner), [], "nothing is written when the owner is gone");
-    const [skill] = (await h.mine()).filter(item => item.ref.skill_id === first.skill_id);
+    await h.mine();
     await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id });
     await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN }), refused("skills.authored_unknown"));
     assert.deepEqual(store.cases(owner), [], "no answer is left for the removed Skill");

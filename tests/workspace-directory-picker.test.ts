@@ -161,7 +161,7 @@ test("pick route reports the window result and does not open one without a proje
   for (const body of [{ change: "link", input: {} }, { change: "toString", input: {} }, { input: {} }, { change: "add", input: {}, user_confirmed: true }]) {
     let invoked = 0;
     assert.equal(await handleProjectWorkspaceHttp({ ...base, pathname: "/api/project-settings/directories", readBody: async () => body,
-      actions: { discover: async () => [], invoke: async () => { invoked++; return {}; } },
+      actions: { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { invoked++; return {} as never; } },
     }), true);
     assert.deepEqual(calls.at(-1), { status: 400, body: { error: "目录改动无效" } }, JSON.stringify(body));
     assert.equal(invoked, 0);

@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -74,7 +75,7 @@ async function platform(t: TestContext, trackNotes = false) {
     const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
       artifacts, processItems, ui,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-      home: { directory: home, completeText: () => null },
+      home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.set(item.id, running);
     const started = await running.start([{ definition: registerHostCode(item.definition) }]);
@@ -144,7 +145,7 @@ test("S-46 trusted sync journals are atomic but confer no direct or transitive f
 });
 
 test("PLIB-06 a plugin that declares databases.partition gets services.database: its tables are made at start, and it reads and writes them", async t => {
-  const { mine, other, mineDb, otherDb, database, count } = await platform(t);
+  const { mine, mineDb, otherDb, database, count } = await platform(t);
   assert.ok(mineDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='libprobe_notes'").get());
   assert.ok(otherDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='libother_items'").get());
   const db = database(mine);

@@ -33,7 +33,7 @@ test("RAC-158 every word the Pages page says has a stable key with both language
   for (const template of PAGES_TEMPLATES) {
     assertPageWords("pages", [`pages.template.${template.id}.title`, `pages.template.${template.id}.summary`]);
   }
-  const html = withPageText("en", ["pages"], () => renderPagesWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["pages"], () => renderPagesWorkbench({ primitives: { escape: String, text: pageText("en", "pages") } }));
   assert.ok(html.includes(pageText("en", "pages")("pages.action.new-doc")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

@@ -6,7 +6,7 @@ import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-i
 import { runInNewContext } from "node:vm";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { bindActionClient, sceneConfigurationActions, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -90,9 +90,10 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const project = catalog.getProject(created.project_id);
   const functionEnv: NodeJS.Dict<string> = {};
   catalog.close();
+  let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
   const host = new MolisWorkLocalHost({ homeDirectory, functions: { env: functionEnv },
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), homeDirectory) });
-  const withCatalog = host.configurePersonalPlanning(homeDirectory, host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog);
+  withCatalog = host.configurePersonalPlanning(homeDirectory, host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const actions = host.actionClient(reference);
   const caller: ActionCallContext = { actor_id: "test-owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };

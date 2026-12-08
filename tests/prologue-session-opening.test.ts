@@ -20,7 +20,7 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const app = { appId: "666408e6-e0a7-4d35-9d68-d2e50d85b6d1", appVersion: "1.0.0" };
 const owner = { project_id: "p", plugin_id: "coding", install_id: "i", actor_id: "person" };
 /** A session of its own, outside any workspace. */
-const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, workspace: "none", title });
+const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title });
 const role = { role_id: "reader", workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [] };
 const text = (body: string) => JSON.stringify(JSON.parse(body).messages);
 async function ended(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, handle: AgentRunHandle): Promise<AgentRunView> {

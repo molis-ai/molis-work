@@ -624,7 +624,6 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
   app.goals.commands.createGoal(BOARD, goal, { actor_id: "definition-fixture", idempotency_key: "legacy-definition-http-create", reason: "隔离验收原字段读取" });
   const before = boardSnapshot(store, BOARD);
   const origin = served.origin;
-  const TOKEN = served.controlToken;
   // Every request this test makes belongs to the project: its pages and its Runtime plugin routes are served under the project prefix
   // now that the old `/api` rewrite is gone. (The Host/Origin checks still see the plain origin.)
   const projectOrigin = `${origin}/projects/${encodeURIComponent(BOARD)}`;
@@ -891,7 +890,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
     for (const field of ["definition_state", "decomposition_state", "fulfillment_state"]) {
       assert.equal(Object.hasOwn(created.goal, field), false);
     }
-    const finalCursor = Number(app.goalsStore.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD)?.n);
+    const finalCursor = Number((app.goalsStore.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD) as { n?: number } | undefined)?.n);
     assert.equal(created.observed_event_cursor, finalCursor);
     const replayResponse = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
@@ -1005,7 +1004,7 @@ test("HTTP goal-tree decisions replay the original result with a stable business
     const post = (path: string, body: object) => fetchProject(`${origin}${path}`, { method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
     const reviewed = new Map<string, ReviewRequest>();
-    const decide = async (proposalId: string, body: { idempotency_key: string }, _key: string) => {
+    const decide = async (proposalId: string, body: Record<string, unknown> & { idempotency_key: string }, _key: string) => {
       const draft = { ...body, proposal_id: proposalId };
       const identity = JSON.stringify(draft);
       let review = reviewed.get(identity);
@@ -1179,14 +1178,14 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     assert.equal(rejectedBody.replayed, false);
     assert.deepEqual(rejectedBody.result.rejected_item_ids, ["item-rel-deactivate"]);
     const stored = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
+      project_id: BOARD, proposal_id: submitted.proposal.proposal_id,
     }).proposals[0];
     assert.equal(stored?.items[0]?.decision?.reason, rewritten);
     const replay = await post(path, command);
     assert.equal(replay.status, 200, await replay.clone().text());
     assert.deepEqual(await replay.json(), { replayed: true, record: rejectedBody.record });
     const replayedStored = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
+      project_id: BOARD, proposal_id: submitted.proposal.proposal_id,
     }).proposals[0];
     assert.equal(replayedStored?.items[0]?.decision?.reason, rewritten);
   } finally {

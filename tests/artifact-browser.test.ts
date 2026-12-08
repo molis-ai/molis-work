@@ -524,7 +524,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
     { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] }] };
   library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-page-q3", artifact_type_id: "io.molis.work.pages.document",
     producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
-    content: { kind: "inline", payload: { title: "季度计划", page_id: "page-q3", goal_id: "", body } },
+    content: { kind: "inline", payload: { title: "季度计划", page_id: "page-q3", goal_id: "", body } as unknown as Record<string, never> },
     origin: { kind: "pinned", subject: { kind: "pages_document", id: "page-q3" }, revision: "4" }, title: "季度计划", media_type: "application/json" }));
   const list = await (await surface("/artifacts")).text();
   assert.match(list, /<strong>文档<\/strong>/, "the group is named as Pages declares the type");
@@ -538,6 +538,6 @@ test("each visible type is previewed by its owner: Pages renders its own version
   assert.doesNotMatch(html, /在 Pages 打开原对象|openItem=page-q3/);
   // A version of the type that Pages did not produce gets no Pages preview.
   library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-forged", artifact_type_id: "io.molis.work.pages.document",
-    content: { kind: "inline", payload: { title: "伪造", body } } }));
+    content: { kind: "inline", payload: { title: "伪造", body } as unknown as Record<string, never> } }));
   assert.doesNotMatch(await (await surface("/artifacts/pages-forged/versions/1")).text(), /data-artifact-business-preview/);
 });

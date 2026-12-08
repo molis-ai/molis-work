@@ -76,7 +76,7 @@ test("a produced type without a preview action is refused", () => {
 });
 
 test("a preview that is not one of the plugin's own preview queries is refused", () => {
-  const wrong = (action: Part) => `成果类型 ${KEY} 的预览动作 ${action.capability_id} 不是本插件声明的预览查询`;
+  const wrong = (action: { capability_id: string }) => `成果类型 ${KEY} 的预览动作 ${action.capability_id} 不是本插件声明的预览查询`;
   assertRefused(producing(noteType({ preview: { capability_id: `${ID}.nowhere` } })), [`成果类型 ${KEY} 的预览动作 ${ID}.nowhere 不是本插件声明的预览查询`]);
   assertRefused(producing(noteType({ preview: reference(compare) })), [wrong(compare)]);
   assertRefused(producing(noteType({ preview: reference(pin) })), [wrong(pin)]);
@@ -175,7 +175,7 @@ test("N26: produced and consumed types require declarations for the actions they
 // ---- (e) Runtime applies it on install, from the same parser ------------------------------------------------------------
 
 function definitionOf(manifest: Record<string, unknown>): PluginDefinition {
-  return { manifest: manifest as PluginManifest, async start() { return { contribution_id: ID }; } } as PluginDefinition;
+  return { manifest: manifest as unknown as PluginManifest, async start() { return { contribution_id: ID }; } } as unknown as PluginDefinition;
 }
 
 test("Runtime refuses to install a plugin whose type has no preview, and installs one that has", () => {

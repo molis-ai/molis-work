@@ -7,13 +7,14 @@ import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OBSERVATION_LIMITS, observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation, type HostObservationPorts } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host";
 import { readRecords, RETENTION_KEY, retentionActions, withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 installHostUiText();
 
 // S-observation-records (docs/system/security-invariants/S-observation-records.md; specs/observation-collection/contract-design.md §4, §7):
@@ -27,11 +28,11 @@ const plugin = (plugin_id: string, extra: Partial<ActionCallContext> = {}): Acti
   host_plugin: { plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: null, declaration: { manifest: {} as never }, assertActive: () => {} }, ...extra });
 const facts = (...names: string[]) => ({ facts: names.map(fact => ({ fact, outcome: "succeeded" as const })) });
 
-function home(t: test.TestContext, ports?: HostObservationPorts) {
+function home(t: test.TestContext, ports?: Parameters<typeof createHostObservation>[1]) {
   const directory = mkdtempSync(join(tmpdir(), "observation-records-"));
   let observation: HostObservation | undefined;
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => observation?.observed(caller, action, value) });
+  const service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => observation?.observed(caller, action, value) }));
   observation = createHostObservation(directory, ports);
   service.registerProvider(observation.provider);
   t.after(() => { observation?.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -273,7 +274,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
   const unsealedBefore = await service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: realRecord.record_id, role: "input" });
   assert.match(JSON.stringify(unsealedBefore.items), /real-work-body/u);
 
-  const replayRecord = observed(observation.layer, db => readRecords(db, { include_synthetic: true }))!.value.find(record => record.source_class === "replay")!;
+  const replayRecord = observed(observation.layer, db => readRecords(db))!.value.find(record => record.source_class === "replay")!;
   assert.ok(replayRecord);
   await assert.rejects(service.invoke(agentInA, observationActions.evidenceGet, { use: "assistant", record_id: replayRecord.record_id }), refused("observation.forbidden"),
     "assistant cannot unseal replay/demo evidence by record_id");
@@ -368,9 +369,9 @@ test("S-observation-records 11: evaluation hold actions enforce person-only acce
   const liveProjects = new Set(["proj-a", "proj-b"]);
   const { service, observation } = home(t, { readableProjects: async () => [...liveProjects] });
 
-  observation.layer.sink("assistant").bind({ kind: "background", entry: "workbench", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-a" })
+  observation.layer.sink("assistant").bind({ kind: "background", entry: "host", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-a" })
     .record({ fact: "assistant.work", outcome: "succeeded", subjects: [{ kind: "goal", id: "goal-a" }], detail: { step: "draft" } });
-  observation.layer.sink("assistant").bind({ kind: "background", entry: "workbench", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-b" })
+  observation.layer.sink("assistant").bind({ kind: "background", entry: "host", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-b" })
     .record({ fact: "assistant.work", outcome: "succeeded", subjects: [{ kind: "goal", id: "goal-b" }], detail: { step: "draft" } });
   observation.layer.flush();
 

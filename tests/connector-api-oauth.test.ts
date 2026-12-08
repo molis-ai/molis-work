@@ -11,7 +11,6 @@ import { createServer } from "node:http";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/dist/connectors/oauth.js";
 import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connectors/access.js";
 import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connectors/oauth.js";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { catalogOAuthMethod, createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
@@ -164,7 +163,7 @@ test("B-12 a connection's read reports the exact account revision; an OAuth that
   const heard: string[] = [], unheard = onPlatformChange(directory, topic => heard.push(topic));
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
-    if (await handleConnectorApiMethodsHttp(req, res, url, directory)) return;
+    if (await handleConnectorApiMethodsHttp(req, res, url, directory, () => {}, () => {})) return;
     if (await handleConnectorConnectionsHttp(req, res, url, directory)) return;
     res.writeHead(404); res.end();
   });

@@ -129,7 +129,7 @@ for (const nested of [false, true]) test(nested
     assert.deepEqual(rows.map(row => [row.capability_id, row.code, row.ok, row.refused] as const).sort(([a], [b]) => a.localeCompare(b)), nested
       ? [[wrapper.capability_id, "mcp.action_revoked", false, undefined], [formActions.draft.capability_id, "mcp.action_revoked", false, undefined]]
       : [[formActions.draft.capability_id, "mcp.action_revoked", false, undefined]]);
-    assert.ok(rows.every(row => row.call_id === callId && row.actor_id === clientId && row.project_id === project.project_id && (row.path ?? "action") === "action"));
+    assert.ok(rows.every(row => row.call_id === callId && row.actor_id === clientId && row.project_id === project.project_id && (Reflect.get(row, "path") ?? "action") === "action"));
     await home.grant(clientId, project.project_id, [target]);
     const recovered = await mcp.client.invoke(mcp.caller, target, nested ? {} : input);
     assert.ok(recovered && typeof recovered === "object" && "form" in recovered);

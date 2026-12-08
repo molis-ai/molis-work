@@ -107,6 +107,7 @@ test("a connection replaced after dispatch returns cannot authorize old image by
   const f = await imageRuntimeFixture(t, { context: context => {
     const imageGeneration = context.services!.imageGeneration!, background = context.services!.background!;
     return { ...context, services: { ...context.services!, background: {
+      ...background,
       start: (work, options) => background.start(async control => { try { return await work(control); } finally { finished(); } }, options),
     }, imageGeneration: { ...imageGeneration,
       async generate(request, options) {

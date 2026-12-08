@@ -202,7 +202,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
       views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: "Other publisher", slots: [] }, render: () => "<section>Other publisher</section>" }] }; },
   };
   try {
-    assert.notEqual(definition.manifest.publisher.publisher_id, builtin.manifest.publisher.publisher_id);
+    assert.notEqual(definition.manifest.publisher?.publisher_id, builtin.manifest.publisher?.publisher_id);
     // S-75: the Host's build owns its plugin ids, so the publisher's start is refused; a start that failed keeps its place in the directory.
     const report = await platform.start([{ definition }]);
     assert.deepEqual(report.failed.map(entry => [entry.plugin_id, entry.code]), [[pluginId, "plugin.id_namespace_conflict"]]);

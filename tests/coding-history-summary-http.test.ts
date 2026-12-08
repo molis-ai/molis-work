@@ -41,7 +41,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
       if (draftFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
       return { text: "```\n1. 目标与要求：给习惯加归档并让周报跳过已归档的习惯。\n```", usage: { input: 5000, output: 400 } };
     } }] });
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -72,7 +72,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.deepEqual(first.body.digest, { source: "model", usage: { input: 5000, output: 400 } });
     assert.equal(drafts.length, 1);
     assert.equal(drafts[0]!.prompt, "coding.history-summary");
-    assert.equal(drafts[0]!.instructions, undefined, "fixed instructions are resolved by the Host's register");
+    assert.equal((drafts[0]! as { instructions?: unknown }).instructions, undefined, "fixed instructions are resolved by the Host's register");
     assert.deepEqual(drafts[0]!.model_selection, { provider_id: "p", model_id: "m" }, "the summary is written by the model the person chose for this round");
     assert.match(drafts[0]!.material, /第 1 轮（已完成）\n- 要求：给习惯加归档/);
     assert.ok(!drafts[0]!.material.includes("工具原文不带入"), "tool output is never material for the summary");
@@ -134,7 +134,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   let cancel = new AbortController();
   const actions = { registry: localHost.actionRegistry(reference), project_id: DEMO_PROJECT_ID, client: { ...localHost.actionClient(reference),
     invoke: (caller: ActionCallContext, capability: ActionReference, input: unknown) => localHost.actionClient(reference).invoke({ ...caller, signal: cancel.signal }, capability, input) } };
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -224,7 +224,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and
   const applied = (view: AgentRunView) => [{ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: `review-${view.ref.run_id}`, version: "proposal-1" }, review_id: `review-${view.ref.run_id}`, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run: view.ref, kind: "text-edit",
     document: { kind: "text-edit", target_path: `src/f-${view.ref.run_id}.ts`, exists: true, before_text: "a\n", after_text: "b\n" }, requested_at: "2026-09-26T00:00:00.000Z" },
     receipt: { review_id: `review-${view.ref.run_id}`, status: "approved", decided_by: "web-user", decided_at: "2026-09-26T00:00:30.000Z", note: null, effect_settled: true, effect_error: null } }];
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;

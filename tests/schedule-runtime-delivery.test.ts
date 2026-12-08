@@ -108,7 +108,7 @@ test("BL-schedule-view-refresh-followups a wakeup tells Schedule's pages once: t
     return await count(SCHEDULE_PLUGIN_ID);
   };
   const beforeCreate = await count(SCHEDULE_PLUGIN_ID);
-  const { task } = await f.client.invoke(person, scheduleActions.createTask, { title: "晨报", instructions: "看", repeat: "none", at: due });
+  const { task } = await f.client.invoke(person, scheduleActions.createTask, { title: "晨报", instructions: "看", repeat: "none", at: due }) as { task: { task_id: string; next_due_at: string } };
   // createTask carries a subject, so ShellEvents verifies it through Schedule's ExtensionHost reader asynchronously.
   const beforeRound = await waitSelfCount(beforeCreate + 1);
   assert.equal(beforeRound, beforeCreate + 1, "creating the task told the pages once");

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { passed, writeReport } from "../scripts/ci-linux-probe/report.mjs";
 import { failureDetail, parseCounts, statusOf, testEnvironment } from "../scripts/ci-linux-probe/run.mjs";
 import { selectTests } from "../scripts/ci-linux-probe/select.mjs";
-import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, workflow } from "./fixtures/ci-workflow.js";
+import { blockingJobs, blockingTestRuns, jobBlock, workflow } from "./fixtures/ci-workflow.js";
 
 // specs/archive/repository-anti-corruption §4.7 (W1-11, decision #14): the Linux probe that CI runs as a non-blocking job. Each rule is
 // mutation-verified here on a scratch repository of small fake test files: a file is excluded as a browser file by its name,
@@ -37,7 +37,7 @@ let state = "";
 let out = "";
 let summaryFile = "";
 let run: { code: number | null; text: string };
-type Entry = { file: string; status: string; marks: string[]; tests?: number; pass?: number; fail?: number; skipped?: number; attempts?: number; detail?: string };
+type Entry = { file: string; status: string; marks: string[]; tests?: number; pass?: number; fail?: number; skipped?: number; attempts?: number; seconds?: number; detail?: string };
 let files: Map<string, Entry>;
 let passList: string[];
 let summary = "";

@@ -5,11 +5,9 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { existingPartitionPluginHost, openHomePluginStore, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
@@ -25,7 +23,7 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
       ...(authorized ? { "x-molis-work-control-token": token } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  let db: SqliteDatabase | undefined;
+  let db: ReturnType<typeof openHomePluginStore>["db"] | undefined;
   try {
     const created = await request("/api/settings/projects", "POST", { display_name: "Recovery", user_confirmed: true });
     assert.equal(created.status, 201);

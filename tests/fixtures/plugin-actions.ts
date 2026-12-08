@@ -7,6 +7,7 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories, type ProjectDirectory, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { characterRoleActions, type CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
+import { typedActionClient } from "./typed-actions.js";
 
 /**
  * Standalone owner fixtures explicitly share one Kernel, just as the application Host does. `settled` hears every call once it is over, as
@@ -29,7 +30,7 @@ export function pluginActions(owner: object, project_id: string, settled?: CallS
     denials.set(service, denied);
     projects.set(project_id, service);
   }
-  return { registry: service, client: service, scenes: service, project_id };
+  return { registry: service, client: typedActionClient(service), scenes: service, project_id };
 }
 
 /** The person denies plugins this action in the fixture's space (113 P 0a PW-4): the next plugin call to it is refused before it runs. */
@@ -44,10 +45,10 @@ export function fakeKnowledgeReader(actions: ReturnType<typeof pluginActions>, r
   readers.add(actions.registry);
   actions.registry.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
     handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
-      const asked = input as KnowledgeReadRequest, piece = read(asked.subject);
-      if (!piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+      const asked = input as KnowledgeReadRequest, subject = typeof asked.subject === "string" ? null : asked.subject, piece = subject ? read(subject) : null;
+      if (!subject || !piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
       const text = piece.text.slice(0, asked.max_chars ?? 6_000);
-      return { subject: asked.subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
+      return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
         remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
     } }] });
   return actions;
@@ -118,7 +119,8 @@ export function fakeAgentHostActions(actions: ReturnType<typeof pluginActions>, 
   served: readonly ActionDefinition[] = []) {
   if (agentHosts.has(actions.registry)) return actions;
   agentHosts.add(actions.registry);
-  const definitions = (Object.values(agentHostCapabilities).filter((definition): definition is ActionDefinition<never, unknown> => "action" in definition && definition.action !== undefined) as ActionDefinition[])
+  const definitions = (Object.values(agentHostCapabilities) as unknown[])
+    .filter((definition): definition is ActionDefinition => typeof definition === "object" && definition !== null && "action" in definition && definition.action !== undefined)
     .filter(definition => !served.some(own => own.capability_id === definition.capability_id));
   actions.registry.registerProvider({ provider: { provider_id: "agent-host-fixture", title: "Agent 宿主", kind: "system" }, definitions,
     handlers: definitions.map(definition => ({ ...definition, handle: async (caller: ActionCallContext, input: unknown) => completeView(definition, await answer(definition, input, { signal: caller.signal })) })) });

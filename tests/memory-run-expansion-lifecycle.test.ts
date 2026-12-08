@@ -13,7 +13,8 @@ import { endingReviewAnswer } from "./fixtures/ending-review.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 type Fixture = Awaited<ReturnType<typeof codingProductHost>>;
-const actionRef = (definition = memoryActions.list) => ({ capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID });
+type MemorySearchAction = typeof memoryActions.list | typeof memoryActions.recall;
+const actionRef = (definition: MemorySearchAction = memoryActions.list) => ({ capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID });
 const person = (f: Fixture) => bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id })),
   () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
 async function allowFacts(manager: ReturnType<typeof person>) {
@@ -21,8 +22,8 @@ async function allowFacts(manager: ReturnType<typeof person>) {
     prefs: { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["fact", "convention"] } } } });
 }
 const receipts = (request: Request): Array<{ outcome: string; tokens: number; remainingTokens: number; receiptId: string; basis: string }> => request.messages.flatMap(message =>
-  Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as { content: string }).content)) : []);
-async function start(f: Fixture, task: string, definition = memoryActions.list) {
+  Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as unknown as { content: string }).content)) : []);
+async function start(f: Fixture, task: string, definition: MemorySearchAction = memoryActions.list) {
   const action = actionRef(definition);
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: task });
@@ -32,7 +33,7 @@ async function start(f: Fixture, task: string, definition = memoryActions.list) 
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;
 }
-function scripted(seen: Request[], definition = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
+function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
   return async (given: CodingProviderRequest) => {
     const request = given as Request, review = endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);

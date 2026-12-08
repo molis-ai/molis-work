@@ -414,19 +414,19 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     rig.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: "report", source_plugin_id: PRODUCER, source_port: "report", origin: "user", actor_id: "tester" });
     const services = rig.services[PRODUCER]!, outputs = services.outputs!;
     const fixed = { artifact_id: "fixed-report-one", version: 1 };
-    const original = services.artifacts.publish({ ...fixed, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
+    const original = services.artifacts!.publish({ ...fixed, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
     const count = rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed);
     await rig.wiring.drain();
     assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("report"), fixed);
-    assert.deepEqual(rig.services[CONSUMER]!.artifacts.read(fixed), original.artifact);
+    assert.deepEqual(rig.services[CONSUMER]!.artifacts!.read(fixed), original.artifact);
     assert.equal(rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, count, "selection does not copy the report");
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed, "lost-response retry is harmless");
     assert.throws(() => outputs.publish({ port: "report", content: { kind: "inline", payload: { note: "直接写进端口" } } }), /请先固定再选择/,
       "a 成果 reaches a port only after it is pinned");
-    const foreign = rig.services[CONSUMER]!.artifacts.publish({ artifact_id: "foreign-report", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "另一个生产者" } }, ...pinnedArtifact("另一个生产者") }).artifact;
+    const foreign = rig.services[CONSUMER]!.artifacts!.publish({ artifact_id: "foreign-report", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "另一个生产者" } }, ...pinnedArtifact("另一个生产者") }).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: foreign, expected_reference: fixed }), /自己的/);
-    const wrong = services.artifacts.publish({ artifact_id: "other-kind", version: 1, artifact_type_id: "other.type", schema_version: 1, content: { kind: "inline", payload: {} }, ...pinnedArtifact("另一种成果") }).artifact;
+    const wrong = services.artifacts!.publish({ artifact_id: "other-kind", version: 1, artifact_type_id: "other.type", schema_version: 1, content: { kind: "inline", payload: {} }, ...pinnedArtifact("另一种成果") }).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), /类型/);
     rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", ...fixed });
     // The person reads why in words; the reason stays machine-readable in the details.
@@ -446,7 +446,7 @@ test("W4-04-01 a plugin reads the head of its own line of 成果; another produc
     reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
     writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
     await rig.supervisor.start([{ definition: definitionFor(rig, writer, [writerPreview.handler]) }, { definition: definitionFor(rig, reader, [readerPreview.handler]) }]);
-    const own = rig.services[CONSUMER]!.artifacts, other = rig.services[PRODUCER]!.artifacts;
+    const own = rig.services[CONSUMER]!.artifacts!, other = rig.services[PRODUCER]!.artifacts!;
     const pin = (artifacts: typeof own, artifact_id: string, version: number, revision: string) => artifacts.publish({ artifact_id, version,
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { version } }, supersedes_version: version > 1 ? version - 1 : null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, revision) });
@@ -469,7 +469,7 @@ test("W4-04-02 a plugin reads back a version it pinned itself, archived and not 
     reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
     writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
     await rig.supervisor.start([{ definition: definitionFor(rig, writer, [writerPreview.handler]) }, { definition: definitionFor(rig, reader, [readerPreview.handler]) }]);
-    const own = rig.services[CONSUMER]!.artifacts, other = rig.services[PRODUCER]!.artifacts;
+    const own = rig.services[CONSUMER]!.artifacts!, other = rig.services[PRODUCER]!.artifacts!;
     const pin = (artifacts: typeof own, artifact_id: string) => artifacts.publish({ artifact_id, version: 1,
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: artifact_id } }, supersedes_version: null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, "1") });

@@ -16,14 +16,13 @@ const variant = (capability_id: string, change: Partial<ActionDefinition<number,
   ({ ...add, capability_id, action: { ...add.action, ...change } });
 
 interface Row { call_id: string; actor_id: string; capability_id: string; provider_id?: string; operation: string; title: string; provider_title: string;
-  ok: boolean; code?: string; refused?: true; path?: string }
+  ok: boolean; code?: string; refused?: true }
 /** What a host's `settled` hook is told, kept in order. */
 function settlements() {
   const rows: Row[] = [];
   const settled: Settled = (context, action, outcome) => {
     rows.push({ call_id: context.call_id, actor_id: context.actor_id, capability_id: action.capability_id, provider_id: action.provider_id, operation: action.operation,
-      title: action.title, provider_title: action.provider_title, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }),
-      ...(action.path ? { path: action.path } : {}) });
+      title: action.title, provider_title: action.provider_title, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }) });
   };
   return { rows, settled };
 }

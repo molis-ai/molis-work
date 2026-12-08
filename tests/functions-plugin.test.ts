@@ -16,9 +16,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { INTERACTION_TEXTURE_STYLES } from "@molis-ai/molis-work-design-system";
-import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { renderMolisWorkSettings, renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
 import { choiceCriteriaFollowContext, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -459,7 +459,7 @@ test("system judgment editor and connection settings render without plugin contr
   assert.doesNotMatch(settings, /Gmail|Inbox|AI 与执行工具/);
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /data-settings-section="functions"/);
   const directory = renderSettingsDirectorySection({
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
     htmlLang: () => "zh-CN",

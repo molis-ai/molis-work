@@ -44,7 +44,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         // The parent must check again once Pages commits its own atomic pin.
         const pagesReturned = () => {
           const pages = openSqliteConnection(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readonly: true });
-          try { return pages.prepare("SELECT artifact_version FROM pages WHERE id=?").get(created.document.id)?.artifact_version === 1; }
+          try { return (pages.prepare("SELECT artifact_version FROM pages WHERE id=?").get(created.document.id) as { artifact_version: number } | undefined)?.artifact_version === 1; }
           finally { pages.close(); }
         };
         const assertGrant = (target?: ActionReference) => {
@@ -75,7 +75,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         await assert.rejects(pending, { code });
         if (interruption === "archive_goal") {
           const edges = await host.withProject(ref, runtime => createContextLedger(runtime.store.db, { authorize: () => true }).query.list({ actor_id: user.actor_id, scope: { kind: "personal", id: projectId } }));
-          assert.deepEqual(edges.filter(edge => edge.source.module === "goals" && edge.source.id === "G1"), []);
+          assert.deepEqual(edges.filter(edge => (edge.source.module as string) === "goals" && edge.source.id === "G1"), []);
           await assert.rejects(client.invoke(user, role.list, { goal_id: "G1" }), { code: "goals.not_found" });
         } else {
           const listed = await client.invoke(user, role.list, { goal_id: "G1" }) as { items: unknown[]; next_cursor: string | null };

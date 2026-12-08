@@ -90,7 +90,7 @@ test("D0070 W5-13-11 the project brief: a project the catalog does not have is s
   const restore = captureHostLog(entries);
   try {
     assert.equal((await fetch(`${site.origin}/api/projects/p-gone/brief`)).status, 404);
-    assert.deepEqual(entries, [], "absent is an answer, not a failure");
+    assert.deepEqual(entries, [] as HostLogEntry[], "absent is an answer, not a failure");
     catalog = failingCatalog(unreadable());
     const broken = await fetch(`${site.origin}/api/projects/p-broken/brief`);
     assert.equal(broken.status, 500);

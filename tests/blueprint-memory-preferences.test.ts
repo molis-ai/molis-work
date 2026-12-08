@@ -280,11 +280,9 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
   const projectA = await env.createProject("Scene A");
   const projectB = await env.createProject("Scene B");
   const callerA = await env.host.localPersonContext(projectA.reference);
-  const callerB = await env.host.localPersonContext(projectB.reference);
-  const homeCaller = await env.host.localPersonContext();
+  await env.host.localPersonContext(projectB.reference);
+  await env.host.localPersonContext();
   const clientA = bindActionClient(env.host.actionClient(projectA.reference), () => callerA);
-  const clientB = bindActionClient(env.host.actionClient(projectB.reference), () => callerB);
-  const home = bindActionClient(env.host.homeActionClient(), () => homeCaller);
 
   async function prepare(client: BoundActionClient, name: string, settings: BlueprintPart[]) {
     const title = { literal: name };

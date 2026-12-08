@@ -220,7 +220,7 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
   const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
   const binding = pollingIntegrationBinding({ manifest, provider: {} as Parameters<typeof pollingIntegrationBinding>[0]["provider"] });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
-    payload: { kind: "mail", title: "t" } } as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
+    payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);
   assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" });
 });

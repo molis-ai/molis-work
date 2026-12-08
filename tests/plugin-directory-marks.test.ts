@@ -25,16 +25,16 @@ test("RAC-711 the Host marks each built-in from its own registration: what it br
 test("RAC-711 a running plugin gets the marks only when it is the built-in itself: its UUID with the build's own Manifest", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
-  const manifests = new Map([
+  const manifests = new Map<string, ReturnType<DirectorySource["manifest"]>>([
     [feed.manifest.plugin_uuid, feed.manifest],
-    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { publisher_id: "Example" }, ui: { views: [] } }],
+    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { publisher_id: "Example" }, ui: { views: [] } } as ReturnType<DirectorySource["manifest"]>],
   ]);
   const source = (author: string): DirectorySource => ({
     enabledPluginIds: () => [...manifests.keys()],
     state: () => ({ status: "running" }),
     manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { publisher_id: author } } : manifests.get(id),
   });
-  const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher.publisher_id));
+  const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher!.publisher_id));
   assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, ["inbox"]]);
   assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
   // A Manifest that takes a built-in's UUID with other content is not that built-in (S-75 ①): keyed by its own id, no marks.

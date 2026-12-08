@@ -211,13 +211,13 @@ for (const action of ["connect", "remove"] as const) for (const replacement of [
     let held = false, withdrawn = false;
     const cancelled = new Error("the original account ended during the final receipt effect");
     const realRename = filesystem.rename.bind(filesystem), realRemove = filesystem.rm.bind(filesystem);
-    t.mock.method(filesystem, "rename", async (source, target) => {
+    t.mock.method(filesystem, "rename", async (source: Parameters<typeof realRename>[0], target: Parameters<typeof realRename>[1]) => {
       await realRename(source, target);
       if (action === "connect" && String(target) === receipt && !held) {
         held = true; entered.resolve(); await release.promise;
       }
     });
-    t.mock.method(filesystem, "rm", async (target, options) => {
+    t.mock.method(filesystem, "rm", async (target: Parameters<typeof realRemove>[0], options: Parameters<typeof realRemove>[1]) => {
       await realRemove(target, options);
       if (action === "remove" && String(target) === receipt && !held) {
         held = true; entered.resolve(); await release.promise;

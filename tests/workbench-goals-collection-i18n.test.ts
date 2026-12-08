@@ -11,7 +11,39 @@ const AT = "2026-10-25T00:00:00.000Z";
 const USER_TITLE = "可随时恢复";
 const USER_OUTCOME = "可恢复；历史与关联处理记录会保留";
 
-function view(): MolisWorkWebView {
+function userGoal(trash: boolean) {
+  return {
+    goal: { project_id: PROJECT, goal_id: "user-goal", title: USER_TITLE, outcome: USER_OUTCOME, why: "", business_logic: "",
+      in_scope: [], out_of_scope: [], constraints: [], required_inputs: [], promised_outputs: [], decomposition_review: null,
+      definition_state: "accepted", decomposition_state: "closed_leaf", validity_state: "valid", fulfillment_state: "unmet",
+      trashed_at: trash ? AT : null, trashed_by: trash ? "user" : null, archived_at: trash ? null : AT, archived_by: trash ? null : "user",
+      priority: 1, accepted_by: "user", accepted_at: AT, created_at: AT, updated_at: AT, acceptance_criteria: [] },
+    status: trash ? "trashed" : "archived", display_status: "completed", status_label: "", main_action_label: "", action_summary: "",
+    relations: [], input_bindings: [], policy_bindings: [], events: [], resolved_policy: { human_approval: false }, event_work: false,
+  };
+}
+
+type TestGoalView = ReturnType<typeof userGoal>;
+type GoalsCollectionWebView = MolisWorkWebView & {
+  snapshot: {
+    board: { project_id: string; title: string; active_goal_id: string | null; created_at: string; updated_at: string };
+    cursor: number;
+    goals: TestGoalView["goal"][];
+    relations: unknown[];
+    goal_tree_proposals: unknown[];
+  };
+  active_goal_id: string | null;
+  goals: TestGoalView[];
+  archived_goals: TestGoalView[];
+  trashed_goals: TestGoalView[];
+  counts: Record<string, number>;
+  input_bindings: unknown[];
+  policy_bindings: unknown[];
+  events: unknown[];
+  feed: { sources: unknown[]; feed_items: unknown[]; attention_entries: unknown[]; runs: unknown[]; out_rules: unknown[] };
+};
+
+function view(): GoalsCollectionWebView {
   return {
     snapshot: { board: { project_id: PROJECT, title: "Collection test", active_goal_id: null, created_at: AT, updated_at: AT },
       cursor: 0, goals: [], relations: [], goal_tree_proposals: [] },
@@ -21,18 +53,6 @@ function view(): MolisWorkWebView {
     counts: { waiting_for_human: 0, executing: 0, execution_blocked: 0, execution_pending: 0, satisfied: 0, invalidated: 0, trashed: 0, archived: 0 },
     input_bindings: [], policy_bindings: [], events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-  };
-}
-
-function userGoal(trash: boolean): MolisWorkWebView["goals"][number] {
-  return {
-    goal: { project_id: PROJECT, goal_id: "user-goal", title: USER_TITLE, outcome: USER_OUTCOME, why: "", business_logic: "",
-      in_scope: [], out_of_scope: [], constraints: [], required_inputs: [], promised_outputs: [], decomposition_review: null,
-      definition_state: "accepted", decomposition_state: "closed_leaf", validity_state: "valid", fulfillment_state: "unmet",
-      trashed_at: trash ? AT : null, trashed_by: trash ? "user" : null, archived_at: trash ? null : AT, archived_by: trash ? null : "user",
-      priority: 1, accepted_by: "user", accepted_at: AT, created_at: AT, updated_at: AT, acceptance_criteria: [] },
-    status: trash ? "trashed" : "archived", display_status: "completed", status_label: "", main_action_label: "", action_summary: "",
-    relations: [], input_bindings: [], policy_bindings: [], events: [], resolved_policy: { human_approval: false }, event_work: false,
   };
 }
 

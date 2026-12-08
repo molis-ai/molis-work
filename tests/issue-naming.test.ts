@@ -119,7 +119,7 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
   }
   // A model that is not there at all is still reported as that, not as the screenshots.
   const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
+  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.connection_required" });
   assert.equal(count(), 0);
 });
@@ -160,12 +160,13 @@ test("ISSUE-50 too little to go on, an answer with nothing usable, no model, a r
   assert.deepEqual(await drafts.name(draft_id, caller, model(() => "保存按钮没反应\n第二行").client), { status: "needs_type", title: "保存按钮没反应" }, "a bare line of text is a title");
   // Real model-service.ts returns { text, json_invalid: true } (value omitted) when output: "json" receives plain text: naming keeps that paid line as the title.
   const plainTextModel = {
+    choices: () => [],
     availability: () => ({ available: true as const, vision: true }),
     complete: async () => ({ text: "保存按钮没反应\n第二行", json_invalid: true as const, validateResult: () => {} }),
   };
   assert.deepEqual(await drafts.name(draft_id, caller, plainTextModel), { status: "needs_type", title: "保存按钮没反应" }, "non-JSON plain text reply from model-service is kept as title");
   assert.equal(count(), 0);
-  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
+  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.connection_required" });
   const named = () => model(() => ({ status: "named", title: "点保存没有反应", type: "bug" }));
@@ -204,8 +205,8 @@ test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", asyn
   assert.deepEqual(data(fake.calls[0]!), { description: "补充后保存没反应", page: "Issue", title_language: "zh", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
   // The words are checked as a capture's are, before the model is asked.
-  await assert.rejects(suggest.handle(caller, { description: "  " }), { code: "actions.input_invalid" });
-  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }), { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>, { code: "actions.input_invalid" });
   assert.equal(fake.calls.length, 1);
 });
 
@@ -301,7 +302,7 @@ test("RAC-1664 BP issues naming keeps reply: a title or question from the model 
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行", type: "feature" }, "the first line is the title");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "保存没反应", type: null }, "an unknown type is left for the person");
   assert.equal(fake.calls.length, 6);
-  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }),
+  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }) as Promise<unknown>,
     { code: "actions.input_invalid", message: "请描述问题或添加图片" }, "100001 characters of words is still past the limit");
   assert.equal(fake.calls.length, 6, "the refused words did not reach the model");
 });

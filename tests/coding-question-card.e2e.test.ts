@@ -64,7 +64,7 @@ async function openCoding(t: TestContext, ask: object) {
   // while it is still rising into place (BL-1074, pointerdown/pointerup on different elements on native Linux).
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const frame = await pluginFrameBrowser(t, b, "coding");
-  const { click, evaluate, waitFor } = frame;
+  const { click, evaluate } = frame;
 
   const workspace = join(homeDirectory, "coding-question-fixture");
   await mkdir(workspace, { recursive: true });
@@ -336,7 +336,7 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
     { id: "extra", prompt: "顺手做什么？", required: false, multiple: true, options: [{ label: "补测试" }, { label: "写说明" }] },
   ] });
   if (!opened) return;
-  const { click, evaluate, waitFor, command, sessionId, coding, bodies, owner } = opened;
+  const { evaluate, waitFor, command, sessionId, coding, bodies, owner } = opened;
   const card = `${coding} [data-coding-question][data-ix-question]`, composer = `${CODING_COMPOSER} .mw-composer__input`;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   // What runs in the card, or in the thread around it, a frame after each change; what the page keeps and what it answers.

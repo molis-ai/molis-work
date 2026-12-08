@@ -100,7 +100,7 @@ test("RAC-2344 RAC-414: the module's project deletion removes the originals it w
 });
 
 test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {
-  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true }).filter(file => file.endsWith(".ts")
+  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
     && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));
   assert.deepEqual(importers, [], "the generated registry no longer declares the retired Plugin either");
   const specifiers = [...read("apps/local-host/src/plugin-registry.generated.ts").matchAll(/["'](@molis-ai\/molis-work-plugin-artifacts[^"']*)["']/g)].map(match => match[1]);

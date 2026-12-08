@@ -41,7 +41,7 @@ function desk() {
   const permissions = { accessibility: true, screen_recording: true, input_monitoring: true };
   const status = { version: "test", pid: 1, bundle_id: "test.helper", permissions, presence, watching: false, last_synthetic: 0 };
   const computer = new ComputerDesk({ settings: new ComputerSettings(home), records: new ComputerRecords(home),
-    helper: { on: () => () => undefined, ready: true, unsupported: () => null, problem: () => null, status: () => status, ensure: async () => status,
+    helper: { on: () => () => undefined, ready: true, generation: 1, unsupported: () => null, problem: () => null, status: () => status, ensure: async () => status,
       call: async <T>(op: string): Promise<T> => { throw new Error(op); } } });
   return { computer, close: () => rmSync(home, { recursive: true, force: true }) };
 }
@@ -182,7 +182,7 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
       attached_to: [{ kind: "goal", id: "g1" }] }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw failure("fixture.runtime_down"); }, authority: noRounds,
-    scopeActions: async () => ({ discover: () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user");
+    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user");
   t.after(() => service.continuations.close());
   const work = store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
   store.relations.link({ work_id: work.work_id, project_id: "project" }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");

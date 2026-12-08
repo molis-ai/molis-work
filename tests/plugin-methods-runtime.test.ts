@@ -386,7 +386,7 @@ test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold
   let host = h.host;
   const initial = methodBundle(publisher, { version: "1.1.0" });
   // A later version that names the one it upgrades from, its method body changed and so its method version one up.
-  const later = (version: string, from: string, method: number, text: string, broken = false) => codeBundle(publisher, (files, manifest) => {
+  const later = (version: string, _from: string, method: number, text: string, broken = false) => codeBundle(publisher, (files, manifest) => {
     files["skills/proofread/SKILL.md"] = text;
     if (broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
     return { ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实", { version: method })] };

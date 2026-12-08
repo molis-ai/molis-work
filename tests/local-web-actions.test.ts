@@ -194,7 +194,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     const origin = `http://127.0.0.1:${address.port}`;
     // The person's own call context is built per call from the installation's current grants, as the Workbench's routes do.
     const read = async (projectReference = reference) => host.actionClient(projectReference).invoke(
-      await localWebActionContext(host, projectReference, HOME_ACTION_PERMISSIONS), definition, { subject_id: "note-42" }) as { content: string };
+      await localWebActionContext(host, projectReference, HOME_ACTION_PERMISSIONS), definition, { subject_id: "note-42" }) as unknown as { content: string };
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 0, "declaration alone confers no grant");
     // Grant changes revoke the old contribution; activation republishes the same original installation.
     await grantPartitionFixture(host, space, plugin.manifest.plugin_uuid, ["newcomer:read"]);
@@ -404,7 +404,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
       "the materials route grants that exact capture action");
     await person.validate_authority!(capture);
     assert.ok(!(person.allowed_actions ?? []).some(entry => entry.provider_id === "host-owned"), "the other Host provider is not offered");
-    await assert.rejects(person.validate_authority!({ ...hostWrite, provider_id: "host-owned" }), { code: "actions.forbidden" });
+    await assert.rejects(async () => person.validate_authority!({ ...hostWrite, provider_id: "host-owned" }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke(person, hostWrite, {}), { code: "actions.forbidden" });
     assert.equal(handled, 0, "the handler never ran");
   } finally { withdraw(); }
@@ -444,7 +444,7 @@ test("RAC-339 every action a Host provider registers today is still the person's
     assert.equal(action.provider_id, rule.provider_id, "threads and rules share their actual provider");
     await full.validate_authority!(action);
     assert.ok(!withoutModel.allowed_actions!.some(entry => entry.capability_id === capability));
-    await assert.rejects(withoutModel.validate_authority!(action), { code: "actions.forbidden" });
+    await assert.rejects(async () => withoutModel.validate_authority!(action), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke(withoutModel, action, input), { code: "actions.forbidden" });
   }
 });
@@ -470,11 +470,11 @@ test("RAC-339-REVIEW-02 external MCP providers hold only mcp:external and remain
       await caller.validate_authority!(ref);
       assert.equal(await host.actionClient(reference).invoke(caller, ref, {}), true);
       assert.ok(!caller.allowed_actions!.some(entry => entry.capability_id === extra.capability_id));
-      await assert.rejects(caller.validate_authority!(extraRef), { code: "actions.forbidden" });
+      await assert.rejects(async () => caller.validate_authority!(extraRef), { code: "actions.forbidden" });
       await assert.rejects(host.actionClient(reference).invoke(caller, extraRef, {}), { code: "actions.forbidden" });
       const capped = await localWebActionContext(host, reference, ["artifact:write"]);
       assert.ok(!capped.allowed_actions!.some(entry => entry.capability_id === tool.capability_id));
-      await assert.rejects(capped.validate_authority!(ref), { code: "actions.forbidden" });
+      await assert.rejects(async () => capped.validate_authority!(ref), { code: "actions.forbidden" });
       await assert.rejects(host.actionClient(reference).invoke(capped, ref, {}), { code: "actions.forbidden" });
       assert.equal(handled, 1, "only the authorized MCP tool invocation reached a handler");
     } finally { withdraw(); }

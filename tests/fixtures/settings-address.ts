@@ -2,7 +2,7 @@ import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-work
 import vm from "node:vm";
 import { pageText } from "./page-text.js";
 
-type Event = { type: string; detail?: { href?: string } };
+type Event = { type: string; detail?: { href?: string }; [key: string]: unknown };
 type Listener = (event: Event) => void;
 export type SettingsAddressSection = string | { id: string; query?: string; hash?: string };
 

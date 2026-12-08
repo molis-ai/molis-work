@@ -181,7 +181,6 @@ test("Runtime agree with an unknown field and close with an omitted kind are ref
       homeDirectory,
       runtimeContext: { runtime_id: "codex", stable_work_context_id: "thread-unknown", host_declares_stable: true },
     }, host);
-    const project_id = project.project_id;
     const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create", { title: "未知字段", outcome: "原结果", idempotency_key: "intent-unknown",
     }));
     const goal_id = created.goal.goal_id as string;

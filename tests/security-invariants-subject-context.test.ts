@@ -71,7 +71,7 @@ test("GAS-02 Feed gives a Goal's text through its own read for the person alone,
   assert.deepEqual(action?.action.audiences, ["user"], "no Agent, workflow, MCP client or other plugin reads it");
   assert.deepEqual(subjectContextInput("goal", "G-1"), { goal_id: "G-1" });
   assert.deepEqual(subjectContextInput("sample_note", "N-1"), { sample_note_id: "N-1" });
-  assert.equal(subjectContextAction(declarationManifest(), "goal"), undefined, "a plugin that declares none is not read");
+  assert.equal(subjectContextAction(parsePluginManifest(declarationManifest()), "goal"), undefined, "a plugin that declares none is not read");
   assert.equal(Object.hasOwn(goalsManifest, "work_terminals"), false);
   assert.equal(goalsManifest.actions?.some(entry => entry.capability_id === "goals.work_prompt"), false);
 });

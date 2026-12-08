@@ -21,7 +21,6 @@ import {
   PluginPackageStore,
   pluginPredecessorFor,
   recordInstallConsent,
-  type EnabledPlugins,
   type HostEnabledPlugins,
 } from "@molis-ai/molis-work-app-local-host";
 import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
@@ -35,7 +34,6 @@ const AT = "2026-12-06T00:00:00.000Z";
 
 function baseManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    schema_version: 1,
     kind: "app",
     plugin_uuid: SUCCESSOR_UUID,
     name: "Successor Notes",
@@ -48,7 +46,7 @@ function baseManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
     ],
     capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [], slots: [], views: [] },
+    ui: { contributions: [], views: [] },
     ...overrides,
   };
 }
@@ -60,7 +58,7 @@ function makeTempHome(t: test.TestContext): string {
 }
 
 function makePermissions(t: test.TestContext, home: string, activePlugins: ReadonlyMap<string, Set<string>>) {
-  const setFor = (scope: string): EnabledPlugins => ({
+  const setFor = (scope: string): NonNullable<ReturnType<HostEnabledPlugins["home"]>> => ({
     enabledPluginIds: () => [...(activePlugins.get(scope) ?? [])],
     manifest: () => ({ permissions: [] }),
     grantsOf: (pluginId: string) => activePlugins.get(scope)?.has(pluginId) ? ["storage:private"] : undefined,

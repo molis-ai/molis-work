@@ -145,7 +145,7 @@ const runtimes = () => [{ runtime_id: "prologue", display_name: "prologue", capa
 /** Capabilities that answer only the runtime directory, the one read the routes below make before they write. */
 /** The runtime directory as Coding reads it, an Agent Host action (R8 batch 4); any other action is a test error. */
 const directory = (): Pick<PluginActionClient, "invoke"> => ({
-  async invoke<Input, Output>(definition: { capability_id: string }): Promise<Output> {
+  async invoke<_Input, Output>(definition: { capability_id: string }): Promise<Output> {
     if (definition.capability_id !== agent.listRuntimes.capability_id) throw new Error(`unexpected action ${definition.capability_id}`);
     return runtimes() as Output;
   },

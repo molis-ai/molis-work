@@ -28,7 +28,7 @@ for (const failure of ["binary-template", "broken-git-index"] as const) {
     const publicRead = failure === "broken-git-index"
       ? await client.invoke(caller, gitActions.inspect, { workspace_id: workspaceId, kind: "summary" })
       : await client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path: [".env.example"], kind: "text" });
-    assert.equal(publicRead.outcome, failure === "binary-template" ? "binary" : "error");
+    assert.equal((publicRead as { outcome: string }).outcome, failure === "binary-template" ? "binary" : "error");
     type State = { sessions: unknown[]; environment_readiness: { workspace_id: string; status: string; [field: string]: unknown } };
     const state = await call<State>(project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state");
     assert.equal(state.status, 200); assert.ok(Array.isArray(state.body.sessions));

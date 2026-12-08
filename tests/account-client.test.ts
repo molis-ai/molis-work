@@ -87,7 +87,7 @@ test("WORK-01/UAS-11/26: unknown operations and injection fields never reach the
     ["getTenant", { params: { tenantId: "../users/me" } }], ["getMe", { body: {} }],
     ["checkEntitlements", { body: { scope: { kind: "PERSONAL" }, featureIds: ["demo.shared"], subjectUserId: "user-attacker" } }],
     ["updateProfile", { body: { displayName: "Name", expectedVersion: 0 } }],
-  ] as const) await assert.rejects(service.invoke(id, input, control()), { code: "account.invalid_request" });
+  ] as const) await assert.rejects(service.invoke(id, input as never, control()), { code: "account.invalid_request" });
 });
 
 test("WORK-01/UAS-11/26: trusted credential binding rejects another issuer, client, application or environment before use", async () => {

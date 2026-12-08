@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
@@ -53,7 +54,7 @@ async function probeHome(t: TestContext) {
         schema: "CREATE TABLE bl943_notes (id INTEGER PRIMARY KEY)" } },
     },
     async start(context) {
-      const library = context.services.database;
+      const library = context.services!.database;
       assert.ok(library);
       const read = () => ({ id: Number(library.get(`SELECT id AS ${PROBE} FROM bl943_notes WHERE id=?`, [1])?.[PROBE]) });
       return { kind: "app", actions: [
@@ -76,7 +77,7 @@ async function probeHome(t: TestContext) {
   const platform = createPluginPlatform({
     actions, project_id: project.project_id, actor_id: "owner", db: owner.store.db, journal: owner.store,
     artifacts: owner.artifacts, processItems: owner.processItems, ui: new UiHost(),
-    home: { directory: home.home, completeText: () => null }, partitionScope: scope,
+    home: testPluginPlatformHome(home.home, () => null), partitionScope: scope,
     privateStorageFor: () => ({ get: () => null, set: () => assert.fail("no private values declared"), delete: () => false }),
   });
   const started = await platform.start([{ definition: registerHostCode(definition) }]);

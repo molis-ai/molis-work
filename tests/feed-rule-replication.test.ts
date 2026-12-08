@@ -42,7 +42,7 @@ test("Feed rejects foreign or malformed envelopes and preserves an active local 
     bad.rule.project_id = "foreign-project";
     b.replica.receive({ ...mutation, value: bad, revision: 1 });
     assert.equal(b.replica.conflicts().length, 1);
-    assert.equal(b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get()?.n, 0);
+    assert.equal((b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get() as { n: number } | undefined)?.n, 0);
     assert.throws(() => b.replica.resolve(mutation.key, "remote"));
 
     const c = fixture();
@@ -79,7 +79,7 @@ test("Feed rule edits and deletion produce independent deltas", () => {
     assert.ok(deleted);
     assert.equal(deleted.value, null);
     b.replica.receive({ ...deleted, revision: 3 });
-    assert.equal(b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get()?.n, 0);
+    assert.equal((b.db.prepare("SELECT COUNT(*) AS n FROM feed_out_rules").get() as { n: number } | undefined)?.n, 0);
     assert.equal(b.replica.next(), null);
   } finally { a.close(); b.close(); }
 });

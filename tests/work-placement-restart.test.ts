@@ -27,8 +27,9 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   catalog.close();
   const token = "placement-restart-control-token-0123456789";
   const start = async () => {
+    let withCatalog: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
     const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
-    const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -117,9 +118,9 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     // The placement provider's own registration is kept so a replacement can withdraw it first (the kernel refuses a second
     // registration of the same action).
     let withdrawPlacement: (() => void) | undefined;
-    t.mock.method(LocalHost.prototype, "actionRegistry", function (this: LocalHost<unknown>, ...args) {
+    t.mock.method(LocalHost.prototype, "actionRegistry", function (this: LocalHost<unknown>, ...args: Parameters<typeof originalRegistry>) {
       const registry = originalRegistry.apply(this, args);
-      return { ...registry, registerProvider: registration => {
+      return { ...registry, registerProvider: (registration: Parameters<typeof registry.registerProvider>[0]) => {
         const remove = registry.registerProvider({ ...registration, handlers: registration.handlers?.map(binding =>
           binding.capability_id !== placementActions[operation].capability_id ? binding : { ...binding, handle: async (caller, input) => {
             try { return await binding.handle(caller, input); } finally { finished.resolve(); }

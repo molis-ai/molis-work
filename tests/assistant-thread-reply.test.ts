@@ -46,7 +46,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       return work ? { work, rounds: store.rounds(work.work_id) } : null;
     } finally { db.close(); }
   };
-  t.mock.method(host, "actionClient", project => {
+  t.mock.method(host, "actionClient", (project: Parameters<typeof host.actionClient>[0]) => {
     const client = originalClient(project);
     if (observedClients.has(client)) return client;
     observedClients.add(client);
@@ -89,7 +89,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
         catalog.models.upsert({ credential_ref: connection.credential_ref!, provider_id: "fixture", display_name: "Fixture", base_url: endpoint, api_format: "anthropic-messages", models: [{ model_id: "fixture", enabled: true }] });
         return project;
       });
-      const token = resolveWebControlToken(home); server = factory({ homeDirectory: home, localHost: host, controlToken: token });
+      const token = resolveWebControlToken({ homeDirectory: home }); server = factory({ homeDirectory: home, localHost: host, controlToken: token });
       await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
       const bound = server.address(); assert.ok(bound && typeof bound !== "string");
       const origin = "http://127.0.0.1:" + bound.port, prefix = origin + "/projects/" + project.project_id;

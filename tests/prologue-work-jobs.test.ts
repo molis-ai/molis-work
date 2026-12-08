@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -43,10 +44,10 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     work.asked.push(at);
     if (work.gone) return undefined;
     const client = local.actionClient(project);
-    return { actions: { client: { discover: () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
+    return { actions: { client: { discover: async () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
   };
   const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
     checks: { workAuthority } });
   let adapter = await open();

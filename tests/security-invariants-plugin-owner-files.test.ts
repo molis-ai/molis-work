@@ -92,8 +92,8 @@ test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are
   mkdirSync(join(directory, "folder")); writeFileSync(join(directory, "file-parent"), "ordinary");
   execFileSync("mkfifo", [join(directory, "pipe")]);
   for (const relative of ["documents/linked", "documents/linked-parent/child", "documents/pipe", "documents/folder", "documents/file-parent/child"]) {
-    await assert.rejects(run.read(client => client.read(relative)), undefined, relative);
-    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), undefined, relative);
+    await assert.rejects(run.read(client => client.read(relative)), () => true, relative);
+    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), () => true, relative);
   }
   await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
   await assert.rejects(run.read(client => client.stat("documents/pipe")), { code: "host.owner_file_unsafe" });
@@ -142,7 +142,7 @@ test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temp
   // Inject a real permission failure after the temporary file has been written and closed.
   const rename = fs.renameSync, targetFile = realpathSync(join(root, "catalog.json"));
   let attempted = false;
-  const failing = t.mock.method(fs, "renameSync", (source, target) => {
+  const failing = t.mock.method(fs, "renameSync", (source: fs.PathLike, target: fs.PathLike) => {
     if (target !== targetFile) return rename(source, target);
     attempted = true; assert.equal(readFileSync(source, "utf8"), "new catalog"); chmodSync(root, 0o500);
     try { return rename(source, target); } finally { chmodSync(root, 0o700); }
@@ -220,7 +220,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
           install_id: `install-${manifest.plugin_uuid}`,
           installation_generation: "1",
           plugin_id: manifest.plugin_uuid,
-          publisher_id: manifest.publisher.publisher_id,
+          publisher_id: manifest.publisher!.publisher_id,
           manifest_digest: digest,
           deployment: "local",
           selected_entrypoint: "./index.js",
@@ -392,7 +392,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
         const digest = pluginManifestDigest(manifest);
         installs.save({
           install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid,
-          publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
+          publisher_id: manifest.publisher!.publisher_id, manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
           state: opts.state, recovery_count: 0, last_error_code: null, grants: ["storage:private"],
           installed_at: now, updated_at: opts.updatedAt ?? now,
           uninstalled_at: opts.state === "uninstalled" ? now : null, retain_private_data: opts.retain === true,

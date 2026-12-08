@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,7 +87,7 @@ function probe() {
     if (caller.signal) Object.assign(caller.signal, { throwIfAborted: () => {} });
     Object.assign(caller, { signal: undefined, assert_authority_current: undefined, beforeEffect: async () => {} });
   };
-  const definition: PluginDefinition = { manifest, event_types: [ANNOUNCED, WRITTEN].map(event_type_id => ({ event_type_id, type_version: 1, validate: (payload: unknown) => payload })), start(context) {
+  const definition: PluginDefinition = { manifest, event_types: [ANNOUNCED, WRITTEN].map(event_type_id => ({ event_type_id, type_version: 1, validate: (payload: unknown) => payload })), async start(context) {
     services = context.services;
     return { kind: "app", views: [], actions: [
       { ...writeAction, handle: async (caller, input) => {
@@ -135,7 +136,7 @@ function listener(probeServices: () => PluginHostServices) {
     ports: { inputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 }], outputs: [] },
     events: { publishes: [], subscribes: [{ event_type_id: ANNOUNCED, type_version: 1, from_plugin_ids: [ID] }] },
     actions: [borrow] };
-  const definition: PluginDefinition = { manifest, start(context) {
+  const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
     const hear = async (key: string) => { heard.resolve(); await release.promise; services!.storage!.set(key, "heard"); };
     return { kind: "app", views: [], onEvent: event => hear((event.payload as { name: string }).name),
@@ -160,7 +161,7 @@ async function platform(t: TestContext) {
   const homeInstalls = openHomePluginStore(home);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store, artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory: home, completeText: () => null },
+    home: testPluginPlatformHome(home, () => null),
     installDatabase: homeInstalls.db,
     partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, ID, installIdentity(plugin.definition.manifest)) });
   t.after(async () => {

@@ -160,7 +160,7 @@ test('PCSYNC-OPT-07 independent collections sync in bounded parallel layers whil
     waves.at(-1)!.push(ns);
     return pending;
   };
-  const registrations=selections.map((selection,i)=>({
+  const registrations: SyncRegistration[] = selections.map((selection,i)=>({
     selection,title:`Col ${i}`,
     ...(i===0?{restoreTier:'catalog' as const}:{}),
     ...(i===6?{dependencies:[selections[1]!]}:{}),

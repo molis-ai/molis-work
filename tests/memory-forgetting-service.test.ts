@@ -35,7 +35,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     meta: { ...original.meta, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 } } });
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.ok(f.ledger().revisions(formal.memory_id).length);
-  const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "coding" as const,
+  const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "agent" as const,
     title: "Original dispatch", work_id: null, state: "response-observed" as const };
   f.ledger().recordUses([use]);
   const survivor = await service.write(caller("survivor"), { scope: "personal", text: "Unrelated formal survives the exact cleanup", kind: "preference" });
@@ -50,7 +50,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);
   } else {
     // Public Storage and SDK owners exercise the core. No Session management Action is connected in this segment.
-    const fixed = { selection_mode, ...where, operation_id: who.operation_id, actor_id: who.actor_id,
+    const fixed = { selection_mode, ...where, operation_id: who.operation_id!, actor_id: who.actor_id,
       memories: [{ memory_id: formal.memory_id, version: formal.version }], candidates: [], source_event_ids: [] };
     const accepted = f.ledger().forgetting.accept(fixed);
     await raw.remove({ ...where, memory_id: formal.memory_id, expected_version: formal.version, operation_id: "physical-exact" });
@@ -252,11 +252,11 @@ test("MEM-40: the same owner observes an actual in-flight Memory write, settles 
     current_scene: "common", purpose: "management" });
   const old = await memory.observeWrites(), run = StatementSync.prototype.run;
   // The SDK prepares its statements when the store opens; the probe sits on the selected row's actual UPSERT run.
-  const atSelectedWrite = (effect: () => void) => t.mock.method(StatementSync.prototype, "run", function(this: StatementSync, ...values: Parameters<typeof run>) {
+  const atSelectedWrite = (effect: () => void) => t.mock.method(StatementSync.prototype, "run", function(this: StatementSync, ...values: unknown[]) {
     if (this.sourceSQL === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
       && values[0] === "io.molis.work~memories" && values[2] instanceof Uint8Array
       && JSON.parse(Buffer.from(values[2]).toString("utf8")).metadata?.rowId === saved.memory!.memory_id) effect();
-    return run.apply(this, values);
+    return run.apply(this, values as Parameters<typeof run>);
   });
   let during: Promise<unknown> | undefined, visited = 0;
   const fault = atSelectedWrite(() => {
@@ -305,12 +305,12 @@ test(`MEM-40: ${stage} keeps the truthful acceptance boundary and the original r
   const abort = new AbortController(), sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home), accept = f.ledger().forgetting.accept;
   let reached = false;
   const restore = stage === "cancel-after-decision" ? (() => {
-    const fault = t.mock.method(f.ledger().forgetting, "accept", selection => {
+    const fault = t.mock.method(f.ledger().forgetting, "accept", (selection: Parameters<typeof accept>[0]) => {
       const result = accept(selection); reached = true; abort.abort(new Error("cancelled after durable acceptance")); return result;
     });
     return () => fault.mock.restore();
   })() : (() => {
-    const fault = t.mock.method(fs, "fsyncSync", fd => {
+    const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
       const identity = fs.fstatSync(fd);
       if (!reached && (stage === "before-decision" ? identity.isFile() : identity.isDirectory() && identity.ino === homeIdentity.ino)) {
         reached = true;

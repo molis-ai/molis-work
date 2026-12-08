@@ -33,7 +33,7 @@ test("EC-01 OCL-05: each manual save of a document keeps that save's own words, 
   const input = (record: (typeof calls)[number]) => {
     const ref = record.evidence.find(item => item.role === "input")?.ref;
     assert.equal(ref?.kind, "snapshot", String(record.detail.action));
-    return observed(layer, db => snapshotText(db, keys, ref.kind === "snapshot" ? ref.digest : ""))!.value;
+    return observed(layer, db => snapshotText(db, keys, ref.kind === "snapshot" ? ref.digest : ""))!.value!;
   };
   assert.match(input(calls[0]!), /周一写的初稿/u, "Monday's words, as that save sent them");
   assert.match(input(calls[2]!), /周三改过的稿/u, "Wednesday's change is its own evidence");

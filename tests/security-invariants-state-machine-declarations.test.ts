@@ -74,7 +74,7 @@ test("SMP-03 SMP-05 SMP-15 definitions check edges and permit a trigger referenc
   assert.throws(() => machine.assert("closed", "begin"), { code: "state_machines.transition_invalid" });
   assert.throws(() => defineStateMachine({ ...data, transitions: { ...transitions, reopen: { from: ["closed"], to: "idle" } } }), { code: "state_machines.declaration_invalid" });
   assert.throws(() => defineStateMachine({ ...data, transitions: { begin: transitions.begin } }), { code: "state_machines.declaration_invalid" });
-  assert.throws(() => defineStateMachine({ ...data, transitions: { ...transitions, broken: { from: ["idle"], to: "unknown" } } }), { code: "state_machines.declaration_invalid" });
+  assert.throws(() => defineStateMachine({ ...data, transitions: { ...transitions, broken: { from: ["idle"], to: "unknown" as never } } }), { code: "state_machines.declaration_invalid" });
   assert.throws(() => defineStateMachine({ ...data, machine_id: "no-dots", transitions }), { code: "state_machines.declaration_invalid" });
 });
 

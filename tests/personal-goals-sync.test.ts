@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fixture, work, comparable, approvalSelections } from './fixtures/personal-goals-sync.js';
-import { boardSnapshot } from './fixtures/goal-application.js';
 import { goalSyncSelection as selection, runtimeGoalSync } from './fixtures/runtime-goal-sync.js';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';

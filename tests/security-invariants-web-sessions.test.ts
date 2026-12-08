@@ -40,9 +40,9 @@ test("WAS-01 WAS-02 real workbench pages exclude Host credentials and require bo
   });
   const valid = { cookie: a.cookie, [HEADER]: a.proof };
   assert.equal((await fetch(f.origin + "/api/browser/assistant", { headers: { "sec-fetch-site": "same-origin" } })).status, 403, "browser API reads require a current session");
-  for (const headers of [{ [HEADER]: a.proof }, { cookie: a.cookie }, { cookie: b.cookie, [HEADER]: a.proof },
+  for (const headers of ([{ [HEADER]: a.proof }, { cookie: a.cookie }, { cookie: b.cookie, [HEADER]: a.proof },
     { ...valid, [HEADER]: f.token }, { ...valid, origin: "http://127.0.0.1:1" }, { ...valid, origin: "null" },
-    { cookie: a.cookie + "; " + a.cookie, [HEADER]: a.proof }, { cookie: a.cookie, "x-molis-work-control-token": f.token }]) {
+    { cookie: a.cookie + "; " + a.cookie, [HEADER]: a.proof }, { cookie: a.cookie, "x-molis-work-control-token": f.token }] as Array<Record<string, string>>)) {
     const response = await request(headers);
     assert.equal(response.status, 403, JSON.stringify(Object.keys(headers)) + ": " + await response.text());
     assert.deepEqual(await (await f.request("/api/browser/assistant")).json(), { enabled: false }, "refusal must precede the setting write");

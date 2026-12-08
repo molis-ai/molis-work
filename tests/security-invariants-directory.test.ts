@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { syncBuiltinESMExports } from "node:module";
 import { promises as fs } from "node:fs";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const select = (prefix = at, body: unknown = { plugin_id: a.id }) => f.request(prefix + "/api/host/directory-grants", { method: "POST", body });
   const caller = (probe = a) => person(probe.permissions, space.project_id);
   const read = async (probe = a, context = caller(probe), project = space) => JSON.parse(
-    await f.host.actionClient(project.reference).invoke<string>(context, probe.ask, {})) as PluginDirectoryReadResult;
+    await f.host.actionClient(project.reference).invoke(context, probe.ask, {}) as string) as PluginDirectoryReadResult;
   const listed = () => directoryForHome(f.home).list();
   const platform = async () => (await grantPartitionFixture(f.host, space, a.id)).platform;
   return { ...f, a, b, space, at, regrant, caller, platform, vault, select, read, listed, choice: (next: () => Promise<string | null>) => { choose = next; }, prompt: () => prompt, picks: () => picks };

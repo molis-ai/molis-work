@@ -37,7 +37,7 @@ async function harness(offered: readonly string[] = []) {
       const manifest = release.packaged!.manifest;
       installed.push(manifest.plugin_uuid);
       records.splice(0, records.length, { install_id: manifest.plugin_uuid, package_digest: release.digest, installation_generation: "1", plugin_id: manifest.plugin_uuid, 
-        publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
+        publisher_id: manifest.publisher!.publisher_id, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
         grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT,
         uninstalled_at: null, retain_private_data: false });
     },

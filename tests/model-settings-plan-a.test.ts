@@ -76,7 +76,7 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
     providers: [provider({ models: [{ model_id: "a", enabled: true }, { model_id: "b", enabled: true }, { model_id: "c", enabled: true }] }), second],
     health: [{ ...providerHealth(provider(), true), ...(last ? { last_check: last } : {}) }, providerHealth(second, true)],
     selected_provider_id: selected,
-    connections: [{ connection_id: "conn-alpha", service_id: "model-api", display_name: "Alpha 密钥", auth_method: "token", source: "managed", state: "connected", account_label: null }],
+    connections: [{ connection_id: "conn-alpha", service_id: "model-api", display_name: "Alpha 密钥", auth_method: "token", source: "managed", enabled: true, state: "connected", account_label: null }],
     selected_connection_ids: { "alpha-1": "conn-alpha", "alpha-2": "conn-alpha" },
   });
   const never = page();

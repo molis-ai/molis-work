@@ -81,7 +81,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   const store = openFormStore(f.home, f.ref.project_id!), elsewhere = openFormStore(f.home, "b");
   let foreign: string;
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.results, actions.delete]) await assert.rejects(f.bound.invoke(definition, { id: foreign }), { code: "form.not_found" });
+  for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found" });
   await f.host.closeProject(f.ref);
   assert.deepEqual((await invoke("results", { id })).items[0], first);
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);

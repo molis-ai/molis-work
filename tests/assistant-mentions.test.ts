@@ -114,7 +114,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     await until(async () => requests.length > afterPiece && (await service.read(sent.work.work_id)).work.state === "completed", "pinned round");
     assert.ok(requests.at(-1)!.includes("逾期不补齐的暂停合作"));
     const resolved = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
-    assert.equal(resolved.reference, undefined, "input-only MaterialRef does not create another persisted format");
+    assert.equal((resolved as Record<string, unknown>).reference, undefined, "input-only MaterialRef does not create another persisted format");
     assert.equal(String(resolved.object?.version), found.revision);
     // Decision 70: a single-user "current" pin reads the latest revision cleanly instead of failing with a CAS conflict.
     const beforeLatest = requests.length;
@@ -140,7 +140,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     await until(async () => requests.length > beforeQuote && (await service.read(sent.work.work_id)).work.state === "completed", "round with a quote");
     assert.ok(requests.at(-1)!.includes("已向平台资料服务读取（固定的版本，是其中一段选区）") && requests.at(-1)!.includes("要引用的那一段"), "the fixed quote, read back");
     const quoted = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
-    assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), quoted.reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
+    assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), (quoted as Record<string, unknown>).reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
     const afterQuote = requests.length;
     await service.send({ text: "再看整份", request_id: "mention-quote-2", work_id: sent.work.work_id,
       materials: [{ ...quote, reference: { material: { subject: quote.reference.material.subject, pin: { mode: "current" as const, read_revision: "c".repeat(64) } } } }] }, {});

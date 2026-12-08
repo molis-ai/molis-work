@@ -35,7 +35,6 @@ import ts from "typescript";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PUNCTUATION = "：，、（）「」；！？";
 const PURE_PUNCTUATION = new RegExp(`^(?:\\s*[${PUNCTUATION}])+\\s*$`, "u");
-const HAS_PUNCTUATION = new RegExp(`[${PUNCTUATION}]`, "u");
 
 /** The product source this rule is about. Tests, docs, design prototypes, generated and packaged files are not source. */
 const SCANNED = [
@@ -148,7 +147,6 @@ const twoPass = (file: string, placeholder: string): boolean => TWO_PASS.some(ro
 
 interface Violation { readonly file: string; readonly line: number; readonly kind: string; readonly snippet: string }
 
-const rel = (file: string): string => path.relative(ROOT, file);
 const files = execFileSync("git", ["-c", "core.quotepath=off", "ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 30 })
   .split("\0").filter(Boolean)
   .filter(file => /\.(ts|mts)$/u.test(file) && !file.endsWith(".d.ts") && SCANNED.some(area => area.test(file)) && !NOT_SOURCE.test(file));

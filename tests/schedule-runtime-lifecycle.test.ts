@@ -8,6 +8,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // The real settings endpoint returns after withdrawing the activation, not merely after hiding its UI.
 test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preserve tasks and restore the same installation", { timeout: 60_000 }, async t => {
@@ -15,7 +16,7 @@ test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preser
   const withHostCatalog = f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
   assert.ok(await withHostCatalog({ homeDirectory: f.home }, catalog => catalog.listProjectPlugins(project.project_id).includes("schedule")));
   const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const client = f.host.actionClient(project.reference);
+  const client = typedActionClient(f.host.actionClient(project.reference));
   const created = await client.invoke(caller, scheduleActions.createTask, { title: "Morning brief", instructions: "Summarize supplied facts", time: "08:30" });
   const store = await f.host.withProject(project.reference, runtime => runtime.store), records = pluginInstallRecords(store.db);
   const before = records.list().find(record => record.plugin_id === SCHEDULE_PLUGIN_ID)!;

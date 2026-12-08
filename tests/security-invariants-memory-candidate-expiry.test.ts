@@ -104,7 +104,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   writeRelease.resolve(); await cancelled;
   assert.deepEqual(await read(), atFence, "the actual SDK and ledger are unchanged after cancellation at the commit fence");
   assert.equal(atFence.canonical.length, 1, "still pending");
-  const resumed = await client.invoke(person, memoryActions.upkeep, {});
+  const resumed = await client.invoke(person, memoryActions.upkeep, {}) as { expired: number };
   assert.equal(resumed.expired, 0, "a suggestion is not counted as an expired formal memory");
   const after = await read();
   assert.deepEqual(after.canonical, [], "closed in the SDK: no longer a pending suggestion");

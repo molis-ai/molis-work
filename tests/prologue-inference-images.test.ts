@@ -35,7 +35,7 @@ async function fixture(run: (f: {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.input-images.test", appVersion: "1.0.0" }, storageRoot: storage }).catch(async error => {
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.input-images.test", appVersion: "1.0.0" }, storageRoot: storage, modelConfiguration: async () => { throw new Error("unused"); } }).catch(async error => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); throw error;
   });
   const input = (extra: Partial<PrologueTextInput> = {}): PrologueTextInput => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat/completions`,

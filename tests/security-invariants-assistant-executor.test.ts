@@ -22,7 +22,7 @@ const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", KIND = "fixture_session",
 function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: string }>) {
   const reached = new Map<string, string[]>();
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => rows.flatMap(row => row.views),
-    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
+    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, _input: Input) => {
       // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
       const named = (definition as { provider_id?: string }).provider_id;
       const matching = rows.filter(one => one.views.some(view => view.capability_id === definition.capability_id && (named === undefined || view.provider.provider_id === named)));
@@ -78,8 +78,8 @@ test("RAC-442 S-62 a work whose executor is gone is refused and no other provide
   const first = await service.send(send(), caller);
   const rounds = store.rounds(first.work.work_id).length, objects = store.relations.forWork({ work_id: first.work.work_id, project_id: "project" }).length;
   mine.length = 0;
-  for (const attempt of [() => service.send({ work_id: first.work.work_id, text: "再来一轮", request_id: randomUUID() }, caller),
-    () => service.dispatcher.handover(first.work.work_id, { to: { kind: "assistant" } }).then(() => service.dispatcher.handover(first.work.work_id, { to: choose }))]) {
+  for (const attempt of ([() => service.send({ work_id: first.work.work_id, text: "再来一轮", request_id: randomUUID() }, caller),
+    () => service.dispatcher.handover(first.work.work_id, { to: { kind: "assistant" } }).then(() => service.dispatcher.handover(first.work.work_id, { to: choose }))] as Array<() => Promise<unknown>>)) {
     await assert.rejects(inAssistantPage("zh", attempt), (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable");
   }
   assert.equal(reached.get("c0c7cd8d-ea6f-453f-b561-fbb99b8e0628"), undefined, "the other provider was never called");

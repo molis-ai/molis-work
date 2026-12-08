@@ -14,7 +14,6 @@ import { join, resolve as resolvePath } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { changeMcpClientCredential, createMcpClientProof, LocalActionGatewayClient, mcpClientCredentialPath } from "@molis-ai/molis-work-app-local-host";
-import { main as runCli } from "../apps/desktop/launchers/cli/main.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 const TOKEN = "security-invariants-gateway-0123456789abcdef";
@@ -215,7 +214,7 @@ test("S-07 the gateway knows the operation from its header before it reads the b
     assert.match(answer.body, /actions\.input_too_large/, operation);
   }
   // The maintenance refuses a page session or a browser fetch before it reads anything (S-07), and a body over its size as it arrives.
-  for (const extra of [{ "x-molis-work-page-session": "browser-session" }, { "sec-fetch-site": "same-origin" }]) {
+  for (const extra of ([{ "x-molis-work-page-session": "browser-session" }, { "sec-fetch-site": "same-origin" }] as Array<Record<string, string>>)) {
     const answer = await answerBeforeBodyEnds(t, port, headers("home.snapshot", extra), "{");
     assert.equal(answer.status, 403, JSON.stringify(extra));
   }

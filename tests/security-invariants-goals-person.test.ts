@@ -30,8 +30,8 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
   const databasePath = join(home, "project.db");
   // The third party is a real plugin enabled in the project (batch 113 #2627: what a call it hands in reaches is asked of it too); it has no
   // action of its own, so the same-named promotion below is the only one under its id.
-  const thirdParty: PluginDefinition = { manifest: { plugin_uuid: THIRD_PARTY, version: "1.0.0", name: "third-party", kind: "app",
-    publisher: { publisher_id: "example", signature: "third-party" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const thirdParty: PluginDefinition = { manifest: { plugin_uuid: THIRD_PARTY, name: "third-party", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } }, async start() { return { kind: "app" }; } };
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [thirdParty] } });
   try {

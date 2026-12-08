@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ensureStorageSpace, type StorageSpace, type SqliteDatabase } from '@molis-ai/molis-work-storage';
+import type { DatabaseSync } from 'node:sqlite';
+import { ensureStorageSpace, type StorageSpace } from '@molis-ai/molis-work-storage';
 import { openPartitionPluginDatabase, openPartitionPluginLibrary, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
 import type { PluginManifest, PluginStartContext, PluginSyncBinding, PluginHostServices } from '@molis-ai/molis-work-contracts/platform/plugin';
 
@@ -30,7 +31,7 @@ export function partitionPluginSyncFixture(input: SyncFixtureInput) {
 }
 
 function syncOwner<C>(input: SyncFixtureInput, home: string, open: (check: (permission?: string) => void, instance: {install_id: string; installation_generation: string}) => {
-  library: {client: C}; db: SqliteDatabase; services: Partial<PluginHostServices>; close(): void;
+  library: {client: C}; db: DatabaseSync; services: Partial<PluginHostServices>; close(): void;
 }) {
   let closed = false;
   const check = (permission?: string) => { if (closed) throw new Error('SYNC_INSTANCE_CLOSED'); input.authorize?.(permission); };

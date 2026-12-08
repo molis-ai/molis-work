@@ -108,9 +108,9 @@ test("Git unstage restores both names of a rename; unborn files can be removed f
 for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains uncertainty after an applied write without a receipt' : 'requires fresh facts and explicit evidence before confirming no write'} across restart`, async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'git-recovery-')));
   const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: root });
-  let grants: ProjectWorkspaceRef[] = [{ workspace_id: 'workspace', canonical_path: root, realpath_verified: true }];
+  let grants: ProjectWorkspaceRef[] = [{ workspace_id: 'workspace', display_name: 'workspace', canonical_path: root, realpath_verified: true }];
   const context = contextOf(() => grants);
-  let queue: AgentReviewQueue, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
+  let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
     queue = new AgentReviewQueue();
     adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: 'molis.git.recovery.test', appVersion: '1.0.0' }, storageRoot: path.join(root, 'sdk'), reviewQueue: queue,

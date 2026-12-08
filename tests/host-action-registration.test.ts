@@ -129,7 +129,7 @@ test("PG035-05 S-15 S-35 a draft whose call is cancelled or whose plugin is stop
   // The plugin's own fence refuses (its route's call was withdrawn): the model is not asked.
   await assert.rejects(actions.invoke(draft, INPUT, { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
-  await assert.rejects(actions.invoke(draft, INPUT, { signal: aborted.signal }), { name: "AbortError" });
+  await assert.rejects(actions.invoke(draft, INPUT, { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   assert.equal(seen.model, 0);
 
   // The plugin is stopped while the draft waits: its last check refuses and nothing is asked.

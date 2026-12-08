@@ -42,7 +42,7 @@ for (const scope of ["home", "project"] as const) test(`${scope} caller cannot f
   const first = client.invoke(caller, serial, {});
   try {
     await entered.promise;
-    const second = client.invoke(caller, { ...serial, action: { ...serial.action, scheduling: "concurrent" } }, {});
+    const second = client.invoke(caller, { ...serial, action: { ...serial.action, scheduling: "concurrent" } } as never, {});
     await setImmediate(); assert.equal(count, 1);
     released.resolve(); assert.deepEqual(await Promise.all([first, second]), [1, 2]);
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, serial, {}), { code: "actions.forbidden" });

@@ -252,7 +252,8 @@ test("RAC-2708 feed.item.promote ignores start_processing after the start chain 
   const f = fixture(["Review external input", "Plain promotion"]);
   const [sent, plain] = f.items;
   try {
-    const withField = await f.person.invoke(feedItemActions.promote, { item_id: sent!.item_id, start_processing: true });
+    const promoteWithLegacyField = { item_id: sent!.item_id, start_processing: true };
+    const withField = await f.person.invoke(feedItemActions.promote, promoteWithLegacyField);
     const without = await f.person.invoke(feedItemActions.promote, { item_id: plain!.item_id });
     // The two promotions differ only in their own item, goal, time and place in the project's event stream; everything else, what was
     // started included, is the same.

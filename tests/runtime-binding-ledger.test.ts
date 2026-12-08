@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { CATALOG_SCHEMA_VERSION } from "@molis-ai/molis-work-app-local-host";
 
 
 const context = (id: string) => ({ runtime_id: "codex", stable_work_context_id: id, host_declares_stable: true });

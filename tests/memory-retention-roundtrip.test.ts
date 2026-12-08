@@ -175,7 +175,7 @@ test("QEA-52 · upkeep repairs an expired canonical candidate after ledger failu
   const pending = await f.service.propose(caller("proposal"), proposal("过期后不再提醒的安排"));
   t.mock.timers.setTime(START + 15 * DAY);
   const save = f.ledger.saveCandidate.bind(f.ledger);
-  const broken = t.mock.method(f.ledger, "saveCandidate", note => {
+  const broken = t.mock.method(f.ledger, "saveCandidate", (note: Parameters<typeof save>[0]) => {
     if (note.candidate_id === pending.candidate_id && note.state === "expired") throw new Error("fixture candidate projection failure");
     return save(note);
   });

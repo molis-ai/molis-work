@@ -239,7 +239,6 @@ test("RAC-105-S-09 S-07: an accepted ordinary uninstall retains the real parent 
       if (++inspected === 2) { entered(); await gate; }
       return { projects: [], conflict: null };
     },
-    removeDemos: async () => assert.fail("there is no demo in this Home"),
   } });
   const plan = await service.prepare();
   const operation = service.confirm({ plan_id: plan.plan_id, decision: "confirmed" });

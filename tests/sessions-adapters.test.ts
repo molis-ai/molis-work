@@ -318,8 +318,8 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
           updated_at: "2026-11-10T08:00:00Z",
           activity: "idle",
           entries: [
-            { position: "turn:0", role: "you", at: "2026-11-10T08:00:00Z", text: "Fix parser" },
-            { position: "turn:1", role: "tool", at: "2026-11-10T08:01:00Z", text: "Parser fixed" },
+            { position: "turn:0", role: "you", at: "2026-11-10T08:00:00Z", text: "Fix parser", truncated: false },
+            { position: "turn:1", role: "tool", at: "2026-11-10T08:01:00Z", text: "Parser fixed", truncated: false },
           ],
         }),
       },

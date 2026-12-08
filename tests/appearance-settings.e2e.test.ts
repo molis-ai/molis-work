@@ -184,7 +184,8 @@ test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in pla
     for (const listener of listeners) listener.call(b.server, request, response);
   });
   const replies: { path: string; status: number }[] = [];
-  t.after(b.on("Network.responseReceived", ({ response }) => {
+  t.after(b.on("Network.responseReceived", (params) => {
+    const response = params.response as { url: string; status: number };
     if (!response.url.startsWith(b.origin + "/")) return;
     const path = new URL(response.url).pathname;
     if (path === "/api/ui/appearance" || path.endsWith(".woff2")) replies.push({ path, status: response.status });

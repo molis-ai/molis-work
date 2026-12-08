@@ -61,7 +61,7 @@ function harness(changes: Partial<SurfaceComposePorts> = {}) {
 test("IUI-04 SCS-01 SCS-09 SCS-14 conversation mixes mentions and deliveries, folds only readable items, and expands in place", async () => {
   const h = harness();
   const subjects = Array.from({ length: 9 }, (_, index) => note(String(index)));
-  const request = { slot: { kind: "conversation" }, subjects, delivery_subjects: [subjects[1]!] } as const;
+  const request: SurfaceRequest = { slot: { kind: "conversation" }, subjects, delivery_subjects: [subjects[1]!] };
   const description = await h.compose(request);
   assert.deepEqual(description.reason, { owner: "workbench", key: "workbench.surfaces.reason.conversation" });
   assert.deepEqual(h.counts, { directory: 1, catalog: 1, corrections: 1, relations: 1, attention: 0 });
@@ -122,7 +122,7 @@ test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operati
   let detailsDefinition = details;
   const h = harness({ catalog: () => [plugin(display)], discover: () => ({ views: [reader(), values(), view(edit, "other-a"), view(edit, "other-b"),
     ...(own ? [view(edit, pluginId, own)] : []), view(detailsDefinition, pluginId, next), view(remove), view(purge)], retain: () => () => undefined }) });
-  const request = { slot: { kind: "discussion" }, subjects: [note("a")] } as const;
+  const request: SurfaceRequest = { slot: { kind: "discussion" }, subjects: [note("a")] };
   const blocked = await h.compose(request);
   const first = group(blocked).items[0]!;
   assert.equal(first.actions.some(action => action.ref === "notes.edit"), false);
@@ -173,7 +173,7 @@ test("IUI-02 SCS-11 SCS-13 the same directory's unique reader owns the fallback 
     proofs.push(display);
     return true;
   } });
-  const request = { slot: { kind: "discussion" }, subjects: [note("a"), note("a")] } as const;
+  const request: SurfaceRequest = { slot: { kind: "discussion" }, subjects: [note("a"), note("a")] };
   const description = await h.compose(request);
   const fallback = group(description).items[0]!;
   assert.deepEqual([fallback.owner_plugin_id, fallback.state, fallback.fields, fallback.actions], [other.plugin_id, "ok", [], [open]]);
@@ -224,7 +224,7 @@ test("SCS-04 SCS-06 SCS-17 Attention uses only active owner references and suppr
 test("IUI-02 rejects unknown cost, external, model, delegated, command and mis-scoped readers before invocation", async () => {
   const context = reader();
   const local = { ...context.action, execution: { cost: "none" as const } };
-  const request = { slot: { kind: "discussion" }, subjects: [note("hidden-id")] } as const;
+  const request: SurfaceRequest = { slot: { kind: "discussion" }, subjects: [note("hidden-id")] };
   for (const candidate of [
     context,
     { ...context, action: { ...local, external: true as const } },

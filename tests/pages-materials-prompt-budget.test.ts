@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
 import { composeInstructedPrompt, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { pagesActions, type PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import type { PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 

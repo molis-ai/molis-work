@@ -59,7 +59,7 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
   service.registerProvider({ provider: { provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
     handlers: [{ ...other, handle: () => { reads.other++; return {}; } }] });
   const actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
-  const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) });
+  const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: HOST_CODE_OWNERS, actions });
@@ -152,9 +152,10 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const person = (permissions: readonly string[], audience: ActionCallContext["audience"] = "user"): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience, principal: simulatedPrincipal(audience, "web-user"), permissions });
   const everything = ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"];
   const reader = callerPlugin("workspacereader", { "workspace:read": true });
+  let run: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspacesFor: async id => run({ homeDirectory: home }, item => item.listWorkspaceDirectory(id)), pluginFixtures: { project: [reader.definition] } });
   // The Host holds the Home, so its folders are read through the catalog runner it hands back, as the web server does.
-  const run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null, membersWithoutCatalog: "every shipped plugin" });
   const bareReference = molisWorkHostProjectReference({ databasePath: join(root, "bare-project.sqlite"), projectId: "project-bare" });
   try {

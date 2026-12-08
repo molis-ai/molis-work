@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,7 +128,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
     const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
       artifacts, processItems, ui,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-      home: { directory: home, completeText: () => null },
+      home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.push(running);
     const definition = registerHostCode(item.definition);

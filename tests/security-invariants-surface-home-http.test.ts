@@ -81,7 +81,7 @@ async function fixture(t: TestContext) {
     reads++;
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
-    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text", text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
+    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text" as const, text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
   })] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");
@@ -153,7 +153,8 @@ test("S-surface-composition SCS-08 SCS-09 a real overview suspended at the owner
   await f.warm();
   const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = records.list().find(item => item.plugin_id === f.dual.id);
-  assert.ok(record?.grants.includes(f.dual.read));
+  assert.ok(record);
+  assert.ok(record.grants.includes(f.dual.read));
   const wait = f.holdOverview(), pending = f.post(route);
   try {
     await Promise.race([wait.entered.promise, pending.then(async answer => assert.fail("The overview did not wait: " + await answer.clone().text()))]);
@@ -219,7 +220,8 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
     records: pluginInstallRecords(runtime.store.db),
   }));
   const original = records.get(start.installation.install_id);
-  assert.ok(original?.grants.includes(f.dual.read));
+  assert.ok(original);
+  assert.ok(original.grants.includes(f.dual.read));
   f.dual.inside(async caller => {
     await caller.beforeEffect();
     f.dual.services.project!.storage!.set("committed-click", "once");

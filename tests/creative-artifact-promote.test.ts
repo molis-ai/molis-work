@@ -62,14 +62,14 @@ test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑�
   assert.equal((await actions.invoke(datasetActions.promote, { id: dataset.id })).dataset.artifact_version, 1);
   const fixedTable = await actions.invoke(datasetActions.artifactPin, { subject_id: dataset.id });
   const table = await read(fixedTable.artifact.artifact_id, 2);
-  assert.equal((table?.payload as { columns: readonly unknown[] }).columns.length, 1);
+  assert.equal((table?.payload as unknown as { columns: readonly unknown[] }).columns.length, 1);
 
   const { presentation } = await actions.invoke(pptActions.create, { title: "发布会" });
   assert.equal((await actions.invoke(pptActions.promote, { id: presentation.id })).artifact.version, 1);
   const fixedPpt = await actions.invoke(pptActions.artifactPin, { subject_id: presentation.id });
   const deck = await read(fixedPpt.artifact.artifact_id, 2);
   assert.equal(deck?.title, "发布会");
-  assert.ok((deck?.payload as { slides: readonly unknown[] }).slides.length > 0);
+  assert.ok((deck?.payload as unknown as { slides: readonly unknown[] }).slides.length > 0);
 
   const { document } = await actions.invoke(pagesActions.create, { title: "发布记录", markdown: "原始正文" });
   const fixedPage = await actions.invoke(pagesActions.promote, { id: document.id, goal_id: "goal-shipping" });

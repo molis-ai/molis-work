@@ -71,7 +71,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
   defer(async () => { service.continuations.close(); await adapter.close(); await local.close(); });
   const completed = async (workId: string, rounds: number): Promise<AssistantWorkView> =>
     until(async () => { const view = await service.read(workId); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `${rounds} finished rounds`);
-  const frozen = async (workId: string) => (await adapter.readSession({ session_id: store.get("web-user", workId).session_id! })).latest_run!.frozen;
+  const frozen = async (workId: string) => (await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", workId).session_id! })).latest_run!.frozen;
   return { home, requests, adapter, host, store, service, completed, frozen };
 }
 

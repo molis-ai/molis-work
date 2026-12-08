@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, LocalActionGatewayClient, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, LocalActionGatewayClient, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, resolveWebControlToken, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionReference, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -155,7 +155,7 @@ export async function openTestHome(t: TestContext, options: { homeDirectory?: st
   const ownedHome = options.homeDirectory === undefined;
   const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "molis-test-home-"));
   const workspaceFor = options.host?.workspaceFor;
-  const host = new MolisWorkLocalHost({
+  const host: MolisWorkLocalHost = new MolisWorkLocalHost({
     homeDirectory: home, completeText: null,
     // Do not replace a supplied single-folder authority with the default Catalog list; explicit list options below still win.
     workspacesFor: workspaceFor
@@ -165,7 +165,7 @@ export async function openTestHome(t: TestContext, options: { homeDirectory?: st
     ...options.host,
   });
   // T405-FULL-13: policy and workspace reads share the Web catalog whose active borrows Host.close waits for.
-  const withCatalog = host.configurePersonalPlanning(home,
+  const withCatalog: LocalWebCatalogRunner = host.configurePersonalPlanning(home,
     host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   let served: TestHostServer | undefined;
   t.after(async () => {

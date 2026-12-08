@@ -18,7 +18,6 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
-import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 type Part = Record<string, unknown>;
 
@@ -195,7 +194,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   // The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
   const probe = homeProbe("fragmentcreate", undefined, "project"), contribution_id = `${probe.id}.stage`, start = probe.definition.start;
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [contribution_id], views: [{ view_id: "notes", slot: "navigator", title: "Fragment notes", contribution_id,
-    creates: { station: "fragment-notes", title: "Fragment note" } }] } };
+    creates: { station: "fragment-notes", title: "Fragment note" } } as never] } };
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: { contribution_id, kind: "embedded", label: "Fragment notes", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] }, render: () => "<section>Fragment notes</section>" }] });
   const { host, scheduled, actions, base } = await servedHome(t, { pluginFixtures: { project: [probe.definition] } });
@@ -318,7 +317,7 @@ test("RAC-2508 finite automatic surfaces share one model, skip already drawn pai
   const contribution = { descriptor: { contribution_id: "surface-owner", kind: "embedded" as const, label: "Surface owner", slots: [], surfaces: [
     ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" }, { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render(request: { surface: string; model: typeof model }) { assert.equal(request.model.data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
+  ] }, render(request: { surface: string; model: unknown }) { assert.equal((request.model as typeof model).data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
   const result = renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected });
   assert.deepEqual(calls, ["workbench", "source-workbench", "directory", "overlay"]);

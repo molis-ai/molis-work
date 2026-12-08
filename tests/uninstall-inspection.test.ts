@@ -16,7 +16,6 @@ async function fixture(t: TestContext) {
     homeDirectory: home,
     projects: {
       inspect: async () => ({ projects: [], conflict: null }),
-      removeDemos: async () => { assert.fail("a preview must not delete projects"); },
     },
     runtimeIntegrationService: new RuntimeIntegrationService({
       homeDirectory: home, userHomeDirectory: directory,

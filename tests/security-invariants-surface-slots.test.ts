@@ -44,7 +44,7 @@ test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted re
   const trusted = { "x-molis-context-page": page.page_id }, child = { "x-molis-plugin-page": page.page_id };
   const post = (body: unknown, headers: Record<string, string> = trusted, path = endpoint) => f.request(path, { method: "POST", headers: { ...headers, connection: "close" }, body });
   const reserve = { intent: "reserve", mount_id: 1, slot_id: "inbox.origin", subjects: [{ kind: "feed_item", id: material.item_id }] };
-  for (const headers of [{}, child, { ...trusted, ...child }, { "x-molis-context-page": unbound.page_id }]) await read(await post(reserve, headers), 403);
+  for (const headers of ([{}, child, { ...trusted, ...child }, { "x-molis-context-page": unbound.page_id }] as Array<Record<string, string>>)) await read(await post(reserve, headers), 403);
   await read(await post(reserve, trusted, "/projects/" + other.project_id + "/api/contextual/surface-slot"), 403);
   await read(await post({ ...reserve, slot_id: "another-contribution.slot" }), 403);
   await read(await post({ ...reserve, actor: "fake" }), 400);
@@ -442,7 +442,7 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
       ...registration,
       handlers: registration.handlers.map(handler => handler.capability_id !== "feed.items.disposition" ? handler : {
         ...handler,
-        async handle(caller, input) {
+        async handle(caller: Parameters<typeof handler.handle>[0], input: Parameters<typeof handler.handle>[1]) {
           await handler.handle(caller, input);
           committed++;
           throw new ActionError("actions.forbidden", "The actual operation committed but its reply was denied");

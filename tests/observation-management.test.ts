@@ -21,6 +21,7 @@ import {
 import { openTestHome } from "./fixtures/test-home.js";
 import { observationBlock } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -54,11 +55,11 @@ function createFixture(
 
   let layer: ObservationLayer | undefined;
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  let service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  let service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: options.flushDelayMs ?? 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,
@@ -309,7 +310,7 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
   const project = await served.createProject("Subject resolution", ["todo"]);
-  const client = served.host.actionClient(project.reference);
+  const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
     audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -362,7 +363,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
 
   // Rewrite the Todo item: the recorded version is no longer the current revision. The owner reader cannot read the old version,
   // so neither call may report the current object as `"resolved"`; it must say it cannot verify it.
-  const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" });
+  const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" }) as { item: { revision: number } };
   assert.ok(updated.item.revision > created.item.revision, "the business object was rewritten");
   const resolvedAfterRewrite = await client.invoke(personCaller, observationActions.recordsQuery, {
     use: "lookback",
@@ -406,7 +407,7 @@ test("OCL-13: simulated, demo and replay records are excluded by default from as
     await withObservationSource(sourceClass, () => f.layer.observed(agent({ call_id: `call-${sourceClass}` }), writeAction, exitDone(at - 5, at, { body: sourceClass }, { ok: true })));
   }
   f.layer.observed(agent({ call_id: "call-real" }), writeAction, exitDone(at - 5, at, { body: "real" }, { ok: true }));
-  await withObservationSource("demo", () => f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true })));
+  await withObservationSource("demo" as never, () => f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true })));
   f.layer.flush();
   await f.service.invoke(person(), observationActions.settingsSet, { uses: { export: true } });
 
@@ -517,7 +518,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
 
   const quotaRows = f.db().prepare("SELECT COUNT(*) AS n FROM report_quota WHERE reporter = ?").get("install:notes-install") as { n: number };
   assert.equal(quotaRows.n, 0, "short-circuited before admit(): report_quota untouched while paused");
-  assert.ok(!readRecords(f.db(), { include_synthetic: true }).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
+  assert.ok(!readRecords(f.db(), { include_synthetic: true } as never).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
   assert.ok(!readCoverageGaps(f.db()).some(gap => gap.state === "lost"), "paused period never counts as lost");
 
   // Resume 30 minutes later: writes a single `by_rule` (`recording_paused`) gap and re-opens recording.
@@ -632,7 +633,7 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
   const project = await served.createProject("Cleanup keeps business", ["todo"]);
-  const client = served.host.actionClient(project.reference);
+  const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["todo:read", "todo:write"],

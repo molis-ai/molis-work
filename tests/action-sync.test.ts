@@ -28,7 +28,7 @@ const errorCode = (code: string) => (error: unknown) => error instanceof ActionE
 /** The plugin `pluginCaller` starts; a Host test's permission service counts it enabled. */
 const SYNC_PLUGIN = testPluginUuid("com.example.sync");
 /** A plugin that holds `data:write`, started in the bare Host's project: the call context it presents is one the Host issued it. */
-async function pluginCaller(host: LocalHost, reference: { project_id: string; storage_key: string }, store: LocalProjectDatabase): Promise<ActionCallContext> {
+async function pluginCaller<R>(host: LocalHost<R>, reference: { project_id: string; storage_key: string }, store: LocalProjectDatabase): Promise<ActionCallContext> {
   const probe = registerProbe(host.actionRegistry(reference), "project"), plugin = callerPlugin("sync", { "data:write": true });
   await startPlugin(host, reference, store, plugin);
   return callAs(await issuedCaller(probe, plugin, reference.project_id), ["data:write"]);

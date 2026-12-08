@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,7 +68,7 @@ async function setup(t: TestContext) {
     handlers: consumedDefinitions.map(definition => ({ ...definition, handle: caller => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) })) });
   const nested = async () => {
     const asked = state.nested!, definition = nestedDefinition(asked.route, asked.operation);
-    const passed = asked.spoof ? { ...definition, action: { ...definition.action, execution: { cost: "free" as const } } } : definition;
+    const passed = (asked.spoof ? { ...definition, action: { ...definition.action, execution: { cost: "free" } } } : definition) as typeof definition;
     return services!.actions!.invoke(passed, {});
   };
   const alterView = (caller: ActionCallContext) => {
@@ -94,7 +95,7 @@ async function setup(t: TestContext) {
     if (state.nested) { await nested(); return; }
     if (state.model) {
       assert.ok(services!.model);
-      await services!.model.complete(instructed("sceneprobe.prompt", {}));
+      await services!.model.complete(instructed({ owner_id: ID, prompt_id: "sceneprobe.prompt", version: 1, title: "Scene probe", purpose: "test", used_by: [], body: "test" }, "{}"));
       return;
     }
     if (state.leave) {
@@ -113,9 +114,9 @@ async function setup(t: TestContext) {
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
     capabilities: { provides: []}, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: EVENT, type_version: 1 }], subscribes: [] }, actions: [preview.definition, ...ownDefinitions], action_scenes: [scene],
-  }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], start(context) {
+  }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: caller => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
+    return { kind: "app", views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: (caller: { beforeEffect: () => Promise<void> }) => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
       ...scene,
       bindings: () => { read("bindings"); return [binding]; },
       targets: async caller => {
@@ -133,7 +134,7 @@ async function setup(t: TestContext) {
     }] };
   } };
   const platform = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", db: store.db, journal: store, artifacts, processItems,
-    ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest), home: { directory, completeText: () => null } });
+    ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest), home: testPluginPlatformHome(directory, () => null) });
   const registerJudgment = () => actions.registry.registerProvider({ provider: { provider_id: "scene-judgment", kind: "system", title: "判断探针" },
     definitions: [judgment], handlers: [{ ...judgment, handle: () => { if (state.failJudgment) throw new Error("judgment failed"); return true; } }] });
   let disposeJudgment = registerJudgment();

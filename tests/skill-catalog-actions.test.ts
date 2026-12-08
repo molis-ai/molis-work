@@ -36,7 +36,6 @@ function serving(answer: (capabilityId: string, input: unknown) => unknown = () 
 const reference = (definition: unknown) => { const { capability_id } = definition as ActionDefinition; return { capability_id }; };
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
 const invalid = code("actions.input_invalid");
-const badOutput = code("actions.output_invalid");
 
 const ref: SkillSelection = {
   source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945" },

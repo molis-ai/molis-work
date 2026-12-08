@@ -80,7 +80,7 @@ export async function serveHomeRuntime(t: TestContext, options: NonNullable<Cons
       : projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     ...options,
   });
-  const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  const withCatalog: typeof withMolisWorkProjectCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const token = randomUUID();
   server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken: token, ...webOptions });
   await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));

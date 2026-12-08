@@ -121,7 +121,7 @@ test("S-70 RAC-349 a call that ends before the resend sends nothing more, though
   const ended = dispatch({ beforeEffect: async () => { if (access() === "fresh-access") throw cancelled; } });
   // The original cancellation identity/code is preserved rather than classified as authentication or transport failure.
   await assert.rejects(createPluginConnectionsPort(home, options).request(target, ended),
-    (error: unknown) => error === cancelled && error.code === "actions.cancelled" && !/stale-access|fresh-access/u.test(error.message));
+    (error: unknown) => error === cancelled && cancelled.code === "actions.cancelled" && !/stale-access|fresh-access/u.test(cancelled.message));
   assert.equal(access(), "fresh-access", "the lawful refresh committed before this later cancellation");
   assert.deepEqual(seen, ["Bearer stale-access"], "the server got no second request");
 });

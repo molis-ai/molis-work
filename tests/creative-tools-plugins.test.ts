@@ -33,14 +33,6 @@ import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 const PROJECT = "project-creative-tools";
 const OTHER = "project-other";
 
-function projectQuery(): URLSearchParams {
-  return new URLSearchParams({ project_id: PROJECT });
-}
-
-function projectBody(body: Record<string, unknown> = {}): Record<string, unknown> {
-  return { project_id: PROJECT, ...body };
-}
-
 // Forms' page is TypeScript bundled into its client pack (W4-04): what its code does is read in the sources, what it ships in the bundle.
 const formSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/form/src/browser/${file}`, import.meta.url)), "utf8");
 // Dataset's page is the same: TypeScript bundled into its client pack, read here in the sources.
@@ -118,7 +110,7 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
 });
 
 test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label 里", () => {
-  const owner = renderMolisWorkWeb(withHostPluginFacts(emptyView()));
+  const owner = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
   const html = owner + pluginDocuments(owner).join("\n");
   assert.match(html, /data-plugin-id="form"/);
   assert.match(html, /data-plugin-id="dataset"/);

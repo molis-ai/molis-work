@@ -21,7 +21,7 @@ test("RAC-154 every word the Form page says has a stable key with both languages
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "all dynamic stable-key choices are enumerated by the real scanner");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("form", used);
-  const html = withPageText("en", ["form"], () => renderFormWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["form"], () => renderFormWorkbench({ primitives: { escape: String, text: String } }));
   assert.ok(html.includes(pageText("en", "form")("form.action.new")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

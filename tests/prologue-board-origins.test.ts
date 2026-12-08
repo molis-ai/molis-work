@@ -59,7 +59,7 @@ test("RCPT-350/351 a supplement is not a step until the person adds it; the roun
   await until(() => round >= 1, "the first model request");
   input = (await adapter.inputs!.send(handle.ref, { text: "顺便把注册接口也覆盖一下" })).input_id;
   release();
-  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, requests])); return view.phase === "completed" && view; }, "the round's end");
+  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, requests])); return view.phase === "completed" ? view : undefined; }, "the round's end");
 
   assert.match(requests[2] ?? "", /AGENT_TOOL_NOT_ALLOWED: \\"board-revise\\" is not offered to you in this turn; nothing ran/u, "RCPT-351 the round's own board-revise is refused: no round is given it");
   assert.deepEqual(done.step_board?.nodes.map(node => [node.id, node.origins]), [["step-1", undefined]], "RCPT-351 the refused add leaves the board as it was: no step, no pointer");

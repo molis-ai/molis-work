@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { HOME_CONTINUE_OPTION_ID, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_SCENE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
-import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY, defaultInboxNextOptionIds } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
 import {
   functionsErrors,
   createFunctionsService,
@@ -59,6 +59,7 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   }
 }
 
+void publishChoice;
 async function publishChoice(
   home: string,
   input: { name: string; function_key: string; keys: readonly string[]; provider?: TypeSafeProvider },

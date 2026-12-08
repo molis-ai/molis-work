@@ -41,7 +41,7 @@ export function codingFixtureRoutes(context: PluginStartContext, sessions: Codin
       return handler.handle({ actor_id: fixture.actor_id as string, project_id: "fixture", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => { await control?.beforeEffect?.(); } }, input);
     },
   };
-  return surface.routes.map(route => ({ ...route, handle: (request: PluginRouteRequest) => route.handle({ query: {}, ...request, actor_id: fixture.actor_id as string }) }));
+  return surface.routes.map(route => ({ ...route, handle: (request: PluginRouteRequest) => route.handle({ ...request, query: request.query ?? {}, actor_id: fixture.actor_id as string }) }));
 }
 
 /** The jobs each fixture activation kept, by install and project, until they end or the next activation stops them. */

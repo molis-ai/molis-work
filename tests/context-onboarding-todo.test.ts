@@ -9,7 +9,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { TODO_ORGANIZE_MATERIAL_CHARS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, onboardingTakers, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -23,7 +23,7 @@ installHostUiText();
 type Body = (t: TestContext) => unknown;
 function test(name: string, options: { timeout?: number } | Body, body?: Body) {
   const [settings, run] = typeof options === "function" ? [{}, options] : [options, body!];
-  return nodeTest(name, settings, t => runWithLocale("zh", () => run(t)));
+  return nodeTest(name, settings, t => runWithLocale("zh", () => run(t)) as void | Promise<void>);
 }
 
 const MAIL = "小王你好，请周五前发新版方案，预算等小李确认。另外，下周的团建改到周四，大家知悉。";

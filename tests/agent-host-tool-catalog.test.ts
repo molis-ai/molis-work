@@ -19,7 +19,7 @@ const { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES } = await import(requireSdk.reso
 // The official coding pack contributes tools too (`coding.find-symbol`), provided by the round's pack rather than the SDK's
 // system closed set; the set may name either, and nothing else.
 // Only the tool the Host actually provides an executor for: the rest of the official pack is not offered here.
-const PACK_TOOLS = OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name).filter(name => name === "coding.find-symbol");
+const PACK_TOOLS: readonly string[] = OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name).filter(name => name === "coding.find-symbol");
 
 test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists there, and each SDK tool is offered or says why not", () => {
   const sdkPackage = JSON.parse(readFileSync(new URL("../horizontal/agent-host/node_modules/@prologue/sdk/package.json", import.meta.url), "utf8")) as { version: string };
@@ -44,8 +44,8 @@ test("CPK-07: the contract's two tool lists, and every role of the built-in plug
   for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
     if (!manifest.agent) continue;
     const named = [...manifest.agent.roles, ...manifest.agent.subagents?.roles ?? []].flatMap(role => role.host_tools ?? []);
-    assert.deepEqual(named.filter(name => !isAgentTool(name)), [], manifest.id);
-    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => role.reason?.includes("工具全集")), [], manifest.id);
+    assert.deepEqual(named.filter(name => !isAgentTool(name)), [], manifest.plugin_uuid);
+    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => role.reason?.includes("工具全集")), [], manifest.plugin_uuid);
   }
 });
 

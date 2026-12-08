@@ -162,7 +162,7 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   const before = openMemoryLedger({ homeDirectory: home });
   try {
     assert.equal(before.lastUse(saved.memory.memory_id), null, "the actual sink is still waiting; no read(run) repaired it");
-    before.forget(forgotten.memory.memory_id);
+    before.forget(forgotten.memory.memory_id, "related");
   } finally { before.close(); }
   failClose = true;
   await assert.rejects(local.close(), error => error === closeFailure);

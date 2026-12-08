@@ -406,7 +406,7 @@ test("D0056 D0294 rollback failure preserves the transaction error and its cause
   const exec = driver.exec.bind(driver);
   t.mock.method(driver, "exec", (sql: string) => { if (sql === "ROLLBACK") throw rollback; return exec(sql); });
   assert.throws(() => db.transaction(() => { throw original; })(), error => error === original);
-  assert.equal(original.cause?.message, "original cause");
+  assert.equal((original.cause as Error | undefined)?.message, "original cause");
   assert.equal(Reflect.get(original, "rollbackError"), rollback);
   assert.equal(Object.keys(original).includes("rollbackError"), false, "cleanup diagnostic is not serialized as response data");
   for (const error of ["primitive", null, Object.freeze(new Error("frozen"))]) {

@@ -140,7 +140,7 @@ test("PRR-01 S-41 a plugin with knowledge:read but no workspace:read cannot read
       throw new Error("unexpected " + ref.capability_id);
     },
   };
-  const denied = { client, caller: plugin, reader: owner, workspace: plugin } as never;
+  const denied = { client, caller: plugin, reader: owner, workspace: plugin } as unknown as Parameters<typeof f.knowledge.glob>[0];
   await assert.rejects(() => f.knowledge.glob(denied, { pattern: "**/*" }), refused("knowledge.unreadable"));
   await assert.rejects(() => f.knowledge.read(denied, { subject: { kind: "workspace_file", id: "ws1:README.md" } }), refused("knowledge.unreadable"));
   const granted = { ...denied, workspace: { ...plugin, permissions: ["knowledge:read", "workspace:read"] } };

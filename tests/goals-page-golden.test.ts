@@ -89,29 +89,41 @@ const TOKEN = "golden-control-token";
 const NOW = Date.parse("2026-10-30T09:00:00.000Z"); // The instant held by the view fixture.
 const PROJECT = { project_id: "golden", display_name: "Golden project" };
 
-const baseView = JSON.parse(readFileSync(new URL("view.json", GOLDEN), "utf8")) as MolisWorkWebView;
-const view: MolisWorkWebView = { ...baseView, project: PROJECT, projects: [PROJECT], route_prefix: "/projects/golden", demo: false, shown_plugins: ["goals"], enabled_plugins: ["goals"] };
+type GoalsGoldenView = MolisWorkWebView & {
+  goals: readonly renderers.WebGoalView[];
+  archived_goals: readonly renderers.WebGoalView[];
+  trashed_goals: readonly renderers.WebGoalView[];
+};
+
+const baseView = JSON.parse(readFileSync(new URL("view.json", GOLDEN), "utf8")) as GoalsGoldenView;
+const view: GoalsGoldenView = { ...baseView, project: PROJECT, projects: [PROJECT], route_prefix: "/projects/golden", demo: false, shown_plugins: ["goals"], enabled_plugins: ["goals"] };
 // The existing frozen view contains Chinese DTO labels. These English fields come from an independent production read of
 // the same seeded Goal states; all business values and every other fixture field stay in the original view.
-type ViewWords = Pick<MolisWorkWebView["goals"][number], "status_label" | "main_action_label" | "action_summary">;
+type ViewWords = Pick<GoalsGoldenView["goals"][number], "status_label" | "main_action_label" | "action_summary">;
 const englishWords = JSON.parse(readFileSync(new URL("view-words-en.json", GOLDEN), "utf8")) as Record<string, Partial<ViewWords>>;
-function viewFor(locale: "zh" | "en"): MolisWorkWebView {
+function viewFor(locale: "zh" | "en"): GoalsGoldenView {
   if (locale === "zh") return view;
-  const localized = (goal: MolisWorkWebView["goals"][number]) => ({ ...goal, ...englishWords[goal.goal.goal_id] });
+  const localized = (goal: GoalsGoldenView["goals"][number]) => ({ ...goal, ...englishWords[goal.goal.goal_id] });
   return { ...view, goals: view.goals.map(localized), archived_goals: view.archived_goals.map(localized), trashed_goals: view.trashed_goals.map(localized) };
 }
 const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
 const SECTIONS = ["general", "guidance", "rules"] as const;
 
-type Draw = (view: MolisWorkWebView) => string;
+type Draw = (view: GoalsGoldenView) => string;
 const pages: Record<string, Draw> = {
   "page-current": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN),
   "page-current-decision": (view) => renderers.renderMolisWorkWeb(view, "DECIDE", false, false, TOKEN),
   "page-current-none": (view) => renderers.renderMolisWorkWeb(view, undefined, false, false, TOKEN),
   "page-archive": (view) => renderers.renderMolisWorkWeb(view, "GRAPH", true, false, TOKEN),
-  "page-archive-none": (view) => renderers.renderMolisWorkWeb({ ...view, archived_goals: [] }, undefined, true, false, TOKEN),
+  "page-archive-none": (view) => {
+    const next: GoalsGoldenView = { ...view, archived_goals: [] };
+    return renderers.renderMolisWorkWeb(next, undefined, true, false, TOKEN);
+  },
   "page-trash": (view) => renderers.renderMolisWorkWeb(view, "AUTO-CONNECT", false, true, TOKEN),
-  "page-trash-none": (view) => renderers.renderMolisWorkWeb({ ...view, trashed_goals: [] }, undefined, false, true, TOKEN),
+  "page-trash-none": (view) => {
+    const next: GoalsGoldenView = { ...view, trashed_goals: [] };
+    return renderers.renderMolisWorkWeb(next, undefined, false, true, TOKEN);
+  },
   "refresh-current": (view) => renderers.renderMolisWorkRefreshFragment(view, "V1", false, false),
   "refresh-current-none": (view) => renderers.renderMolisWorkRefreshFragment(view, undefined, false, false),
   "refresh-archive": (view) => renderers.renderMolisWorkRefreshFragment(view, "GRAPH", true, false),
@@ -666,8 +678,8 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
   assert.ok(owner);
   for (const locale of ["zh", "en"] as const) {
     const cases = examples(locale), expected = cases.map(sample => sample.expected);
-    const server = runWithLocale(locale, () => cases.map(({ key, args }) => key.startsWith("workbench.") ? uiText.text(key, args)
-      : runWithRegisteredText(owner, () => uiText.text(key, args))));
+    const server: string[] = runWithLocale(locale, (): string[] => cases.map(({ key, args }): string => key.startsWith("workbench.") ? uiText.text(key, args)
+      : runWithRegisteredText(owner, (): string => uiText.text(key, args))));
     assert.deepEqual(server, expected, locale + " exact Host owners");
     const script = pageTextScript(locale, "goals");
     const actual = await page.evaluate<{ words: string[]; wrong: string }>(`(() => {

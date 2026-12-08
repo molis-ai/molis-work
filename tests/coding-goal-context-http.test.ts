@@ -10,7 +10,7 @@ import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, re
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
-import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { bindActionClient, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,7 +19,7 @@ import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
 import { directoriesOf } from "./fixtures/catalog-host.js";
 
 function codingHostFixture(root: string, projectId: string, workspaceId: string) {
-  const starts: AgentStartRequest[] = [], runs: AgentRunView[] = [];
+  const starts: AgentStartInput[] = [], runs: AgentRunView[] = [];
   let sdkSessions = 0;
   let captured: HostPluginCaller | undefined;
   let heldProgress: { enter(): void; wait: Promise<void> } | undefined;
@@ -44,11 +44,11 @@ function codingHostFixture(root: string, projectId: string, workspaceId: string)
   host.registerAction(agent.startRun, (_runtime, [, input]) => {
     starts.push(structuredClone(input));
     const run: AgentRunView = { ref: { session_id: input.session.session_id, run_id: `run-${runs.length + 1}` }, phase: "completed", started_at: "2026-09-22T00:00:00Z", ended_at: "2026-09-22T00:00:01Z",
-      frozen: { role_id: "reader", execution: "read-only", model_id: "m", directory: input.directory, budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
+      frozen: { role_id: "reader", execution: "read-only", model_id: "m", ...(input.directory ? { workspace: "required" as const, directory: input.directory } : { workspace: "business" as const }), budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
       turns: [{ turn_id: "u", kind: "user", text: input.task, at: null }, { turn_id: "a", kind: "assistant", text: "只读取了本轮目标", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], command_outputs: [] };
     runs.push(run); return { ref: run.ref, frozen: run.frozen } as any;
   });
-  host.registerAction(agent.readSession, (_runtime, [session]) => ({ session, owner: { project_id: projectId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture" }, title: "", latest_run: null,
+  host.registerAction(agent.readSession, (_runtime, [session]) => ({ session, owner: { project_id: projectId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "web-user" }, title: "", latest_run: null,
     runs: runs.filter(run => run.ref.session_id === session.session_id).map(run => run.ref) }));
   host.registerAction(agent.readRun, (_runtime, [, runRef]) => structuredClone(runs.find(run => run.ref.run_id === runRef.run_id)!));
   return { host, starts, runs, sessionCount: () => sdkSessions, codingCaller: () => captured, holdProgress() {
@@ -118,7 +118,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   mkdirSync(dirname(databasePath), { recursive: true });
   seedBoard(databasePath, projectId); await seedConfiguredModels(root);
   const ref = molisWorkHostProjectReference({ databasePath, projectId });
-  const { host, starts, runs, sessionCount, codingCaller, holdProgress } = codingHostFixture(root, projectId, workspaceId);
+  const { host, starts, sessionCount, codingCaller, holdProgress } = codingHostFixture(root, projectId, workspaceId);
   const goalActions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["goals:read", "goals:write"] }));
   const readGoal = (goal_id: string) => readGoalSnapshot(goalActions, goal_id);
   const createGoal = (id: string, board = projectId, outcome = "固定原始目标🌲\r\n只评审，不写磁盘") => host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goalEvents.createIntent({ project_id: board, goal_id: id, title: `目标 ${id}`, outcome, why: "保留原始依据", business_logic: "先评审再决定", actor_id: "web-user", idempotency_key: `create-${id}`, requirements: [{ requirement_id: `human-${id}`, statement: "用户确认评审结果", human_decision_required: true }] }); });
@@ -129,7 +129,6 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     actions: { registry: host.actionRegistry(ref), client: { ...host.actionClient(ref), ...host.syncActionClient(ref) }, project_id: ref.project_id },
     store, artifacts, processItems, projectId, actorId: "web-user",
     dependencyCheck: hostDependencyCheck(host.client(ref)), homeDirectory: root,
-    escapeHtml: value => String(value), translate: value => value,
   })).catch(error => { const refused = actionErrorResponse(error); response.writeHead(refused.status); response.end(JSON.stringify(refused.body)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");

@@ -22,7 +22,7 @@ const pad = (value: number) => String(value).padStart(2, "0");
 const today = () => { const at = new Date(); return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`; };
 /** Whom the conversation is with: the name in its one line — an event's, a work's, a Character's, or 新工作 for a new conversation. */
 const ABOUT = "document.querySelector('[data-assistant-head-title]')?.textContent";
-const TODO = "给王总回电话", NEW = "新工作";
+const NEW = "新工作";
 
 test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records both answers in its original queue", { timeout: 120_000 }, async t => {
   const ids = ["file-to-approve", "file-to-reject"], agentSession = "quote-agent-session";

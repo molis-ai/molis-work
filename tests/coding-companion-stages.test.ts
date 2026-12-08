@@ -41,7 +41,7 @@ async function withProject<T>(run: (store: LocalProjectDatabase, state: State) =
     const store = new LocalProjectDatabase(file);
     try {
       const state = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: directory, membersWithoutCatalog: "every shipped plugin",
-        actions: fakeGoalDirectory(pluginActions(store, DEMO_PROJECT_ID), () => ({})), actorId: "web-user", translate: (value: string) => value });
+        actions: fakeGoalDirectory(pluginActions(store, DEMO_PROJECT_ID), () => ({})), actorId: "web-user" });
       return await run(store, state);
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);

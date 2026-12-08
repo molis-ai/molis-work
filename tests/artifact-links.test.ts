@@ -219,7 +219,7 @@ test("RAC-2089 a refusal (forbidden, not found, an MCP client not granted the ac
     assert.deepEqual(entries, [], "refusals write nothing");
     assert.deepEqual([...await failing(new Error("the notes store broke: secret body text"))], []);
   } finally { restore(); }
-  assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
+  assert.deepEqual((entries as HostLogEntry[]).map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
     [["warn", "artifacts", "link_subjects_failed", { name: "Error" }, { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }]]);
   assert.doesNotMatch(JSON.stringify(entries), /secret body text/u, "the failure's text is not written");
 });
@@ -233,7 +233,7 @@ test("RAC-2493 a refusal is told by its kind, not by its code: the same code wit
     assert.deepEqual(entries, [], "a refusal writes nothing");
     assert.deepEqual([...await failing(new ActionError("mcp.action_revoked", "not granted"))], []);
   } finally { restore(); }
-  assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
+  assert.deepEqual((entries as HostLogEntry[]).map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
     [["warn", "artifacts", "link_subjects_failed", { name: "ActionError", code: "mcp.action_revoked" }, { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }]]);
 });
 
@@ -276,14 +276,14 @@ test("RAC-2706 a refused read is not logged; any other failure writes one line w
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   try {
-    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, notesDeclarer)("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], workflowCaller);
+    const failing = (error: unknown) => artifactLinkSubjectsPort({ invoke: async () => { throw error; } } as never, notesDeclarer)("0420c694-8c8b-4234-8a69-735df17e0c58", ["N1"], workflowCaller as never);
     for (const refusal of [new ActionError("actions.forbidden", "not yours"), new ActionError("actions.subject_unavailable", "gone", { kind: "not_found" })]) {
       assert.deepEqual([...await failing(refusal)], []);
     }
     assert.deepEqual(entries, [], "forbidden and not found are answers, not failures");
     assert.deepEqual([...await failing(new Error("the notes store broke: N1 Field notes"))], []);
   } finally { restore(); }
-  assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
+  assert.deepEqual((entries as HostLogEntry[]).map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
     [["warn", "artifacts", "link_subjects_failed", { name: "Error" }, { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" }]]);
   assert.doesNotMatch(JSON.stringify(entries), /N1|Field notes|notes store/u, "no id, title or error text is written");
 });

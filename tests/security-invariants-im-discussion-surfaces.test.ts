@@ -54,7 +54,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   await json(await post(messages, { ...request, subjects: [...subjects, subjects[0]] }), 400);
   await json(await post(messages, { ...request, subjects: [{ ...subjects[0], title: "forged" }] }), 400);
   await json(await post(messages, { ...request, subjects: [subjects[0], { kind: "goal", id: "not-readable" }] }), 404);
-  assert.equal(db.db.prepare("SELECT count(*) AS n FROM im_messages").get()?.n, 0, "invalid objects cannot leave a partially written message");
+  assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, 0, "invalid objects cannot leave a partially written message");
   const send = (body: unknown, path = messages) => post(path, body).then(response => json<{ message: ImMessage }>(response));
   const { message } = await send(request);
   const replay = await send(request);
@@ -174,13 +174,13 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     const opened = await discussion(async () => json<{ owner_plugin_id: string; shell_key: string; item_id: string; installation: unknown }>(await post(surfaces, open)));
     assert.deepEqual([opened.owner_plugin_id, opened.shell_key, opened.item_id, opened.installation], [row.owner, "ppt", deck.id, row.installation]);
     assert.equal(deckReads, 3, "the click reuses the current request's fresh proof: " + readSources.join(" || "));
-    const count = db.db.prepare("SELECT count(*) AS n FROM im_messages").get()?.n;
+    const count = (db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
     withdraw = true;
     const denied = await discussion(() => post(messages, { client_id: randomUUID(), body: "", subjects: [deckSubject] }));
     assert.equal(deckReads, 4, "the refused send proved the object once more: " + readSources.join(" || "));
     assert.ok(!denied.ok);
     assert.doesNotMatch(await denied.text(), new RegExp(deckTitle + "|" + privateBody + "|" + deck.id, "u"));
-    assert.equal(db.db.prepare("SELECT count(*) AS n FROM im_messages").get()?.n, count);
+    assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, count);
   } finally {
     callLog.record = recordCall;
     if (withdraw) db.db.prepare("INSERT OR IGNORE INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);
@@ -188,8 +188,8 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
 
   const reopened = openServerDatabase(join(f.home, "server"));
   try {
-    assert.deepEqual(JSON.parse(reopened.db.prepare("SELECT subjects_json FROM im_messages WHERE id=?").get(message.id)!.subjects_json as string), subjects);
-    assert.equal(reopened.db.prepare("PRAGMA user_version").get()?.user_version, 1);
+    assert.deepEqual(JSON.parse((reopened.db.prepare("SELECT subjects_json FROM im_messages WHERE id=?").get(message.id) as { subjects_json: string }).subjects_json), subjects);
+    assert.equal((reopened.db.prepare("PRAGMA user_version").get() as { user_version: number } | undefined)?.user_version, 1);
   } finally { reopened.close(); }
   const log = f.host.callLog!, original = log.record;
   let withdrawn = false;
@@ -201,11 +201,11 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     return original.call(this, caller, action, outcome);
   };
   try {
-    const count = db.db.prepare("SELECT count(*) AS n FROM im_messages").get()?.n;
+    const count = (db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
     const refused = await post(messages, { client_id: randomUUID(), body: "", subjects: [subjects[0]] });
     assert.ok(withdrawn);
     assert.ok(!refused.ok, await refused.text());
-    assert.equal(db.db.prepare("SELECT count(*) AS n FROM im_messages").get()?.n, count, "withdrawal during owner values stops the original message transaction");
+    assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, count, "withdrawal during owner values stops the original message transaction");
   } finally { log.record = original; }
 
   db.db.prepare("INSERT INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);

@@ -23,7 +23,7 @@ for (const revoke of [false, true]) test(`real Node transport executes the origi
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
     const host = new AgentHost(); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, workspace: "none", title: "Final fence" });
+    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Final fence" });
     const handle: AgentRunHandle = await host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: "No tools." }, {
       manifest, authorizedDirectories: [],
       async beforeDispatch() {
@@ -55,7 +55,7 @@ for (const outcome of ["cancel", "async-fence"] as const) test(`C3 waiting actua
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
     const host = new AgentHost(); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, workspace: "none", title: "Final cancellation" });
+    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Final cancellation" });
     const handle = await host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: "No tools" }, {
       manifest, authorizedDirectories: [], async beforeDispatch() { entered.resolve(); await release.promise; return outcome === "async-fence" ? async () => {} : () => {}; },
     });
@@ -87,7 +87,7 @@ test("C3 two live callers release in reverse order without borrowing the other's
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
     const host = new AgentHost(); host.register(adapter);
-    const a = await adapter.createSession({ ...owner, workspace: "none", title: "A" }), b = await adapter.createSession({ ...owner, workspace: "none", title: "B" });
+    const a = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "A" }), b = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "B" });
     const start = (session: typeof a, task: string, beforeDispatch: () => Promise<() => void>) => host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task }, { manifest, authorizedDirectories: [], beforeDispatch });
     const first = await start(a, "CALLER_A", async () => { enteredA.resolve(); await releaseA.promise; return () => { checksA++; if (!currentA) throw new Error("A original authority revoked"); }; });
     await enteredA.promise;

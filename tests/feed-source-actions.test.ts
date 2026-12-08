@@ -34,7 +34,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.equal((await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" })).source.name, "改名后的研究库");
     const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 60 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
     assert.equal(scheduled.schedule.mode, "interval");
-    await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" }), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });
     const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean };
     assert.equal(paused.enabled, false);
     await assert.rejects(actions.invoke(s.disconnect, { source_id: id }), { code: "feed.source_invalid_state" });

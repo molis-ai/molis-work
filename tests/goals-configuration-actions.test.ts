@@ -8,7 +8,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { DEFAULT_GOAL_POLICY } from "./fixtures/goals-modules.js";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -235,7 +235,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     // PEQ-03/08: the platform serves pages and fragments through the plugin's declared stage read, never direct Goals collection/document reads.
     for (const definition of [goalsActions.relations, goalsActions.policyResolve, goalsActions.document, goalsActions.collection]) {
       denied.add(definition.capability_id);
-      await assert.rejects(actions.invoke(definition, definition === goalsActions.collection ? {} : { goal_id: "parent" }),
+      await assert.rejects(actions.invoke(definition as ActionDefinition<unknown, unknown>, definition === goalsActions.collection ? {} : { goal_id: "parent" }),
         { code: "actions.plugin_disabled", message: "Configuration disabled" });
       await selectedParent();
       denied.clear();

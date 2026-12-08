@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
 import { hostOwnCall } from "./fixtures/principals.js";

@@ -64,7 +64,7 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
   const asked = waiting.awaiting_input[0]!;
   assert.deepEqual(steers(waiting).get("日志也改成中文")?.questions, [{ pending_id: asked.pending_id, state: "open" }], "RCPT-302 the question points at the input it is about");
   await adapter.control(handle.ref, { kind: "answer", pending_id: asked.pending_id, pending_revision: asked.pending_revision!, text: "要" });
-  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "completed" && view; }, "the round's end");
+  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "completed" ? view : undefined; }, "the round's end");
   assert.equal(steers(done).get("不要改公开接口")?.state, "read");
   assert.equal(steers(done).get("不要改公开接口")?.questions, undefined, "no question is invented for an input nothing was asked about");
   assert.deepEqual(steers(done).get("日志也改成中文")?.questions, [{ pending_id: asked.pending_id, state: "settled" }]);
@@ -160,7 +160,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
   await until(() => round >= 1, "the first model request");
   input = (await adapter.inputs!.send(handle.ref, { text: "先补一份文档" })).input_id;
   release();
-  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, results])); return view.phase === "completed" && view; }, "the round's end");
+  const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); if (view.phase === "failed") throw new Error(JSON.stringify([view.stop_reason, results])); return view.phase === "completed" ? view : undefined; }, "the round's end");
   const ref = { session_id: session.session_id, input_id: input };
   const step = done.step_board?.nodes.find(node => node.id === "step-1");
   assert.deepEqual(step?.reports.find(report => report.note === "按补充先写文档")?.inputs, [ref], `the report refers to the input: ${JSON.stringify([done.step_board, results])}`);

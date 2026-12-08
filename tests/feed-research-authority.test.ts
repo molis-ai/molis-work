@@ -13,6 +13,7 @@ import { FEED_ACTION_PERMISSIONS, feedSourceActions } from "@molis-ai/molis-work
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const exec = promisify(execFile), hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -67,7 +68,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
     t.signal.addEventListener("abort", abort, { once: true });
     try {
       const source = sources.register({ kind: "research_library", repository: "fixture/research", research_source: "observations" }).source;
-      const client = host.actionClient(reference), input = { source_id: source.source_id, idempotency_key: "research-authority-1" };
+      const client = typedActionClient(host.actionClient(reference)), input = { source_id: source.source_id, idempotency_key: "research-authority-1" };
       const pending = client.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : { code: mode === "revoked" ? "actions.revoked" : "feed.source_configuration_changed" });
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Research sync did not reach Git fetch"); })]);
@@ -78,13 +79,13 @@ const fs = require('node:fs'), cp = require('node:child_process');
       await writeFile(release, ""); await rejected;
       assert.deepEqual(sources.feed.snapshot(DEMO_PROJECT_ID), before, "no research material, cursor, run failure or source error may be written after refusal");
       allowed = true;
-      const recovered = await client.invoke(context, feedSourceActions.sync, input);
+      const recovered = await client.invoke(context, feedSourceActions.sync, input) as { run: { outcome: string } };
       assert.equal(recovered.run.outcome, "completed");
       const material = sources.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id);
       assert.equal(material.length, 1);
       assert.match(sources.feed.getFeedItem(DEMO_PROJECT_ID, material[0]!.item_id).body!, /One verifiable finding/);
       assert.equal(sources.feed.getFeedItem(DEMO_PROJECT_ID, material[0]!.item_id).materials[0]!.provenance.manifest_sha256, hash(manifest));
-      assert.equal((await client.invoke(context, feedSourceActions.sync, input)).replayed, true);
+      assert.equal((await client.invoke(context, feedSourceActions.sync, input) as { replayed: boolean }).replayed, true);
       assert.deepEqual(sources.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id), material);
     } finally {
       t.signal.removeEventListener("abort", abort);

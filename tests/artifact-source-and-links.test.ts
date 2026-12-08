@@ -11,7 +11,6 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { openTestHome } from "./fixtures/test-home.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
-const controlToken = "artifact-source-links-control-token-0123456789";
 
 // specs/artifact-positioning A4b: a pinned version says whether its work object changed since, and who refers to it.
 test("a pinned document shows when the original changed or was deleted, and which Goals and documents use it", async t => {

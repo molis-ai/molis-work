@@ -109,13 +109,13 @@ test("a later scope's Storage acceptance failure keeps prior decisions but start
   const original = caller("accept-all-before-cleanup");
   let cleanupCalls = 0, ledgerCleanupCalls = 0, accepts = 0;
   const forget = f.ledger().forget;
-  t.mock.method(f.ledger(), "forget", id => { ledgerCleanupCalls++; return forget(id); });
+  t.mock.method(f.ledger(), "forget", (...args: Parameters<typeof forget>) => { ledgerCleanupCalls++; return forget(...args); });
   const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound,
     clearScope: async input => { cleanupCalls++; return bound.clearScope(input); },
     remove: async input => { if (input.operation_id.includes(":candidate:")) cleanupCalls++; return bound.remove(input); },
   }));
   const rename = fs.renameSync;
-  const fault = t.mock.method(fs, "renameSync", (source, target) => {
+  const fault = t.mock.method(fs, "renameSync", (source: fs.PathLike, target: fs.PathLike) => {
     if (String(target) === join(f.home, "memory-forgetting.json") && ++accepts === 2)
       throw Object.assign(new Error("second scope's independent acceptance interrupted"), { code: "EIO" });
     return rename(source, target);

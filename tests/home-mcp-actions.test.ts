@@ -213,7 +213,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     await served.grant(clientId, project.project_id, views([inboxActions.evaluateJudgment.capability_id, "feed.items.content"]));
     const inboxEntry = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db).listInboxEntries(project.project_id).find(entry => entry.subject_id === captureItem.item_id)!);
     const inboxJudgment = await call(inboxActions.evaluateJudgment.capability_id, { entry_keys: [attentionEntryKey(inboxEntry)] });
-    assert.deepEqual((await call(inboxActions.recommendations.capability_id, {})).items, inboxJudgment.judgments);
+    assert.deepEqual((await call<{ items: JudgmentRecord[] }>(inboxActions.recommendations.capability_id, {})).items, inboxJudgment.judgments);
     // The page's own view (the board) carries each entry's next judgment, read with the person's authority.
     const readInbox = async () => {
       const view = await (await fetch(`${prefix}/api/board`)).json() as { stage_data: { inbox: InboxStageData } };
@@ -223,7 +223,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     };
     assert.equal((await readInbox())?.judgment_id, inboxJudgment.judgments[0]!.judgment_id);
     await served.revoke(clientId, project.project_id, views(["functions.rule.system_pick_inbox_next"]));
-    assert.deepEqual((await call(inboxActions.recommendations.capability_id, {})).items, []);
+    assert.deepEqual((await call<{ items: JudgmentRecord[] }>(inboxActions.recommendations.capability_id, {})).items, []);
     assert.equal((await readInbox())?.judgment_id, inboxJudgment.judgments[0]!.judgment_id, "the local user keeps independent authority");
     const unavailableInbox = await inboxTarget();
     assert.equal(unavailableInbox.availability.available, false); assert.equal(unavailableInbox.configuration_availability.available, true);

@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -52,7 +53,7 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
   const actions = { registry: f.host.actionRegistry(project.reference), client: { ...f.host.actionClient(project.reference), ...f.host.syncActionClient(project.reference) }, project_id: project.project_id };
   const scope = partitionPluginScope(f.home, project.project_id, id, id);
   const platform = createPluginPlatform({ db: store.db, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, actions,
-    home: { directory: f.home, completeText: () => null }, partitionScope: scope,
+    home: testPluginPlatformHome(f.home, () => null), partitionScope: scope,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   runsOutsideSupervisors(f.host, project.project_id, platform.runtime);
@@ -82,7 +83,7 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
     started: started.promise, disconnected: disconnected.promise, release: () => release.resolve(),
     count: () => {
       const db = openSqliteConnection(scope.libraryPath(), { readonly: true });
-      try { return Number(db.prepare("SELECT COUNT(*) AS n FROM awaited_agent_results").get()?.n); }
+      try { return Number((db.prepare("SELECT COUNT(*) AS n FROM awaited_agent_results").get() as { n: number } | undefined)?.n); }
       finally { db.close(); }
     },
     invoke: (given = input, action = run, changes: Partial<ActionCallContext> = {}) => actions.client.invoke({ ...caller, ...changes }, { ...action, provider_id: id }, given) as Promise<PluginAgentRunResult>,

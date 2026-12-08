@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OAuthIdentityDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { OAuthIdentityDeclaration, PluginConnectionServiceDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import {
   oauthAccount,
   oauthAccountRequest,
@@ -38,7 +38,7 @@ const method = (extra: Partial<PluginOAuthMethodDeclaration> = {}): PluginOAuthM
 });
 
 function serviceProfile(serviceId: string) {
-  const source = serviceId === "github" ? githubIntegrationManifest.connection_services[0]
+  const source: PluginConnectionServiceDeclaration | undefined = serviceId === "github" ? githubIntegrationManifest.connection_services[0]
     : serviceId === "gmail" ? gmailIntegrationManifest.connection_services[0]
       : catalogIntegrationManifest(serviceId).connection_services?.[0];
   if (!source) return {};
@@ -404,7 +404,9 @@ test("RAC-1080 the intended tightenings: x with no name, clickup and supabase wi
   const x = identities.x!;
   const nameless = { ...x, response: { data: { id: "x-1" } } };
   assert.throws(() => oauthAccount("x", x.identity, { identity: nameless.response, context: {} }), { code: "connector.oauth_declarations.account_missing" });
-  assert.equal((await catalogReading("x", nameless)).reading.login, "X", "today shows the fallback X");
+  const namelessReading = (await catalogReading("x", nameless)).reading;
+  assert.ok(namelessReading.ok);
+  assert.equal(namelessReading.login, "X", "today shows the fallback X");
   for (const serviceId of ["clickup", "supabase"]) {
     const fixture = identities[serviceId]!;
     const idless = { ...fixture, response: { user: { username: "ada" }, primary_email: "ada@example.com" } };

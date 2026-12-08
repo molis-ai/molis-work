@@ -102,7 +102,7 @@ const reader = defineSubjectContextAction("example.doc.read", "example_doc", "�
 const itemReader = defineSubjectContextAction("example.item.read", "example_item", "读事项", []);
 const prepare = defineFragmentOffersAction("example.prepare", ["example_item"], "Prepare", [], [{ offer_id: "item", title: "记成待办", intent: "capture", apply: "record", hint: "h", action: { capability_id: "example.create" } }]);
 const view = (over: Part = {}) => ({ view_id: "cell", slot: "side", title: "Cell", ...over });
-const manifest = (actions: Part[], views: Part[] = []) => declarationManifest({
+const manifest = (actions: readonly object[], views: Part[] = []) => declarationManifest({
   actions, ui: { contributions: views.map(entry => `${DECLARATION_PLUGIN_ID}.${String(entry.view_id)}`), views },
 });
 
@@ -116,7 +116,7 @@ test("W1-04: a Manifest's declarations that refer to each other are checked toge
   assert.equal(manifestProblems(missing), `能力 ${KEY} 的创建入口的 prepare example.nothing 不是本插件的选区动作查询（defineFragmentOffersAction）`);
   const notQuery = manifest([writing({ attach: attach({ prepare: { capability_id: "example.create" } }) }), reader, itemReader]);
   assert.equal(manifestProblems(notQuery), `能力 ${KEY} 的追加声明的 prepare example.create 不是本插件的选区动作查询（defineFragmentOffersAction）`);
-  const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain" } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);
+  const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain" } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as unknown as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);
   assert.match(manifestProblems(plainQuery), /example\.plain 不是本插件的选区动作查询/u, "a query that is not a fragment-offers query cannot prepare");
   const foreign = manifest([writing({ attach: attach({ item_kind: "other_doc" }) }), reader, itemReader]);
   assert.equal(manifestProblems(foreign), `能力 ${KEY} 的追加对象种类 other_doc 不是本插件拥有的种类：没有它的对象读取器，插件不能写进别的插件的对象`);
@@ -126,11 +126,11 @@ test("W1-04: a Manifest's declarations that refer to each other are checked toge
 });
 
 test("W4-1: an offers query with no choices of its own is allowed only as some entry's prepare, so nothing it prepares goes unseen", () => {
-  const bare = { ...prepare, action: { ...(prepare.action as Part), fragment_offer_choices: [] } };
+  const bare = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: [] } };
   assert.equal(manifestProblems(manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare" } }) }), bare, itemReader])), "");
   assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "能力 example.prepare 没有片段动作选项，也不是本插件某个创建入口或追加的 prepare");
   assert.deepEqual(inspectActionDeclarations([bare], []).filter(message => message.includes("片段动作选项")), [], "by itself, an empty list is a query that only prepares");
-  const broken = { ...prepare, action: { ...(prepare.action as Part), fragment_offer_choices: undefined, input_type: "molis.fragment-offers.input.v1" } };
+  const broken = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: undefined, input_type: "molis.fragment-offers.input.v1" } };
   assert.ok(inspectActionDeclarations([broken], []).some(message => message.includes("片段动作选项")), "no list at all is still refused");
 });
 
@@ -161,7 +161,7 @@ test("W1-04: entries that are not shaped like actions or views are reported by t
   }
   // A reader that lists its kinds in the wrong shape owns no kind, so the append to its object is told so.
   for (const kinds of ["example_doc", null, 7, { 0: "example_doc" }, [7]]) {
-    const odd = { ...reader, action: { ...(reader.action as Part), subject_kinds: kinds } };
+    const odd = { ...reader, action: { ...(reader.action as unknown as Part), subject_kinds: kinds } };
     assert.match(manifestProblems(manifest([writing({ attach: attach() }), odd as Part, itemReader])), /example_doc 不是本插件拥有的种类/u, JSON.stringify(kinds));
   }
   // A view that is not an object says what it lacks, as before, and does not stop the other views being read.

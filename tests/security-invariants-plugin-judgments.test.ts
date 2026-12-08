@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -130,7 +131,7 @@ async function platform(t: TestContext) {
     const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
       artifacts, processItems, ui,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-      home: { directory: home, completeText: () => null },
+      home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.set(item.id, running);
     return running;
@@ -369,7 +370,7 @@ test("RAC-851 S-90 uninstalling the plugin deletes its judgments with its data, 
   await inAction(env, env.main, { step: "record", subject: "mine" });
   await inAction(env, env.other, { step: "record", subject: "theirs", scene: env.other.scene.scene_id });
   env.seed(scene, "host-row", DEMO_PROJECT_ID); env.seed(scene, "elsewhere", OTHER_PROJECT, "ok", mine);
-  const remaining = () => env.ledger().map(row => `${row.scene_id.split(".").pop()}/${row.subject.project_id}/${row.subject.id}`).toSorted();
+  const remaining = () => env.ledger().map(row => `${(row.scene_id ?? "").split(".").pop()}/${row.subject.project_id}/${row.subject.id}`).toSorted();
   const all = [`arrived/${DEMO_PROJECT_ID}/host-row`, `arrived/${DEMO_PROJECT_ID}/mine`, `arrived/${DEMO_PROJECT_ID}/theirs`, `arrived/${OTHER_PROJECT}/elsewhere`].toSorted();
   assert.deepEqual(remaining(), all, "the ledger holds both plugins' rows, the Host's, and a row of the same installation in another project");
   // An uninstall that keeps the plugin's data keeps its judgments, and reinstalling the same UUID adopts them (decision 70; discard_kept_data removed in 60785c9499 / user 12-06 §5.4).

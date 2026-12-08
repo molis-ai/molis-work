@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { applySqliteBaseline, bindDatabaseSpace, describeSqliteSchema, ensureStorageSpace, readDatabaseSpace, isSqliteVersionRefusal } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, describeSqliteSchema, ensureStorageSpace, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
@@ -84,7 +84,7 @@ test("RAC-2361 ATTN-OWNER-07 SLIM-05: a project with legal namespace-shaped ids 
     const reopened = new LocalProjectDatabase(file);
     try {
       assert.equal(reopened.db.pragma("user_version", { simple: true }), ahead);
-      assert.deepEqual(reopened.db.prepare("SELECT * FROM attention_dispositions").all().map(r => ({ ...r })), before.rows.map(r => ({ ...r })));
+      assert.deepEqual((reopened.db.prepare("SELECT * FROM attention_dispositions").all() as Record<string, unknown>[]).map(r => ({ ...r })), before.rows.map(r => ({ ...r })));
     } finally { reopened.close(); }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

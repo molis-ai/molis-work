@@ -134,7 +134,7 @@ test("saved versions survive withdrawal and upgrades; old unbound workflows pin 
     assert.ok(store.instance(oldRunning.instance_id).chain.stations.every(station => station.content?.actions.read?.capability_id === declarations.read.capability_id));
     await runtime.stop(install);
     const unavailable = (await actions.invoke(w.get, { id: flow.workflow_id })).workflow;
-    assert.equal(unavailable.stations[0].availability.available, false);
+    assert.equal((unavailable.stations[0] as unknown as { availability: { available: boolean } }).availability.available, false);
     assert.deepEqual(unavailable.stations[0].content, flow.stations[0]!.content);
     await assert.rejects(actions.invoke(w.start, { id: flow.workflow_id }), /原引用已保留/);
     await register("next");

@@ -245,7 +245,7 @@ test("FSS-71 read the existing locale format, retain cached success, and preserv
 test("F-horiz-runtime-33 C-09 a personal-space write keeps ActionError and AbortError and writes nothing once refused", async t => {
   const setup = await isolatedHome(t);
   const applyHandler = setup.owner.provider().handlers.find(handler => handler.capability_id === actions.apply.capability_id)!;
-  const invokeApply = (caller: ActionExecutionContext, input: UiAppearanceApplyInput) => applyHandler.handle(caller, input);
+  const invokeApply = (caller: ActionExecutionContext, input: UiAppearanceApplyInput) => applyHandler.handle(caller, input) as Promise<unknown>;
   const baseCaller = (extra: Partial<ActionExecutionContext> = {}): ActionExecutionContext => ({
     ...person, beforeEffect: async () => {}, assert_authority_current: () => {}, ...extra,
   });

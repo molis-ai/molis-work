@@ -29,7 +29,7 @@ function observed(admit?: Set<PluginDefinition>) {
   const repository = new MemoryPluginRuntimeRepository(), consents = new MemoryPluginConsentLedger(), effects: string[] = [];
   const privateData = { value: "kept" };
   const ledger = { record: (entry: Parameters<MemoryPluginConsentLedger["record"]>[0]) => { effects.push("consent"); return consents.record(entry); },
-    consents: (id: string) => consents.consents(id) };
+    consents: (id: string) => consents.consents(id), consent: (id: string) => consents.consent(id), revoke: (id: string, at: string) => consents.revoke(id, at) };
   const storage = { get: repository.get.bind(repository), list: repository.list.bind(repository), save: (r: PluginInstanceRecord) => { effects.push("save"); repository.save(r); } };
   const executor = { start: async (d: PluginDefinition, c: Parameters<PluginDefinition["start"]>[0]) => { effects.push("start"); return { contribution: await d.start(c) }; },
     stop: async (d: PluginDefinition, c: Parameters<NonNullable<PluginDefinition["stop"]>>[0]) => { effects.push("stop"); await d.stop?.(c); },

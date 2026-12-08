@@ -23,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { BROWSER_SNAPSHOT, FONT_SCHEME, LOCALE_EN, LOCALE_ZH, MINIMAL_SKIN, REGISTRY, SERVER_SNAPSHOT, SKIN, SPEC } from "./fixtures/ui-files-types.ts";
+import { BROWSER_SNAPSHOT, FONT_SCHEME, LOCALE_EN, LOCALE_ZH, MINIMAL_SKIN, REGISTRY, SERVER_SNAPSHOT, SKIN, SPEC } from "./fixtures/ui-files-samples.js";
 
 // The types and the current format constants of FSS-46 (specs/font-and-skin-system/spec.md §11): what a parser hands back and what it compares
 // against. The other half is the parsers' and is proved with them in slice T5: unknown fields and repeated names in a real file, dangerous

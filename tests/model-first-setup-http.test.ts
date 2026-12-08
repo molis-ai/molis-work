@@ -34,8 +34,9 @@ async function withHost(run: (host: {
   let server: Server | undefined;
   try {
     await prepareHome?.(path.join(root, "home"));
-    server = createMolisWorkWebServer({ homeDirectory: path.join(root, "home"), controlToken });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const started = createMolisWorkWebServer({ homeDirectory: path.join(root, "home"), controlToken });
+    server = started;
+    await new Promise<void>((resolve) => started.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
@@ -127,7 +128,7 @@ test("MiniMax 在设置页的模板和开发环境的默认是同一个国内地
     const resolveInference: Resolver = async () => ({ completeTextResult: async (input: { endpoint: string; model: string }) => {
       seen.push(input.endpoint);
       return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
-    } }) as Awaited<ReturnType<Resolver>>;
+    } }) as unknown as Awaited<ReturnType<Resolver>>;
     const complete = hostCompleteText({ env: { MINIMAX_API_KEY: "dev-environment-fixture-key" }, resolveInference });
     assert.ok(complete, "MINIMAX_API_KEY alone configures MiniMax for development");
     assert.equal(await complete("prompt"), "ok");

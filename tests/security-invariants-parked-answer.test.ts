@@ -56,7 +56,7 @@ async function parked(t: TestContext) {
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Parked" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Parked" });
   const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "约一个复盘会" });
   const asked = await start();
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "the round did not reach its question");
@@ -104,7 +104,7 @@ test("S-33 a plugin switched off, or a caller in another project, is refused bef
   const host = new AgentHost(), handlers = new Map<string, Function>();
   host.register(fixture.adapter());
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
-    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [role], prompts: [] }, authorizedDirectories: [] }) });
+    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [{ ...role, name: "Helper" }], prompts: [] }, authorizedDirectories: [] }) });
   const control = handlers.get(agentHostCapabilities.controlRun.capability_id)!;
   const invocation = (plugin: typeof owner & { project_id: string | null }, active: () => void) => ({ consumer: "plugin" as const,
     plugin: { ...plugin, assertActive: active, declaration: { manifest: {} as never } }, assertAuthorityCurrent: active, async beforeEffect() {} });

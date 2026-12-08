@@ -104,6 +104,9 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     });
     const actual = createMcpRuntimeContextHandlers({
       connection, requireHost: () => host, presentResolution,
+      createError: (code, message, details) => new ActionError(code, message, { details }),
+      actorFor: () => "runtime:context-entry",
+      deleteProject: async () => { throw new Error("unused"); },
       catalogs: { withCatalog: (home, operation) => withCatalog({ homeDirectory: home }, operation) },
     });
     await assert.rejects(actual.molis_work_v1_context_resolve({}, context), /guidance unavailable/);

@@ -150,6 +150,10 @@ function artifactStore() {
         created_at: "2026-09-19T00:00:00.000Z",
         archived_at: null,
         archived_by: null,
+        origin: { kind: "imported", file_name: `${artifactId}.json` },
+        title: artifactId,
+        media_type: "application/json",
+        trace: [],
       });
       return { artifact_id: artifactId, version };
     },

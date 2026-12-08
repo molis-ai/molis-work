@@ -14,7 +14,7 @@ import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 /** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
-const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view), goalId);
+const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view as never) as unknown as MolisWorkWebView, goalId);
 
 const EVERYTHING = [...BUILTIN_PLUGIN_IDS];
 

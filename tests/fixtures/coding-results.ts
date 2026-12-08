@@ -71,7 +71,7 @@ export const CHANGE_SET_MARKDOWN = [
 
 /** A Coding change set as its process-item store holds it (exchange data, not a 成果). */
 export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessItemRecord {
-  return fixed({ ...CHANGESET_REFERENCE, artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET), ...over });
+  return fixed({ ...CHANGESET_REFERENCE, artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET) as unknown as ProcessItemRecord["payload"], ...over });
 }
 
 /**
@@ -124,8 +124,8 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
 
 /** A start context in the project, with only the services a test hands it. */
 export function startContext(pluginId: string, services: Partial<PluginHostServices>, over: Partial<PluginStartContext> = {}): PluginStartContext {
-  return { install_id: `${pluginId}-install`, installation_generation: "1", plugin_id: pluginId, version: "1.0.0", deployment: "local", grants: ["artifact:read", "storage:private"],
-    project_id: PROJECT_ID, actor_id: OWNER, requireGrant: () => {}, services: { ui: { register: () => {}, unregister: () => {} }, ...services }, ...over };
+  return { install_id: `${pluginId}-install`, installation_generation: "1", plugin_id: pluginId, provider_id: pluginId, deployment: "local", grants: ["artifact:read", "storage:private"],
+    project_id: PROJECT_ID, actor_id: OWNER, requireGrant: () => {}, services: { ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, ...services }, ...over };
 }
 
 /** The caller of an action: the local owner in the project, as the plugin audience when a plugin asks. */
@@ -157,6 +157,8 @@ export async function startShelf(platform: FakePlatform) {
   };
   const actions: PluginActionClient = {
     discover: async () => [],
+    discoverOne: async () => undefined,
+    availability: () => ({ available: false, code: "actions.missing", reason: "not under test" }),
     invokeQuery: async () => { throw new Error("a plugin-only action is reached by invoke"); },
     invoke: async () => { throw new Error("Shelf discovers document providers via actions.dependencies"); },
     dependencies: {
@@ -173,6 +175,6 @@ export async function startShelf(platform: FakePlatform) {
   const written: unknown[] = [];
   const refuse = async (input?: unknown): Promise<never> => { written.push(input); throw new Error("receiving is not under test"); };
   const store = (): Pick<ShelfStore, "admit" | "snapshot"> => ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
-  const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: null });
+  const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: undefined });
   return { handlers: shelfRuntimeActionHandlers(context, store), asked, written };
 }

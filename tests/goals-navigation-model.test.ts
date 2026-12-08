@@ -8,7 +8,7 @@ test("Goal browser projection keeps supplied child order and display state while
     status_label: "等候", action_summary: "Children first", main_action_label: "Read children", runs: ["private-run"] };
   const child: GoalsNavigationItem = { goal: { goal_id: "archived", title: 'Child "title"', decomposition_state: "closed_leaf" },
     status: "archived", display_status: "completed", status_label: "归档", action_summary: "Kept history", main_action_label: "Restore" };
-  const second: GoalsNavigationItem = { ...child, goal: { ...child.goal, goal_id: "second" }, status: "replaced" };
+  const second: GoalsNavigationItem = { ...child, goal: { ...child.goal, goal_id: "second" }, status: "replaced" as GoalsNavigationItem["status"] };
   const original = structuredClone(parent);
   const result = buildGoalsNavigationItems([parent], id => { assert.equal(id, "parent"); return [second, child]; }, () => "<svg>status owner</svg>");
   assert.deepEqual(result, [{ goal: { goal_id: "parent", title: "Parent </script>" }, status: "waiting", status_label: "等候",

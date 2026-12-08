@@ -7,12 +7,13 @@ import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, pagesBodyContent
 
 import { openTestHome } from "./fixtures/test-home.js";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 /** Pages as the Home Runtime runs it in one project (W5-01-PAGES-04): the publication is the plugin's, the 成果库 the project's. */
 async function fixture(t: TestContext) {
   const f = await openTestHome(t), project = await f.createProject("Pages publication", ["pages"]);
-  const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = f.host.actionClient(ref);
+  const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = typedActionClient(f.host.actionClient(ref));
   return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
 }
 

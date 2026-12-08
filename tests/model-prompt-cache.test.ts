@@ -28,6 +28,7 @@ import { withPageText } from "./fixtures/page-text.js";
  */
 
 const p: ModelSettingsPrimitives = {
+  readText: (text) => text,
   escape: (value) => String(value)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
   icon: (name) => `<i data-icon="${name}"></i>`,

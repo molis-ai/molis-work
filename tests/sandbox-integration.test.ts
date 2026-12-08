@@ -57,7 +57,7 @@ test("RAC-899: shipped and installed integrations both declare origins in their 
 test("C-04: tenant.gateway.path refuses query, fragment, traversal, double slashes, trailing slash, and whitespace/control characters", () => {
   const withGateway = (path: string) => manifest({
     connection_services: [service("example-feed", {
-      tenant: { domain: "atlassian.net", site_keys: ["site_url"], gateway: { origin: "https://api.atlassian.com", path } },
+      tenant: { domain: "atlassian.net", site_keys: ["site_url"], gateway: { origin: "https://api.atlassian.com", path: path as never } },
     })],
   });
   for (const bad of [

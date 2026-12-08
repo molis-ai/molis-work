@@ -43,7 +43,7 @@ async function fixture(t: TestContext) {
   let reads = 0;
   const project = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
     reads++;
-    return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
+    return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text" as const, text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
   })] }));
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [withLocales(project, "project")] } });
   const created = await f.project("Words"), prefix = "/projects/" + created.project_id;

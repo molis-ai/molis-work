@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { createGoalsActionHandlers, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
@@ -18,7 +18,7 @@ test("RAC-2682 Goals owns the canvas markup and the shell has no Goals renderer 
 });
 
 test("RAC-2682 the declared Goals refresh surface returns content without document tags", () => {
-  const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView;
+  const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView & { goals: Array<{ goal: { goal_id: string } }> };
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   for (const [selection, goalId] of [["current", "V1"], ["archive", "GRAPH"], ["trash", "AUTO-CONNECT"]] as const) {
     const html = renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "board-refresh", view,
@@ -63,7 +63,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.deepEqual(stage.presentation_states.map(row => row.goal_id).sort(), before.goals.map(row => row.goal.goal_id).sort());
   assert.ok(stage.collection.goals.every(row => !Object.hasOwn(row, "presentation_status")));
   const { items: values } = await actions.invoke<{ subjects: typeof subjects; fields: string[] }, PresentationValues>(
-    { capability_id: "goals.presentation.values" }, { subjects, fields: ["status"] });
+    { capability_id: "goals.presentation.values" } as ActionDefinition<{ subjects: typeof subjects; fields: string[] }, PresentationValues>, { subjects, fields: ["status"] });
   const states = new Map(stage.presentation_states.map(row => [row.goal_id, row.status]));
   assert.deepEqual(subjects.map(subject => states.get(subject.id)), ["pending_decision", "pending_acceptance"]);
   assert.deepEqual(values.map(item => item.values?.status), subjects.map(subject => states.get(subject.id)));
@@ -93,7 +93,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
         readContract: goalId => app.goalQueries.readGoalContract(project.project_id, goalId),
         deliverables: {
           ledger: { query: { get: () => null, list: () => [], history: () => [] }, commands: { put: () => { throw new Error("unused"); }, remove: () => null } },
-          read: fn => fn(), write: (_c, fn) => fn(), invalidate: () => {},
+          read: fn => fn(), write: async (_c, fn) => fn(), invalidate: () => {},
           readArtifact: async () => null, pin: async () => { throw new Error("unused"); }, pinnableKinds: async () => [],
         },
         materials: { readMaterial: async () => { throw new Error("unused"); }, pinned: async () => { throw new Error("unused"); } },
@@ -106,7 +106,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
       });
       const collectionHandler = handlers.find(handler => handler.capability_id === goalsActions.collection.capability_id)!;
       const stageHandler = handlers.find(handler => handler.capability_id === goalsActions.stage.capability_id)!;
-      const execution = { ...caller, beforeEffect: () => {} };
+      const execution = { ...caller, beforeEffect: async () => {} };
       collectionHandler.handle(execution, {});
       const collectionReads = stateReads;
       assert.ok(collectionReads >= subjects.length);

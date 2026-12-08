@@ -71,7 +71,7 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     assert.match(text(await body("zh")), /## 怎样用这份方法/);
     assert.match(text(await body("en")), /^# Analyze and decide\n[\s\S]*## How to use this method/);
 
-    const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [], auto: true } };
+    const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);
     assert.equal(await seen(), true, "an Agent sees it without anyone having enabled it");
     const set = (state: "off" | "auto" | "manual", expected_revision: number) => client.invoke(person, ref(skillCatalogActions.setState),

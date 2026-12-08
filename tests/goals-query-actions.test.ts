@@ -27,7 +27,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
       ? { available: false, code: "actions.plugin_disabled", reason: "当前查询已停用" } : { available: true } });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
-  const typed = host.client(ref), goal_id = "QUERY-GOAL", project_id = project.project_id;
+  const goal_id = "QUERY-GOAL", project_id = project.project_id;
   try {
     await actions.invoke(goalsActions.create, { goal_id, title: "保持原始记录", outcome: "分页能读到全部原文", idempotency_key: "create" });
     const noteIds: string[] = [];
@@ -206,7 +206,7 @@ test("Web cache keeps the cursor of its authorized collection when a write lands
     permissions: ["goals:read", "goals:write"] }));
   try {
     await actions.invoke(goalsActions.create, { goal_id: "before", title: "原目标", idempotency_key: "before" });
-    const runtime = await host.withProject(ref, r => r);
+    await host.withProject(ref, r => r);
     let interleave = true;
     const delayed: BoundActionClient = fakeBoundActionClient({ discover: actions.discover, async invoke(definition, input) {
       const result = await actions.invoke(definition, input);

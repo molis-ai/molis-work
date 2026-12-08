@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -41,11 +41,12 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     actions.registry.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
       handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
         const asked = input as KnowledgeReadRequest; reads.push(asked);
-        const piece = pieces.get(`${asked.subject.kind}:${asked.subject.id}`);
+        const subject = asked.subject as ActionSubject;
+        const piece = pieces.get(`${subject.kind}:${subject.id}`);
         if (!piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
         if (piece.refuse) throw new ActionError("knowledge.excluded", piece.refuse);
         const text = piece.text.slice(0, asked.max_chars ?? 6_000);
-        return { subject: asked.subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
+        return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
           remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
       } }] });
     return actions;
@@ -109,7 +110,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     reads.length = 0;
     const started = await start();
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    assert.deepEqual(reads.map(read => `${read.subject.kind}:${read.subject.id}`), ["page:p1", `artifact:${REPORT}`, "page:long"]);
+    assert.deepEqual(reads.map(read => { const s = read.subject as ActionSubject; return `${s.kind}:${s.id}`; }), ["page:p1", `artifact:${REPORT}`, "page:long"]);
     const materials = starts[0]!.text_materials ?? [];
     assert.deepEqual(materials.map(item => [item.material_id, item.title, item.source_artifact_id, item.source_version]), [
       ["page:p1@4", "试用说明", undefined, undefined],

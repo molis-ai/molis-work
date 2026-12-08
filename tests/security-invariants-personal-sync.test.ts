@@ -28,7 +28,7 @@ test('PCSYNC-27 aggregate progress counts each unavailable selected identity rat
   await client.run();assert.deepEqual(client.status().progress,{selected:3,pending:0,conflicts:0,waiting:0,failures:0,unavailable:3,complete:false});assert.equal(client.status().lastSuccess,null);
 });
 
-test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or authorize a policy cache write',async t=>{
+test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or authorize a policy cache write',async _t=>{
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   const selection={plugin_uuid:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',collection_id:'notes'};
   const wire=await syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},1).json();

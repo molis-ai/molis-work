@@ -9,12 +9,12 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
   const callers: ActionExecutionContext[] = [], requests: PluginRouteRequest[] = [];
   const input = { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 } } };
   const state = { enum: ["running", "succeeded", "failed"] };
-  const status: ActionDefinition<{ id: string }, { state: string }> = { ...probe.state, capability_id: `${name}.status`, action: { ...probe.state.action, scope,
-    input_schema: input, output_schema: { type: "object", required: ["state"], properties: { state } } } };
-  const start: ActionDefinition<{ id: string }, { id: string; state: string }> = { ...probe.ask, capability_id: `${name}.start`, action: { ...probe.ask.action, scope,
+  const status = { ...probe.state, capability_id: `${name}.status`, action: { ...probe.state.action, scope,
+    input_schema: input, output_schema: { type: "object", required: ["state"], properties: { state } } } } as ActionDefinition<{ id: string }, { state: string }>;
+  const start = { ...probe.ask, capability_id: `${name}.start`, action: { ...probe.ask.action, scope,
     permissions: ["storage:private", "model:invoke", `${name}:write`], input_schema: input,
     output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state } },
-    background_job: { status: { capability_id: status.capability_id }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } };
+    background_job: { status: { capability_id: status.capability_id }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } } as ActionDefinition<{ id: string }, { id: string; state: string }>;
   const serial = { ...start, capability_id: `${name}.background-serial`, action: { ...start.action, scheduling: undefined } };
   const undeclared = { ...start, capability_id: `${name}.undeclared`, action: { ...start.action, background_job: undefined } };
   const query = { ...undeclared, capability_id: `${name}.query`, operation: "query" as const, action: { ...undeclared.action, kind: "query" as const } };

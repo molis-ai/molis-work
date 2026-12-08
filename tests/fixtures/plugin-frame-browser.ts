@@ -3,9 +3,12 @@ import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { TestContext } from "node:test";
 import type { Server } from "node:http";
 import { renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
-import type { openGoalBrowser } from "./goal-browser.js";
-
-type Browser = Pick<NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, "command" | "on" | "evaluate" | "sessionId">;
+type Browser = {
+  command<T = unknown>(method: string, params?: Record<string, unknown>, sessionId?: string, timeoutMs?: number): Promise<T>;
+  on(method: string, listener: (params: Record<string, unknown>, sessionId?: string) => void): () => void;
+  evaluate<T = unknown>(expression: string, sessionId?: string): Promise<T>;
+  readonly sessionId: string;
+};
 type Context = { id: number; origin?: string; auxData?: { frameId?: string; isDefault?: boolean } };
 
 /** One line about the browser and window an input failure happened in; a value that could not be read is "unavailable". */
@@ -404,7 +407,7 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
         if (Date.now() >= deadline) break;
         if (!frame.covered) {
           const position = {x:frame.x + point.x, y:frame.y + point.y};
-          if (movedTo?.x === position.x && movedTo.y === position.y
+          if (movedTo && movedTo.x === position.x && movedTo.y === position.y
             && await callReceipt('function(x,y){return this.arrived(x,y);}', point) && Date.now() < deadline) {
             // Consume the guarded point before cleanup yields to another layout. CDP dispatch itself is
             // not atomic with this guard; the trusted down/up receipt detects that remaining gap.

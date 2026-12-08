@@ -88,7 +88,7 @@ test("layout pane boxes follow nested split ratios", () => {
 });
 
 test("already-split later drags preview the pane that exists after drop", () => {
-  const ops = createTabWorkspaceOps();
+  const ops = createTabWorkspaceOps(undefined, undefined);
   const state = ops.create();
   const left = state.focusedPaneId;
   // 07-S2 口径 3: the project home is no tab. The left pane holds one tab and stands on the project home (the Dock's
@@ -194,7 +194,7 @@ test("VUX-24 a divider stays inside the room both sides need, takes the narrow l
   assert.equal(splitRatioRange(across, 1000)![1], 1 - 240 / 1000, "a split across it needs its larger child's");
   assert.equal(splitTreeFits(three, 1000, 600), true);
   assert.equal(splitTreeFits(three, 700, 600), false, "three columns of 240 px do not fit in 700 px");
-  assert.equal(splitTreeFits({ id: "x", direction: "column", ratio: 0.5, children: [pane("a"), pane("b")] }, 1000, 300), false, "two rows of 160 px do not fit in 300 px");
+  assert.equal(splitTreeFits({ direction: "column", ratio: 0.5, children: [pane("a"), pane("b")] }, 1000, 300), false, "two rows of 160 px do not fit in 300 px");
   assert.equal(splitTreeFits(pane("a"), 10, 10), true, "one pane always fits");
   // Hysteresis: in within 8 px, out only past 16 px.
   assert.deepEqual(snapSplitRatio(0.5 + 7 / 1000, 0.5, false, 1000), { ratio: 0.5, snapped: true });

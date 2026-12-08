@@ -21,7 +21,7 @@ test("RAC-152 every word the PPT page says has a stable key with both languages"
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "raw outline text is never looked up as a key");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("ppt", used);
-  const html = withPageText("en", ["ppt"], () => renderPptWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["ppt"], () => renderPptWorkbench({ primitives: { escape: String, text: pageText("en", "ppt") } }));
   assert.ok(html.includes(pageText("en", "ppt")("ppt.action.new")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

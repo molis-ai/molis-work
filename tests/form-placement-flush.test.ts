@@ -40,7 +40,7 @@ function element(): Node {
     addEventListener(type: string, fn: (event: unknown) => void) { node.listeners[type] = fn; },
     removeEventListener() {}, showModal() {}, close() {},
     offsetWidth: 0,
-    get lastElementChild() { return node.children.at(-1) ?? node; },
+    get lastElementChild(): Node { return node.children.at(-1) ?? node; },
   };
   return node;
 }

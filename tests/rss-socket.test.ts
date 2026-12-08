@@ -3,7 +3,8 @@ import test, { type TestContext } from "node:test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer as httpsServer } from "node:https";
-import { createServer as tcpServer, type Socket } from "node:net";
+import { createServer as tcpServer } from "node:net";
+import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +25,7 @@ async function fixture(t: TestContext, wrongCertificate = false) {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1",
     "-subj", "/CN=" + certificateHost, "-addext", "subjectAltName=DNS:" + certificateHost], { stdio: "ignore" });
   const [key, cert] = await Promise.all([readFile(keyFile), readFile(certFile)]);
-  const active = new Set<Socket>(), requests: Array<{ path: string; host?: string; etag?: string; modified?: string }> = [], servernames: string[] = [];
+  const active = new Set<Duplex>(), requests: Array<{ path: string; host?: string; etag?: string; modified?: string }> = [], servernames: Array<string | false | null> = [];
   let privateContacts = 0;
   const trap = tcpServer(socket => { privateContacts++; socket.destroy(); });
   const server = httpsServer({ key, cert }, (request, response) => {
@@ -47,13 +48,14 @@ async function fixture(t: TestContext, wrongCertificate = false) {
   await Promise.all([new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)), new Promise<void>(resolve => trap.listen(0, "127.0.0.1", resolve))]);
   const publicAddress = server.address(), privateAddress = trap.address();
   assert.ok(publicAddress && typeof publicAddress === "object" && privateAddress && typeof privateAddress === "object");
+  const publicPort = publicAddress.port, privatePort = privateAddress.port;
   t.after(async () => { server.closeAllConnections(); await Promise.all([new Promise<void>(resolve => server.close(() => resolve())), new Promise<void>(resolve => trap.close(() => resolve()))]); });
   async function run(config: Record<string, unknown>, envOverrides: NodeJS.ProcessEnv = {}, flags: string[] = []): Promise<Result> {
     const env = { ...process.env };
     for (const name of ["NODE_OPTIONS", "NODE_USE_ENV_PROXY", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "NODE_TLS_REJECT_UNAUTHORIZED"]) delete env[name];
     Object.assign(env, envOverrides, { NODE_EXTRA_CA_CERTS: certFile });
     const result = await new Promise<Result>((resolve, reject) => {
-      const child = spawn(process.execPath, [...flags, fileURLToPath(new URL("./fixtures/rss-socket-child.mjs", import.meta.url)), JSON.stringify({ publicPort: publicAddress.port, privatePort: privateAddress.port, ...config })], { env, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [...flags, fileURLToPath(new URL("./fixtures/rss-socket-child.mjs", import.meta.url)), JSON.stringify({ publicPort, privatePort, ...config })], { env, stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "", stderr = "";
       const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("RSS socket worker timed out: " + stderr)); }, 10_000);
       child.stdout.on("data", bytes => { stdout += bytes; }); child.stderr.on("data", bytes => { stderr += bytes; });

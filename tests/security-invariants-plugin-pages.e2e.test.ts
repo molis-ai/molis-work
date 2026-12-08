@@ -731,7 +731,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   // 3. Revoke/deny `service:artifacts:read` and `action:feed.items.reader` for Goals in UnifiedPermissionService -> both refused (C-09/C-11).
   const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
   const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
-  const permissions = browser.localHost.permissions!.service;
+  const permissions = browser.localHost!.permissions!.service;
   await permissions.recordGrant(me, {
     scope: { kind: "partition", partitionId: projectId },
     subjectKey: pluginSubjectKey(goalsUuid),

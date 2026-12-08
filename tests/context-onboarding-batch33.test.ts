@@ -62,6 +62,7 @@ interface JourneyStateView {
     reused: number;
     } | null;
   takers?: Array<{ plugin_id: string; name: string }>;
+  late_ignored?: { at: string; model: string | null } | null;
 }
 
 async function setupOnboardingHttp(

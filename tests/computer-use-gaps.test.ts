@@ -112,9 +112,9 @@ test("the review HTTP follows the holding round", async () => {
   });
   try {
     agentHost.reviews.request(pending("held", "project-a", "hold"));
-    agentHost.reviews.registerDecisionHandler("held", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("held", async (_input, commit) => await commit());
     agentHost.reviews.request(pending("other", "project-c", "other"));
-    agentHost.reviews.registerDecisionHandler("other", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("other", async (_input, commit) => await commit());
 
     const away = await (await fetch(`${base}/api/agent/reviews?status=pending`)).json() as { reviews: Array<{ request: { review_id: string } }> };
     assert.deepEqual(away.reviews.map(row => row.request.review_id), []);
@@ -158,9 +158,9 @@ test("no project selected still lists and decides the personal round's confirm",
   });
   try {
     agentHost.reviews.request(pending("personal", "home", "hold"));
-    agentHost.reviews.registerDecisionHandler("personal", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("personal", async (_input, commit) => await commit());
     agentHost.reviews.request(pending("foreign", "project-a", "other"));
-    agentHost.reviews.registerDecisionHandler("foreign", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("foreign", async (_input, commit) => await commit());
     const listed = await (await fetch(`${base}/api/agent/reviews?status=pending&limit=20`)).json() as { reviews: Array<{ request: { review_id: string } }> };
     assert.deepEqual(listed.reviews.map(row => row.request.review_id), ["personal"]);
     assert.equal((await fetch(`${base}/api/agent/reviews/recovery`)).status, 404);
@@ -191,7 +191,7 @@ test("operation records are listed for the project that owns them, including no 
     const content = source.handlers.find(handler => handler.capability_id === "computer.records.content")!;
     const page = await entries.handle(caller("project-a"), { cursor: null, limit: 50 }) as { entries: Array<{ subject: { id: string } }> };
     assert.deepEqual(page.entries.map(entry => entry.subject.id), [owned.id]);
-    await assert.rejects(() => content.handle(caller("project-a"), { subject: { kind: "computer_record", id: foreign.id } }), (error: { code?: string }) => error.code === "computer.not_found");
+    await assert.rejects(async () => await content.handle(caller("project-a"), { subject: { kind: "computer_record", id: foreign.id } }), (error: { code?: string }) => error.code === "computer.not_found");
     const own = await content.handle(caller("project-a"), { subject: { kind: "computer_record", id: owned.id } }) as { data: string };
     assert.match(own.data, /项目甲的操作/);
 
@@ -425,7 +425,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
   }) => Promise<void>;
   const record = { outcome: "completed", goal: "算一笔", started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
   const run = async (shelved: { ok: boolean; status: number; body: unknown }) => {
-    const calls: { url: string; method: string; body?: string }[] = [];
+    const calls: { url: string; method: string; body?: string | Blob }[] = [];
     const said: string[] = [];
     const request = createUiRequest({
       origin: "http://127.0.0.1:4173", token: () => "page-token", newKey: () => "computer-shelf-request-key", readText: (text) => text,
@@ -443,7 +443,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
   };
   const stored = await run({ ok: true, status: 200, body: { item_id: "shelf-1", shot: true } });
   assert.deepEqual(stored.calls.map(call => [call.method, call.url]), [["GET", "/projects/p1/api/computer/records/rec-1"], ["POST", "/projects/p1/api/computer/records/rec-1/receive"]]);
-  const posted = JSON.parse(stored.calls[1]!.body!) as { title: string; text: string };
+  const posted = JSON.parse(stored.calls[1]!.body as string) as { title: string; text: string };
   assert.match(posted.title, /^算一笔（/);
   assert.match(posted.text, /目标：算一笔/);
   assert.match(posted.text, /- 『TextEdit』打开/);

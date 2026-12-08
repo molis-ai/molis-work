@@ -131,7 +131,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     const replayed = module.commands.registerVersion(firstInput);
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.artifact.created_at, first.artifact.created_at);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM artifact_versions WHERE visibility = 'library'").get().count, 1);
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM artifact_versions WHERE visibility = 'library'").get() as { count: number }).count, 1);
 
     const journalBeforeRefusals = db.prepare("SELECT * FROM events ORDER BY seq").all();
     expectCode(
@@ -356,7 +356,7 @@ test("Artifact reference digest mismatch is rollback-safe, and the owner schema 
       SELECT name FROM sqlite_master
       WHERE type = 'table' AND name IN ('artifacts', 'artifact_versions', 'library_artifacts', 'library_artifact_versions', 'process_items', 'process_item_versions')
       ORDER BY name
-    `).all().map((row) => row.name);
+    `).all().map((row) => (row as { name: string }).name);
     assert.deepEqual(tables, ["artifact_versions", "artifacts"]);
   } finally {
     schemaDb.close();
@@ -397,9 +397,9 @@ test("D0264 listConsumable reads bounded declared pages and preserves artifact p
     let loaded = 0, bodiesByReference = 0;
     for (const query of [module.query, process.query]) {
       const list = query.listArtifacts.bind(query);
-      t.mock.method(query, "listArtifacts", (projectId, filter) => { assert.ok(filter?.limit && filter.limit <= 200); const page = list(projectId, filter); loaded += page.length; return page; });
+      t.mock.method(query, "listArtifacts", (projectId: Parameters<typeof list>[0], filter?: Parameters<typeof list>[1]) => { assert.ok(filter?.limit && filter.limit <= 200); const page = list(projectId, filter); loaded += page.length; return page; });
       const get = query.getArtifactVersion.bind(query);
-      t.mock.method(query, "getArtifactVersion", (...args) => { bodiesByReference++; return get(...args); });
+      t.mock.method(query, "getArtifactVersion", (...args: Parameters<typeof get>) => { bodiesByReference++; return get(...args); });
     }
     const manifest = { plugin_uuid: "7d94b64d-2cd3-4793-935f-8105c89e4556", version: "1.0.0", name: "Reader", kind: "app" as const,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],

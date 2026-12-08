@@ -31,7 +31,7 @@ test("BL-360: a revoked live request allows rejection only, and respond checks t
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let holds = true, calls = 0;
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => holds });
-    queue.registerDecisionHandler("r", async (input, commit) => { calls++; return await commit(); }, async () => () => true);
+    queue.registerDecisionHandler("r", async (_input, commit) => { calls++; return await commit(); }, async () => () => true);
     assert.deepEqual(await queue.decisions("r"), { approve: { available: true }, reject: { available: true } });
     holds = false;
     const decisions = await queue.decisions("r");
@@ -50,7 +50,7 @@ test("BL-360: cancellation during an owner read removes both choices without cal
   const waiting = new Promise<void>(resolve => { release = resolve; }), read = new Promise<void>(resolve => { entered = resolve; });
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
-    queue.registerDecisionHandler("r", async (input, commit) => { calls++; return await commit(); }, async () => { entered(); await waiting; return () => true; });
+    queue.registerDecisionHandler("r", async (_input, commit) => { calls++; return await commit(); }, async () => { entered(); await waiting; return () => true; });
     const response = queue.respond({ review_id: "r", version: "proposal-1", decision: "reject", actor_id: "person" });
     await read; queue.cancel("r", "stopped"); release();
     await assert.rejects(response, { code: "agent.review_already_decided" });
@@ -63,7 +63,7 @@ test("BL-360: missing and unreadable owners expose no choice and do not fabricat
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
     assert.equal((await queue.decisions("r")).reject.available, false);
-    queue.registerDecisionHandler("r", async (input, commit) => { calls++; return await commit(); }, async () => { throw new Error("storage unavailable"); });
+    queue.registerDecisionHandler("r", async (_input, commit) => { calls++; return await commit(); }, async () => { throw new Error("storage unavailable"); });
     const state = await queue.decisions("r"); assert.equal(state.approve.available, false); assert.equal(state.reject.available, false);
     await assert.rejects(queue.respond({ review_id: "r", version: "proposal-1", decision: "reject", actor_id: "person" }));
     assert.equal(calls, 0); assert.equal(queue.receipt("r")?.status, "pending");

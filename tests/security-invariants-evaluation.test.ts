@@ -24,6 +24,7 @@ import { observed } from "./fixtures/observation-block.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 installHostUiText();
 
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
@@ -89,7 +90,7 @@ function setupHarness(t: test.TestContext) {
   let beforeEffectAction: (() => void) | null = null;
   let beforeEffectHoldCounts: number[] = [];
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  const service = new ActionService(undefined, {
+  const service = typedActionClient(new ActionService(undefined, {
     pluginPermits: permitsInOneSpace,
     observed: (caller, action, value) => observation.observed(caller, action, value),
     beforeEffect: (_caller, reference) => {
@@ -106,7 +107,7 @@ function setupHarness(t: test.TestContext) {
         }
       }
     },
-  });
+  }));
   service.registerProvider(observation.provider);
   const evaluation = new EvaluationService({
     home: directory,

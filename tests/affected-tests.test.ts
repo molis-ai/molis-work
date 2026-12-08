@@ -161,7 +161,7 @@ const select = (named: string[] | null, options: Options = {}) => {
   return selectAffected({ root: repo, changes, packages, index: buildTestIndex(repo, files, packages), options });
 };
 const picked = (result: ReturnType<typeof select>) => result.tests.map((entry) => entry.file);
-const reasonsOf = (result: ReturnType<typeof select>, file: string) => result.tests.find((entry) => entry.file === file)?.reasons.map((reason) => reason.code) ?? [];
+const reasonsOf = (result: ReturnType<typeof select>, file: string) => result.tests.find((entry) => entry.file === file)?.reasons.map((reason: { code: string }) => reason.code) ?? [];
 const rulesOf = (result: ReturnType<typeof select>) => result.full.map((entry) => entry.rule);
 const restore = () => { git("reset", "-q", "--hard", "HEAD"); git("clean", "-q", "-fd"); };
 

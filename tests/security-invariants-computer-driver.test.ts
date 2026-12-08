@@ -315,7 +315,7 @@ test("C-07 S-25 panic stop immediately interrupts computer control and refuses a
     window: { title: "Notes", frame: [0, 0, 120, 80], window_id: 1, document: "" },
   });
   let inputs = 0, monitorOff = 0;
-  const status = { version: "1", watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
+  const status = { version: "1", pid: 999, bundle_id: "com.molis.helper", last_synthetic: 0, watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
   const helper = {
     on: () => () => {},
     ensure: async () => status,

@@ -116,7 +116,7 @@ async function runningHome(t: TestContext) {
   seedDemoBoard(join(home, "project.sqlite"));
   const store = new LocalProjectDatabase(join(home, "project.sqlite")), actions = pluginActions(store, DEMO_PROJECT_ID);
   const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions,
-    capabilities: { async invoke<I, O>(): Promise<O> { return { workspaces: [], selected: null } as O; } } };
+    capabilities: { async invoke<_I, O>(): Promise<O> { return { workspaces: [], selected: null } as O; } } };
   const heard: { host: PluginHostEvents; project: string | null; event: string; payload: unknown }[] = [];
   const original = PluginHostEvents.prototype.broadcast;
   t.mock.method(PluginHostEvents.prototype, "broadcast", function (this: PluginHostEvents, input: Parameters<typeof original>[0]) {

@@ -3,9 +3,7 @@ import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-vi
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,35 +12,11 @@ import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { type MolisWorkProjectCatalog, normalizeRuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
-import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import {
-  GOAL_TREE_STATUS_ORDER,
-  activeOutgoingDependsOn,
-  countGoalDecisions,
-  displayedPassedCriterionIds,
-  firstBlockedDescendant,
-  goalTreeReferenceLabel,
-  renderMolisWorkMomentumFragment,
-  renderFeedWorkbenchFragment,
-  goalTreeReferenceLabels,
-  renderGoalDocumentFragment,
-  renderMolisWorkWorkbenchClientScript,
-  renderMolisWorkWorkbenchStylesheet,
-  renderMolisWorkProjectSettings,
-  renderMolisWorkWeb,
-  renderPersistedFeedItemDetail,
-  sortGoalTreeItems,
-  unsatisfiedOutgoingDependencies,
-  WEB_GOAL_STATUSES,
-} from "./workbench-renderer-fixture.js";
+import { displayedPassedCriterionIds, goalTreeReferenceLabel, goalTreeReferenceLabels, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GoalProjectApplication, boardSnapshot as snapshotOfStore } from "./fixtures/goal-application.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
-const WORKBENCH_CLIENT_SCRIPT = renderMolisWorkWorkbenchClientScript();
 const WORKBENCH_STYLES = renderMolisWorkWorkbenchStylesheet();
 let webRequestSequence = 0;
 
@@ -227,64 +201,12 @@ function webFetch(input: string | URL | Request, init: RequestInit = {}): Promis
   return globalThis.fetch(input, { ...init, headers });
 }
 
-/** Read the full Goal page; factor and completion content is already in the document. */
-async function readGoalPage(origin: string, goalId: string): Promise<string> {
-  return (await webFetch(`${origin}/goals/${encodeURIComponent(goalId)}`)).text();
-}
-
-function rawHttpGet(port: number, path: string, hostHeader: string): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const request = httpRequest({ hostname: "127.0.0.1", port, path, headers: { host: hostHeader } }, (response) => {
-      let body = "";
-      response.setEncoding("utf8");
-      response.on("data", (chunk) => { body += chunk; });
-      response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
-    });
-    request.on("error", reject);
-    request.end();
-  });
-}
-
 function assertInlineScriptsCompile(html: string): void {
   const scripts = Array.from(html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/g));
   for (const [, source] of scripts) {
     if (!source.trim() || source.trim().startsWith("{")) continue;
     assert.doesNotThrow(() => new Script(source), "rendered inline script must be valid JavaScript");
   }
-}
-
-function workSurfaceHtml(html: string, surface: "goals" | "feed"): string {
-  const marker = `data-work-surface="${surface}"`;
-  const start = html.indexOf(marker);
-  assert.notEqual(start, -1, `missing ${surface} work surface`);
-  const next = html.indexOf('data-work-surface="', start + marker.length);
-  return html.slice(start, next === -1 ? html.length : next);
-}
-
-function goalDocumentHtml(page: string, goalId: string): string {
-  const marker = `data-goal-view="${goalId}"`;
-  const start = page.indexOf(marker);
-  assert.ok(start >= 0, `missing Goal document: ${goalId}`);
-  return page.slice(Math.max(0, start - 80), start + 12_000);
-}
-
-function goalHeaderHtml(page: string, goalId: string): string {
-  const marker = `data-goal-view="${goalId}"`;
-  const start = page.indexOf(marker);
-  assert.ok(start >= 0, `missing Goal document: ${goalId}`);
-  const headerStart = page.indexOf('class="goal-header"', start);
-  assert.ok(headerStart >= 0, `missing Goal header: ${goalId}`);
-  const headerEnd = page.indexOf("</section>", headerStart);
-  assert.ok(headerEnd >= 0, `missing Goal header end: ${goalId}`);
-  return page.slice(headerStart, headerEnd);
-}
-
-function feedDetailHtml(html: string, itemId: string): string {
-  const marker = `data-feed-detail="${itemId}"`;
-  const start = html.indexOf(marker);
-  assert.notEqual(start, -1, `missing feed detail ${itemId}`);
-  const next = html.indexOf('<article class="mw-detail', start + marker.length);
-  return html.slice(start, next === -1 ? html.length : next);
 }
 
 async function webFixture() {
@@ -409,47 +331,6 @@ test("Web View cache reuses platform shell views across SQLite reopen and invali
   }
 });
 
-async function webProjectCatalogFixture() {
-  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-work-web-project-catalog-"));
-  const alphaContext = {
-    runtime_id: "web-project-test-runtime",
-    stable_work_context_id: "web-project-alpha-session",
-    host_declares_stable: true,
-  };
-  const betaContext = {
-    runtime_id: "web-project-test-runtime",
-    stable_work_context_id: "web-project-beta-session",
-    host_declares_stable: true,
-  };
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
-  try {
-    const alphaResolution = await catalog.createProjectAndBindRuntimeContext({
-      context: alphaContext,
-      display_name: "产品 Alpha",
-      actor_id: "test-user",
-      idempotency_key: "web-project-alpha-create",
-    });
-    const betaResolution = await catalog.createProjectAndBindRuntimeContext({
-      context: betaContext,
-      display_name: "产品 Beta",
-      actor_id: "test-user",
-      idempotency_key: "web-project-beta-create",
-    });
-    assert.ok(alphaResolution.project);
-    assert.ok(betaResolution.project);
-    return {
-      homeDirectory,
-      alpha: catalog.getProject(alphaResolution.project.project_id),
-      beta: catalog.getProject(betaResolution.project.project_id),
-      alphaContext,
-      betaContext,
-      bindingEvents: catalog.listRuntimeContextBindingEvents(),
-    };
-  } finally {
-    catalog.close();
-  }
-}
-
 function writeWebTestInstallation(homeDirectory: string, version: string): void {
   const release = join(homeDirectory, "releases", "molis-work-" + version);
   mkdirSync(release, { recursive: true }); mkdirSync(join(homeDirectory, "config"), { recursive: true });
@@ -459,46 +340,6 @@ function writeWebTestInstallation(homeDirectory: string, version: string): void 
   writeFileSync(join(homeDirectory, "config", "installation.json"), JSON.stringify({ schema_version: 1,
     installer: "molis-work-home-install-v1", version, release_path: "releases/molis-work-" + version,
     content_digest: "a".repeat(64), updated_at: "2026-01-01T00:00:00.000Z" }));
-}
-
-function webRuntimeIntegrationFixture(homeDirectory: string) {
-  const userHomeDirectory = join(homeDirectory, "test-user-home");
-  const release = join(homeDirectory, "releases", "molis-work-web-test");
-  const launcher = join(homeDirectory, "bin", "molis-work-mcp");
-  const runtimeBin = join(homeDirectory, "test-runtime-bin");
-  mkdirSync(join(homeDirectory, "config"), { recursive: true });
-  mkdirSync(release, { recursive: true });
-  mkdirSync(join(homeDirectory, "bin"), { recursive: true });
-  mkdirSync(runtimeBin, { recursive: true });
-  mkdirSync(userHomeDirectory, { recursive: true });
-  writeWebTestInstallation(homeDirectory, "web-test");
-  writeFileSync(launcher, "#!/bin/sh\nexit 0\n");
-  const codex = join(runtimeBin, "codex");
-  const claude = join(runtimeBin, "claude");
-  const opencode = join(runtimeBin, "opencode");
-  const pi = join(runtimeBin, "pi");
-  const grok = join(runtimeBin, "grok");
-  for (const file of [codex, claude, opencode, pi, grok]) writeFileSync(file, "#!/bin/sh\nexit 0\n");
-  [launcher, codex, claude, opencode, pi, grok].forEach((file) => chmodSync(file, 0o755));
-  return {
-    userHomeDirectory,
-    launcher,
-    service: new RuntimeIntegrationService({
-      homeDirectory,
-      userHomeDirectory,
-      runtimeExecutables: { codex, "claude-code": claude, opencode, "pi-agent": pi, "grok-build": grok },
-      validateConnection: () => true,
-    }),
-  };
-}
-
-function boardSnapshot(databasePath: string, projectId: string) {
-  const store = new LocalProjectDatabase(databasePath);
-  try {
-    return snapshotOfStore(store, projectId);
-  } finally {
-    store.close();
-  }
 }
 
 
@@ -773,8 +614,8 @@ test("Web explains incomplete product decomposition and shows who owns each prod
         summary: "旧固定拆分/万能提案已退役，不能再从新结构入口落地。",
         items: [{
           item_id: "web-footballnia-parent",
-          kind: "contract",
-          operation: "update",
+          kind: "contract" as never,
+          operation: "update" as never,
           payload: { goal_id: "web-footballnia", title: "交付完整可玩的 Footballnia" },
           source_refs: ["conversation://web-decomposition"],
           reason: "旧合同拆分",

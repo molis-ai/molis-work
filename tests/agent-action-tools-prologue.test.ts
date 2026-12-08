@@ -22,7 +22,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
  * A core LocalHost has no permission service; the Host's own is put beside it (in memory), so what the Agent may call is that service's
  * answer, asked at each check (batch 113 P3a). The person's allow or refusal of an action is written on it as their settings write it.
  */
-function withPermissions(t: { after(fn: () => unknown): void }, local: LocalHost) {
+function withPermissions<R>(t: { after(fn: () => unknown): void }, local: LocalHost<R>) {
   const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(() => permissions.close());
   return { permissions, inspectActions: local.inspectActions.bind(local), inspectPreparedActionMetadata: local.inspectPreparedActionMetadata.bind(local),
@@ -61,7 +61,7 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }],
     actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(mcpHost, caller, project); return auth.service.discover(auth.context); },
       prepareReview: (view, input) => prepareMcpActionReview(mcpHost, caller, view, input, project, () => {}, () => {}),
-      invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, review?: AgentActionReviewControl) => {
+      invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, _memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl) => {
         const auth = await authorizeMcpActions(mcpHost, { ...caller, signal }, project);
         return auth.service.invoke({ ...auth.context, assert_authority_current: (...args) => {
           auth.context.assert_authority_current?.(...args); review?.assertCurrent();
@@ -354,7 +354,7 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   const actions = (title: string) => {
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: 'fixture', title, kind: 'system' }, definitions: [definition], handlers: [{ ...definition, handle: () => ({}) }] });
-    return { tools: service.discover(context), client: { discover: () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
+    return { tools: service.discover(context), client: { discover: async () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
   };
   const rounds = {
     plain: prologueActionTools(actions('fixture'), 60_000),

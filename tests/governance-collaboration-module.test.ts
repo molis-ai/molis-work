@@ -14,7 +14,6 @@ import {
 import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { fixtureApprovals, partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 import type { LocalSqliteStorage } from "@molis-ai/molis-work-storage";

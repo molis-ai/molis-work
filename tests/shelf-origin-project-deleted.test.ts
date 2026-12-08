@@ -17,7 +17,7 @@ test("BL-680 RAC-1066-BATCH Shelf queries 201 origins in bounded batches and kee
   const served = await serveHomeRuntime(t);
   await served.host.shelf!.ready();
   const store = openTestShelfStore(served.home), ids = Array.from({ length: 201 }, (_, index) => `origin-${index}`);
-  const items = [];
+  const items: Array<{ item_id: string }> = [];
   for (const [index, id] of ids.entries()) items.push(await store.admit({ filename: `${id}.md`, bytes: Buffer.from(`copy-${index}`),
     mime: "text/markdown", artifact_source: sourceOf(id, `version-${index}`) }));
   const kept = new Set([ids[0]!, ids[200]!]);

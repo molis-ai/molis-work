@@ -92,11 +92,12 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
       credential_ref: connection.credential_ref!, models: [{ model_id: "fixture-model", enabled: true }],
     });
   } finally { database.close(); }
+  let withCatalog!: ReturnType<MolisWorkLocalHost["ensureWebCatalog"]>["withCatalog"];
   host = new MolisWorkLocalHost({ homeDirectory: home,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, catalog => workspaceRefFor(catalog, projectId)),
   });
-  const withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
+  withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   served = await serveTestHost(null, { home, host });
   const project = await served.createProject("Run memory action policy", ["coding"]);
   // The run's folder is the project's default working directory, set the way the settings page sets it.

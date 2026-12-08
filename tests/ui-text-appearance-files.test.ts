@@ -160,7 +160,7 @@ test("FSS-46: a repeated property name is refused before JSON.parse, with its pa
   assert.equal(problem?.line, 1);
   assert.equal(source.slice(problem!.column! - 1).startsWith('"page":"#eef3f7"'), true);
   for (const parse of [(text: string) => parseUiSpecFile(text), (text: string) => parseFontScheme(text), (text: string) => parseResourceRegistry(text)]) {
-    refused(parse('{"format_version":1,"format_version":1}'), "ui.json_repeated_name", "$.format_version");
+    refused(parse('{"format_version":1,"format_version":1}') as never, "ui.json_repeated_name", "$.format_version");
   }
   const lines = refused(parseStrictJson('{\n  "light": {\n    "ink": 1,\n    "ink": 2\n  }\n}'), "ui.json_repeated_name", "$.light.ink");
   assert.deepEqual([lines?.line, lines?.column], [4, 5]);
@@ -396,7 +396,7 @@ test("FSS-46: font tokens and faces read as today's text; a name is quoted when 
 });
 
 test("FSS-46: a font scheme leaves out what the baseline has, and brings only the faces in force", () => {
-  const folio: UiFontSchemeFile = { ...FONT, id: "folio", name: { literal: "Folio" }, roles: { body: { weight: 300 }, control: {}, title: {}, display: {}, code: { families: [{ system: "Menlo" }] } }, faces: [] };
+  const folio: UiFontSchemeFile = { ...FONT, id: "folio", name: { literal: "Folio" }, roles: { body: { weight: 300 }, control: {}, title: {}, display: {}, reading: {}, note: {}, code: { families: [{ system: "Menlo" }] } }, faces: [] };
   const font = value(resolveFontScheme(SPEC, FONT, folio));
   assert.deepEqual(font.ref, { id: "folio", revision: 1 });
   assert.equal(font.tokens["weight-body"], "300");

@@ -143,7 +143,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
         ...role.memory,
         pinned: [],
         task: true,
-        query: "CHANGELOG",
       },
     },
   });

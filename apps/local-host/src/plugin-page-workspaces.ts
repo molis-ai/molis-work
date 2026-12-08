@@ -20,9 +20,13 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
     throw new ActionError("actions.forbidden", "工作目录操作需要当前项目页面");
   if (!body || Object.keys(body).some(key => !["operation", "value", "expected_revision"].includes(key)) || !["add", "set_read_write", "read_instructions"].includes(String(body.operation))
     || typeof body.value !== "string" || !body.value.trim() || body.value.length > 4096) throw new ActionError("actions.input_invalid", "工作目录请求无效");
-  const expectedRevision = typeof body.expected_revision === "string" && body.expected_revision ? body.expected_revision : undefined;
-  if (body.expected_revision !== undefined && expectedRevision === undefined)
+  // Making a folder read-write and turning on instruction reading are confirmed against the folders the shell read for its dialog: that
+  // revision comes with the request and the change commits from it, so a change made elsewhere since is refused (`actions.conflict`, SYS-15-U9).
+  // Adding a folder asks only about the path, so it commits from the revision read here.
+  const confirmed = body.operation !== "add";
+  if (confirmed ? typeof body.expected_revision !== "string" || !body.expected_revision : Object.hasOwn(body, "expected_revision"))
     throw new ActionError("actions.input_invalid", "工作目录请求无效");
+  const expectedRevision = confirmed ? body.expected_revision as string : undefined;
   const beforeEffect = async () => {
     page.assertCurrent();
     const entry = builtinPluginByManifestId(page.plugin_id);

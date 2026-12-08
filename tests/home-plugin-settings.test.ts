@@ -151,7 +151,8 @@ test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 
   assert.equal(listed.includes(PACKAGE_PLUGIN_ID), false, "a package installed only in project one is that project's, not the personal space's");
   assert.equal(listed.includes(SECOND_PLUGIN_ID), true, "a package in the personal partition is listed");
   assert.equal(listed.includes(CONTENT_PLUGIN_ID), true, "a personal Skill pack is listed wherever it was confirmed");
-  assert.equal(listed.includes("system.shelf"), true, "the Home's own surfaces are listed");
+  // Batch 113-4: Shelf (`system.shelf`) is hosted as a pure platform part (`ShelfPart`), not an installation row in `personalSpacePlugins`.
+  assert.equal(listed.includes("system.shelf"), false, "Shelf is a platform part, never listed in plugin-runtime personalSpacePlugins");
   // A built-in runs in each partition: its row in the Home's one install table is listed only while it is a member of the personal space.
   const members = await home.withCatalog({ homeDirectory: home.home }, (catalog: MolisWorkProjectCatalog) => catalog.projectPluginMembership(PERSONAL_SPACE_PROJECT_ID).plugins);
   for (const pluginId of listed.filter(id => id.startsWith("io.molis.work."))) assert.ok(members.includes(pluginId), `${pluginId} is listed only as a member of the personal space`);

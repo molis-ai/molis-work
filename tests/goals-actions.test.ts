@@ -223,8 +223,8 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     assert.equal((await invokePlanning(goalsActions.active, lifecycleInput)).active_goal_id, input.goal_id);
     const repeatActive = { ...lifecycleInput, idempotency_key: "repeat-active" };
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.active), arguments: repeatActive })).isError, false);
-    const trashInput = { ...lifecycleInput, user_confirmed: true, idempotency_key: "public-trash", trashed: true };
-    assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.trash), arguments: { ...trashInput, user_confirmed: false } })).isError, true);
+    // Decision 70 / C-08: moving to trash is reversible (`local_write`) and no longer blocks on a `user_confirmed` flag.
+    const trashInput = { ...lifecycleInput, user_confirmed: false, idempotency_key: "public-trash", trashed: true };
     const trashed = await invokePlanning(goalsActions.trash, trashInput);
     assert.equal(trashed.status, "trashed"); assert.equal(trashed.active_goal_cleared, true);
     assert.equal((await invokePlanning(goalsActions.trashed, {})).items[0]?.goal_id, input.goal_id);

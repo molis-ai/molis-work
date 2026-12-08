@@ -111,7 +111,7 @@ export function assertContributionMatchesManifest(
   contribution: PluginContribution,
 ): void {
   assertKind(manifest, contribution);
-  const problems = [...assertActions(manifest, contribution)];
+  const problems = [...assertActions(manifest, contribution), ...assertStateMachines(manifest, contribution)];
   if (manifest.overview_projection?.rolling_window && (contribution.kind !== "app" || typeof contribution.onDue !== "function")) {
     problems.push("声明了滚动总览窗口但没有提供 onDue");
   }

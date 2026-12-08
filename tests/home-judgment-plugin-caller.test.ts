@@ -76,12 +76,14 @@ async function fixture(t: import("node:test").TestContext) {
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     return { directory: () => directory!, run: (body: typeof work) => { work = body; return client.invoke({ ...user, actor_id: "person-with-extra-rights", permissions: ["unrelated:admin"] }, command, {}); } };
   };
-  /** The person refuses one action to one plugin in this project, as from the permission settings (PW-4): only the person's refusal makes a same-space action unreachable (113 P 0a, PW-6). */
-  const refuse = async (name: string, capabilityId: string) => {
+  /** The person refuses one action or service to one plugin in this project, as from the permission settings (PW-4): only the person's refusal makes a same-space action or scope_default service unreachable (113 P 0a, P3, P1-06, PW-6). */
+  const refuseCapability = async (name: string, cap: string) => {
     await host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id },
-      { scope: { kind: "partition", partitionId: reference.project_id }, subjectKey: `plugin:${testPluginUuid(name)}`, capability: capability.action(capabilityId), origin: "explicit_grant", effect: "deny" });
+      { scope: { kind: "partition", partitionId: reference.project_id }, subjectKey: `plugin:${testPluginUuid(name)}`, capability: cap, origin: "explicit_grant", effect: "deny" });
   };
-  return { reference, scenes: host.sceneClient(reference), person, feed, item, entry, start, refuse, judged: () => judged, caller: () => last! };
+  const refuse = (name: string, capabilityId: string) => refuseCapability(name, capability.action(capabilityId));
+  const refuseService = (name: string, permission: string) => refuseCapability(name, capability.service(permission));
+  return { reference, scenes: host.sceneClient(reference), person, feed, item, entry, start, refuse, refuseService, judged: () => judged, caller: () => last! };
 }
 
 test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin only with the grants the scene and its offers ask, and a plugin's own call reaches an Inbox entry's Feed item with its own grants", { timeout: 120_000 }, async t => {
@@ -93,8 +95,10 @@ test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin
   // plugin reaches the Inbox's status change by default (PW-6), so what takes it away is the person's refusal of that action to this plugin.
   await f.refuse("plain", "inbox.entry.status");
   await assert.rejects(plain.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.binding_invalid" });
-  // Without the scene's model permission, the model is never asked.
+  // Without the scene's model permission (refused in UPS per 113 P3 / P1-06 scope_default), the model is never asked.
+  await f.refuseService("nobody", "model:invoke");
   await assert.rejects(nobody.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })));
+  assert.equal(f.judged(), 0, "the model is never asked when model:invoke is refused");
   // The default rule covers Inbox entries; a Feed item is not its subject.
   await assert.rejects(judge.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [{ kind: "feed_item", id: f.item.item_id }] })), { code: "actions.subject_incompatible" });
   // The dock reads an entry through the Inbox, which reads the Feed item behind it for the caller (S-43). The caller here is a plugin's own call;

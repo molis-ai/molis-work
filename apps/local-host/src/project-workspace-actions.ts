@@ -109,6 +109,11 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
       await caller.beforeEffect();
       const committed = await withCatalog(caller, catalog => catalog.commit(() => {
         const current = catalog.projectDirectories(projectId);
+        // Protected human confirmation switches (`set_access`, `set_instructions`, SYS-15-U9) honor `expected_revision` so a stale dialog
+        // confirmed after another window changed folders is refused (`actions.conflict`).
+        if ((asked.kind === "set_access" || asked.kind === "set_instructions") && expectedRevision !== undefined && current.revision !== expectedRevision) {
+          throw new ActionError("actions.conflict", "项目目录已经变了，请刷新后再改");
+        }
         return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: asked, expected_revision: expectedRevision }) };
       }, () => caller.beforeEffect()));
       let after = committed.after;

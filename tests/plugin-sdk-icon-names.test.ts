@@ -4,6 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { pluginInstallActions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
@@ -29,10 +30,10 @@ test("RAC-2625 a view icon outside the platform's set is refused when the Manife
   const refused = withViewIcon("not-a-glyph");
   assert.throws(() => parsePluginManifest(refused),
     (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes("not-a-glyph") && error.message.includes("不在平台图标集里"));
-  // A value that is not a name at all (not a string, or blank) is the placement rule's, which has said so since W5-06; one message, not two.
+  // A value that is not a valid icon declaration (not a string or `{ svg_path }`, or blank) is refused with one message, not two.
   for (const notAName of [7, " "]) {
     assert.throws(() => parsePluginManifest(withViewIcon(notAName)),
-      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === `视图 ${todoManifest.ui.views![0]!.view_id} 的 icon 必须是图标名`,
+      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === `视图 ${todoManifest.ui.views![0]!.view_id} 的 icon 必须是平台图标名或 { svg_path }`,
       `${JSON.stringify(notAName)} is not a name`);
   }
 });
@@ -53,8 +54,8 @@ test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified pa
   assert.equal(readCodePackage(payloadOf(set.manifest, set.files)).manifest.ui.views![0]!.icon, "book", "a name in the set reads back");
 });
 
-test("RAC-2625 a package that names an icon outside the platform's set is refused, at signing and at the Host's preview, and one that names a set icon installs", sandboxTimeout, async t => {
-  assert.throws(() => codeBundle(packageAuthor(), stageIcon("not-a-glyph")), outsideTheSet, "the author cannot sign it");
+test("RAC-2625 a package that names an icon outside the platform's set is refused at package parsing and at the Host's preview, and one that names a set icon installs", sandboxTimeout, async t => {
+  assert.throws(() => parsePluginPackage(codeBundle(packageAuthor(), stageIcon("not-a-glyph"))), outsideTheSet, "package parsing refuses an icon outside the set");
   const h = await homeFixture(t);
   const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));
   await assert.rejects(h.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle: { payload: payloadOf(manifest, files) } }),

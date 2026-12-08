@@ -56,8 +56,8 @@ const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; ex
   { rule: "a navigator view with a group over a station that makes a blank one with a start", manifest: placed({ group: "make" }, started({ title: "写一条笔记", hint: "先写下来。", icon: "note" })), expected: "" },
   { rule: "an island view with a group", manifest: placed({ slot: "island", group: "personal" }, WORDED), expected: "" },
   // icon
-  { rule: "an icon that is not a name", manifest: placed({ icon: 3 }), expected: "视图 main 的 icon 必须是图标名" },
-  { rule: "a blank icon", manifest: placed({ icon: " " }), expected: "视图 main 的 icon 必须是图标名" },
+  { rule: "an icon that is not a name", manifest: placed({ icon: 3 }), expected: "视图 main 的 icon 必须是平台图标名或 { svg_path }" },
+  { rule: "a blank icon", manifest: placed({ icon: " " }), expected: "视图 main 的 icon 必须是平台图标名或 { svg_path }" },
   // hue (RAC-701): any view may name its plugin's tab-strip colour, and only by a design-system colour name
   { rule: "a design-system hue on a navigator view", manifest: placed({ hue: "indigo" }), expected: "" },
   { rule: "a design-system hue on a side view", manifest: placed({ slot: "side", hue: "slate" }), expected: "" },

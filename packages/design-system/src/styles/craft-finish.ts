@@ -1661,8 +1661,8 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   .mw-catalog .mw-icon-inventory strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); }
   .mw-catalog .mw-icon-inventory code, .mw-catalog .mw-icon-inventory small { font-size: 11px; color: var(--muted); }
   .mw-catalog .mw-icon-inventory--states > li { justify-content: space-between; }
-  .mw-catalog .mw-icon-size { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--surface-soft); color: var(--ink-soft); }
-  .mw-catalog .mw-icon-size svg { width: var(--s); height: var(--s); }
+  .mw-catalog .mw-icon-size { --s: 16px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--surface-soft); color: var(--ink-soft); }
+  .mw-catalog .mw-icon-size svg { width: var(--s, 16px); height: var(--s, 16px); }
   .mw-catalog .mw-icon-inventory--sizes > li:last-child .mw-icon-size svg { stroke-width: 1.6; }
   .mw-catalog .mw-motion-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
   .mw-catalog .mw-motion-rows { display: grid; gap: 4px; }

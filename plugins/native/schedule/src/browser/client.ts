@@ -53,10 +53,11 @@ export function scheduleClient(host: ScheduleHost): void {
   // Another page opens one task by its id (a risk's review sends the person here): its detail opens; a task this
   // page does not hold (deleted, or another project's) is told to the workbench, which neither names it nor carries it.
   workbench.addEventListener("molis-work:select-item", event => {
-    const itemId = (event as CustomEvent<{ itemId?: unknown } | undefined>).detail?.itemId;
+    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; intent?: unknown } | undefined>).detail;
+    const itemId = detail?.itemId;
     if (typeof itemId !== "string" || !itemId) return;
     event.preventDefault();
-    if (detailOf(workbench, itemId)) select(page, itemId, "task");
+    if (detailOf(workbench, itemId)) select(page, itemId, "task", detail?.quiet !== true && detail?.intent !== "restore");
     else workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
   });
   const pending = sessionStorage.getItem(OPEN_KEY);

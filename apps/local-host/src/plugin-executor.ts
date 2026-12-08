@@ -203,7 +203,7 @@ export class PluginHostExecutor implements PluginExecutor {
       const contribution = attention.length ? { ...started, sync: [...("sync" in started ? started.sync ?? [] : []), ...attention] } : started;
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
+      return { actor_id: this.options.actor_id, contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
     } catch (error) {
       await session.dispose();
       throw error;

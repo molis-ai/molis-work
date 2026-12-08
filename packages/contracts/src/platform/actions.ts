@@ -525,6 +525,12 @@ export interface ActionHandlerBinding {
    * by the registration; a plugin provider's value is ignored.
    */
   readonly observation_source?: "trial";
+  /**
+   * Declarative owner-only availability: the Host evaluates `caller.actor_id === ownerActorId` synchronously using the
+   * Host-trusted activation owner (never plugin-supplied identity), avoiding cross-process worker roundtrips during discovery.
+   * When `availability` is also supplied, both must allow; `owner_only` runs first.
+   */
+  readonly owner_only?: true;
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
 }

@@ -167,6 +167,16 @@ test("BRC-06 · only a Runtime-owned Manifest skips a repeated SHA-256", t => {
 });
 
 test("BRC-06 · a Manifest decoded from plugin_runtime_installs is checked again after tampering", t => {
+  const crypto = createRequire(import.meta.url)("node:crypto") as typeof import("node:crypto");
+  const createHash = crypto.createHash;
+  let hashes = 0;
+  const hash = t.mock.method(crypto, "createHash", (...args: Parameters<typeof createHash>) => {
+    if (args[0] === "sha256") hashes++;
+    return createHash(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { hash.mock.restore(); syncBuiltinESMExports(); });
+
   // Stored installs live in the Home's one install table (`home/home.db`), not in a project library.
   const db = openInstallTestDatabase(":memory:");
   t.after(() => db.close());
@@ -174,8 +184,12 @@ test("BRC-06 · a Manifest decoded from plugin_runtime_installs is checked again
   const manifest = platformDefinition(probe().definition).manifest;
   const runtime = new PluginRuntime(installs, undefined, { owners: ISOLATED_OWNERS });
   const record = runtime.install({ definition: probe().definition, deployment: "local", grants: [] }).install;
+  const beforeReads = hashes;
   const decoded = readInstalledManifest(db, record);
   assert.ok(decoded);
+  assert.equal(hashes - beforeReads, 1, "first decode from SQLite verifies SHA-256 once");
+  assert.equal(readInstalledManifest(db, record), decoded, "unchanged SQLite row reuses decoded manifest without re-hashing");
+  assert.equal(hashes - beforeReads, 1, "unchanged SQLite manifest_json skips repeated SHA-256");
   assert.equal(pluginManifestDigest(decoded), record.manifest_digest);
   const tampered = { ...manifest, name: "Tampered release" };
   db.prepare("UPDATE plugin_runtime_installs SET manifest_json = ? WHERE install_id = ?").run(JSON.stringify(tampered), record.install_id);

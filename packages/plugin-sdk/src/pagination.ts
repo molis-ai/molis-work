@@ -78,7 +78,7 @@ export function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSi
 /** For owners with a composed preview in memory. A database-backed reader can return the same page directly. */
 export function bindPresentationOverviewHandler(definition: ActionDefinition<PageRequest, PresentationOverviewPage>, defaultSize: number,
   read: (input: PageRequest, caller: ActionExecutionContext) => PresentationOverview | Promise<PresentationOverview>,
-  availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding {
+  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability" | "owner_only">): ActionHandlerBinding {
   return bindActionHandler(definition, async (request, caller) => {
     const size = pageSize(request.page_size, defaultSize);
     const cursor = pageCursor(["text", "text"], pageCaller(caller), ["presentation.overview", definition.capability_id]);
@@ -90,7 +90,7 @@ export function bindPresentationOverviewHandler(definition: ActionDefinition<Pag
     const items = subjects.slice(after + 1, after + 1 + size);
     const next_cursor = after + 1 + items.length < subjects.length ? cursor.encode(items[items.length - 1]!.kind, items[items.length - 1]!.id) : null;
     return { summary, ...(first ? header : { start: [], revision: header.revision }), items, next_cursor };
-  }, availability ? { availability } : undefined);
+  }, typeof availability === "function" ? { availability } : availability);
 }
 
 /** The same position for in-memory and storage-backed content stations. */

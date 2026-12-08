@@ -211,7 +211,7 @@ export class ShelfPart {
       assertContributionMatchesManifest(manifest, started);
       const contribution = pluginTextViews(refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory)), context) as PluginAppContribution;
       releases.push(this.options.registry.registerProvider(pluginActionProvider(offeredManifest(manifest, contribution), contribution, context, context.provider_id, undefined, {
-        record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize })));
+        record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize, ownerActorId: actorId })));
       const source = Object.freeze({ manifest, activation: context });
       const instance: PluginActiveInstance = { install_id: record.install_id, active: () => active && this.live(), contribution, source: () => active ? source : undefined };
       return { context, contribution, instance, release };

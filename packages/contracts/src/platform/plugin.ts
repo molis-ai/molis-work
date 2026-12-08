@@ -218,6 +218,8 @@ export interface PluginDefinition {
 
 export interface PluginExecutorHandle {
   contribution: PluginContribution;
+  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action bindings in the Host. */
+  readonly actor_id?: string;
 }
 
 /** What a cleanup of an uninstallation may take besides what the Host kept for that installation alone (S-64). */

@@ -5,6 +5,7 @@ import { pluginManifestDigest, readInstalledManifest, type PluginRuntimeDatabase
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixtureDeclarationsFor } from "./home-side.js";
 import { hasStoredPackage } from "./installed-release.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { shippedPartByManifestId, shippedParts } from "./plugin-registry.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -23,8 +24,7 @@ export interface SurfaceInstallCatalog {
 
 const releaseIdentity = (manifest: PluginManifest) =>
   JSON.stringify([manifest.plugin_uuid, pluginManifestDigest(manifest)]);
-const hasRelease = (manifest: PluginManifest, record: PluginInstanceRecord) => manifest.plugin_uuid === record.plugin_id
-  && pluginManifestDigest(manifest) === record.manifest_digest;
+const hasRelease = (manifest: PluginManifest, record: PluginInstanceRecord) => installedManifestMatches(record, manifest);
 
 type ScopedCheck = { active: boolean; projectId: string | null; identity: string; system: readonly ActionReference[] };
 const checks = new AsyncLocalStorage<ScopedCheck>();

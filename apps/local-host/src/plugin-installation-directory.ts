@@ -1,7 +1,8 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginManifestDigest, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginInstalledProjects } from "./plugin-installed-projects.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-service-permissions.js";
@@ -32,7 +33,7 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
 function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRecord): PluginManifest | undefined {
   // A partition keeps no installation of its own: its installations, and their manifests, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
-  for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate && pluginManifestDigest(candidate) === record.manifest_digest) return candidate; }
+  for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (installedManifestMatches(record, candidate)) return candidate; }
   return readInstalledManifest(db, record) ?? undefined;
 }
 

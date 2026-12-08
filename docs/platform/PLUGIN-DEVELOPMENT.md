@@ -167,7 +167,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 成果库固定版本记在 `databases.partition.pinned_rows`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 成果库固定与发布统一经 `services.artifacts`（`artifacts:write`）完成，分区库一律运行在 SQLite WAL + `synchronous=NORMAL`（原 `databases.partition.pinned_rows` 与跨库回滚日志回退已随 `SLIM-05.1` 退役）；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 
@@ -177,7 +177,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - `database.get/all` 用 SQLite 只读连接，接受参数化查询；没有跨库、路径和连接管理入口。
 - `database.transaction(caller.beforeEffect, tx => …)` 先等待当前动作授权，再复查安装和 grant，随后执行短同步事务；异步回调拒绝并回滚。事务对象离开回调后失效。
-- 更新和删除由业务 SQL 带版本条件；取消、撤权、停用或旧实例不可提交；出错不自动重试。
+- `beforeEffect()` 守住 `C-09`（取消、撤权、停用或旧实例不可提交；出错不自动重试）；单机单用户本地保存严禁用单人 CAS 阻断编辑或丢弃付费 AI 成果（云同步真并发冲突由 `C-12` 冲突出口 / 三路合并处理，仅可信本人审批入口核对提案版本防越权）。
 - `BoundActionClient.invoke` 的第三个控制参数仅限 Host 内部传递取消、`beforeEffect` 和带来源的 `page_context`；不会进入业务 JSON。父调用和子调用的取消信号都保留。
 - 浏览器同源 Referrer 与助理页面快照当前标为 `client_reported`，不代表屏幕内容已经核实；缺页面时为空，不从用户正文推断。
 
@@ -667,7 +667,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 删项目时插件不被通知，也不跑自己的代码：平台在同一轮里先停掉它经 `services.background` 在这个项目里受理的执行和登记的作业（control 的 signal 中止，结果与失败都不交付），再删它的这个项目的数据，中间不 await。
 
-每个分区一份的数据在 Manifest 声明 `databases.partition`：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码（见 `skills/molis-plugin-dev/partitions.md`）。成果固定只写在分区库的 `pinned_rows` 上。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
+每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码（见 `skills/molis-plugin-dev/partitions.md`）。成果发布与固定统一经 `services.artifacts` 门控完成（原 `pinned_rows` 已随 `SLIM-05.1` 退役）。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
 
 非流式路由的 bytes 默认作为附件。PluginRouteResponse 可显式给 disposition 为 inline 或 attachment；Host 只保留 image/png、image/jpeg、image/webp，其他 MIME 强制 octet-stream 附件。nosniff、sandbox、no-store 始终由 Host 设置，插件不能覆盖。HTTP 项目来自已核对存在且显示该插件的路径，query/body 不授予身份。
 

@@ -18,7 +18,7 @@
 
 ### 1.1 CI 绝对零硬门禁与必跑护栏
 
-CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../tooling/gates/README.md) 与 [`scripts/gates/README.md`](../../scripts/gates/README.md)）：
+CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/gates/README.md`](../../tooling/gates/README.md) 与 [`scripts/gates/README.md`](../../scripts/gates/README.md)）：
 
 1. **密钥扫描**（`pnpm secrets:check`，守 `C-02`）：新增行禁止出现 API Key、令牌、私钥、JWT 或凭据字面量。
 2. **包边界与运行隔离**（`pnpm boundary:check`）：依赖方向单向无环、禁止跨包 deep import、全仓仅用 `node:sqlite` 禁 `better-sqlite3`、受限插件禁直接引入 `child_process`/`fs`/`module`、平台源码不 import 插件包、动作合同无运行时循环、插件包完整性自检。

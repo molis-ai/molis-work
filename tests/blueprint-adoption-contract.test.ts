@@ -182,7 +182,7 @@ test("SPC-C07: adopter declarations pin owner's exact actions, body schema, effe
   assert.ok(properties && typeof properties === "object");
   const withoutCas = { ...adoptInput, properties: { ...properties, selection: { type: "object" } } };
   for (const candidate of [
-    { ...manifest, actions: [{ ...adoptAction, version: 2 }, readAction, revertAction] },
+    { ...manifest, actions: [{ ...adoptAction, capability_id: "notes.adopt.other" }, readAction, revertAction] },
     { ...manifest, actions: [{ ...adoptAction, action: { ...adoptAction.action, input_schema: withoutCas } }, readAction, revertAction] },
     { ...manifest, actions: [dualUse(withoutCas), readAction, revertAction] },
     { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, scope: "home" } }, revertAction] },

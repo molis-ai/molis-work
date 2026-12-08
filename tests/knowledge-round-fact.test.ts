@@ -58,7 +58,7 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
   const two = await ask(empty.work_id);
   assert.match(two.text, /这个项目的资料目录已收录 2 份（[^）]+ 2），/, two.text);
   assert.ok(two.catalog.includes("已收录 2 份，本次可用的都列在下面") && two.catalog.includes("「安全生产制度") && two.catalog.includes("「差旅标准"), two.catalog);
-  assert.match(two.catalog, /capability_id knowledge\.read，version 1；input 字段 subject（必填）、anchor/, "the identity and input to call it with");
+  assert.match(two.catalog, /capability_id knowledge\.read；input 字段 subject（必填）、anchor/, "the identity and input to call it with");
   assert.match(two.catalog, /^- k[0-9a-f]{7}「/m, "each piece with its ref to name it by (PMAT-39)");
   assert.ok(!two.catalog.includes("600 元"), "titles and briefs, not the text");
   // PMAT-37: the round's every tool comes with its shape, so read-capability is called as the catalog says, without find-tools.

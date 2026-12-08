@@ -46,14 +46,12 @@ test("external MCP Runtime recall uses its original scope grant without a local 
   assert.equal(recalled.items[0]?.memory_id, saved.memory?.memory_id);
 });
 
-// MEM-23: changed preference shapes have one current public action version; old writes cannot alter persisted choices.
-test("old preference action versions are rejected before changing the current nine-field profile", async t => {
+// MEM-23: preference actions are versionless (SLIM-08); unknown preference action IDs are rejected before changing persisted choices.
+test("unknown preference actions are rejected before changing the current nine-field profile", async t => {
   const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = typedActionClient(f.host.homeActionClient());
   const before = await client.invoke(human, memoryActions.prefs, { scope: "personal" });
   assert.equal(Object.keys(before.prefs).length, 9);
-  for (const version of [2, 3]) {
-    await assert.rejects(client.invoke(human, { ...memoryActions.prefs, version } as never, { scope: "personal" }), { code: "actions.missing" });
-    await assert.rejects(client.invoke(human, { ...memoryActions.savePrefs, version } as never, { scope: "personal", prefs: { form: false } }), { code: "actions.missing" });
-  }
+  await assert.rejects(client.invoke(human, { ...memoryActions.prefs, capability_id: "memory.prefs.legacy" } as never, { scope: "personal" }), { code: "actions.missing" });
+  await assert.rejects(client.invoke(human, { ...memoryActions.savePrefs, capability_id: "memory.prefs.save.legacy" } as never, { scope: "personal", prefs: { form: false } }), { code: "actions.missing" });
   assert.deepEqual(await client.invoke(human, memoryActions.prefs, { scope: "personal" }), before);
 });

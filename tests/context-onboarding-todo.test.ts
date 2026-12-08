@@ -123,7 +123,7 @@ test("when the drafts cannot be made, the overview still comes and the project i
 });
 
 // The kernel refuses an action it has not registered; the platform no longer discovers first, so the refusal is the kernel's own words.
-const MISSING_DRAFTER = /能力未注册或版本已失效/u;
+const MISSING_DRAFTER = /能力未注册或已失效/u;
 for (const mode of ["missing", "cancelled"] as const) {
   test(`PG031-F01 ${mode} Todo drafting stays visible beside the overview and writes no drafts or items`, async t => {
     let calls = 0;

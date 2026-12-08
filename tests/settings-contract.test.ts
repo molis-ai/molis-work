@@ -65,7 +65,8 @@ test("SPC-C01: settings inputs and observations are checked at the action schema
 });
 
 test("SPC-C01: a declaration must name the exact local action, schema and write audience", () => {
-  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, version: 2 } } }, "settings_entries.write", /本主人唯一声明/u);
+  assertProblem({ settings_entries: { ...declaration, write: { capability_id: "fixture.settings.unknown" } } }, "settings_entries.write", /本主人唯一声明/u);
+  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, version: 2 } } }, "settings_entries.write.version", /不认识字段/u);
   assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, provider_id: "another-owner" } } }, "settings_entries.write.provider_id", /不认识字段/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, input_schema: {} } }] }, "settings_entries.write", /固定的输入输出/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, output_type: "another.type" } }] }, "settings_entries.write", /固定的输入输出/u);

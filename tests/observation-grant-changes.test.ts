@@ -43,7 +43,7 @@ test("OCL-01 OCL-03: each MCP client switch or single action the person turns on
   await action(true);
   await changeMcpClientSwitch(f.home, host, "runtime:editor", "p1", false, control, project);
   const records = f.records("grants.mcp");
-  const actionSubjects = [{ kind: "action_client", id: "runtime:editor" }, { kind: "action", id: "notes.list", version: 1 }];
+  const actionSubjects = [{ kind: "action_client", id: "runtime:editor" }, { kind: "action", id: "notes.list" }];
   assert.deepEqual(records.map(record => [record.stage, record.detail.enabled, record.detail.switch, record.actor.actor_id, record.entry, record.subjects]), [
     ["granted", true, "client:use", LOCAL_PERSON_ACTOR_ID, "workbench", [{ kind: "action_client", id: "runtime:editor" }]],
     ["revoked", false, undefined, LOCAL_PERSON_ACTOR_ID, "workbench", actionSubjects],

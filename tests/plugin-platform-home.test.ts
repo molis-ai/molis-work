@@ -211,9 +211,16 @@ test("fixtures belong to the Home of the Host that was given them: another Home'
 test("a fixture that cannot run the way the Host runs a plugin stops the project's platform, instead of the test going on without the plugin it asked for",
   withDirectory(async directory => {
     const { home, projects: [named, sandboxed] } = await homeWithProjects(directory, "同名", "沙箱");
-    const shipping = fixtured(home, probe({ pluginId: SHIPPED, author: "an-unsigned-copy" }));
+    let impostorStarts = 0;
+    const impostorBase = probe({ pluginId: SHIPPED, author: "an-unsigned-copy" });
+    const impostor: PluginDefinition = { ...impostorBase, async start(context) { impostorStarts += 1; return impostorBase.start(context); } };
+    const shipping = fixtured(home, impostor);
     try {
-      assert.deepEqual(await pluginsSeen(shipping, named!, PROBE, SHIPPED), [], "named like a shipped plugin: it neither replaces the shipped one nor runs beside it");
+      // RAC-565 / S-08 / S-15: a fixture sharing a shipped built-in's UUID neither replaces nor blocks the built-in and never starts.
+      const seen = await pluginsSeen(shipping, named!, PROBE, SHIPPED);
+      assert.equal(impostorStarts, 0, "the impostor fixture never starts");
+      assert.equal(seen.some(row => row.capability_id === `${SHIPPED}.hello`), false, "the impostor fixture's action is never registered");
+      assert.ok(seen.some(row => row.provider.plugin_id === SHIPPED), "the shipped built-in keeps running unblocked");
     } finally { await shipping.close(); }
     const unsupported = probe({ pluginId: SECOND, execution: "sandbox" });
     const partitionFixture: PluginDefinition = { ...unsupported, manifest: { ...unsupported.manifest,

@@ -36,12 +36,11 @@ test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and
   assert.deepEqual(store.read(saved.id).images, [picture]);
   await store.update({ id: saved.id, expected_version: 2, images: [{ ...picture, name: "新截图.png" }] }, caller);
   assert.equal(store.read(saved.id).images[0]!.name, "新截图.png");
-  await assert.rejects(store.update({ id: saved.id, expected_version: 2, images: [] }, caller), { code: "actions.conflict" });
   assert.equal(store.read(saved.id).image_count, 1);
-  await store.update({ id: saved.id, expected_version: 3, images: [] }, caller);
+  await store.update({ id: saved.id, images: [] }, caller);
   assert.deepEqual(store.read(saved.id).images, []);
   assert.equal(store.read(saved.id).context.recorded_at, saved.context.recorded_at);
-  await store.delete({id:saved.id,expected_version:4},caller);
+  await store.delete({ id: saved.id }, caller);
   assert.equal(connection.client.get("SELECT count(*) AS n FROM issues")!.n, 0);
 });
 
@@ -66,7 +65,7 @@ test("ISSUE-09 image type, payload and count limits reject the whole write and p
   assert.equal(store.list({}).items.length,1);
 });
 
-test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and rejects stale changes across connections", async t => {
+test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and allows local saves across connections", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-store-"));
   const one = openIssueDb(home), two = openIssueDb(home);
   t.after(async () => { one.close(); two.close(); await rm(home, { recursive: true, force: true }); });
@@ -78,16 +77,16 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and re
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   const delayed = first.update({ id: issue.id, expected_version: 1, title: "晚到的修改" }, { ...caller,
     beforeEffect: async () => { entered.resolve(); await waiting.promise; } });
-  const refusal = assert.rejects(delayed, { code: "actions.conflict" });
   await entered.promise;
   const saved = await second.update({ id: issue.id, expected_version: 1, title: "另一窗口的修改" }, caller);
-  waiting.resolve(); await refusal;
   assert.equal(saved.version, 2); assert.equal(first.read(issue.id).title, "另一窗口的修改");
-  await assert.rejects(first.delete({ id: issue.id, expected_version: 1 }, caller), { code: "actions.conflict" });
+  waiting.resolve();
+  const afterDelayed = await delayed;
+  assert.equal(afterDelayed.version, 3); assert.equal(second.read(issue.id).title, "晚到的修改");
   assert.equal(second.read(issue.id).description, original.description);
   assert.equal(new IssueStore(two.client, "another-owner").list({}).items.length, 0);
   assert.throws(() => new IssueStore(two.client, "another-owner").read(issue.id), { code: "actions.missing" });
-  await first.delete({ id: issue.id, expected_version: 2 }, caller);
+  await first.delete({ id: issue.id, expected_version: 1 }, caller);
   assert.throws(() => second.read(issue.id), { code: "actions.missing" });
 });
 

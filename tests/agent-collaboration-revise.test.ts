@@ -39,7 +39,7 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   assert.deepEqual([action.kind, action.effect, action.audiences], ["operation", "local_write", ["plugin"]]);
   const refused = (value: unknown) => assert.throws(() => assertActionInput(action.input_schema, value), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(value));
   refused({ ...input, amendment: { kind: "skip", node: "../x", reason: "x" } });
-  refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: "   " } });
+  refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: "x".repeat(301) } });
   refused({ ...input, amendment: { kind: "rename", node: "step-2" } });
   refused({ ...input, amendment: { kind: "move", node: "step-2", direction: "left" } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", mine: false } });
@@ -57,7 +57,7 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin: ["in-read"] } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin: { session_id: "other", input_id: "in-read" } } });
   refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: "x", origin: "in-read" } });
-  for (const amendment of [input.amendment, { kind: "insert", after: "step-1", title: "补测试", acceptance: "测试通过", mine: true }, { kind: "unblock", node: "step-2", note: "按 A 做" },
+  for (const amendment of [input.amendment, { kind: "skip", node: "step-2" }, { kind: "skip", node: "step-2", reason: "   " }, { kind: "insert", after: "step-1", title: "补测试", acceptance: "测试通过", mine: true }, { kind: "unblock", node: "step-2", note: "按 A 做" },
     { kind: "insert", after: "step-1", title: "覆盖注册", acceptance: "注册测试通过", origin: "in-read" },
     { kind: "move", node: "user-1", direction: "up" }, { kind: "assign", node: "step-3", to: "me" }, { kind: "resolve", node: "step-3", state: "failed", note: "没做成" }]) {
     assertActionInput(action.input_schema, { ...input, amendment });

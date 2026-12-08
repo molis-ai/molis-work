@@ -1,4 +1,5 @@
 import {
+  INTERACTION_CLAIM_PREFIX,
   INTERACTION_CREDENTIAL_TTL_MS,
   createInteractionCredentialIssuer,
   createInteractionCredentialWallet,
@@ -76,13 +77,20 @@ export function createFrameInteractionGate(options: {
   const claimSecret = mintClaimSecret();
   let lastTrustedPointerEnterAt = 0;
   let lastMintedPointerEnterAt = 0;
+  let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null;
 
   const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
   const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
   const hasFreshPointerEnter = () => lastTrustedPointerEnterAt > lastMintedPointerEnterAt && now() - lastTrustedPointerEnterAt <= ttlMs;
+  const takeDeferredClaimId = (): string | undefined => {
+    const pending = deferredClaim;
+    deferredClaim = null;
+    return pending && now() <= pending.expiresAt ? pending.claimId : undefined;
+  };
 
   const mint = (claimId?: string): void => {
     if (!isFrameLive()) return;
+    deferredClaim = null;
     const issued = issuer.issue(claimId !== undefined ? { claimId } : undefined);
     port.postMessage({
       type: "interaction-credential",
@@ -93,6 +101,7 @@ export function createFrameInteractionGate(options: {
   };
 
   const revoke = (): void => {
+    deferredClaim = null;
     if (!issuer.hasActive()) return;
     issuer.revokeAll();
     if (scope.alive) port.postMessage({ type: "interaction-credential-clear" } satisfies FrameDown);
@@ -113,7 +122,7 @@ export function createFrameInteractionGate(options: {
     const freshEnter = hasFreshPointerEnter();
     if (hasParentActivation() || freshEnter) {
       if (freshEnter) lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
-      mint();
+      mint(takeDeferredClaimId());
     }
   };
   const revokeIfUnfocused = (event?: Event): void => {
@@ -129,20 +138,46 @@ export function createFrameInteractionGate(options: {
   scope.listen(document, "focusin", revokeIfUnfocused);
   scope.listen(document, "pointerdown", revokeIfUnfocused);
   scope.whenVisible(() => () => revoke());
-  scope.own(() => issuer.revokeAll());
+  scope.own(() => {
+    deferredClaim = null;
+    issuer.revokeAll();
+  });
 
   return {
     claimSecret,
     consume(credential?: unknown, checkOptions?: { readonly requireFocus?: boolean }): boolean {
       if (!isFrameLive()) return false;
       if (checkOptions?.requireFocus && document.activeElement !== frame) return false;
-      if (credential !== undefined) return issuer.consume(credential);
+      if (credential !== undefined) {
+        if (issuer.consume(credential)) {
+          deferredClaim = null;
+          return true;
+        }
+        if (document.activeElement === frame && typeof credential === "string"
+          && credential.startsWith(INTERACTION_CLAIM_PREFIX)) {
+          const claimId = credential.slice(INTERACTION_CLAIM_PREFIX.length);
+          if (deferredClaim && now() <= deferredClaim.expiresAt && deferredClaim.claimId === claimId) {
+            deferredClaim = null;
+            issuer.revokeAll();
+            return true;
+          }
+        }
+        return false;
+      }
       return hasParentActivation();
     },
     onClaim(secret?: unknown, claimId?: unknown): void {
-      if (!isFrameLive() || document.activeElement !== frame) return;
+      if (!isFrameLive()) return;
       if (typeof secret !== "string" || secret.length === 0 || secret !== claimSecret) return;
       if (claimId !== undefined && (typeof claimId !== "string" || claimId.length === 0 || claimId.length > 128)) return;
+      if (document.activeElement !== frame) {
+        // On a first click into an unfocused srcdoc iframe, Chrome dispatches the child's trusted
+        // pointerdown (and its authenticated interaction-claim) before updating parent activeElement.
+        // Hold at most one short-lived claimId without minting or sending a token until focus lands.
+        if (claimId !== undefined) deferredClaim = { claimId, expiresAt: now() + ttlMs };
+        return;
+      }
+      deferredClaim = null;
       if (issuer.hasActive()) {
         // Parent may have preemptively minted an unbound token on pointerdown/blur before the child's
         // async reply arrived; attach the child's correlated claimId without extending TTL or stockpiling.

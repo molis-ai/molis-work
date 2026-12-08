@@ -24,7 +24,7 @@ import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 import { openIssuesSyncStore } from "./fixtures/plugin-sync-stores.js";
 
 test("P1-17 single-user local saves succeed without version or with stale version across Memory, Issues, Workspace/Projects, PersonSettings, Cognia, Surfaces, and Goals", { timeout: 60_000 }, async t => {
-  // 1. Memory: update / renew / reclassify succeed without expected_version or with stale expected_version.
+  // 1. Memory: update / renew succeed without expected_version; explicit stale expected_version still conflicts (S-assistant-memory-management).
   let memNow = Date.parse("2026-12-08T00:00:00.000Z");
   const memEnv = await memoryServiceHome(t, { projects: ["proj-cas"], now: () => new Date(memNow) });
   const memory = await memEnv.open();
@@ -35,7 +35,11 @@ test("P1-17 single-user local saves succeed without version or with stale versio
   const memoryId = written.memory!.memory_id;
   const v2 = await memory.change(personCaller("mem-upd-1"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v2" });
   assert.equal(v2.memory?.text, "Prefer pnpm v2");
-  const v3 = await memory.change(personCaller("mem-upd-2"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v3", expected_version: 1 });
+  await assert.rejects(
+    memory.change(personCaller("mem-upd-stale"), { memory_id: memoryId, action: "update", text: "Stale v3", expected_version: 1 }),
+    { code: "memory.conflict" },
+  );
+  const v3 = await memory.change(personCaller("mem-upd-2"), { memory_id: memoryId, action: "update", text: "Prefer pnpm v3", expected_version: v2.memory!.version });
   assert.equal(v3.memory?.text, "Prefer pnpm v3");
   const expWritten = await memory.write(personCaller("mem-write-exp"), {
     scope: "project", kind: "convention", text: "Expiring note", expires_at: new Date(memNow + 1000).toISOString(),
@@ -47,8 +51,12 @@ test("P1-17 single-user local saves succeed without version or with stale versio
   assert.equal(renewed.memory?.expires_at, firstRenewal);
   memNow += 20_000;
   const secondRenewal = new Date(memNow + 86_400_000).toISOString();
-  const renewedStale = await memory.change(personCaller("mem-renew-2"), { memory_id: expId, action: "renew", expires_at: secondRenewal, expected_version: 1 });
-  assert.equal(renewedStale.memory?.expires_at, secondRenewal);
+  await assert.rejects(
+    memory.change(personCaller("mem-renew-stale"), { memory_id: expId, action: "renew", expires_at: secondRenewal, expected_version: 1 }),
+    { code: "memory.conflict" },
+  );
+  const renewedCurrent = await memory.change(personCaller("mem-renew-2"), { memory_id: expId, action: "renew", expires_at: secondRenewal });
+  assert.equal(renewedCurrent.memory?.expires_at, secondRenewal);
 
   // 2. Issues: update and delete succeed without expected_version or with stale expected_version.
   const root = mkdtempSync(join(tmpdir(), "b1131-remediation-"));
@@ -110,7 +118,7 @@ test("P1-17 single-user local saves succeed without version or with stale versio
   assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "light").revision, 1);
   assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "dark", { expected_revision: 0 }).revision, 2);
 
-  // 5. Cognia: updateMaterial succeeds without etag and with stale etag; validateKnowledgeGraph accepts >100K draft body.
+  // 5. Cognia: updateMaterial succeeds without etag while explicit stale etag refuses overwrite (C-12); validateKnowledgeGraph accepts >100K draft body.
   const cogniaHome = join(root, "cognia-home");
   mkdirSync(cogniaHome, { recursive: true });
   const cognia = openCogniaStore(cogniaHome);
@@ -118,7 +126,8 @@ test("P1-17 single-user local saves succeed without version or with stale versio
   const mat = cognia.createMaterial({ title: "Note", body: "v1" });
   const mat2 = cognia.updateMaterial(mat.id, { title: "Note 2", body: "v2" });
   assert.equal(mat2.revision, 2);
-  const mat3 = cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, "0".repeat(64));
+  assert.throws(() => cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, "0".repeat(64)), { code: "cognia.conflict" });
+  const mat3 = cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, cognia.detail(mat.id).etag);
   assert.equal(mat3.revision, 3);
   const bigDraftGraph = validateKnowledgeGraph({
     domains: [], sources: [], materials: [], versions: [],

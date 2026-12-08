@@ -208,7 +208,7 @@ test("SSC-22 a path names its folder's row: a folder by its path, a default loca
   });
 });
 
-test("SSC-03 a folder is linked once, in several projects, may be made the default, and a change from an old revision is refused", () => {
+test("SSC-03 a folder is linked once, in several projects, may be made the default, and local changes succeed across revisions", () => {
   withHome(env => {
     const first = env.create("甲"), second = env.create("乙");
     const shared = folder(env, "shared");
@@ -225,10 +225,12 @@ test("SSC-03 a folder is linked once, in several projects, may be made the defau
     assert.equal(both.directories.filter(item => item.default).length, 1);
 
     const stale = env.projects.query.projectDirectories(first).revision;
-    change(env, first, { kind: "add", workspace_path: folder(env, "other") });
-    assert.throws(() => env.projects.commands.changeDirectories({ project_id: first, actor_id: "user-1", change: { kind: "remove", workspace_id: sharedId }, expected_revision: stale }),
-      refusedWith("actions.conflict"));
+    const other = folder(env, "other");
+    const addedOther = change(env, first, { kind: "add", workspace_path: other });
+    const otherId = addedOther.directories.find(item => item.canonical_path === other)!.workspace_id;
     assert.throws(() => env.db.prepare("UPDATE workspace_project_memberships SET is_default = 1 WHERE project_id = ?").run(first), /UNIQUE/u, "one default directory per project, in the catalog itself");
+    const removedWithStale = env.projects.commands.changeDirectories({ project_id: first, actor_id: "user-1", change: { kind: "remove", workspace_id: otherId }, expected_revision: stale });
+    assert.equal(removedWithStale.directories.some(item => item.workspace_id === otherId), false, "single-user local directory change succeeds without CAS refusal (Decision 70)");
   });
 });
 
@@ -433,13 +435,13 @@ test("BCD-04 an output a tool linked or the catalog upgrade picked is trusted on
   });
 });
 
-test("BCD-09 set_instructions from an old revision is refused, and the setting goes with its project", () => {
+test("BCD-09 set_instructions succeeds across revisions locally, and the setting goes with its project", () => {
   withHome(env => {
     const project = env.create("代码");
     const stale = env.projects.query.projectDirectories(project).revision;
     personChange(env, project, { kind: "set_instructions", off: true });
-    assert.throws(() => env.projects.commands.changeDirectories({ project_id: project, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "set_instructions", off: false }, expected_revision: stale }),
-      refusedWith("actions.conflict"));
+    const updated = env.projects.commands.changeDirectories({ project_id: project, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "set_instructions", off: false }, expected_revision: stale });
+    assert.equal(updated.instructions.off, false, "single-user local instruction update succeeds without CAS refusal (Decision 70)");
     env.db.prepare("DELETE FROM projects WHERE project_id = ?").run(project);
     assert.equal((env.db.prepare("SELECT COUNT(*) AS n FROM project_instruction_settings").get() as { n: number }).n, 0, "ON DELETE CASCADE");
   });

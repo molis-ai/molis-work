@@ -108,7 +108,7 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   }
   // An identity or another project named in the input is dropped before the owner: the read is the caller's own.
   for (const extra of [{ actor_id: "forged" }, { project_id: otherProjectId }]) assert.deepEqual(await service.invoke(person, get, extra), before);
-  await assert.rejects(service.invoke(person, set, { plugin_id: "pages", enabled: true }), { code: "actions.input_invalid" });
+  await assert.rejects(service.invoke(person, set, { plugin_id: "", enabled: true }), { code: "actions.input_invalid" });
   assert.deepEqual(f.events(), []);
   assert.deepEqual(f.get(), before);
 
@@ -121,8 +121,9 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   const events = [{ project_id: projectId, actor_id: actorId, type: "project.plugin_added", plugin_id: "pages" }];
   assert.deepEqual(f.events(), events);
 
-  await assert.rejects(service.invoke(person, set, change), { code: "actions.conflict" });
-  await assert.rejects(service.invoke(person, set, { ...change, enabled: false }), { code: "actions.conflict" });
+  // Single-user local membership edits accept stale or omitted expected_revision (Decision 70); already-applied targets stay idempotent.
+  assert.deepEqual(await service.invoke(person, set, change), saved);
+  assert.deepEqual(await service.invoke(person, set, { plugin_id: "pages", enabled: true }), saved);
   assert.deepEqual(await service.invoke(person, set, { ...change, expected_revision: saved.revision }), saved);
   assert.deepEqual(f.get(), saved);
   assert.deepEqual(f.portable.read(projectId)?.plugins, ["pages"]);
@@ -142,12 +143,14 @@ test("SPC-C08 set follows companion rules", t => {
   const withoutFeed = f.set("inbox", false, withFeed.revision);
   assert.deepEqual(withoutFeed.plugins, []);
   assert.notEqual(withoutFeed.revision, before.revision);
-  assert.throws(() => f.set("goals", true, before.revision), { code: "actions.conflict" });
+  const withGoals = f.set("goals", true, before.revision);
+  assert.deepEqual(withGoals.plugins, ["goals"]);
 
-  assert.deepEqual(f.get(), withoutFeed);
+  assert.deepEqual(f.get(), withGoals);
   assert.deepEqual(f.events().map(event => [event.type, event.plugin_id]), [
     ["project.plugin_added", "feed"], ["project.plugin_added", "inbox"],
     ["project.plugin_removed", "inbox"], ["project.plugin_removed", "feed"],
+    ["project.plugin_added", "goals"],
   ]);
 });
 
@@ -181,7 +184,7 @@ test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership A
   const after = reopened.get();
   assert.deepEqual(after.plugins, before.plugins);
   assert.notEqual(after.revision, before.revision);
-  assert.throws(() => reopened.set("pages", true, before.revision), { code: "actions.conflict" });
+  assert.deepEqual(reopened.set("pages", true, before.revision), after);
   assert.deepEqual(reopened.get(), after);
   assert.deepEqual(f.events(reopened.db), events);
 });
@@ -203,9 +206,10 @@ test("SPC-C08 a second connection cannot commit a competing change from the same
   const committed = writer.set("feed", true, observed.revision);
   assert.equal(overlapped, true);
   assert.deepEqual(committed.plugins, ["feed", "inbox"]);
-  assert.throws(() => f.set("pages", true, observed.revision), { code: "actions.conflict" });
-  assert.deepEqual(f.get(), committed);
-  assert.deepEqual(f.events().map(event => event.plugin_id), ["feed", "inbox"]);
+  const merged = f.set("pages", true, observed.revision);
+  assert.deepEqual(merged.plugins, ["feed", "inbox", "pages"]);
+  assert.deepEqual(f.get(), merged);
+  assert.deepEqual(f.events().map(event => event.plugin_id), ["feed", "inbox", "pages"]);
 });
 
 test("SPC-C08 missing facts are refused, and passive sync records only portable intent", t => {
@@ -289,7 +293,7 @@ test("BL-project-membership-revision-read the member list matches the unversione
   assert.throws(() => get(" "), { code: "catalog.project_not_found" });
 });
 
-test("BL-project-membership-revision-read adding a plugin and removing it again leaves the first observation stale", t => {
+test("BL-project-membership-revision-read adding a plugin and removing it again advances the revision", t => {
   const f = fixture(t);
   const before = f.get();
   const added = f.set("pages", true, before.revision);
@@ -297,9 +301,7 @@ test("BL-project-membership-revision-read adding a plugin and removing it again 
   assert.deepEqual(back.plugins, before.plugins);
   assert.notEqual(back.revision, before.revision);
   const events = f.events();
-  for (const enabled of [true, false]) {
-    assert.throws(() => f.set("pages", enabled, before.revision), { code: "actions.conflict" });
-  }
+  assert.deepEqual(f.set("pages", false, before.revision), back);
   assert.deepEqual(f.events(), events);
   assert.deepEqual(f.get(), back);
 });
@@ -345,8 +347,11 @@ test("UPP-21 partitions.plugins.set@1 changes several members of one partition a
   const stored = f.db.prepare("SELECT plugin_id, enabled_by FROM partition_plugins WHERE partition_id = 'personal' ORDER BY plugin_id").all();
   assert.deepEqual(JSON.parse(JSON.stringify(stored)), [{ plugin_id: "goals", enabled_by: actorId }, { plugin_id: "pages", enabled_by: actorId }], "who enabled each is recorded");
 
-  await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: "pages", enabled: false }], expected_revision: before.revision }), { code: "actions.conflict" },
-    "a stale revision changes nothing");
+  assert.deepEqual(
+    await service.invoke(person, set, { changes: [{ plugin_id: "pages", enabled: true }], expected_revision: before.revision }),
+    saved,
+    "a stale revision on an already-applied local batch is accepted idempotently (Decision 70)",
+  );
   await assert.rejects(service.invoke(person, set, { changes: [{ plugin_id: "goals", enabled: false }, { plugin_id: "unknown", enabled: true }], expected_revision: saved.revision }),
     { code: "catalog.plugin_not_found" });
   assert.deepEqual(await service.invoke(person, get, {}), saved, "one bad change leaves the whole batch unapplied");

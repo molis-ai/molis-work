@@ -25,7 +25,6 @@ export interface AppearanceLocaleOptions<Locale extends string> {
 
 interface Remembered<Locale extends string> {
   readonly locale: Locale | null;
-  readonly newer: boolean;
 }
 
 /** Remembers what was last used for work that has no page. Page and native-window choices stay in their own entry points. */
@@ -37,7 +36,7 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
     const stored = JSON.parse(text) as Record<string, unknown> | null;
     const locale = stored && typeof stored === "object" ? stored.locale : undefined;
     if (!options.isSupported(locale)) throw new Error("ui-locale.json does not contain a supported locale");
-    return { locale, newer: false };
+    return { locale };
   }
 
   function load(): Remembered<Locale> | null {
@@ -47,7 +46,7 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") { options.readFailed(file, error); return null; }
     }
-    let found: Remembered<Locale> = { locale: null, newer: false };
+    let found: Remembered<Locale> = { locale: null };
     // A damaged file is an empty record, which the next explicit language change replaces.
     if (text !== undefined) try { found = parse(text); } catch (error) { options.readFailed(file, error); }
     return remembered = found;
@@ -59,14 +58,14 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
     remember(locale: unknown): void {
       if (!options.isSupported(locale)) return;
       const current = load();
-      if (!current || current.newer || current.locale === locale) return;
+      if (!current || current.locale === locale) return;
       try {
         mkdirSync(dirname(file), { recursive: true });
         const staging = `${file}.${process.pid}.tmp`;
         writeFileSync(staging, `${JSON.stringify({ schema_version: SCHEMA_VERSION, locale }, null, 2)}\n`, { mode: 0o600 });
         renameSync(staging, file);
         options.writeSucceeded(file);
-        remembered = { locale, newer: false };
+        remembered = { locale };
       } catch (error) { options.writeFailed(file, error); }
     },
   };

@@ -5,6 +5,7 @@ import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codingLocalFailure } from "./words.js";
 import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
@@ -205,12 +206,25 @@ export class CodingSessionStore {
     return row?Number(row.revision):0;
   }
 
-  async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, _expected: number | undefined, draft: CodingPlanDraft,
+  async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number | undefined, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
     return this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
+      if (expected !== undefined) {
+        if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
+        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
+        const exists = planIn(tx, projectId, sessionId);
+        const result = !exists
+          ? tx.run("INSERT OR IGNORE INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?)",
+            [sessionId, draft.revision, JSON.stringify(draft)])
+          : tx.run("UPDATE coding_plan_drafts SET revision = ?, draft_json = ? WHERE session_id = ? AND revision = ?",
+            [draft.revision, JSON.stringify(draft), sessionId, expected]);
+        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-conflict-merge") ?? "计划已被另一页面修改，请重新打开后合并修改");
+        tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, draft.revision]);
+        return planIn(tx, projectId, sessionId)!;
+      }
       const nextRevision = Number(clock?.revision ?? 0) + 1;
       const nextDraft: CodingPlanDraft = { ...draft, revision: nextRevision };
       tx.run("INSERT INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET revision = excluded.revision, draft_json = excluded.draft_json",

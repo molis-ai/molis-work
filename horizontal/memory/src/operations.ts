@@ -224,7 +224,7 @@ export class MemoryOperations {
       const sameBinding = isDeepStrictEqual(existing.session_binding, session_binding);
       const globalRemoval = !sameBinding && globalRemovalContinuation(caller, request, existing, this.ledger.forgetting.read().decisions);
       if (existing.kind !== request.action || existing.memory_id !== request.memory_id || existing.formal_expires_at !== expiry || existing.restore_version !== restore_version || !sameBinding && !globalRemoval
-        || request.action === "remove" && request.expected_version !== undefined && existing.expected_version !== request.expected_version
+        || request.expected_version !== undefined && existing.expected_version !== request.expected_version
         || located && (existing.scope !== located.scope || existing.owner !== located.owner))
         throw memoryErrors.conflict("同一记忆操作号不能改变目标、动作、确认版本");
       // Closed child operations still refuse writes; the original purge receipt may finish its deletion projection.
@@ -234,7 +234,7 @@ export class MemoryOperations {
     const original = this.find(caller, `change:${request.memory_id}`);
     if (request.action === "restore" && original) throw memoryErrors.conflict("原恢复操作缺少所选历史版本，不能用本次选择继续");
     this.begin(caller, "change-request", { kind: request.action, scope: located.scope, owner: located.owner,
-      memory_id: request.memory_id, expected_version: original?.expected_version ?? located.version,
+      memory_id: request.memory_id, expected_version: request.expected_version ?? original?.expected_version ?? located.version,
       ...(session_binding ? { session_binding: structuredClone(session_binding) } : {}), ...(expiry === undefined ? {} : { formal_expires_at: expiry }),
       ...(restore_version === undefined ? {} : { restore_version }) });
   }

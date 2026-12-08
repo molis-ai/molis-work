@@ -31,7 +31,7 @@ async function fromIndex(f: Awaited<ReturnType<typeof serveHomeRuntime>>, projec
   return { plugins: row.plugins, revision: row.revision };
 }
 
-test("SPC-C08 public membership actions and HTTP use the same observation, refuse stale changes and drop a forged identity or project", async t => {
+test("SPC-C08 public membership actions and HTTP use the same observation, accept local saves without CAS refusal, and drop a forged identity or project", async t => {
   const opened: string[] = [];
   const f = await serveHomeRuntime(t, { onRuntimeOpen: reference => { opened.push(reference.project_id); } });
   const project = await f.project("Membership A"), other = await f.project("Membership B");
@@ -53,7 +53,7 @@ test("SPC-C08 public membership actions and HTTP use the same observation, refus
   }
   await assert.rejects(client.invoke({ ...caller, project_id: other.project_id }, setMembership, input), { code: "actions.scope_mismatch" });
   const post = (method: string, body: object) => f.request(settingsPath(project.project_id), { method, body });
-  for (const body of [{ plugin_id: "schedule" },
+  for (const body of [
     // The wire shape is the action input schema now: a non-string id is refused there, not by a second field list in the transport.
     { plugin_id: 7, expected_revision: observed.revision },
     // `enabled` is the transport's own value (POST/DELETE); like the old envelope, a client value is refused.
@@ -72,9 +72,9 @@ test("SPC-C08 public membership actions and HTTP use the same observation, refus
   assert.notEqual(disabled.revision, observed.revision);
   assert.deepEqual(await fromIndex(f, project.project_id), disabled);
   const stale = await post("DELETE", { plugin_id: "schedule", expected_revision: observed.revision });
-  assert.equal(stale.status, 409, "even an already-reached target requires the current revision");
-  assert.equal((await stale.json()).code, "actions.conflict");
-  const enabled = await post("POST", { plugin_id: "schedule", expected_revision: disabled.revision, project_id: other.project_id, actor_id: "forged" });
+  assert.equal(stale.status, 200, "local membership change with an older revision succeeds idempotently (Decision 70)");
+  assert.deepEqual(await stale.json(), { project_id: project.project_id, ...disabled });
+  const enabled = await post("POST", { plugin_id: "schedule", project_id: other.project_id, actor_id: "forged" });
   assert.equal(enabled.status, 200, await enabled.clone().text());
   const current = await read();
   assert.deepEqual(await enabled.json(), { project_id: project.project_id, ...current });
@@ -82,12 +82,9 @@ test("SPC-C08 public membership actions and HTTP use the same observation, refus
   assert.deepEqual(await f.host.withProject(project.reference, runtime => runningProjectPluginPlatforms(runtime.store, project.project_id)), [],
     "saving project settings does not start a plugin platform");
   assert.deepEqual(current.plugins, observed.plugins);
-  assert.notEqual(current.revision, observed.revision, "the original observation stays stale after an ABA");
-  // BL-project-membership-revision-read: the merged owner read still carries the latest member event, so the set being back as it
-  // was does not let the first observation commit.
-  const afterAba = await post("DELETE", { plugin_id: "schedule", expected_revision: observed.revision });
-  assert.equal(afterAba.status, 409);
-  assert.equal((await afterAba.json()).code, "actions.conflict");
+  assert.notEqual(current.revision, observed.revision, "the revision still advances across an ABA");
+  const afterAba = await post("POST", { plugin_id: "schedule", expected_revision: observed.revision });
+  assert.equal(afterAba.status, 200);
   assert.deepEqual(await read(), current);
   assert.deepEqual(await fromIndex(f, other.project_id), outside);
   assert.deepEqual(membershipEvents(f.home, project.project_id), [

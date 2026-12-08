@@ -223,7 +223,7 @@ test("FSS-27 a Home block that cannot be opened reads as the baseline and refuse
   assert.equal(notified, 0);
 });
 
-test("FSS-71 read the existing locale format, retain cached success, and preserve a newer record", async t => {
+test("FSS-71 read the existing locale format, retain cached success, and tolerate a newer schema_version record", async t => {
   const setup = await isolatedHome(t);
   const { locale } = setup.owner;
   fs.writeFileSync(setup.localeFile, '{"schema_version":1,"locale":"zh"}');
@@ -236,8 +236,8 @@ test("FSS-71 read the existing locale format, retain cached success, and preserv
   fs.writeFileSync(setup.localeFile, newer);
   const restarted = open(setup.home);
   t.after(restarted.close);
-  assert.equal(restarted.owner.locale.read(), null);
-  assert.equal(restarted.owner.locale.lastUsed(), "zh");
+  assert.equal(restarted.owner.locale.read(), "en");
+  assert.equal(restarted.owner.locale.lastUsed(), "en");
   restarted.owner.locale.remember("en");
   assert.equal(fs.readFileSync(setup.localeFile, "utf8"), newer);
 });

@@ -41,7 +41,7 @@ test("plan changes are checked, applied through the Host's revise action, and to
   const post = async (body: unknown, run = "r") => { const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/${run}/plan-amendments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: result.status, body: await result.json() }; };
   try {
     assert.equal((await post({ amendment: { kind: "insert", after: "../x", title: "t", acceptance: "a" }, expected_version: 4 })).status, 400, "step references are checked before the Host");
-    assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 4 })).status, 400, "a skip needs a reason");
+    assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x".repeat(301) }, expected_version: 4 })).status, 400, "skip reason respects max length");
     assert.equal((await post({ amendment: { kind: "rename", node: "step-2" }, expected_version: 4 })).status, 400);
     assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x" } })).status, 400, "a change without the version it was made against is refused");
     assert.equal((await post({ amendment: { kind: "skip", node: "step-2", reason: "x" }, expected_version: 4 }, "other")).status, 400, "only this session's rounds");
@@ -61,5 +61,8 @@ test("plan changes are checked, applied through the Host's revise action, and to
     steerFails = true;
     const skipped = await post({ amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 6 });
     assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false); assert.match(skipped.body.steer_error, /not accepting input/, "a graph change stands even when the round could not be told; the person is told so");
+    const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 6 });
+    assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");
+    assert.deepEqual(amendments[3], { amendment: { kind: "skip", node: "step-2", reason: "用户跳过" }, version: 6 });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

@@ -23,15 +23,20 @@ function fixture(t: { after(fn: () => Promise<void>): void }, completeText: Host
 }
 const file = (path: string, text: string) => ({ path, data: Buffer.from(text).toString("base64") });
 
-test("P1-17 Cognia single-user material edits succeed without etag and with stale etag while advancing revision and etag", async t => {
+test("P1-17 C-12 Cognia local edits succeed without etag while explicit stale etag refuses overwrite", async t => {
   const f = fixture(t);
   assert.equal(actions.read.capability_id, "cognia.material.get"); assert.equal(actions.updateMaterial.capability_id, "cognia.material.update");
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Original", body: "Original body" });
   const opened = await f.bound.invoke(actions.read, { id: material.id });
   await f.service.invoke(f.caller, actions.updateMaterial, { id: material.id, title: "No token", body: "Saved without etag" });
-  await f.bound.invoke(actions.updateMaterial, { id: material.id, etag: opened.etag, title: "Stale editor", body: "Saved with stale etag" });
+  await assert.rejects(
+    f.bound.invoke(actions.updateMaterial, { id: material.id, etag: opened.etag, title: "Stale editor", body: "Must not overwrite" }),
+    { code: "cognia.conflict" },
+  );
+  const afterNoToken = await f.bound.invoke(actions.read, { id: material.id });
+  await f.bound.invoke(actions.updateMaterial, { id: material.id, etag: afterNoToken.etag, title: "Matched etag", body: "Saved with current etag" });
   const current = await f.bound.invoke(actions.read, { id: material.id });
-  assert.equal(current.material.body, "Saved with stale etag"); assert.equal(current.material.revision, 3); assert.notEqual(current.etag, opened.etag);
+  assert.equal(current.material.body, "Saved with current etag"); assert.equal(current.material.revision, 3); assert.notEqual(current.etag, opened.etag);
 });
 
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {

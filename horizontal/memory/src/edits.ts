@@ -23,8 +23,9 @@ export class MemoryEdits {
     const { scope, owner, project } = located, by = memoryActor(caller);
     const editing = request.action === "update" || request.action === "restore";
     const original = editing ? this.ports.operations.find(caller, `change:${located.entry.memory_id}`) : undefined;
-    const baseVersion = Number.isSafeInteger(original?.expected_version) && original!.expected_version! >= 1
-      ? original!.expected_version! : located.entry.version;
+    if (editing && (!original || !Number.isSafeInteger(original.expected_version) || original.expected_version! < 1))
+      throw memoryErrors.conflict("原编辑缺少确认版本，不能采用后来版本继续");
+    const baseVersion = original?.expected_version ?? located.entry.version;
     switch (request.action) {
       case "renew": return this.renew(caller, located, request, at);
       case "reclassify": return this.reclassify(caller, located, request, at);

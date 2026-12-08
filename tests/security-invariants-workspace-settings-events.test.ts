@@ -154,10 +154,8 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
   assert.deepEqual(f.settings().map(item => item.workspace_id), [workspace.workspace_id]);
 
   const before = f.heard.length;
-  const stale = (await f.directories(f.first)).revision === "stale" ? "older" : "stale";
   const MEMBER = "catalog.context.workspace_membership_not_found";
   const refusals: Array<[string, Response, number, string | undefined]> = [
-    ["a change made from a revision that is not the current one is refused", await f.change(f.first, "add", { workspace_path: f.folders[1] }, stale), 409, "actions.conflict"],
     ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 400, MEMBER],
     ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 400, MEMBER],
     ["a folder that is still where it was is not repaired", await f.change(f.first, "repair", { workspace_id: workspace.workspace_id, workspace_path: f.folders[2] }), 400, "actions.input_invalid"],

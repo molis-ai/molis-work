@@ -81,13 +81,36 @@ async function developmentState(t: TestContext) {
   await mkdir(join(sample, "node_modules/@molis-ai"), { recursive: true });
   await symlink(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
   const manifest = JSON.parse(await readFile(join(sample, "manifest.json"), "utf8")) as {
+    kind: string;
     permissions: Array<{ permission: string; reason: string }>;
   };
+  // Use the polling integration driver in this scratch fixture so `runLocalPluginDevelopment` runs `poll()` -> `sync()` -> `goals.snapshot.read`.
+  manifest.kind = "integration";
   manifest.permissions.push({ permission: "goals:read", reason: "Read Goals snapshot during development refusal test" });
   await writeFile(join(sample, "manifest.json"), JSON.stringify(manifest, null, 2));
   const sampleSource = await readFile(join(sample, "index.mjs"), "utf8");
-  assert.ok(sampleSource.includes("async sync() {"), "sample sync hook found");
-  await writeFile(join(sample, "index.mjs"), sampleSource.replace("async sync() {", 'async sync() {\n        await services.actions.invoke({ capability_id: "goals.snapshot.read", version: 1 }, {});'));
+  const importTarget = 'bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";';
+  const returnTarget = '    return {\n      kind: "app",';
+  assert.ok(sampleSource.includes(importTarget) && sampleSource.includes(returnTarget), "sample plugin return hook found");
+  const patched = sampleSource
+    .replace(importTarget, 'bindArtifactPreview, definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";')
+    .replace(
+      returnTarget,
+      `    const polling = definePollingIntegrationPlugin({
+      manifest,
+      createProvider: () => ({
+        type: "local-sample",
+        health,
+        async sync() {
+          await services.actions.invoke({ capability_id: "goals.snapshot.read", version: 1 }, {});
+          return { ok: true, mode: "live", cursor: null, items: [] };
+        },
+      }),
+    });
+    return {
+      ...await polling.start(context),`,
+    );
+  await writeFile(join(sample, "index.mjs"), patched);
   const state = join(directory, "state");
   const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: state,
     grants: manifest.permissions.map(value => value.permission) });

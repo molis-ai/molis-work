@@ -7,7 +7,7 @@ import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
 const APPLIES_TO_WORDS = "assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）";
-import { validToken } from "./declaration-problems.js";
+import { quoted, validToken } from "./declaration-problems.js";
 
 // The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods` and in `agent.skills`.
 // `parsePluginManifest` is the caller; every problem names the Skill and, when there is one, the package file, so an author and
@@ -18,6 +18,11 @@ const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu;
 const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof SKILL_RESOURCE_FOLDERS>;
 /** Only a method offered to other Agents says who may pick it and how a person names it; the Plugin's own Agent picks its own. */
 const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason", "locales"] as const;
+/** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
+const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
+  "skill_id", "version", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
+  "argument_hint", "native_only_reason", "body", "locales", "resources", "connector_categories",
+]);
 
 type Where = "methods" | "agent";
 
@@ -80,6 +85,7 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
     if (!Array.isArray(method.tools) || method.tools.some(tool => !(SKILL_TOOLS as readonly string[]).includes(tool))) {
       problems.push({ skill_id, reason: `方法 ${skill_id} 只能使用业务工具：${SKILL_TOOLS.join("、")}` });
     }
+    for (const key of Object.keys(method)) if (!METHOD_KEYS.has(key)) problems.push({ skill_id, reason: `方法 ${skill_id} 不能写 ${quoted(key)}` });
     if (method.description === undefined) problems.push({ skill_id, reason: `方法 ${skill_id} 要写 description：什么时候用它` });
     if (method.applies_to === undefined) problems.push({ skill_id, reason: `方法 ${skill_id} 要写 applies_to：${APPLIES_TO_WORDS}` });
     problems.push(...skillFieldProblems(method, "methods"));

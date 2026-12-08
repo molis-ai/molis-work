@@ -14,6 +14,7 @@ export const stateMachineErrors = defineErrorCodes("state_machines", {
 
 const PLATFORM_MACHINE_ID = /^platform\.[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/u;
 const LOCAL_ID = /^[a-z][a-z0-9_-]*$/u;
+const KEYS = new Set(["machine_id", "version", "states", "initial", "terminal"]);
 const FAMILIES = new Set<string>(STATE_RING_FAMILIES.map(({ key }) => key));
 
 export function stateMachineLocalId(value: unknown): value is string {
@@ -23,6 +24,7 @@ export function stateMachineLocalId(value: unknown): value is string {
 export function stateMachineDeclaration(value: unknown, at: string, pluginId?: string): StateMachineDeclaration {
   const fail = (reason: string): never => { throw stateMachineErrors.declaration_invalid(`${at} ${reason}`); };
   if (!isRecord(value)) return fail("必须为对象");
+  if (Object.keys(value).some(key => !KEYS.has(key))) return fail("只能填写 machine_id、version、states、initial、terminal");
   const { machine_id, version, states, initial, terminal } = value;
   if (typeof machine_id !== "string") return fail("的 machine_id 不合法");
   const split = machine_id.lastIndexOf("."), owner = machine_id.slice(0, split);

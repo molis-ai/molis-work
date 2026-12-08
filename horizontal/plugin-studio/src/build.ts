@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { manifestAdvisories, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { build, type Message, type Plugin } from "esbuild";
 import { studioErrors } from "./errors.js";
 
@@ -381,7 +381,20 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
     await walk(folder);
     return collected;
   };
-  for (const file of ["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills")]) {
+  const manifestRaw = await readFile(join(root, "manifest.json"), "utf8").catch(() => null);
+  const parsedManifest = manifestRaw ? parseJson<{ ui?: Parameters<typeof manifestSvgIconPaths>[0]["ui"] } | null>(manifestRaw, null) : null;
+  const declaredSvgIcons: string[] = [];
+  if (parsedManifest && typeof parsedManifest === "object" && parsedManifest.ui && typeof parsedManifest.ui === "object") {
+    for (const svgPath of manifestSvgIconPaths(parsedManifest as Parameters<typeof manifestSvgIconPaths>[0])) {
+      const fullPath = join(root, svgPath);
+      const info = await lstat(fullPath).catch(() => null);
+      if (!info || info.isSymbolicLink() || !info.isFile()) continue;
+      const realPath = await realpath(fullPath).catch(() => null);
+      if (realPath === null || !inside(realRoot, realPath)) continue;
+      declaredSvgIcons.push(svgPath);
+    }
+  }
+  for (const file of new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons])) {
     if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text: "缺少 manifest.json" });
       continue;

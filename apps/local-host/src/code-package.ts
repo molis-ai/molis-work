@@ -21,6 +21,8 @@ export interface CodePackage {
   readonly localePacks: PluginLocaleReader | null;
   /** Each declared method with the body the package ships. */
   readonly agentBodies: PluginAgentBody[];
+  /** Each declared `agent.skills` entry with the body the package ships. */
+  readonly agentSkillBodies?: PluginAgentBody[];
   /** The body of each Agent prompt and child role the Manifest's `agent` block declares, as the package ships it under `prompts/`. */
   readonly agentPrompts: AgentPromptText[];
   /** The plugin's code (`index.mjs`), as the package ships it. */
@@ -56,10 +58,13 @@ function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, 
   return pluginLocaleReader(manifest, read);
 }
 
-/** Every file a method declaration names: its body, its translations and its resources. */
+/** Every file a method or `agent.skills` declaration names: its body, its translations and its resources. */
 function methodFilePaths(manifest: PluginManifest): string[] {
-  return (manifest.methods ?? []).flatMap(method => [...(method.body ? [method.body] : []),
-    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)), ...(method.resources ?? []).map(resource => resource.path)]);
+  return [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
+    ...(method.body ? [method.body] : []),
+    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
+    ...(method.resources ?? []).map(resource => resource.path),
+  ]);
 }
 
 export function readCodePackage(payload: PluginPackagePayload): CodePackage {
@@ -106,9 +111,13 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   if (iconProblems.length) refuseDeclarations(iconProblems);
 
   const skills = readPackagedSkills(manifest.methods ?? [], files);
-  if (skills.problems.length) refuseDeclarations(skills.problems);
+  const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
+  const agentSkills = readPackagedSkills(declaredAgentSkills, files);
+  if (skills.problems.length || agentSkills.problems.length) refuseDeclarations([...skills.problems, ...agentSkills.problems]);
   if (prompts.problems.length) refuseDeclarations(prompts.problems);
+  const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
   return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
+    ...(agentSkillBodies.length ? { agentSkillBodies } : {}),
     agentPrompts: prompts.prompts, code,
     ...(client ? { client } : {}),
     ...(Object.keys(iconDataUris).length ? { iconDataUris } : {}) };

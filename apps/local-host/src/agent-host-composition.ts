@@ -569,7 +569,7 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
     caller: { principal: { kind: "assistant" }, project_id: project },
     capability: capability.dirRead(id),
     effect: "read",
-    resourcePath: output,
+    resourcePath: directory,
   });
   if (floorCheck?.verdict === "deny" && floorCheck.floorId === "C-03") return undefined;
   const verifyDirectory = () => {

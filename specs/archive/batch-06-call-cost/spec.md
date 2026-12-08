@@ -1,3 +1,5 @@
+> 归档（2026-12-08）：本专项已完成或已由第 113／113.1 批吸收替代，仅作历史设计参考，不再作为现行开发依据。
+
 # 06 批宿主调用成本
 
 状态：已随第 06 批 [#2009](https://github.com/molis-ai/molis-work/pull/2009) 合入 main `a720834a09`（2026-11-13）。对应 [06-3](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-3) 的 N56、N42 首片、N43/46、N44、BL-943、N45（已在 main 的 #2033 实现）与 N55；实现与证据见下文，剩余 N42 首片范围与 BL-943 后续；BCC-09 直测已补（`tests/bcc09-brief-link.e2e.test.ts`）。

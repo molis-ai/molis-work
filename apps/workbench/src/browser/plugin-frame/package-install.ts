@@ -144,13 +144,19 @@ export function pagePackageInstall(
   /** The person's confirmation: one agreement for every permission the sheet lists, one request. */
   const install = async (entry: Entry) => {
     const sheet = entry.sheet!;
+    const inheritCheckbox = entry.area.surface?.querySelector<HTMLInputElement>("[data-inherit-predecessor-grants]");
+    const inheritPredecessorGrants = Boolean(inheritCheckbox?.checked);
     entry.stage = "working";
     entry.step = 1;
     entry.busy = true;
     entry.note = "";
     draw(entry, true);
     try {
-      const done = await ask<Confirmed>({ operation: "confirm", preview_id: sheet.preview_id });
+      const done = await ask<Confirmed>({
+        operation: "confirm",
+        preview_id: sheet.preview_id,
+        ...(inheritPredecessorGrants ? { inherit_predecessor_grants: true } : {}),
+      });
       if (!live(entry)) return;
       entry.stage = "done";
       entry.surface = done.open_surface;

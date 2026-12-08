@@ -334,17 +334,18 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
 
   const flushDiscussionDraft = () => {
     const dockInput = document.querySelector("[data-discussion-dock-input]");
-    if (dockInput) {
-      const kept = writeDraft(dockInput.value);
-      dockInput.toggleAttribute("data-draft-kept", kept);
-    }
+    const dockValue = dockInput?.value ?? "";
     const island = document.querySelector("[data-assistant-island]");
-    if (island?.dataset.receiver === "discussion") {
-      const bottomInput = island.querySelector("[data-assistant-composer] .mw-composer__input");
-      if (bottomInput) {
-        const kept = writeDraft(bottomInput.value);
-        bottomInput.toggleAttribute("data-draft-kept", kept);
-      }
+    const bottomInput = island?.dataset.receiver === "discussion"
+      ? island.querySelector("[data-assistant-composer] .mw-composer__input")
+      : null;
+    const bottomValue = bottomInput?.value ?? "";
+    // Prefer whichever composer holds non-empty text (or active focus) so an empty bottom composer never overwrites the dock draft.
+    const preferBottom = Boolean(bottomInput && (bottomValue.trim().length > 0 || !dockInput || (dockValue.trim().length === 0 && document.activeElement === bottomInput)));
+    const activeInput = preferBottom ? bottomInput : dockInput;
+    if (activeInput) {
+      const kept = writeDraft(activeInput.value);
+      activeInput.toggleAttribute("data-draft-kept", kept);
     }
     return Promise.resolve();
   };

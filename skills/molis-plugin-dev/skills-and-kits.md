@@ -42,7 +42,7 @@ To distribute a Skill-only pack, package it as a content plugin (`kind: "content
 
    - **Required:** `description` (non-empty plain summary of when to use) and `applies_to` (`assistant`, a plugin's declared `memory_scene` such as `coding`, or `both`).
    - **Optional:** `summary` (defaults to the opening of `description`), `when_to_use`, `when_not_to_use`, `user_invocable` (`false` hides it from manual `/` invocation), `argument_hint`, `tools`, `connector_categories` (for placeholders like `~~project tracker`), and `native_only_reason`.
-   - **Body:** strict UTF-8, non-empty, authored in single-source English (Host injects `reply_language`), bounded only by `[L5]` DoS/OOM per-file guards rather than arbitrary line or character business caps. Describe steps and boundaries without hardcoding object IDs; data changes still go through `change-capability` with user confirmation.
+   - **Body:** strict UTF-8, non-empty, authored in single-source English (Host injects `reply_language`), with no arbitrary per-package skill/resource business count caps (bounded only by `[L5]` technical/context-budget guards: `500` lines / `20,000` chars per `SKILL.md` body and per-file byte limits). Describe steps and boundaries without hardcoding object IDs; data changes still go through `change-capability` with user confirmation.
 
 3. **Package the folder.** Place Skill folders under `skills/` and add `pack-content.json` beside it with a unique `plugin_uuid`, `name`, and `publisher_id` label (`"scope": "home"` for personal packs, `"project"` default for project packs). Content packs are **versionless**—rejecting `version` and `upgrade_compatibility` keys—and updating under the same UUID replaces the pack on user confirmation:
 

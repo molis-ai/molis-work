@@ -4,7 +4,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,30 +14,10 @@ import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { type MolisWorkProjectCatalog, normalizeRuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import {
-  GOAL_TREE_STATUS_ORDER,
-  activeOutgoingDependsOn,
-  countGoalDecisions,
-  displayedPassedCriterionIds,
-  firstBlockedDescendant,
-  goalTreeReferenceLabel,
-  renderMolisWorkMomentumFragment,
-  renderFeedWorkbenchFragment,
-  goalTreeReferenceLabels,
-  renderGoalDocumentFragment,
-  renderMolisWorkWorkbenchClientScript,
-  renderMolisWorkWorkbenchStylesheet,
-  renderMolisWorkProjectSettings,
-  renderMolisWorkWeb,
-  renderPersistedFeedItemDetail,
-  sortGoalTreeItems,
-  unsatisfiedOutgoingDependencies,
-  WEB_GOAL_STATUSES,
-} from "./workbench-renderer-fixture.js";
+import { displayedPassedCriterionIds, goalTreeReferenceLabel, goalTreeReferenceLabels, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GoalProjectApplication, boardSnapshot as snapshotOfStore } from "./fixtures/goal-application.js";
 

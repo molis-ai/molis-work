@@ -65,7 +65,7 @@ function element(): FakeNode {
     get lastElementChild() { return node.children.at(-1) ?? node; },
   };
   node.addEventListener = (type: string, fn: (event: unknown) => void) => { node.listeners[type] = fn; };
-  return node as FakeNode & { addEventListener(type: string, fn: (event: unknown) => void): void };
+  return node as unknown as FakeNode & { addEventListener(type: string, fn: (event: unknown) => void): void };
 }
 
 function click(targetSelector: string, dataset: Record<string, string>) {
@@ -139,7 +139,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     const created = element();
     parts.set(selector, created);
     return created;
-  }) as FakeNode["querySelector"];
+  }) as unknown as FakeNode["querySelector"];
   workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
   workbench.addEventListener = (type: string, fn: (event: unknown) => void) => { workbench.listeners[type] = fn; };
   const documentStub = {
@@ -305,7 +305,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     const created = element();
     parts.set(selector, created);
     return created;
-  }) as FakeNode["querySelector"];
+  }) as unknown as FakeNode["querySelector"];
   workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
   const documentStub = {
     querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null,

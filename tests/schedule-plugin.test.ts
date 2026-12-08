@@ -12,27 +12,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  SCHEDULE_CLIENT_FACTORY_SCRIPT,
-  SCHEDULE_UI_CONTRIBUTION_ID,
-  createScheduleActionHandlers,
-  createScheduleRouteHandlers,
-  createSchedulePlugin,
-  createScheduleConversationTask,
-  getScheduleConversationTask,
-  handleScheduleTaskWakeup,
-  scheduleActions,
-  scheduleAgentManifest,
-  schedulePrompts,
-  scheduledTaskRunner,
-  SCHEDULE_DATABASE,
-  SCHEDULE_READER_ROLE,
-  type ScheduleActionPorts,
-  scheduleUiContribution, scheduleManifest,
-  type ScheduleConversationTaskView,
-  type ScheduleStageData,
-  type ScheduleUiModel,
-} from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_UI_CONTRIBUTION_ID, createScheduleActionHandlers, createScheduleRouteHandlers, createSchedulePlugin, createScheduleConversationTask, getScheduleConversationTask, handleScheduleTaskWakeup, scheduleActions, scheduleAgentManifest, schedulePrompts, scheduledTaskRunner, SCHEDULE_DATABASE, SCHEDULE_READER_ROLE, type ScheduleActionPorts, scheduleUiContribution, scheduleManifest, type ScheduleConversationTaskView, type ScheduleStageData, type ScheduleUiModel } from "@molis-ai/molis-work-plugin-schedule";
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { directScheduleActions } from "./schedule-direct-actions.js";

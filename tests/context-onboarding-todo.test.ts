@@ -9,7 +9,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { TODO_ORGANIZE_MATERIAL_CHARS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, onboardingTakers, runWithLocale } from "@molis-ai/molis-work-app-local-host";

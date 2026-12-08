@@ -8,7 +8,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
 import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-feed/store';

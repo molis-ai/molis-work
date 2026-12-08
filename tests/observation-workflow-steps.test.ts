@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions, workflowsManifest, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";

@@ -249,7 +249,7 @@ test("RAC-506 a Runtime Feed's content action commits the source, the item and t
   assert.ok(count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_OBJECT}' AND object_id = ? AND actor_id = ?`, written.item_id, OWNER) >= 1,
     "a journal event of the item recorded under the original caller");
   assert.equal(count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_OBJECT}' AND object_id = ? AND actor_id = ?`, written.item_id, HOST_ACTOR), 0);
-  const snapshot = await client.invoke(caller(BODIES).context, feedQueryActions.snapshot, {}) as { items: Array<{ item_id: string }> };
+  const snapshot = await client.invoke(caller(BODIES).context, feedQueryActions.snapshot, {}) as unknown as { items: Array<{ item_id: string }> };
   assert.ok(snapshot.items.some(item => item.item_id === written.item_id), "the read answers from the same tables");
   const read = await client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { item_id: string; revision: number } };
   const marked = await client.invoke(caller(WRITE).context, feedItemActions.read, { item_id: written.item_id }) as { item: { item_id: string } };
@@ -341,7 +341,7 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
   const { client, count } = await platform(t);
   const sources = () => count("SELECT count(*) AS n FROM feed_sources");
   const before = sources();
-  const custom = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "https://Example.com/updates.xml#top", name: "Updates" }) as { source: { source_id: string; config: { feed_url: string } }; registered: boolean };
+  const custom = await client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "custom_rss", feed_url: "https://Example.com/updates.xml#top", name: "Updates" }) as unknown as { source: { source_id: string; config: { feed_url: string } }; registered: boolean };
   assert.equal(custom.registered, true);
   assert.equal(custom.source.config.feed_url, "https://example.com/updates.xml", "the address is the platform's normal form");
   assert.equal(sources(), before + 1);
@@ -406,7 +406,7 @@ test("QEA-68 a Runtime Feed registers and pulls a YouTube channel through Source
   } });
   const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
     kind: "youtube_channel", channel_id: "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv",
-  }) as { source: { source_id: string; config: { channel_id: string } } };
+  }) as unknown as { source: { source_id: string; config: { channel_id: string } } };
   assert.equal(registered.source.config.channel_id, "UCabcdefghijklmnopqrstuv");
   const input = { source_id: registered.source.source_id, idempotency_key: "youtube-original-pull" };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; replayed: boolean; run: { phase: string; outcome: string } };
@@ -728,7 +728,7 @@ test("FI-C-04 an item synced from a research library is read by every read actio
   assert.ok(item.body?.includes(text), `the item carries the package's text: ${item.body}`);
   assert.deepEqual(item.materials.map(material => [material.content_ref?.startsWith("research:"), material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
     "the material is the library's, as the sync recorded it");
-  const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as { items: Array<{ item_id: string; body: string | null }> };
+  const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as unknown as { items: Array<{ item_id: string; body: string | null }> };
   assert.equal(snapshot.items.find(row => row.item_id === itemId)?.body, null, "FBR-02: directory pages never hydrate article bodies; the exact item/content readers above and below retain them");
   assert.ok((await f.client.invoke(read(), feedContentActions.read, { item_id: itemId }) as { body: string }).body.includes(text));
   assert.ok((await f.client.invoke(read(), feedSubjectAction, { subject_id: itemId }) as { content: string }).content.includes(text));
@@ -1520,7 +1520,7 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   const without = (permissions: readonly string[]) => permissions.filter(permission => permission !== "evidence:read");
 
   // The recommendation holds for the text that was judged, so reading it reads the bodies; it is offered to a caller who may use the scene.
-  const recommend = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedRuleActions.recommendations, {}) as Promise<{ items: Array<{ item_id: string; suggested_behavior_ids: string[] }> }>;
+  const recommend = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedRuleActions.recommendations, {}) as unknown as Promise<{ items: Array<{ item_id: string; suggested_behavior_ids: string[] }> }>;
   assert.deepEqual((await recommend(JUDGING)).items.find(row => row.item_id === itemId)?.suggested_behavior_ids, ["inbox.admit"]);
   await assert.rejects(recommend(without(JUDGING)), { code: "actions.forbidden" }, "a caller who may not read the bodies is refused, not given a shorter list");
 
@@ -1572,10 +1572,10 @@ test("RAC-1034 a binding saved through the platform's scene configuration is one
   const binding = { binding_id: feedSceneBindingId(plain.rule_id), scene_id: feedCaptureScene.scene_id, scene_version: feedCaptureScene.version, project_id: DEMO_PROJECT_ID,
     function: f.judgment, enabled: true, title: "bound later", href: "/x" };
   await assert.rejects(f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: "stale-revision" }), (error: ActionError) => error instanceof ActionError);
-  const unchanged = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as { items: Array<{ rule_id: string; judgment?: unknown }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
+  const unchanged = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as unknown as { items: Array<{ rule_id: string; judgment?: unknown }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
   assert.equal(unchanged.judgment ?? null, null, "a stale revision saved nothing");
   await f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: target!.revision ?? null });
-  const saved = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as { items: Array<{ rule_id: string; judgment?: { capability_id: string }; revision: string }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
+  const saved = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as unknown as { items: Array<{ rule_id: string; judgment?: { capability_id: string }; revision: string }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
   assert.equal(saved.judgment?.capability_id, JUDGE.capability_id);
   assert.notEqual(saved.revision, plain.revision);
   await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, { request_id: "later-1", title: "Do it later", body: "later" });

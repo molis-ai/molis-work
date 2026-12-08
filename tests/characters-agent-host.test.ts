@@ -31,7 +31,7 @@ function fixture() {
         host_tools: widen ? ["read-file", "run-command"] : [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null,
         ...(input.workspace === "none" ? { workspace: "none" as const } : { directory: input.directory }) } };
     }, async control() { cancelled++; },
-  } as AgentRuntimeAdapter);
+  } as unknown as AgentRuntimeAdapter);
   return { host, authority, request, character, captured, cancelled: () => cancelled, widen: () => { widen = true; }, previous: (character: AgentFrozenCharacter) => { previous = character; } };
 }
 

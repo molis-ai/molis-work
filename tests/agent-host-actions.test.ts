@@ -210,7 +210,7 @@ async function projectWorkSetup(t: TestContext) {
     projectBoard: { read: answer("read", () => ({ items: [conversation("s2", "wait-2"), conversation("s3", "wait-3")],
       overlaps: [{ conversation: conversation("s2", "wait-2"), paths: ["src/x.ts"] }, { conversation: conversation("s3", "wait-3"), paths: ["src/x.ts"] }] })),
       queue: answer("queue", () => ({ ...conversation("s1", "wait-1"), waits_for: ["s2"] })), release: answer("release", () => undefined) },
-  } as AgentRuntimeAdapter);
+  } as unknown as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("project-work", {});
   const bystander = callerPlugin("project-work-bystander");
@@ -501,7 +501,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
     recovery: { inspect: answer("inspect", () => structuredClone(recovery)), close: answer("close", () => structuredClone(recovery)) },
     checkpoints: { list: answer("checkpoints", () => []), prepareRewind: answer("rewind", () => { throw new Error("A read-only plugin prepares no rewind"); }) },
     subagents: { list: answer("subagents", () => []), command: answer("child-command", () => ({ state: "applied", run: { session_id: "child-session", run_id: "child-run" } })) },
-  } as AgentRuntimeAdapter);
+  } as unknown as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = withReaderRole(callerPlugin("rounds", Object.fromEntries(optionalPermissions.map(permission => [permission, false]))));
   const bystander = callerPlugin("rounds-bystander");

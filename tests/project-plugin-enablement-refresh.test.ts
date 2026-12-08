@@ -280,7 +280,7 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
 }
 
 test("SPC-C08 a blocked plugin stays unavailable and is reported without failing the project page", async t => {
-  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as PluginRegistration[];
   const index = registrations.findIndex(item => item.manifest.plugin_uuid === SCHEDULE_PLUGIN_ID);
   const original = registrations[index]!;
   registrations[index] = {

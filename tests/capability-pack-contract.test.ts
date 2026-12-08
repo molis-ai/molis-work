@@ -182,7 +182,7 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
   }
   // A gathered entry carries its stamp: no key, source, reporter or pack, and it is out of contract.
   for (const key of ["key", "source", "reporter", "pack"]) {
-    const { [key]: _dropped, ...unstamped } = gathered as Json;
+    const { [key]: _dropped, ...unstamped } = gathered as unknown as Json;
     answer = { packs: [], entries: [unstamped], issues: [] };
     assert.deepEqual(await service.invoke(person, reference(list), {}), answer);
     assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `expected output_mismatch for an entry without ${key}`);
@@ -192,7 +192,7 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
 test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact references, never who named them", async () => {
   // An executor publishes every role at once; only run.start is called here.
   const executor = defineWorkExecutorActions(Object.fromEntries(WORK_EXECUTOR_ROLES.map(role => [role,
-    { capability_id: `notes.${role}`, title: role, description: role, permissions: [] }])) as Record<WorkExecutorRole, WorkExecutorActionOptions>);
+    { capability_id: `notes.${role}`, title: role, description: role, permissions: [] }])) as unknown as Record<WorkExecutorRole, WorkExecutorActionOptions>);
   const start = executor["run.start"];
   const { service, calls } = serving(Object.values(executor) as ActionDefinition[], () => ({ run_id: "r1" }));
   await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要" });

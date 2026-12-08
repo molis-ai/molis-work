@@ -118,7 +118,7 @@ test("RAC-176 an offer id that two declarations answer to is left unmapped, not 
   const offers = inbox.manifest.actions?.find(definition => definition.capability_id === "inbox.actions.prepare");
   assert.ok(offers?.action.subject_offer_choices?.some(choice => choice.offer_id === INBOX_DONE_OPTION_ID), "Inbox declares the Home rule's done option");
   const second: PluginRegistration = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "8763c28d-5a5a-4581-a8b0-caba05d683dd" } };
-  const declarations = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
+  const declarations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as PluginRegistration[];
   declarations.push(second);
   try {
     await withHome(home => {

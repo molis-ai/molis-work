@@ -127,7 +127,7 @@ test("MiniMax 在设置页的模板和开发环境的默认是同一个国内地
     const resolveInference: Resolver = async () => ({ completeTextResult: async (input: { endpoint: string; model: string }) => {
       seen.push(input.endpoint);
       return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
-    } }) as Awaited<ReturnType<Resolver>>;
+    } }) as unknown as Awaited<ReturnType<Resolver>>;
     const complete = hostCompleteText({ env: { MINIMAX_API_KEY: "dev-environment-fixture-key" }, resolveInference });
     assert.ok(complete, "MINIMAX_API_KEY alone configures MiniMax for development");
     assert.equal(await complete("prompt"), "ok");

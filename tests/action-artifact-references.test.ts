@@ -175,7 +175,7 @@ test("N26: produced and consumed types require declarations for the actions they
 // ---- (e) Runtime applies it on install, from the same parser ------------------------------------------------------------
 
 function definitionOf(manifest: Record<string, unknown>): PluginDefinition {
-  return { manifest: manifest as PluginManifest, async start() { return { contribution_id: ID }; } } as PluginDefinition;
+  return { manifest: manifest as unknown as PluginManifest, async start() { return { contribution_id: ID }; } } as unknown as PluginDefinition;
 }
 
 test("Runtime refuses to install a plugin whose type has no preview, and installs one that has", () => {

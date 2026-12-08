@@ -151,7 +151,7 @@ function referencesIn(file: string, name: string): Record<string, [string, strin
 }
 interface RegisteredAction { capability_id: string; operation: string;
   action: { kind: string; effect?: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
-const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as Record<string, RegisteredAction>)[key]!;
+const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as unknown as Record<string, RegisteredAction>)[key]!;
 
 test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions and kinds of the actions Goals registers, the CLI and the management tools name none", () => {
   // CLI (PEQ-15): its Goals commands and their table were removed; it names no Goals action.

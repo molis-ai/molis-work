@@ -131,7 +131,7 @@ test("FI-1 RAC-482 Inbox binds only a published rule, and unbinding pauses the b
 test("FI-1 RAC-482 Inbox lists a rule only when its capability can run the scene, and says why a binding is not usable", async () => {
   type ReadState = { functions: unknown[]; function_key: string | null; summary: { reason: string | null; name: string | null } };
   const read = async (runtime: ReturnType<typeof inboxRuntime>, locale: "zh" | "en"): Promise<ReadState> =>
-    await inInbox(locale, () => runtime.ports.readJudgment!(caller)) as ReadState;
+    await inInbox(locale, () => runtime.ports.readJudgment!(caller)) as unknown as ReadState;
   const compatible = inboxRuntime({ capabilities: [action(FUNCTION)] });
   const zhUnbound = await read(compatible, "zh"), enUnbound = await read(compatible, "en");
   assert.deepEqual(zhUnbound.functions, [{ function_key: "rule-a", name: "规则 A" }]);
@@ -431,7 +431,7 @@ test("C-09 ExtensionHost MessagePort callbacks correlate 1:1 per entry so a revo
   revokedA = true;
   releaseFirstModel();
   await assert.rejects(runA, { code: "mcp.action_revoked" });
-  const resultB = await runB as { judgments: Array<{ judgment_id: string }> };
+  const resultB = await runB as unknown as { judgments: Array<{ judgment_id: string }> };
 
   assert.equal(recorded.length, 1, "revoked Caller A wrote nothing; only authorized Caller B recorded a judgment");
   assert.equal(recorded[0]!.tag, "inbox.done", "only Caller B's recommendation was persisted");

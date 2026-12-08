@@ -114,7 +114,7 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
     body => { assert.match(wire(body), /untrusted-page-content[\s\S]*空白页/u, "the blank page's words reach the model as page content");
       return reply({ name: "surface-act", input: { observation: observationOf(body), do: "navigate", url: "https://example.com/" } }); },
-    body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
+    _body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
     body => { assert.match(wire(body), /Learn more/u); return reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }); },
     () => reply(undefined, "新页面的标题是 Example Domain。"),
   ]);
@@ -240,7 +240,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
     () => reply({ name: "surface-list", input: {} }),
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "navigate", url: "https://example.com/" } }),
-    body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
+    _body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }),
     () => reply(undefined, "点好了。"),
     // Second round, on a blocked site.
@@ -296,7 +296,7 @@ test("waiting on the page is not asked about; the next real action still is", { 
     () => reply({ name: "surface-list", input: {} }),
     body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "wait", ms: 50 } }),
-    body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
+    _body => reply({ name: "surface-observe", input: { target: targetOf(f.requests[1]), kind: "accessibility-tree" } }),
     body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }),
     () => reply(undefined, "点好了。"),
   ], [], "https://example.com");

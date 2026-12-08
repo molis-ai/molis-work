@@ -10,7 +10,7 @@ import { readProjectGuidance } from "@molis-ai/molis-work-app-local-host";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-goals/contract";
-import { GoalProjectApplication, boardSnapshot, goalsQueryOf } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 const BOARD = "board-state";
 
@@ -1323,7 +1323,7 @@ function concernDecision(
   app: GoalProjectApplication,
   goalId: string,
   key: string,
-  concernId: string,
+  _concernId: string,
   effect: "accept_concerns" | "reject_concerns",
   scope: { requirement_ids?: string[]; concern_ids: string[] },
 ) {

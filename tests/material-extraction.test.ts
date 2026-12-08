@@ -230,7 +230,7 @@ test("RAC-1862 an onboarding document's title is whole characters, so the source
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("RAC-1863 a title that fits is kept as it is: the document's own, else the file name without its extension", async t => {
+test("RAC-1863 a title that fits is kept as it is: the document's own, else the file name without its extension", async _t => {
   const home = mkdtempSync(path.join(tmpdir(), "molis-onboarding-titles-")), id = randomUUID();
   try {
     const titles = [];

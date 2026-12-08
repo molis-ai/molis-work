@@ -156,13 +156,13 @@ const baseView = JSON.parse(readFileSync(new URL("fixtures/goals-page-golden/vie
 test("RAC-2681 the stage model carries `request` only when the view has one for that plugin, and leaves a stage that names none as it was", () => {
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const view: MolisWorkWebView = { ...baseView, shown_plugins: ["schedule"], stage_data: { schedule: { tasks: [] } } };
-  const plain = renderer.declaredStageModel("schedule", view) as Part;
+  const plain = renderer.declaredStageModel("schedule", view) as unknown as Part;
   assert.equal("request" in plain, false, "no request without a declared input");
   assert.deepEqual(plain.data, { tasks: [] });
-  const asked = renderer.declaredStageModel("schedule", { ...view, stage_request: { schedule: { task_id: "t1" }, feed: { x: "y" } } }) as Part;
+  const asked = renderer.declaredStageModel("schedule", { ...view, stage_request: { schedule: { task_id: "t1" }, feed: { x: "y" } } }) as unknown as Part;
   assert.deepEqual(asked.request, { task_id: "t1" }, "only this plugin's own request");
   assert.deepEqual(asked.data, { tasks: [] });
-  assert.equal("request" in (renderer.declaredStageModel("schedule", { ...view, stage_request: { feed: { x: "y" } } }) as Part), false);
+  assert.equal("request" in (renderer.declaredStageModel("schedule", { ...view, stage_request: { feed: { x: "y" } } }) as unknown as Part), false);
 });
 
 // RAC-2681: explicit declarations cannot turn identity or transport fields into page data.
@@ -205,7 +205,7 @@ test("RAC-2681 ordinary declared parameters reach the real stage model through t
   assert.deepEqual(stage_request, { schedule: { task_id: "t1", tab: "files" } });
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const model = renderer.declaredStageModel("schedule", { ...baseView, shown_plugins: ["schedule"],
-    stage_data: { schedule: { tasks: [] } }, stage_request }) as Part;
+    stage_data: { schedule: { tasks: [] } }, stage_request }) as unknown as Part;
   assert.deepEqual(model.request, { task_id: "t1", tab: "files" });
   assert.deepEqual(model.data, { tasks: [] });
 });

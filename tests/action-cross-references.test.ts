@@ -266,7 +266,7 @@ test("problems come in the order of the definitions, then undo, job, fragment op
 const provider = { provider_id: "notes", title: "Notes", kind: "plugin" as const };
 /** Registers the definitions with a Kernel the way a provider does, handlers that do nothing; returns what the Kernel says. */
 function registered(...definitions: Part[]): ActionError | undefined {
-  const typed = definitions as ActionDefinition[];
+  const typed = definitions as unknown as ActionDefinition[];
   try { new ActionService().registerProvider({ provider, definitions: typed, handlers: typed.map(definition => ({ ...definition, handle: () => ({}) })) }); return undefined; }
   catch (error) { if (error instanceof ActionError) return error; throw error; }
 }

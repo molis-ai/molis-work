@@ -24,7 +24,7 @@ function registered() {
       async read() { return []; }, serveStarts() { return () => {}; }, async control() { throw new Error("not in this test"); },
       async revise(run, amendment, version, actor) { revised.push({ run, amendment, version, actor }); return { taskboard_id: "p", plan: 1, version: version + 1, terminal: false, nodes: [] }; },
     },
-  } as AgentRuntimeAdapter;
+  } as unknown as AgentRuntimeAdapter;
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });

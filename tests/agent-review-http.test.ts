@@ -63,7 +63,7 @@ test("待审列表读得到，批准之后回执说「还没发生」", async ()
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("r1"));
-    item.agentHost.reviews.registerDecisionHandler("r1", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("r1", async (_input, commit) => await commit());
 
     const listed = await (await fetch(`${item.base}/api/agent/reviews?status=pending`)).json() as
       { reviews: Array<{ request: { review_id: string }; receipt: { status: string; decided_by: string | null; effect_settled: boolean } }> };
@@ -92,7 +92,7 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("r1"));
-    item.agentHost.reviews.registerDecisionHandler("r1", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("r1", async (_input, commit) => await commit());
     const body = JSON.stringify({ review_id: "r1", version: "proposal-1", decision: "reject" });
     const headers = { "content-type": "application/json" };
 
@@ -112,7 +112,7 @@ test("review feedback is bounded, scoped to the actual decision and cannot repla
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("feedback"));
-    item.agentHost.reviews.registerDecisionHandler("feedback", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("feedback", async (_input, commit) => await commit());
     const decide = (note: unknown) => fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ review_id: "feedback", version: "proposal-1", decision: "reject", note, actor_id: "forged" }) });
     for (const note of [42, "x".repeat(2001)]) assert.equal((await decide(note)).status, 400);
@@ -163,7 +163,7 @@ test("another project's review cannot be decided even with a known review id", a
   try {
     item.agentHost.reviews.request({ ...pending("foreign"), project_id: "board-b", reference: { ...pending("foreign").reference, owner: { ...pending("foreign").reference.owner, project_id: "board-b" } } });
     let calls = 0;
-    item.agentHost.reviews.registerDecisionHandler("foreign", async (input, commit) => { calls++; return await commit(); });
+    item.agentHost.reviews.registerDecisionHandler("foreign", async (_input, commit) => { calls++; return await commit(); });
     const response = await fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ review_id: "foreign", version: "proposal-1", decision: "approve" }) });
     assert.equal(response.status, 404);
     assert.equal(calls, 0);
@@ -266,7 +266,7 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending("availability"));
-    queue.registerDecisionHandler("availability", async (input, commit) => { calls++; return await commit(); }, async () => () => live);
+    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, async () => () => live);
     const before = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { reviews: Array<{ decisions: { approve: { available: boolean } } }>; html: string };
     assert.equal(before.reviews[0]?.decisions.approve.available, true);
     assert.match(before.html, /data-agent-review-approve/);

@@ -194,7 +194,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     const origin = `http://127.0.0.1:${address.port}`;
     // The person's own call context is built per call from the installation's current grants, as the Workbench's routes do.
     const read = async (projectReference = reference) => host.actionClient(projectReference).invoke(
-      await localWebActionContext(host, projectReference, HOME_ACTION_PERMISSIONS), definition, { subject_id: "note-42" }) as { content: string };
+      await localWebActionContext(host, projectReference, HOME_ACTION_PERMISSIONS), definition, { subject_id: "note-42" }) as unknown as { content: string };
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 0, "declaration alone confers no grant");
     // Grant changes revoke the old contribution; activation republishes the same original installation.
     await grantPartitionFixture(host, space, plugin.manifest.plugin_uuid, ["newcomer:read"]);

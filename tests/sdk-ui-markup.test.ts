@@ -183,7 +183,7 @@ test("every class the SDK's diff view writes has a rule in the host's style shee
   const sheets = [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkArrivalStylesheet(), renderMolisWorkSettingsStylesheet()].join("\n");
   const defined = (token: string): boolean => new RegExp(`\\.${token.replace(/[\\^$*+?.()|[\]{}]/gu, "\\$&")}(?![\\w-])`, "u").test(sheets);
   const roles = ["before", "after", "pinned", "mismatch", "partial", "coarse", "created", "removed", "identical", "comment_before", "comment_after", "insert", "delete", "same", "reveal"] as const;
-  const labels = Object.fromEntries(roles.map((role) => [role, `K.${role}`])) as diffView.DiffViewLabels;
+  const labels = Object.fromEntries(roles.map((role) => [role, `K.${role}`])) as unknown as diffView.DiffViewLabels;
   const primitives = { escape: (value: unknown) => String(value), text: (key: string) => key, icon: (name: string) => name };
   const side = { workspace_id: "w", workspace_name: "W", path: "a.ts", source_plugin_id: "p", content_version: 1 };
   const view = diffView.compareChange("g", { before: side, after: side }, { before: "a\n", after: "c\n", created: true });

@@ -21,7 +21,7 @@ async function allowFacts(manager: ReturnType<typeof person>) {
     prefs: { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["fact", "convention"] } } } });
 }
 const receipts = (request: Request): Array<{ outcome: string; tokens: number; remainingTokens: number; receiptId: string; basis: string }> => request.messages.flatMap(message =>
-  Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as { content: string }).content)) : []);
+  Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result").map(block => JSON.parse((block as unknown as { content: string }).content)) : []);
 async function start(f: Fixture, task: string, definition = memoryActions.list) {
   const action = actionRef(definition);
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });

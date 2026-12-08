@@ -34,7 +34,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
   const receipt = { delivered: "run" as "run" | "queued", accepted: true };
   const views = roleViews(pluginId, "样例 Agent", kind);
   const run = (id: string, task: string): AgentRunView => ({ ref: { run_id: id }, phase: "completed", turns: [{ turn_id: "u", kind: "user", text: task }],
-    activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as AgentRunView;
+    activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as unknown as AgentRunView;
   const refuse = (mode: string) => { if (!MODES.some(row => row.id === mode)) throw Object.assign(new Error(`样例 Agent：不认识的方式 ${mode}`), { code: "fixture.mode_unknown" }); };
   // What the executor answers a call, whoever makes it: the Assistant through the person's bound client, or a test as the executor's own page.
   const respond = async (role: WorkExecutorRole, input: Input): Promise<unknown> => {

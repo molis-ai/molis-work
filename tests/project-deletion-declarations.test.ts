@@ -12,7 +12,7 @@ import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform
  * The platform's registration list, which the Host reads since W5-02 PR-B (the shell's copy of the catalog is no longer what the
  * deletion reads). It is one array shared by the process: a test that adds entries to it takes them out again.
  */
-const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
+const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as PluginRegistration[];
 
 /**
  * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows

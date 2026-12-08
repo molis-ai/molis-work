@@ -113,7 +113,7 @@ function assertRows(view: DiffView, after: string) {
   ]);
 }
 
-test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SDK and Diff, stay exact, recover and reopen", async t => {
+test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SDK and Diff, stay exact, recover and reopen", async _t => {
   const directory = mkdtempSync(join(tmpdir(), "plugin-fixed-input-sdk-")), databasePath = join(directory, "project.db");
   seedDemoBoard(databasePath);
   let project: ReturnType<typeof openProject> | undefined = openProject(databasePath);

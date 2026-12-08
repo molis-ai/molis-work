@@ -66,7 +66,7 @@ test("command receipt route binds the selected app session and exact runtime run
   } } });
   const route = codingRoutes(context, sessions).find(route => route.route_id === "coding.command-output")!;
   try {
-    const call = (runId: string) => route.handle({ params: { sessionId: "app-session", runId, callId: "call" } } as PluginRouteRequest);
+    const call = (runId: string) => route.handle({ params: { sessionId: "app-session", runId, callId: "call" } } as unknown as PluginRouteRequest);
     assert.equal((await call("other")).status, 400); assert.equal(reads.length, 0);
     const result = await call("owned");assert.equal(result.status, 200);assert.equal((result.body as {exit_code:number}).exit_code, 7);
     assert.deepEqual(reads, [[{runtime_id:"prologue",session_id:"sdk-session"},{run_id:"owned",call_id:"call"}]]);
@@ -92,7 +92,7 @@ test("answer route preserves the original run and questionnaire, rejects foreign
     throw new Error('unexpected capability');
   }}});
   const route=codingRoutes(context,sessions).find(item=>item.route_id==='coding.control-run')!;
-  const call=(body:unknown)=>route.handle({params:{sessionId:'app'},body} as PluginRouteRequest);
+  const call=(body:unknown)=>route.handle({params:{sessionId:'app'},body} as unknown as PluginRouteRequest);
   const answer={kind:'answer',run_id:'owned',pending_id:'original',pending_revision:7,answers:[{question:1,indexes:[2,4],other:'保留原文'}]};
   try {
     // A run of another session is not found here, which also says nothing of whether it exists elsewhere (AC-08, #708).
@@ -131,7 +131,7 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
   const route=codingRoutes(context,sessions).find(item=>item.route_id==='coding.control-run')!;
-  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as PluginRouteRequest)).body as {next_round?:{started:boolean;reason?:string};message:string};
+  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {next_round?:{started:boolean;reason?:string};message:string};
   try {
     const unknown=await call();
     assert.deepEqual(unknown.next_round,{started:false,reason:'读不到这一轮是怎样开始的'},'without how the parked round started, no round is guessed');
@@ -173,7 +173,7 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   (context as {actor_id?:string}).actor_id='who-answered';
   const route=codingRoutes(context,sessions,[{provider_id:'p',model_id:'m',label:'M'}]).find(item=>item.route_id==='coding.control-run')!;
   try {
-    const answered=await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as PluginRouteRequest);
+    const answered=await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest);
     assert.equal(started.length,1,`the next round was asked for: ${JSON.stringify(answered.body)}`);
     // Who starts it is the answering call's caller, as the Host knows it (R8 batch 3): the input names no one, least of all who started the parked round.
     assert.equal(started[0]!.actor_id,undefined,'the start names no actor of its own');

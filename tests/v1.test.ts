@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { main as runPublicCli } from "../apps/desktop/launchers/cli/main.js";
-import { GOALS_PLUGIN_ID, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication, boardSnapshot, goalsQueryOf } from "./fixtures/goal-application.js";
 
 function fixture(start = "2026-08-15T00:00:00.000Z") {

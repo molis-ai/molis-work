@@ -48,7 +48,7 @@ function startRequest(): AgentStartRequest {
       role_id: "reader", execution: "read-only",
       prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [],
     },
-  } as AgentStartRequest;
+  } as unknown as AgentStartRequest;
 }
 
 async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>) => Promise<void>, readPendingQuestion?: PrologueRuntimePort["readPendingQuestion"]) {

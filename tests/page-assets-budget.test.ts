@@ -7,9 +7,7 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { pluginSurfaceClients, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
-// @ts-expect-error the gate modules are plain .mjs
 import { assetBudgetProblems, budgetLooseningProblems, parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
-// @ts-expect-error the gate modules are plain .mjs
 import { buildBaseline, command, cachedMeasurement, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
 const script = fileURLToPath(new URL("../scripts/gates/page-assets.mjs", import.meta.url));
 const measurer = fileURLToPath(new URL("../scripts/gates/page-assets-measure.mjs", import.meta.url));

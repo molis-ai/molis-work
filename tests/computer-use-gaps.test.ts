@@ -112,9 +112,9 @@ test("the review HTTP follows the holding round", async () => {
   });
   try {
     agentHost.reviews.request(pending("held", "project-a", "hold"));
-    agentHost.reviews.registerDecisionHandler("held", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("held", async (_input, commit) => await commit());
     agentHost.reviews.request(pending("other", "project-c", "other"));
-    agentHost.reviews.registerDecisionHandler("other", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("other", async (_input, commit) => await commit());
 
     const away = await (await fetch(`${base}/api/agent/reviews?status=pending`)).json() as { reviews: Array<{ request: { review_id: string } }> };
     assert.deepEqual(away.reviews.map(row => row.request.review_id), []);
@@ -158,9 +158,9 @@ test("no project selected still lists and decides the personal round's confirm",
   });
   try {
     agentHost.reviews.request(pending("personal", "home", "hold"));
-    agentHost.reviews.registerDecisionHandler("personal", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("personal", async (_input, commit) => await commit());
     agentHost.reviews.request(pending("foreign", "project-a", "other"));
-    agentHost.reviews.registerDecisionHandler("foreign", async (input, commit) => await commit());
+    agentHost.reviews.registerDecisionHandler("foreign", async (_input, commit) => await commit());
     const listed = await (await fetch(`${base}/api/agent/reviews?status=pending&limit=20`)).json() as { reviews: Array<{ request: { review_id: string } }> };
     assert.deepEqual(listed.reviews.map(row => row.request.review_id), ["personal"]);
     assert.equal((await fetch(`${base}/api/agent/reviews/recovery`)).status, 404);

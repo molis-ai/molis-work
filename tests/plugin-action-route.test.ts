@@ -100,7 +100,7 @@ const routeRequest = (body: unknown, actor_id = "owner"): PluginRouteRequest => 
 /** A context whose Host action client fails with whatever the case throws. */
 function failingContext(failure: unknown, services: { actions?: boolean } = { actions: true }): PluginStartContext {
   return { actor_id: "owner", install_id: "install", requireGrant: () => undefined,
-    services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as PluginStartContext;
+    services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as unknown as PluginStartContext;
 }
 const exampleErrors = defineErrorCodes("example", { gone: "not_found", stale: "conflict", too_big: "too_large" });
 

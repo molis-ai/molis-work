@@ -15,7 +15,7 @@ const request = (id: string): AgentReviewRequest => ({
 function ask(queue: AgentReviewQueue, id: string, holds = () => true) {
   queue.request(request(id), { plugin_id: "review-plugin", install_id: "install", kind: "example-write", holds });
   let calls = 0;
-  queue.registerDecisionHandler(id, async (input, commit) => { calls++; return await commit(); });
+  queue.registerDecisionHandler(id, async (_input, commit) => { calls++; return await commit(); });
   return () => calls;
 }
 
@@ -27,7 +27,7 @@ test("BL-359 APR-07: terminal reviews cannot dispatch their old handler, be regi
       if (kind === "cancel") queue.cancel(kind, "Stopped");
       else await queue.respond({ review_id: kind, version: "proposal-1", decision: kind, actor_id: "person" });
       await assert.rejects(queue.respond({ review_id: kind, version: "proposal-1", decision: "approve", actor_id: "other" }), { code: "agent.review_already_decided" });
-      assert.throws(() => queue.registerDecisionHandler(kind, async (input, commit) => await commit()), { code: "agent.review_already_decided" });
+      assert.throws(() => queue.registerDecisionHandler(kind, async (_input, commit) => await commit()), { code: "agent.review_already_decided" });
       assert.equal(calls(), kind === "cancel" ? 0 : 1);
       if (kind === "approve") queue.consumeApproval(kind);
       assert.throws(() => queue.consumeApproval(kind), { code: "agent.review_not_approved" });
@@ -111,7 +111,7 @@ test("BL-359 S-50: observers see the original authority and cannot leave one att
     queue.consumeApproval("approved-in-observer");
     queue.request(request("cancelled-in-observer"), authority);
     assert.equal(queue.receipt("cancelled-in-observer")?.status, "cancelled");
-    assert.throws(() => queue.registerDecisionHandler("cancelled-in-observer", async (input, commit) => await commit()), { code: "agent.review_already_decided" });
+    assert.throws(() => queue.registerDecisionHandler("cancelled-in-observer", async (_input, commit) => await commit()), { code: "agent.review_already_decided" });
   } finally { queue.close(); }
 });
 

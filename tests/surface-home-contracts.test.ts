@@ -24,7 +24,7 @@ const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.cr
   input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "Create", describe: "Create a blank note", accepts: [], examples: [],
     start: { title: "Write a note", hint: "Write it down first.", open: route } },
-} }) as ActionDefinition;
+} }) as unknown as ActionDefinition;
 const formAction = formWith(open);
 const declaration = { capability_id: "notes.overview", 
   start: [{ capability_id: "notes.create" }] } satisfies PresentationOverviewDeclaration;

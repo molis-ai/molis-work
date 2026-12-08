@@ -320,7 +320,7 @@ test("under the project approval rule a plain acceptance of a requirement from t
   const authorize = (goal_id: string, idempotency_key: string) => decide({ goal_id, idempotency_key,
     conclusion: "可以完成", effects: [{ kind: "authorize_action", action: "complete" }], scope: { action: "complete" } });
   const closeNow = async (goal_id: string, key: string) => runtime.invoke(goalsActions.close, await closeInput(goal_id, key));
-  const reportAgain = (goal_id: string, requirement_id: string, idempotency_key: string) => runtime.invoke(goalsActions.report, { goal_id, idempotency_key,
+  const reportAgain = (goal_id: string, _requirement_id: string, idempotency_key: string) => runtime.invoke(goalsActions.report, { goal_id, idempotency_key,
     events: [{ type_id: "work", type_version: 1, title: "交付", fields: { body: "又交付了" } }] });
   const heldFor = async (goal_id: string, key: string, reasons: string[], what: string) => {
     const closure = await closeNow(goal_id, key);

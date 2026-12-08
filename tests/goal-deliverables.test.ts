@@ -42,7 +42,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   // The picker lists the latest available version of each 成果, named as its owner declares the type.
   const versions = await (await fetchProject(`${origin}/api/artifacts/versions`)).json() as { versions: Array<{ reference: { artifact_id: string; version: number }; title: string; type_title: string }> };
   const plan = versions.versions.find(item => item.reference.artifact_id === "pages-plan");
-  assert.deepEqual(plan, { reference: { artifact_id: "pages-plan", version: 2 }, title: "计划终稿", type_title: "文档", created_at: (plan as { created_at: string }).created_at });
+  assert.deepEqual(plan, { reference: { artifact_id: "pages-plan", version: 2 }, title: "计划终稿", type_title: "文档", created_at: (plan as unknown as { created_at: string }).created_at });
 
   const added = await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: true });
   assert.equal(added.status, 200, await added.clone().text());

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-// @ts-expect-error the guardrail modules are plain .mjs
 import { countPlatformPluginNames, platformPluginNameProblems, PLATFORM_PLUGIN_NAMES_FILE, pluginIdsOf } from "../scripts/gates/platform-plugin-names.mjs";
 
 // The plugin-name guardrail (scripts/gates/platform-plugin-names.mjs; user 2026-12-05: pass/fail, must reach zero). The definitions

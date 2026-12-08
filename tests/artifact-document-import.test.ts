@@ -782,7 +782,7 @@ test("RAC-891 a document import takes only the ways of connecting its integratio
 // closed loop goes through the real `artifacts.import.sources` action in a project of the target Home, with a different default Home
 // standing in: a package attached in this Home that declares a document_import integration appears, its connection becomes a
 // candidate, and both leave when it is detached. The built-in sources stay either way.
-test("RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves", async t => {
+test("RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves", async _t => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-document-registry-"));
   const otherHome = await mkdtemp(join(tmpdir(), "molis-work-document-registry-default-"));
   const before = process.env.MOLIS_WORK_HOME;

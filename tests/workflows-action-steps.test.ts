@@ -16,7 +16,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installations.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("a workflow step runs any registered action — even one the Host never heard of — by mapping handed-over fields", { timeout: 120_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "workflows-action-steps-"));

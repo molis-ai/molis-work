@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-// @ts-expect-error the helper is a plain .mjs module
 import { pickShard, planShards, readTable, readWeights } from "../scripts/run-tests/shard.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");

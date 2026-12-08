@@ -44,7 +44,11 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
       title: record.name, publisher: record.publisher_id,
       operations: [...available].map(([id, view]) => ({ id, description: view.action.title })) } : null;
   };
-  /** Decision 70: plugin ownership follows its unique UUID (`plugin_id`), while C-09 requires a currently running installation. */
-  const matches = (pluginId: string) => current(pluginId) !== null;
+  /**
+   * Decision 70: plugin ownership follows its unique UUID (`plugin_id`). Dormant (`installed`) owners still deliver
+   * scheduled reminders on cold due wake (`S-partition-wake-scope`), while disabled/uninstalled/failed owners stay blocked (`C-09`).
+   */
+  const matches = (pluginId: string) =>
+    installations.list().filter(item => item.plugin_id === pluginId && (item.state === "running" || item.state === "installed")).length === 1;
   return { current, reminder, operation, operations, matches };
 }

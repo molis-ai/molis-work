@@ -98,6 +98,10 @@ export class AgentDefinitions {
     this.uses = new PromptUses(db);
   }
 
+  close(): void {
+    if (this.db.isOpen) this.db.close();
+  }
+
   /** Renew one declaration. Installed plugins supply a Host-owned scope so another installation cannot withdraw it. */
   register(registration: AgentDefinitionRegistration, scope = ""): void {
     const ids = new Set<string>();
@@ -399,7 +403,14 @@ class PromptUses {
   }
 
   list(key: string, limit = 20): AgentPromptUse[] {
-    return this.db.prepare("SELECT * FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit) as unknown as AgentPromptUse[];
+    const rows = this.db.prepare("SELECT key, version, user_revision, caller, at FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit);
+    return rows.map(row => ({
+      key: String(row.key),
+      version: Number(row.version),
+      user_revision: row.user_revision === null ? null : Number(row.user_revision),
+      caller: String(row.caller),
+      at: String(row.at),
+    }));
   }
 
   /** How many uses each prompt has on record and the last one, by key: one read for a whole list. */
@@ -472,8 +483,16 @@ export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource;
 const registries = new Map<string, AgentDefinitions>(), declarations = new Map<string, AgentDeclarations>();
 
 onHeldHomeSqliteReleased(covers => {
-  for (const home of [...registries.keys()]) if (covers(home)) registries.delete(home);
-  for (const home of [...declarations.keys()]) if (covers(home)) declarations.delete(home);
+  for (const [home, registry] of [...registries]) {
+    if (!covers(home)) continue;
+    registries.delete(home);
+    try { registry.close(); } catch { /* already closed */ }
+  }
+  for (const [home, entry] of [...declarations]) {
+    if (!covers(home)) continue;
+    declarations.delete(home);
+    try { entry.close(); } catch { /* already closed */ }
+  }
 });
 
 /** A language preview may inspect an already opened register; it must never create its stores. */

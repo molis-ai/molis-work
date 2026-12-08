@@ -55,7 +55,7 @@ export function bindOwnerPluginAction<Input, Output>(
   handle: (input: Input, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) => Output | Promise<Output>,
   dependencies: readonly ActionReference[] = [],
 ): ActionHandlerBinding {
-  const availability = (caller: ActionCallContext): ActionAvailability => {
+  const checkDependencies = (caller: ActionCallContext): ActionAvailability => {
     if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" };
     for (const dependency of dependencies) {
       const state = context.services?.actions?.availability(dependency);
@@ -65,7 +65,7 @@ export function bindOwnerPluginAction<Input, Output>(
     return { available: true };
   };
   return bindActionHandler(definition, async (input, caller) => {
-    const owner = availability(caller);
+    const owner = checkDependencies(caller);
     if (!owner.available) throw new ActionError(owner.code, owner.reason, { kind: owner.kind });
     const beforeWrite = async () => {
       caller.signal?.throwIfAborted();
@@ -87,5 +87,5 @@ export function bindOwnerPluginAction<Input, Output>(
     // every action of the project on each read made plain page refreshes pay for it.
     if (definition.operation !== "query") await beforeWrite();
     return handle(input, beforeWrite, caller);
-  }, { availability });
+  }, { owner_only: true, ...(dependencies.length ? { availability: checkDependencies } : {}) });
 }

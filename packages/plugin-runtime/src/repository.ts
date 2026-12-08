@@ -26,28 +26,61 @@ export function readPluginRuntimeRecords(db: Pick<PluginRuntimeDatabase, "prepar
   return readRecords(db, "plugin_runtime_installs");
 }
 
+interface CachedInstalledManifest {
+  readonly raw: string;
+  readonly digest: string;
+  readonly pluginId: string;
+  readonly manifest: PluginManifest;
+}
+
+const installedManifestCache = new WeakMap<object, Map<string, CachedInstalledManifest>>();
+
 /**
  * Reads the persisted Manifest stored alongside an installation record when it still matches the record's UUID and manifest digest.
  * Replaces the retired release-artifact archive (`SLIM-14`) without keeping historical code bundles.
+ *
+ * Always queries SQLite live so any tampering or update in `plugin_runtime_installs` takes effect immediately; only skips
+ * repeated `JSON.parse` + SHA-256 verification when the live `manifest_json` text and expected record identity are unchanged.
  */
 export function readInstalledManifest(
   db: Pick<PluginRuntimeDatabase, "prepare">,
   record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & { readonly install_id?: string },
 ): PluginManifest | null {
-  if (!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get()) return null;
-  const row = db.prepare("SELECT manifest_json FROM plugin_runtime_installs WHERE install_id = ?").get(record.install_id ?? record.plugin_id) as
-    { manifest_json: string | null } | undefined;
-  if (!row?.manifest_json) return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(row.manifest_json); } catch { return null; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const manifest = parsed as PluginManifest;
-  if (manifest.plugin_uuid !== record.plugin_id) return null;
+  const installId = record.install_id ?? record.plugin_id;
+  let row: { manifest_json: string | null } | undefined;
   try {
-    return pluginManifestDigest(manifest) === record.manifest_digest ? manifest : null;
-  } catch {
+    row = db.prepare("SELECT manifest_json FROM plugin_runtime_installs WHERE install_id = ?").get(installId) as
+      { manifest_json: string | null } | undefined;
+  } catch (error) {
+    if (error instanceof Error && /no such table/i.test(error.message)) return null;
+    throw error;
+  }
+  let cache = installedManifestCache.get(db);
+  if (!row?.manifest_json) {
+    cache?.delete(installId);
     return null;
   }
+  const cached = cache?.get(installId);
+  if (cached && cached.raw === row.manifest_json && cached.digest === record.manifest_digest && cached.pluginId === record.plugin_id) {
+    return cached.manifest;
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(row.manifest_json); } catch { cache?.delete(installId); return null; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { cache?.delete(installId); return null; }
+  const manifest = parsed as PluginManifest;
+  if (manifest.plugin_uuid !== record.plugin_id) { cache?.delete(installId); return null; }
+  try {
+    if (pluginManifestDigest(manifest) !== record.manifest_digest) { cache?.delete(installId); return null; }
+  } catch {
+    cache?.delete(installId);
+    return null;
+  }
+  if (!cache) {
+    cache = new Map();
+    installedManifestCache.set(db, cache);
+  }
+  cache.set(installId, { raw: row.manifest_json, digest: record.manifest_digest, pluginId: record.plugin_id, manifest });
+  return manifest;
 }
 
 function readRecords(db: Pick<PluginRuntimeDatabase, "prepare">, table: string): PluginInstanceRecord[] {

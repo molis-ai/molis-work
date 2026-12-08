@@ -12,7 +12,15 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 export interface PluginRuntimeActions {
   registry: ActionRegistryPort;
   project_id?: string;
+  /** Host-trusted owner actor for runtimes whose executor does not supply `PluginExecutorHandle.actor_id`. */
+  readonly actor_id?: string;
 }
+
+const OWNER_MISMATCH: ActionAvailability = {
+  available: false,
+  code: "actions.owner_mismatch",
+  reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份",
+};
 
 /**
  * What a running Plugin offers the action service: the actions and scenes its Manifest declares, each available only while
@@ -22,7 +30,7 @@ export interface PluginRuntimeActions {
  * `instance` is the activation's record as it started: its calls run as that instance, and only its services serve them.
  */
 export function pluginActionProvider(manifest: PluginManifest, contribution: PluginContribution, instance: PluginInstance, providerId: string, projectId: string | undefined,
-  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void; official?: boolean }): ActionProviderRegistration {
+  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void; official?: boolean; ownerActorId?: string }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
   const words = pluginTextOwner(manifest);
@@ -30,16 +38,22 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
   const refusals = pluginRefusalDoor(words.prefix, instance);
-  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) => {
+  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, ownerOnly?: true) => {
+    const ownerMismatch = (context: ActionCallContext): ActionAvailability | null =>
+      ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
     const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
       catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      const mismatch = ownerMismatch(context);
+      if (mismatch) return mismatch;
       return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
     };
     if (!own || !hasNonBlockingCall(own)) return sync;
     return attachNonBlockingCall(sync, async ([context], options) => {
       try { for (const permission of permissions) state.checkGrant(permission); }
       catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
+      const mismatch = ownerMismatch(context);
+      if (mismatch) return mismatch;
       const stripped = withoutIssuedIdentity(context);
       const pending = tryNonBlockingCall(own, [stripped], options);
       return refusals.availability(pending ? await pending : own(stripped));
@@ -81,7 +95,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
         return hasNonBlockingCall(h.availability)
           ? attachNonBlockingCall(own, ([caller]) => pluginActionAvailabilityAsync(instance, definition, caller, h.availability!))
           : own;
-      })() : undefined) };
+      })() : undefined, h.owner_only === true ? true : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;

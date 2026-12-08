@@ -326,7 +326,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         assertCurrent?.();
         // Redemption owns cleanup if it rejects the contribution.
         startedContext = null;
-        await this.redeem(definition, current, handle.contribution);
+        await this.redeem(definition, current, handle.contribution, handle.actor_id);
         startedContext = this.liveContext(installId);
       }
       if (beforeEffect) await beforeEffect();
@@ -466,7 +466,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
-      if (handle) await this.redeem(definition, current, handle.contribution);
+      if (handle) await this.redeem(definition, current, handle.contribution, handle.actor_id);
       const updated = startedInstall(current, this.now(), releaseQuarantine ? 0 : recoveryCount);
       this.repository.save(updated);
       if (handle) this.contributions.set(installId, handle.contribution, definition.manifest);
@@ -572,6 +572,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     definition: PluginDefinition,
     record: PluginInstanceRecord,
     contribution: PluginContribution,
+    executorActorId?: string,
   ): Promise<void> {
     try {
       assertContributionMatchesManifest(definition.manifest, contribution);
@@ -579,9 +580,10 @@ export class PluginRuntime implements PluginRuntimeApi {
       if ((manifest.actions?.length ?? 0) > 0 || (manifest.action_scenes?.length ?? 0) > 0) {
         const actions = this.options.actions, activation = this.liveContext(record.install_id);
         if (!actions || !activation) throw pluginErrors.contribution_unredeemed("当前插件激活或宿主动作注册服务不可用");
+        const ownerActorId = executorActorId ?? actions.actor_id ?? activation.actor_id;
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
-            checkGrant: permission => { this.capturePermission(record.install_id, permission); }, official: this.owns(definition) });
+            checkGrant: permission => { this.capturePermission(record.install_id, permission); }, official: this.owns(definition), ownerActorId });
         this.actionDisposers.set(record.install_id, actions.registry.registerProvider(registration));
       }
       const machines = undeliveredStateMachines(definition.manifest, contribution);

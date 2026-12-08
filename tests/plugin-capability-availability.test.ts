@@ -34,7 +34,7 @@ function offerBackend(host: LocalHost<unknown>, project: ReturnType<typeof refer
  * running Host does (`hostDependencyCheck`); `check: false` is a Host that gives no check. `actions` are the plugin's own.
  */
 async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof reference>, options: {
-  background?: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest["background"]; check?: boolean; actions?: (context: PluginStartContext) => ActionHandlerBinding[]; definitions?: ActionDefinition[]; onStop?: (actions: PluginActionClient) => void;
+  background?: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest["background"]; permissions?: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest["permissions"]; check?: boolean; actions?: (context: PluginStartContext) => ActionHandlerBinding[]; definitions?: ActionDefinition[]; onStop?: (actions: PluginActionClient) => void;
 } = {}) {
   const home = await mkdtemp(join(tmpdir(), "plugin-action-availability-"));
   const store = new LocalProjectDatabase(join(home, "project.sqlite"));
@@ -43,7 +43,7 @@ async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof 
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: "b5b512e1-8353-4e20-b4ce-43168e55656b", name: "Dependency", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      permissions: options.permissions ?? [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       ...(options.definitions ? { actions: options.definitions } : {}), ...(options.background ? { background: options.background } : {}) },
     async start(context) { contexts.push(context); return { kind: "app", ...(options.actions ? { actions: options.actions(context) } : {}) }; },
     async stop(context) { options.onStop?.(context.services!.actions!); },
@@ -239,4 +239,76 @@ test("A4-K retained owner current re-enters a synchronous read-only plugin scope
     assert.ok(retained); armed = true; retained.current(); await Promise.all(attempts);
     assert.equal(writes, 0); assert.equal(jobs, 0);
   } finally { remove(); await plugin.close(); await host.close(); permits.close(); }
+});
+
+test("declarative owner_only evaluates in Host RAM before plugin availability and respects grant precedence", async () => {
+  const permits = hostPluginPermits(...PLUGINS);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
+  const project = reference("owner-only");
+  const ownerOnlyRead: ActionDefinition<Record<string, never>, number> = {
+    capability_id: "owner.only.read", operation: "query",
+    action: { title: "Owner Read", description: "Owner-only read", kind: "query", effect: "read", audiences: ["user"], ...shape },
+  };
+  const ownerAndDep: ActionDefinition<Record<string, never>, number> = {
+    capability_id: "owner.only.dep", operation: "query",
+    action: { title: "Owner Dep", description: "Owner + dependency", kind: "query", effect: "read", audiences: ["user"], ...shape },
+  };
+  const ownerNeedsGrant: ActionDefinition<Record<string, never>, number> = {
+    capability_id: "owner.only.grant", operation: "query",
+    action: { title: "Owner Grant", description: "Owner + missing grant", kind: "query", effect: "read", audiences: ["user"], ...shape, permissions: ["artifact:read"] },
+  };
+  let workerAvailabilityCalls = 0;
+  let ownerBindingHasCallback = true;
+  const plugin = await startPlugin(host, project, {
+    permissions: [{ permission: "artifact:read", reason: "optional read permission" }],
+    definitions: [ownerOnlyRead, ownerAndDep, ownerNeedsGrant],
+    actions: context => {
+      const bound = bindOwnerPluginAction(context, ownerOnlyRead, () => 42);
+      ownerBindingHasCallback = bound.availability !== undefined;
+      return [
+        bound,
+        {
+          capability_id: ownerAndDep.capability_id,
+          owner_only: true,
+          availability: () => {
+            workerAvailabilityCalls++;
+            return { available: false, code: "example.dep_down", reason: "dependency unavailable" };
+          },
+          handle: () => 99,
+        },
+        { capability_id: ownerNeedsGrant.capability_id, owner_only: true, handle: () => 7 },
+      ];
+    },
+  });
+  try {
+    assert.equal(ownerBindingHasCallback, false, "bindOwnerPluginAction with no dependencies omits worker availability callback");
+    const client = host.actionClient(project);
+    const ownerCaller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifact:read"] };
+    const foreignCaller = { ...ownerCaller, actor_id: "intruder" };
+
+    // Foreign caller: owner_only refuses in Host RAM without calling worker availability; missing grant still takes precedence.
+    const foreignDir = await client.discover(foreignCaller);
+    assert.equal(workerAvailabilityCalls, 0, "Host-evaluated owner_only must refuse non-owner without calling plugin availability");
+    const foreignRead = foreignDir.find(row => row.capability_id === ownerOnlyRead.capability_id)!;
+    assert.deepEqual(foreignRead.availability, { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" });
+    const foreignDep = foreignDir.find(row => row.capability_id === ownerAndDep.capability_id)!;
+    assert.equal(foreignDep.availability.available, false);
+    assert.equal(!foreignDep.availability.available && foreignDep.availability.code, "actions.owner_mismatch");
+    const foreignGrant = foreignDir.find(row => row.capability_id === ownerNeedsGrant.capability_id)!;
+    assert.equal(foreignGrant.availability.available, false);
+    assert.equal(!foreignGrant.availability.available && foreignGrant.availability.code, "actions.plugin_permission");
+    await assert.rejects(client.invoke(foreignCaller, ownerOnlyRead, {}), { code: "actions.owner_mismatch" });
+
+    // Owner caller: ownerOnlyRead succeeds, ownerAndDep intersects with worker availability, ownerNeedsGrant still refuses missing grant.
+    const ownerDir = await client.discover(ownerCaller);
+    assert.equal(workerAvailabilityCalls, 1, "owner caller reaches plugin availability when both owner_only and availability are declared");
+    assert.equal(ownerDir.find(row => row.capability_id === ownerOnlyRead.capability_id)!.availability.available, true);
+    const ownerDep = ownerDir.find(row => row.capability_id === ownerAndDep.capability_id)!;
+    assert.equal(ownerDep.availability.available, false);
+    assert.equal(!ownerDep.availability.available && ownerDep.availability.code, "example.dep_down");
+    const ownerGrant = ownerDir.find(row => row.capability_id === ownerNeedsGrant.capability_id)!;
+    assert.equal(ownerGrant.availability.available, false);
+    assert.equal(!ownerGrant.availability.available && ownerGrant.availability.code, "actions.plugin_permission");
+    assert.equal(await client.invoke(ownerCaller, ownerOnlyRead, {}), 42);
+  } finally { await plugin.close(); await host.close(); permits.close(); }
 });

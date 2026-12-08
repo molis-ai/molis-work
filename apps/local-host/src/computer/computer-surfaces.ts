@@ -9,6 +9,7 @@ import { HelperConnection } from "./helper-connection.js";
 import { handleComputerHttp, type ComputerShelf } from "./computer-http.js";
 import { attachMolisWorkComputerSocket } from "./computer-socket.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
+import { onHomePermissionRevoked } from "../permission-host.js";
 import { hostLog } from "../host-log.js";
 
 /**
@@ -73,7 +74,7 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
   const settings = new ComputerSettings(homeDirectory);
   const records = new ComputerRecords(homeDirectory);
   const helper = new HelperConnection({ appPath: resolveComputerHelperApp() });
-  const desk = new ComputerDesk({ helper, settings, records });
+  const desk = new ComputerDesk({ helper, settings, records, onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener) });
   const unregisterSurfaces = registerComputerSurfaces(localHost, computerSurfaceProvider(desk, () => settings.enabled));
   const unregisterHolder = registerComputerHolder(localHost, () => desk.holding());
   // Screenshots in records hold screen content: cleared after the retention period, swept hourly.

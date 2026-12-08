@@ -112,7 +112,11 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
     retainBackgroundAuthority: control.retainBackgroundAuthority ? () => {
       if (state.ended) throw ended();
       const authority = control.retainBackgroundAuthority!();
-      return Object.assign(async () => { await authority(); await current(); authority.assertCurrent(); }, { assertCurrent: authority.assertCurrent });
+      return Object.assign(async () => { await authority(); await current(); authority.assertCurrent(); }, {
+        assertCurrent: authority.assertCurrent,
+        ...(authority.signal ? { signal: authority.signal } : {}),
+        ...(authority.dispose ? { dispose: authority.dispose } : {}),
+      });
     } : undefined });
   routedControls.set(routed, state);
   const end = () => {

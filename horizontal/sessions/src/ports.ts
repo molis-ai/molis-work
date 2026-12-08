@@ -1,4 +1,11 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type {
+  PermissionCaller,
+  PermissionGrantInput,
+  PermissionGrantQuery,
+  PermissionGrantRecord,
+  PermissionRevokedEvent,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ProjectSelection, ProjectWorkspaceDirectoryRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { RuntimeContextBindingRecord } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ExternalToolEntry, ExternalToolId, ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -147,6 +154,18 @@ export interface CodexThreadReadResponse {
   entries: ExternalSessionEntry[];
 }
 
+/** Narrow write op into `UnifiedPermissionService` (`permission_grants`) for external session read scopes and project AI read permits. */
+export type SessionPermissionWriteOp =
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect: "allow" | "deny"; readonly liftsDeny?: boolean }
+  | { readonly kind: "revoke"; readonly grantId: string };
+
+/** Narrow port backed by `UnifiedPermissionService` (`permission_grants` + `onRevoked`, `P1-05`). */
+export interface SessionPermissionsPort {
+  listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[];
+  applySync(caller: PermissionCaller, ops: readonly SessionPermissionWriteOp[]): void;
+  onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
+}
+
 export interface SessionsPorts {
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;
@@ -180,6 +199,8 @@ export interface SessionsPorts {
   };
   suggester: (() => SessionAttributionSuggester | null) | SessionAttributionSuggester | null;
   searchChanged(): void;
+  /** UnifiedPermissionService adapter owning session source read scopes (`sessions:scope:*`) and project AI read permits (`sessions:read`). */
+  permissions?: SessionPermissionsPort;
   clock?: () => Date;
 }
 

@@ -174,7 +174,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   let revocationSeq = 0;
   const lastRevokedAt = new Map<string, number>();
   let index = new Map<string, Slot>(), byId = new Map<string, Row>(), loaded = false;
-  options.invalidations?.(() => { loaded = false; });
+  options.invalidations?.(() => { loaded = false; onceGrants.clear(); });
   options.callEnded?.(callId => { for (const [grantId, once] of onceGrants) if (once.callId === callId) onceGrants.delete(grantId); });
 
   const withDb = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => options.database<T>(db => {

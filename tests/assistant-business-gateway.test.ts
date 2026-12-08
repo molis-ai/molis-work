@@ -27,7 +27,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { managementGoals } from "./goal-management-caller.js";
 import { watchSettlements } from "./fixtures/settlements.js";
 import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { actionKey, assistantProjectPrompts } from "../apps/local-host/dist/assistant/assistant-authority.js";
+import { actionKey, assistantProjectPrompts } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";

@@ -59,9 +59,10 @@ function validateRule(row: ApprovalRow) {
     || !Number.isSafeInteger(row.rule_order) || Number(row.rule_order) < 1
     || ![null, 0, 1].includes(row.requires_person as number | null) || !["active", "replaced", "withdrawn"].includes(String(row.state))
     || !text(row.created_by) || !text(row.created_at) || typeof row.reason !== "string") throw invalid();
-  const changed = [row.changed_by, row.changed_at, row.change_reason];
-  if (!changed.every(item => item === null) && !changed.every(text)) throw invalid();
-  if ((row.state === "active") !== changed.every(item => item === null)) throw invalid();
+  const empty = row.changed_by === null && row.changed_at === null && row.change_reason === null;
+  const filled = text(row.changed_by) && text(row.changed_at) && typeof row.change_reason === "string";
+  if (!empty && !filled) throw invalid();
+  if ((row.state === "active") !== empty) throw invalid();
   if (row.state === "active" ? Number(row.revision) !== 1 : Number(row.revision) < 2) throw invalid();
   if (!isApprovalRuleScope(parsedJson(row.scope_json))) throw invalid();
 }

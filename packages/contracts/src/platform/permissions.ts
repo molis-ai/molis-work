@@ -113,6 +113,11 @@ export interface PermissionCheckRequest {
    * (`dir:write:<dir_id>`), never read from this path.
    */
   readonly resourcePath?: string;
+  /**
+   * Optional manifest permissions that a plugin subject must explicitly declare and hold (never bypassed by `scope_default`, e.g. reading
+   * content pulled from the person's external private accounts).
+   */
+  readonly requiredPermissions?: readonly string[];
   readonly effect: EffectClass;
   readonly metadata?: {
     readonly commandPrefix?: string;

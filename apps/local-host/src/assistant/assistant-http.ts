@@ -35,7 +35,7 @@ import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvide
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
-import { assistantAuthority, assistantProjectPrompts } from "./assistant-authority.js";
+import { assistantRoundActions as assistantAuthority, assistantProjectPrompts } from "./assistant-round-actions.js";
 import { registerWorkAuthority } from "../agent-work-authority.js";
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-settings-actions.js";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";

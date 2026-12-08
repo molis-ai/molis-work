@@ -126,8 +126,20 @@ export function withControlChecks(caller: ActionCallContext, control: Pick<Actio
 /** Keep both identities when a bound client accepts work on behalf of a parent. */
 function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionDefinition, references: readonly ActionReference[], parent: RetainedActionAuthority, additionalPermissions: readonly string[] = []): RetainedActionAuthority {
   const required = [...new Set([...definition.action.permissions, ...additionalPermissions])];
-  if (!required.every(permission => caller.permissions.includes(permission))) throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
-  const own = caller.retain_background_authority?.(references, additionalPermissions);
+  if (!required.every(permission => caller.permissions.includes(permission))) {
+    parent.dispose?.();
+    throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
+  }
+  let own: RetainedActionAuthority | undefined;
+  try {
+    own = caller.retain_background_authority?.(references, additionalPermissions);
+  } catch (error) {
+    parent.dispose?.();
+    throw error;
+  }
+  const signals = [parent.signal, own?.signal].filter((s): s is AbortSignal => s !== undefined);
+  const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals);
+  const dispose = parent.dispose || own?.dispose ? () => { parent.dispose?.(); own?.dispose?.(); } : undefined;
   const check = () => {
     requireSynchronous(parent.assertCurrent());
     assertCallerAuthorityCurrent(caller, references, required, own);
@@ -141,7 +153,11 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
       await caller.validate_permissions?.(required);
     }
     check();
-  }, { assertCurrent: check });
+  }, {
+    assertCurrent: check,
+    ...(signal ? { signal } : {}),
+    ...(dispose ? { dispose } : {}),
+  });
 }
 
 function assertCallerAuthorityCurrent(caller: ActionCallContext, references: readonly ActionReference[], required: readonly string[], retained?: RetainedActionAuthority): void {

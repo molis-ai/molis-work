@@ -35,6 +35,8 @@ export interface PackageInstallSheet {
   /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change (the settings sheet's
    * 带来的角色说明). Publisher text. */
   agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
+  /** Present when the package declares `supersedes` (S14): predecessor whose data this package may read once installed. */
+  predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
 }
 
 /**
@@ -141,12 +143,14 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
   const body = tiles.length || strips ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap) : 0;
   const news = sheet.replacing && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
+  const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 44 : 40) : 0;
+  const predecessorNotice = sheet.predecessor ? (wide ? 44 : 40) : 0;
   // The handover and uninstall lines wrap independently: at the narrow step the longest language (English, Japanese) takes three and four.
   // Leave a separate line for a changed author.
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
   const replacement = sheet.replacing ? ((wide ? 4 : 7) + author) * 18 + gap
     : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
-  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + replacement + body + pad + foot);
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + personalSpaceWarn + predecessorNotice + news + replacement + body + pad + foot);
 }
 
 /** 同意后可以用 3 项权限 (one for each tile: the sites it reaches are one): the foot's one line, and 不需要额外权限 for a package that asks for none. */
@@ -213,6 +217,16 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + (left.data_kept ? `<p>${escape(t("workbench.settings-plugins.takes-over-kept-data"))}</p>` : "")
       + (left.agreements_kept ? `<p>${escape(t("workbench.settings-plugins.takes-over-agreements"))}</p>` : "") + "</div>" : "";
   const fresh = sheet.permissions.filter(row => row.fresh).length;
+  const personalSpaceWarning = sheet.runtime_scope === "home"
+    ? `<p class="${PART}news" data-personal-space-warning>${icon("alert-triangle")}<span>${escape(t("workbench.plugins.install.personal-space-scope-warning"))}</span></p>`
+    : "";
+  const predecessorNotice = sheet.predecessor
+    ? `<div class="${PART}news" data-predecessor-notice="${escape(sheet.predecessor.plugin_id)}">${icon("database")}<span>${escape(t("workbench.plugins.install.predecessor-read-notice", { name: sheet.predecessor.name || sheet.predecessor.plugin_id }))}</span>`
+      + (sheet.predecessor.can_inherit_grants
+        ? `<label class="${PART}inherit"><input type="checkbox" data-inherit-predecessor-grants><span>${escape(t("workbench.settings-plugins.takes-over-agreements"))}</span></label>`
+        : "")
+      + `</div>`
+    : "";
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.replacement-asks-count-more", { count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
   const isNew = escape(t("workbench.package-install-card.new"));
@@ -259,5 +273,5 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
       + `${button("confirm", upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
-  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
+  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${personalSpaceWarning}${predecessorNotice}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
 }

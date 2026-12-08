@@ -79,7 +79,6 @@ export function projectApprovalRules(db: SqliteDatabase, projectId: string) {
   const commit = (change: RuleChange, actorId: string, at: string, assertCurrent: () => void, owner?: ApprovalRuleOwner): ProjectApprovalRules => {
     if (!db.inTransaction) throw new ActionError("actions.forbidden", "审批规则需要在当前项目事务中保存");
     const current = read(false, owner);
-    if (change.expected_revision !== current.revision) throw new ActionError("actions.conflict", "项目审批规则已变化，请刷新后再改");
     if (!actorId.trim()) throw new ActionError("actions.input_invalid", "保存审批规则需要操作者");
     // The reason is optional (user 2026-12-06): a rule saved without one keeps an empty reason, and the rule it replaces or withdraws an empty change reason.
     const reason = change.reason?.trim() ?? "";

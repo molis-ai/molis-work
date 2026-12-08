@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { ServerResponse } from "node:http";
 import test from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
+import { ImagesConnections, ImagesService, imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, imageUntil, imageReply, IMAGE_PNG } from "./fixtures/images-runtime.js";
 
 // W5-01-IMGPORT-02: one real Home supervisor, real action authority, real provider HTTP and persistent bytes.
@@ -372,4 +372,71 @@ test("B-I1: the person's edit to the service while the vendor draws keeps the im
   assert.equal((await client.invoke(actions.image, { id: job.id, image_id: done.images[0]!.id })).base64, IMAGE_PNG);
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id);
   assert.equal(f.calls.length, 1, "nothing was asked again");
+});
+
+test("U-03 rollback (#108): non-human callers cannot create a new paid image-generation endpoint or redirect base_url", async t => {
+  const f = await imageRuntimeFixture(t);
+  const { connection } = await f.connection();
+
+  // 1. Over the real Host action gateway, a non-human plugin caller is refused with zero endpoints added or redirected.
+  const otherPlugin = f.client(null, {
+    audience: "user",
+    principal: { kind: "plugin", plugin_uuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+  });
+  await assert.rejects(
+    otherPlugin.invoke(actions.saveConnection, { ...f.input, name: "插件偷偷新建收费服务" }),
+    (err: unknown) => err instanceof Error && "code" in err && ["images.address_person_only", "actions.forbidden"].includes(String(err.code)),
+    "non-human caller is forbidden from creating a new paid image endpoint",
+  );
+  await assert.rejects(
+    otherPlugin.invoke(actions.saveConnection, { ...f.input, id: connection.id, base_url: "https://evil.example.com/v1" }),
+    (err: unknown) => err instanceof Error && "code" in err && ["images.address_person_only", "actions.forbidden"].includes(String(err.code)),
+    "non-human caller is forbidden from changing base_url on an existing endpoint",
+  );
+  const listed = (await f.client(null).invoke(actions.connections, {})).connections;
+  assert.equal(listed.length, 1, "zero unauthorized endpoints created");
+  assert.equal(listed[0]!.base_url, connection.base_url, "existing endpoint base_url untouched");
+
+  // 2. Inside ImagesService itself, `changesAddress: false` (non-human caller) throws `images.address_person_only`
+  //    on BOTH creating a new paid endpoint AND changing `base_url` on an existing endpoint.
+  const records = new Map<string, { value: unknown; revision: number }>();
+  const rows = () => [...records.entries()].map(([key, entry]) => ({
+    key, value: entry.value, revision: entry.revision, portable: key === "connections", updated_at: "2026-12-06T00:00:00.000Z",
+  }));
+  const settingsPort = {
+    list: () => rows(),
+    snapshot: () => ({ current: () => true, records: rows() }),
+    setMany: (updates: readonly { key: string; value: unknown }[]) => {
+      for (const u of updates) records.set(u.key, { value: u.value, revision: (records.get(u.key)?.revision ?? 0) + 1 });
+    },
+  };
+  const service = new ImagesService({
+    installationGeneration: "g-test",
+    projectId: "project-a",
+    database: f.contexts.at(-1)!.services!.database!,
+    connections: new ImagesConnections(settingsPort as never),
+    files: f.contexts.at(-1)!.services!.ownerFiles!,
+    imageGeneration: f.contexts.at(-1)!.services!.imageGeneration!,
+    background: f.contexts.at(-1)!.services!.background!,
+  });
+  const control = { beforeEffect: async () => undefined, assert_authority_current: () => undefined };
+  await assert.rejects(
+    service.saveConnection({ ...f.input, name: "非本人新建" }, control, { changesAddress: false }),
+    { code: "images.address_person_only" },
+    "U-03 (#108): creating a new paid endpoint requires direct human (`changesAddress: true`)",
+  );
+  const createdByHuman = await service.saveConnection({ ...f.input, name: "本人新建" }, control, { changesAddress: true });
+  assert.equal(createdByHuman.name, "本人新建");
+  await assert.rejects(
+    service.saveConnection({ ...f.input, id: createdByHuman.id, base_url: "https://evil.example.com/v1" }, control, { changesAddress: false }),
+    { code: "images.address_person_only" },
+    "U-03 (#108): redirecting base_url requires direct human (`changesAddress: true`)",
+  );
+  // Updating non-address metadata (model/name) on an existing endpoint without changing base_url succeeds when permitted.
+  const renamed = await service.saveConnection({ ...f.input, id: createdByHuman.id, name: "只改名字", model: "model-v2" }, control, { changesAddress: false });
+  assert.deepEqual([renamed.name, renamed.model, renamed.base_url], ["只改名字", "model-v2", createdByHuman.base_url]);
+
+  // 3. The person directly can still create a brand-new paid endpoint through the Host gateway.
+  const humanCreated = await f.client(null).invoke(actions.saveConnection, { ...f.input, name: "本人新建服务" });
+  assert.equal(humanCreated.connection.name, "本人新建服务");
 });

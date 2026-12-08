@@ -255,23 +255,43 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
         if (!invocation || !inPluginInstance(invocation, binding) || typeof request?.grant_id !== "string") return { outcome: "denied" };
         const origin = originOf(invocation, binding), grant = origin ? findGrant(request.grant_id) : null;
         if (!origin || !grant || !holds(grant, binding, invocation.caller)) return { outcome: "denied" };
+        const checkUps = (resourcePath?: string): boolean => permissions().check({
+          scope: scopeFor(invocation.caller.project_id ?? grant.project_id),
+          subject: { kind: "plugin", pluginUuid: binding.plugin_id },
+          caller: {
+            principal: { kind: "plugin", plugin_uuid: binding.plugin_id },
+            project_id: invocation.caller.project_id,
+            ...(invocation.caller.call_id ? { call_id: invocation.caller.call_id } : {}),
+          },
+          capability: capability.pluginDir(grant.root),
+          effect: "read",
+          ...(resourcePath !== undefined ? { resourcePath } : {}),
+        }).verdict === "allow";
+        // Respect explicit UPS `deny` and disabled plugins (`C-09`, `P2-02`) before touching the filesystem.
+        if (!checkUps()) return { outcome: "denied" };
         let seen = revision;
         const check = () => {
           signal?.throwIfAborted(); assertCurrent();
           assertCapturedPluginActionCurrent(invocation, binding);
-          if (seen !== revision) { if (!findGrant(grant.grant_id)) throw denied(); seen = revision; }
+          if (seen !== revision) { if (!findGrant(grant.grant_id) || !checkUps()) throw denied(); seen = revision; }
         };
         check();
         if (!(await sameDirectory(grant))) {
           check();
-          const currentRows = hasHomePermissionStore(key)
-            ? permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" }).filter(row => row.grantId === grant.grant_id)
-            : [];
-          removed(revokeRows(currentRows, hostHumanCaller(grant.project_id)), { host_reason: "folder_changed" });
+          // Transient ENOENT or symlink substitution refuses this read as `changed` (`C-03`) without forging a human caller or deleting the person's permanent grant (Decision 70, `P2-02`).
           return { outcome: "changed" };
         }
+        const segments = Array.isArray(request.path) ? request.path : [];
+        if (segments.some(seg => typeof seg !== "string")) return { outcome: "denied" };
+        const candidatePath = segments.length === 0 ? grant.root : resolve(grant.root, ...segments);
+        // Enforce `C-03` `pathFloor` (`isPlainRealPath`, credential paths, `isPathWithin(grant.root, candidatePath)`) through UPS (`P0-01`).
+        // A path refused by `pathFloor` performs zero filesystem I/O while still recording the denied attempt and notifying the person (`S-83 RAC-663`).
+        const pathAllowed = checkUps(candidatePath);
         check();
-        const result: PluginDirectoryReadResult = await readGrantedDirectory(grant.root, request, check, JSON.stringify([grant.grant_id, pageCaller(invocation.caller)])); check();
+        const result: PluginDirectoryReadResult = pathAllowed
+          ? await readGrantedDirectory(grant.root, request, check, JSON.stringify([grant.grant_id, pageCaller(invocation.caller)]))
+          : { outcome: "denied" };
+        check();
         // What is delivered is recorded and told first: a read that cannot be recorded is not delivered.
         const now = Date.now(), at = new Date(now).toISOString();
         const readEntry: DirectoryReadRecord = { at, origin, caller: invocation.caller.actor_id, outcome: result.outcome };

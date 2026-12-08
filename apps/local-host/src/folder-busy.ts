@@ -1,7 +1,8 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isPathWithin } from "@molis-ai/molis-work-storage";
 
 /**
  * Folders a plugin's approved operation is changing right now (batch 109-2, design §2(b) B4): an executing review of a kind that declares
@@ -15,10 +16,7 @@ const holds = new Map<string, Set<Hold>>();
 /** The platform's sentence; `{plugin}` is the owner plugin's own name, filled when it is shown. */
 export const FOLDER_BUSY_TEXT: OwnedTextRef = Object.freeze({ owner: "workbench", key: "workbench.folder-busy.notice" });
 
-const within = (inner: string, outer: string) => {
-  const path = relative(outer, inner);
-  return path === "" || !path.startsWith("..") && !isAbsolute(path);
-};
+const within = (inner: string, outer: string) => isPathWithin(outer, inner);
 
 /** Marks the folders busy for `home` until the returned release is called (an execution's `finally`). */
 export function holdFolders(home: string, input: { readonly directories: readonly string[]; readonly plugin_text: OwnedTextRef }): () => void {

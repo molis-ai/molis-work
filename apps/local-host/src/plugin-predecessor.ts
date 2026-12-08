@@ -21,7 +21,7 @@ import type {
   PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { openHomeSqliteFile, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteFile, OWNER_FILES_DIRECTORY, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { spaceOf } from "./personal-space.js";
 import { assertReadStatement } from "./plugin-database-client.js";
 import { ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files-paths.js";
@@ -115,8 +115,10 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
   let disposed = false;
   let revoked = false;
   const openedDatabases = new Set<ReturnType<typeof openHomeSqliteFile>>();
+  let cachedDatabase: { readonly file: string; readonly db: ReturnType<typeof openHomeSqliteFile>; readonly reader: PluginDatabaseReader } | null = null;
 
   const closeAllDatabases = () => {
+    cachedDatabase = null;
     for (const db of openedDatabases) {
       try { db.close(); } catch { /* best-effort close on revoke/dispose */ }
     }
@@ -206,14 +208,27 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
     assertOptionalPlainFile(`${dbFile}-wal`);
     assertOptionalPlainFile(`${dbFile}-shm`);
 
-    const db = openHomeSqliteFile(dbFile, { readOnly: true });
-    try {
-      db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 1000;");
-    } catch (error) {
-      try { db.close(); } catch { /* ignore */ }
-      throw error;
+    if (cachedDatabase && cachedDatabase.file === dbFile && openedDatabases.has(cachedDatabase.db)) {
+      return cachedDatabase.reader;
     }
-    openedDatabases.add(db);
+
+    const db = openHomeSqliteFile(dbFile, { readOnly: true });
+    let kept = false;
+    try {
+      // C-11: verify the predecessor database belongs to this Home's exact StorageSpace before allowing any read.
+      const expected = readStorageSpace(options.home);
+      const actual = readDatabaseSpace(db);
+      if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual)) {
+        throw new ActionError("actions.forbidden", "前代插件数据没有当前空间的有效归属，不能读取");
+      }
+      db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 1000;");
+      openedDatabases.add(db);
+      kept = true;
+    } finally {
+      if (!kept) {
+        try { db.close(); } catch { /* ignore */ }
+      }
+    }
 
     const runRead = <Result>(sql: string, run: () => Result): Result => {
       assertPermitted();
@@ -222,7 +237,7 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
       return run();
     };
 
-    return Object.freeze<PluginDatabaseReader>({
+    const reader = Object.freeze<PluginDatabaseReader>({
       get(sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow | null {
         return runRead(sql, () => {
           const row = db.prepare(sql).get(...parameters) as PluginSqlRow | undefined;
@@ -233,6 +248,8 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
         return runRead(sql, () => (db.prepare(sql).all(...parameters) as PluginSqlRow[]).map(row => ({ ...row })));
       },
     });
+    cachedDatabase = { file: dbFile, db, reader };
+    return reader;
   };
 
   const hasInitialFilesEntry = (() => {

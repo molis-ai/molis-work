@@ -64,23 +64,6 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     checked_at TEXT NOT NULL,
     PRIMARY KEY (entry_id, location_key)
   );
-  CREATE TABLE IF NOT EXISTS session_read_scopes (
-    entry_id TEXT NOT NULL,
-    location_key TEXT NOT NULL,
-    allowed INTEGER NOT NULL,
-    directories TEXT NOT NULL,
-    connection_id TEXT,
-    revision INTEGER NOT NULL,
-    decided_at TEXT NOT NULL,
-    PRIMARY KEY (entry_id, location_key)
-  );
-  CREATE TABLE IF NOT EXISTS session_project_ai_reads (
-    project_id TEXT PRIMARY KEY,
-    allowed INTEGER NOT NULL,
-    revision INTEGER NOT NULL,
-    decided_by TEXT NOT NULL,
-    decided_at TEXT NOT NULL
-  );
   CREATE TABLE IF NOT EXISTS session_attributions (
     session_key TEXT PRIMARY KEY,
     decision TEXT NOT NULL,
@@ -128,12 +111,12 @@ export const EXTERNAL_SESSIONS_HOME_STORE: HomeStoreDeclaration = {
 };
 
 /**
- * Deletes a removed project's AI read permit and suggestions pointing at that project (contract-design §8.5).
- * `session_attributions` is deliberately preserved so sessions the person filed there show `project_gone` and can be refiled.
+ * Deletes suggestions pointing at a removed project (contract-design §8.5).
+ * Project AI read grants live in `UnifiedPermissionService` (`permission_grants`, cleared via UPS); `session_attributions` is
+ * deliberately preserved so sessions the person filed there show `project_gone` and can be refiled.
  * Callers must invoke inside an active transaction (`store.inTransaction` or `clearExternalSessionsProjectFile`).
  */
 export function clearExternalSessionsProjectRows(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM session_project_ai_reads WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM session_suggestions WHERE project_id = ?").run(projectId);
   const rows = db.prepare("SELECT session_key, alternatives FROM session_suggestions").all() as Array<{ session_key: string; alternatives: string }>;
   const remove = db.prepare("DELETE FROM session_suggestions WHERE session_key = ?");

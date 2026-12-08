@@ -2,7 +2,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   PLUGIN_REVIEW_PERMISSION_PREFIX,
   type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
@@ -19,6 +19,7 @@ import {
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
+import { activePermissionService } from "./permission-host.js";
 import { holdFolders } from "./folder-busy.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 
@@ -146,6 +147,28 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
       const place = async () => {
         const where = await resolvePlace(ports(), projectId, request.workspace_id, declaration.writes_workspace, request.quiet_directories ?? []);
+        const permissions = home ? activePermissionService(home) : undefined;
+        if (permissions) {
+          const subject = { kind: "plugin", pluginUuid: manifest.plugin_uuid } as const;
+          const permCaller = { principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid } as const, project_id: projectId, call_id: scope.caller.call_id };
+          const checkPath = (resourcePath: string) => {
+            const decision = permissions.check({
+              scope: { kind: "partition", partitionId: projectId },
+              subject,
+              caller: permCaller,
+              capability: capability.dirRead(request.workspace_id),
+              effect: "read",
+              resourcePath,
+            });
+            if (decision.verdict === "deny" && decision.floorId === "C-03") {
+              throw new ActionError("actions.forbidden", "目标路径未通过 C-03 路径边界核验");
+            }
+          };
+          checkPath(where.workspace.canonical_path);
+          if (document.kind === "file-changes") {
+            for (const file of document.files) checkPath(path.resolve(where.workspace.canonical_path, file.path));
+          }
+        }
         const source = sourceRun ? await resolveSourceRun(ports(), projectId, sourceRun, calling, where.workspace) : undefined;
         return { ...where, source };
       };

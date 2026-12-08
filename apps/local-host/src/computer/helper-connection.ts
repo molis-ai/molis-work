@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { defaultSelfPids } from "./app-tiers.js";
 import { computerErrors, helperFailure, markHelper } from "./computer-errors.js";
 import { eachListener } from "../host-log.js";
 
@@ -135,11 +136,17 @@ export class HelperConnection {
       }, timeoutMs);
       this.onHello = status => { clearTimeout(timer); resolve(status); };
     });
-    const args = ["--socket", this.socketPath, "--token", this.token];
+    const selfPids = defaultSelfPids();
+    const args = ["--socket", this.socketPath, "--token", this.token, ...(selfPids.length ? ["--self-pids", selfPids.join(",")] : [])];
     const launch = this.options.launch ?? ((appPath: string, launchArgs: readonly string[]) => {
       // LaunchServices, not a child process: the helper must be its own responsible process (D09). `open` itself gets the person's
-      // environment without the Host's own variables (S-103).
-      const child = spawn("/usr/bin/open", ["-n", "-g", appPath, "--args", ...launchArgs], { stdio: "ignore", env: hostChildEnvironment(process.env) });
+      // environment without the Host's own variables (S-103), forwarding only validated Molis Work self-PID markers (C-07).
+      const env: NodeJS.ProcessEnv = { ...hostChildEnvironment(process.env) };
+      for (const key of ["MOLIS_WORK_DESKTOP_PID", "MOLIS_WORK_SELF_PIDS"] as const) {
+        const raw = process.env[key]?.trim();
+        if (raw && /^[0-9,\s;]+$/u.test(raw)) env[key] = raw;
+      }
+      const child = spawn("/usr/bin/open", ["-n", "-g", appPath, "--args", ...launchArgs], { stdio: "ignore", env });
       child.on("error", () => undefined);
       child.unref();
     });

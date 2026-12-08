@@ -15,11 +15,11 @@ import { PERMISSION_WORDS_SOURCE } from "./permission-words.js";
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
-export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential: "key", installation_binding: "link", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
 
 /** What each kind of thing an uninstall left behind is called, and why it was left (BL-915): typed over the contract's unions so a new kind or reason
  * cannot ship without its words; the page program reads these maps. */
-export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
+export const PLUGIN_RETAINED_WORDS = { owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
 export const PLUGIN_RETAINED_REASON_WORDS = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" } as const satisfies Record<PluginRetainedReason, string>;
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
@@ -272,6 +272,21 @@ const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-wo
 panel.append(el("h3", "", shown.name), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
 if (!fromRelease && shown.publisher.publisher_id) { const author = el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })); panel.append(author); }
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
+if (shown.runtime_scope === "home") { const warn = el("p", "mw-alert mw-alert--warning", readText("workbench.plugins.install.personal-space-scope-warning")); warn.dataset.personalSpaceWarning = ""; panel.append(warn); }
+let inheritPredecessorCheckbox = null;
+if (shown.predecessor) {
+const predLabel = shown.predecessor.name || shown.predecessor.plugin_id;
+const predNotice = el("p", "mw-alert mw-alert--info", readText("workbench.plugins.install.predecessor-read-notice", { name: predLabel }));
+predNotice.dataset.predecessorNotice = shown.predecessor.plugin_id;
+panel.append(predNotice);
+if (shown.predecessor.can_inherit_grants) {
+const label = el("label", "settings-checkbox"), input = el("input");
+input.type = "checkbox"; input.dataset.inheritPredecessorGrants = "";
+label.append(input, el("span", "", readText("workbench.settings-plugins.takes-over-agreements")));
+inheritPredecessorCheckbox = input;
+panel.append(label);
+}
+}
 if (shown.replacing_author !== undefined) panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
 if (shown.replacing) panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
 // Nothing of this UUID is installed, but an earlier uninstall left what this other content takes over.
@@ -304,7 +319,8 @@ footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.w
 cancel.addEventListener("click", close);
 install.addEventListener("click", async () => {
 install.disabled = true; error.hidden = true;
-try { await api("/install/confirm", { preview_id: shown.preview_id, consent: true }); toast(readText("workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
+const inheritPredecessor = Boolean(inheritPredecessorCheckbox?.checked);
+try { await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(inheritPredecessor ? { inherit_predecessor_grants: true } : {}) }); toast(readText("workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
 catch (failure) { close(); fail(failure, badPackage(failure)); }
 });
 footer.append(cancel, install); panel.append(footer);

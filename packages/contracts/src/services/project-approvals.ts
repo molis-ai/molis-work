@@ -122,7 +122,7 @@ export interface ProjectApprovalRulePage extends ProjectApprovalRules {
 }
 
 /** The reason is optional: saving a rule never asks the person to explain it (user 2026-12-06; AGENTS 不强迫填原因说明). */
-export type ProjectApprovalRuleChange = { readonly expected_revision: string; readonly reason?: string } & (
+export type ProjectApprovalRuleChange = { readonly expected_revision?: string; readonly reason?: string } & (
   | { readonly kind: "set"; readonly scope: { readonly kind: "project_default" }; readonly requires_person: boolean }
   | { readonly kind: "withdraw"; readonly id: string }
 );
@@ -137,7 +137,7 @@ export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
     requires_person: { type: "boolean" },
     scope: { type: "object", properties: { kind: { const: "project_default" } }, required: ["kind"] },
   },
-  required: ["expected_revision", "kind"],
+  required: ["kind"],
   oneOf: [
     { properties: { kind: { const: "set" } }, required: ["scope", "requires_person"], not: { required: ["id"] } },
     { properties: { kind: { const: "withdraw" } }, required: ["id"], not: { anyOf: [{ required: ["scope"] }, { required: ["requires_person"] }] } },

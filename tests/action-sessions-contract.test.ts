@@ -268,7 +268,7 @@ test("SRB-14, SRB-15: a decision is one session's, made by the person, on a revi
   assert.throws(() => assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", suggestion_accepted: "yes" } }), Error, "a mark that is not a boolean");
   for (const decision of [{ kind: "project" }, { kind: "clear", project_id: "p1" }, { kind: "directory" }]) assert.throws(() => assertActionInput(input, { ...base, decision }), Error, JSON.stringify(decision));
   assert.deepEqual(assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", actor_id: "a" } }), { ...base, decision: { kind: "project", project_id: "p1" } }, "who decides is never the input's");
-  assert.throws(() => assertActionInput(input, { session_key: KEY, decision: { kind: "clear" } }), Error, "a decision without a revision");
+  assert.deepEqual(assertActionInput(input, { session_key: KEY, decision: { kind: "clear" } }), { session_key: KEY, decision: { kind: "clear" } }, "Decision 70 / P1-05: single-user decision succeeds without expected_revision");
   const decided = row({ state: "confirmed", project: PROJECT, basis: "suggestion_accepted", decided_at: "2026-11-07T00:00:00Z" });
   assert.ok(accepts(output(sessionsActions.attributionSet), { ...decided, attribution_revision: 3 }));
   const { attribution_revision: _revision, ...withoutRevision } = decided;
@@ -333,7 +333,7 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["not_found", "sessions.not_found", "not_found"], ["not_allowed", "sessions.not_allowed", "forbidden"], ["scope_changed", "sessions.scope_changed", "forbidden"],
     ["project_ai_read_off", "sessions.project_ai_read_off", "forbidden"], ["scope_conflict", "sessions.scope_conflict", "conflict"], ["needs_login", "sessions.needs_login", "unavailable"],
     ["version_unreadable", "sessions.version_unreadable", "unavailable"], ["read_failed", "sessions.read_failed", "upstream"], ["source_unsupported", "sessions.source_unsupported", "unavailable"],
-    ["project_required", "sessions.project_required", "invalid"], ["project_unavailable", "sessions.project_unavailable", "invalid"], ["attribution_conflict", "sessions.attribution_conflict", "conflict"],
+    ["project_required", "sessions.project_required", "invalid"], ["project_unavailable", "sessions.project_unavailable", "invalid"],
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
   ]);
   const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { next_step: "open_project_ai_read" });

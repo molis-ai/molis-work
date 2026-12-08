@@ -2,6 +2,7 @@ import {
   ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext,
   type ActionHandlerBinding, type ActionMetadata, type ErrorCodeRaisers,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers,
   type SettingsDeclaration, type SettingsValues, type SettingsWriteInput,
@@ -162,7 +163,7 @@ function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTr
 
 async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: SettingsOwnerScope, caller: ActionExecutionContext,
   entries: ReadonlyMap<string, SettingEntryDeclaration>, input: SettingsWriteInput): Promise<SettingsValues> {
-  if (caller.audience !== "user") throw new ActionError("actions.forbidden", "只有本人能写入设置");
+  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "只有本人能写入设置");
   if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("写入项目设置需要可信项目上下文");
   const { key, layer, expected_revision, request_id } = input;
   const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason); };

@@ -3,6 +3,7 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
@@ -54,7 +55,7 @@ export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
 export function mainlineProvider(clientFor: (caller: ActionCallContext) => ActionClient, host?: MainlineHostPorts, reviews?: TaskReviewPorts): ActionProviderRegistration {
   const slicesFor = (caller: ActionCallContext): WorkEventSliceReader | undefined => {
     const session = webSurfaceSession();
-    if (!host || !session || caller.principal.kind !== "human" || caller.audience !== "user") return undefined;
+    if (!host || !session || !isDirectHuman(caller) || caller.audience !== "user") return undefined;
     const pages = pluginPagesFor(host.homeDirectory);
     return (view, window, read, late) => {
       const live = view.provider.plugin_id && pages.refreshOwner(view.provider.plugin_id, view.provider.project_id ?? null);

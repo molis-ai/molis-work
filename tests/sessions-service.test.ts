@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { MolisWorkLocalHost, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
   SessionsService,
   identifySessionDirectory,
@@ -299,14 +302,16 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       assert.equal(cleared.attribution.state === "unfiled" ? cleared.attribution.reason : undefined, "no_relation");
       assert.equal(cleared.attribution_revision, 3, "clear never resets attribution_revision to 0");
 
-      await assert.rejects(
-        () => svc.attributionSet({ session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" }, expected_revision: 0 }, PERSON_CALLER),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.attribution_conflict",
+      const noCas = await svc.attributionSet(
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" }, expected_revision: 0 },
+        PERSON_CALLER,
       );
+      assert.equal(noCas.attribution.state, "confirmed", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
+      assert.equal(noCas.attribution_revision, 4);
 
       // Confirm `targetRow` to `proj-b` at 11:00, then run a suggestion at 12:00 pointing to `proj-a`: surfaces `later_suggestion` without altering `confirmed`!
       const reconfirmed = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" }, expected_revision: 3 },
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" } },
         PERSON_CALLER,
       );
       assert.equal(reconfirmed.attribution.state, "confirmed");
@@ -442,14 +447,13 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       await svc.attributionSuggest({ session_keys: twoKeys, retry: true }, PERSON_CALLER);
       assert.equal(suggestCalls, 2, "retry forces fresh model call");
 
-      // Project AI read CAS.
+      // Project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
       const permit1 = await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, personInProject("proj-1"));
       assert.equal(permit1.allowed, true);
       assert.equal(permit1.revision, 1);
-      await assert.rejects(
-        () => svc.projectAiReadSet({ allowed: false, expected_revision: 0 }, personInProject("proj-1")),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_conflict",
-      );
+      const permit2 = await svc.projectAiReadSet({ allowed: false, expected_revision: 0 }, personInProject("proj-1"));
+      assert.equal(permit2.allowed, false);
+      assert.ok(permit2.revision >= 1);
     } finally {
       svc.close();
     }
@@ -668,6 +672,76 @@ test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence it
       assert.equal(suggestion.evidence[0]!.text, longEvidenceText, ">200-char evidence text is preserved intact");
     } finally {
       svc.close();
+    }
+  });
+});
+
+test("P1-05 C-09: external session scopes and project AI read permits live in UnifiedPermissionService with zero standalone SQLite permission tables", async () => {
+  await withTempDir("molis-sessions-ups-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user"), repoDir = path.join(root, "repo");
+    for (const dir of [homeDir, userHome, repoDir]) await mkdir(dir, { recursive: true });
+    await writeClaudeSession(userHome, "ups", "ups-1", repoDir, "UPS governed session", "2026-11-10T10:00:00Z");
+
+    const hostPerms = createHostPermissions(homeDir, { partition: () => [], home: () => undefined });
+    const nowIso = "2026-11-10T10:00:00.000Z";
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-ups", display_name: "UPS Project" }],
+      directories: [{ workspace_id: "ws-ups", canonical_path: repoDir, realpath_verified: true, display_name: "ws-ups", project_ids: ["proj-ups"], person_project_ids: ["proj-ups"], created_at: nowIso, updated_at: nowIso }],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      ports: {
+        projects: { read: async op => op(snapshot) },
+      },
+    }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.projectAiReadSet({ allowed: true }, personInProject("proj-ups"));
+      await svc.waitForDiscoveryIdle();
+
+      // Verify neither legacy standalone permission table exists in home.db, while permission_grants holds both.
+      const db = new DatabaseSync(homeSqlitePath(homeDir, "home"), { readOnly: true });
+      try {
+        const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(r => r.name);
+        assert.equal(tables.includes("session_read_scopes"), false, "session_read_scopes table must be deleted");
+        assert.equal(tables.includes("session_project_ai_reads"), false, "session_project_ai_reads table must be deleted");
+      } finally {
+        db.close();
+      }
+      const grants = await hostPerms.service.listGrants(PERSON_CALLER, { capabilityPrefix: "sessions:" }, { page_size: 50 });
+      assert.ok(grants.items.some(g => g.capability.startsWith("sessions:scope:claude-code:") && g.effect === "allow"), "scope grant stored in UPS");
+      const aiGrant = grants.items.find(g => g.capability === capability.sessionsRead && g.scope.kind === "partition" && g.scope.partitionId === "proj-ups" && g.effect === "allow");
+      assert.ok(aiGrant, "project AI read permit stored in UPS");
+
+      const agentCaller: ActionCallContext = {
+        actor_id: "agent:ups",
+        project_id: "proj-ups",
+        audience: "agent",
+        principal: { kind: "assistant" },
+        permissions: ["sessions:read"],
+      };
+      const listed = await svc.list({ view: "project" }, agentCaller);
+      assert.equal(listed.sessions.length, 1);
+      const sessionKey = listed.sessions[0]!.session_key;
+      const before = await svc.historyRead({ session_key: sessionKey, limit: 50 }, agentCaller);
+      assert.equal(before.entries.length, 2);
+
+      // Revoking `sessions:read` directly via UnifiedPermissionService immediately blocks AI session queries (`C-09`).
+      await hostPerms.service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: "proj-ups" }, aiGrant.grantId);
+      await assert.rejects(
+        () => svc.historyRead({ session_key: sessionKey, limit: 50 }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+        "revoking sessions:read directly in UPS immediately blocks history reads",
+      );
+      await assert.rejects(
+        () => svc.list({ view: "project" }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+        "revoking sessions:read directly in UPS immediately blocks session list",
+      );
+    } finally {
+      svc.close();
+      hostPerms.close();
     }
   });
 });

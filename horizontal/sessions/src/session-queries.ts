@@ -7,6 +7,7 @@ import {
   type SearchEntry,
   type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   EXTERNAL_SESSION_HISTORY_DEFAULT,
   EXTERNAL_SESSION_HISTORY_MAX,
@@ -49,7 +50,7 @@ import {
   type RegisteredToolEntry,
   type SessionsCaller,
 } from "./runtime-view.js";
-import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
+import { sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
   if (!caller.project_id) throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
@@ -212,7 +213,9 @@ function precheckHistoryRead(
   root: string | null;
   connectionId: string | null;
   scopeRevision: number;
+  scopeRevocations: number;
   permitRevision: number | undefined;
+  permitRevocations: number;
   attributionRevision: number;
 }> {
   return ports.projects.read(snapshot => {
@@ -258,8 +261,16 @@ function precheckHistoryRead(
     if (!adapter.readHistory) throw sessionsErrors.source_unsupported("该外部工具暂未开放对话原文读取");
 
     const root = tool.surface === "cloud" ? null : resolveLocalToolRoot(tool, ports).root;
-    return { session, tool, adapter, root, connectionId: scope.connection_id, scopeRevision: scope.revision,
-      permitRevision: permit?.revision, attributionRevision: store.decisions.getAttributionDecision(session.session_key)?.revision ?? 0 };
+    const scopeCap = sessionScopeCapability(session.entry_id, session.location_key);
+    const permitScopeKey = caller.project_id ? permissionScopeKey({ kind: "partition", partitionId: caller.project_id }) : "";
+    return {
+      session, tool, adapter, root, connectionId: scope.connection_id,
+      scopeRevision: scope.revision,
+      scopeRevocations: store.decisions.revocationCount("home", scopeCap),
+      permitRevision: permit?.revision,
+      permitRevocations: permitScopeKey ? store.decisions.revocationCount(permitScopeKey, capability.sessionsRead) : 0,
+      attributionRevision: store.decisions.getAttributionDecision(session.session_key)?.revision ?? 0,
+    };
   });
 }
 
@@ -304,10 +315,12 @@ export async function runHistoryRead(
     if (!liveSession) throw sessionsErrors.scope_changed("会话在读取期间已移出当前范围");
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
     const currentScope = store.decisions.getReadScope(liveSession.entry_id, liveSession.location_key);
+    const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(liveSession.entry_id, liveSession.location_key));
     if (
       !currentScope
       || currentScope.connection_id !== precheck.connectionId
       || currentScope.revision !== precheck.scopeRevision
+      || currentScopeRevocations !== precheck.scopeRevocations
       || !isSessionInScopeWithMaps(
         liveSession, new Map([[`${currentScope.entry_id}\0${currentScope.location_key}`, currentScope]]), dirMap, workspaces, ports, false,
       )
@@ -321,7 +334,9 @@ export async function runHistoryRead(
     );
     if (!isPerson) {
       const permit = store.decisions.getProjectAiRead(caller.project_id!);
-      if (!permit?.allowed || permit.revision !== precheck.permitRevision) {
+      const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id! });
+      const currentPermitRevocations = store.decisions.revocationCount(permitScopeKey, capability.sessionsRead);
+      if (!permit?.allowed || permit.revision !== precheck.permitRevision || currentPermitRevocations !== precheck.permitRevocations) {
         throw sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化");
       }
       if (resolved.effective_project_id !== caller.project_id || row.attribution_revision !== precheck.attributionRevision) {

@@ -5,7 +5,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { connectorSetupChecker, type ConnectorSetupCheckScope } from "../connectors/directory.js";
 import { connectorManagementActions, type ManagedConnectorView } from "../connectors/actions.js";
-import { assistantAuthority } from "./assistant-authority.js";
+import { assistantRoundActions } from "./assistant-round-actions.js";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { connectorReadyChecker } from "../connectors/access.js";
 import { activePermissionService } from "../permission-host.js";
@@ -24,7 +24,7 @@ async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalH
       if (store.get(scope.actor_id, work.work_id).revision !== work.revision || grants() !== expectedGrants) throw new ActionError("actions.forbidden", "等待期间工作或权限已变化，请按最新要求重新核对");
     };
     // The role this work carries is the round's own: its pinned version is checked by the round's guards, not again here.
-    const authority = assistantAuthority(localHost, work, () => store.disabledActions(scope.actor_id));
+    const authority = assistantRoundActions(localHost, work, () => store.disabledActions(scope.actor_id));
     const actions = await authority.actions!("prologue", current);
     const expected = required;
     const available = !!(await exactBoundActionView(actions, { ...expected, provider_id: "system.connectors" }))?.availability.available;

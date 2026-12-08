@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { createPluginBackgroundClient, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-client-calls.js";
+import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-background-authority.js";
+import { mcpSessionsRevokedBy } from "../apps/local-host/dist/connectors/mcp-transport.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };
@@ -220,4 +224,226 @@ test("S-irreversible-callers a permission-free system deletion or send is not op
   assert.equal(resolveMcpActionContext(client, [system("destructive")], service).allowed_actions?.length, 1, "the person grants it in 对外接入");
   await person.action(agent.actor_id, "a", system("external_send"), true);
   assert.equal(resolveMcpActionContext(agent, [system("external_send")], service).allowed_actions?.length, 1, "and for the built-in Agent");
+});
+
+test("P1-02 C-09 mcpBackgroundAuthority wires AbortController + UPS onRevoked and permanently fences revoked background work even after re-grant", async t => {
+  const { service, ...person } = permissions(t);
+  const action = view("project");
+  const ref = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
+  const client: ActionCallContext = { ...caller, actor_id: "runtime:bg-client", project_id: "a", permissions: ["unknown:write"] };
+  await person.switch(client.actor_id, "a", true);
+  await person.action(client.actor_id, "a", action, true);
+
+  const retain = mcpBackgroundAuthority(
+    client,
+    () => service,
+    [action],
+    async () => [action],
+    () => undefined,
+  );
+  const retained = retain([ref], ["unknown:write"]);
+  assert.ok(retained.signal && !retained.signal.aborted, "retained authority owns a live AbortSignal");
+  await retained();
+  retained.assertCurrent();
+
+  // Revoke `client:use` (turn client switch off): retained AbortSignal aborts synchronously (`C-09`).
+  await person.switch(client.actor_id, "a", false);
+  assert.equal(retained.signal.aborted, true, "revoking client:use immediately aborts retained background signal");
+  assert.throws(() => retained.assertCurrent(), { code: "mcp.permission_revoked" });
+
+  // Re-granting `client:use` must NEVER revive the already-revoked background authority (revocation fence).
+  await person.switch(client.actor_id, "a", true);
+  assert.throws(() => retained.assertCurrent(), { code: "mcp.permission_revoked" }, "revoked background job cannot revive after re-grant");
+  await assert.rejects(() => retained(), { code: "mcp.permission_revoked" });
+});
+
+test("P1-02 C-09 mcpSessionsRevokedBy matches client:use, service:connections:use, space:cross, and space:use:*", () => {
+  const event = (cap: string, scopeKey: PermissionRevokedEvent["scopeKey"], subjectKey: string): PermissionRevokedEvent => ({
+    scopeKey, subjectKey, capability: cap, grantId: "g-1",
+  });
+  const pluginUuid = "7dbf91a7-59c1-407d-97e9-67ad0b76db20";
+  const clientSession = { id: "s1", project: "p1", subject: "mcp_client:codex" };
+  const pluginSession = { id: "s2", project: "p1", subject: `plugin:${pluginUuid}` };
+  const otherProjectSession = { id: "s3", project: "p2", subject: `plugin:${pluginUuid}` };
+
+  const onClientUse = mcpSessionsRevokedBy(event(capability.clientUse, "partition:p1", "mcp_client:codex"));
+  assert.ok(onClientUse, "client:use matches MCP sessions");
+  assert.equal(onClientUse!(clientSession), true);
+  assert.equal(onClientUse!(pluginSession), false);
+
+  const onConnectionsUse = mcpSessionsRevokedBy(event(capability.service("connections:use"), "partition:p1", `plugin:${pluginUuid}`));
+  assert.ok(onConnectionsUse, "service:connections:use matches MCP sessions");
+  assert.equal(onConnectionsUse!(pluginSession), true);
+  assert.equal(onConnectionsUse!(otherProjectSession), false);
+
+  const onSpaceCross = mcpSessionsRevokedBy(event(capability.spaceCross, "partition:personal", "space:personal"));
+  assert.ok(onSpaceCross, "space:cross matches MCP sessions");
+  assert.equal(onSpaceCross!(clientSession), true);
+  assert.equal(onSpaceCross!(otherProjectSession), true);
+
+  const onSpaceUseP1 = mcpSessionsRevokedBy(event(capability.spaceUse("p1"), "partition:personal", "space:personal"));
+  assert.ok(onSpaceUseP1, "space:use:<id> matches MCP sessions");
+  assert.equal(onSpaceUseP1!(clientSession), true);
+  assert.equal(onSpaceUseP1!(otherProjectSession), false);
+});
+
+test("P1-02 C-09 UPS revocation synchronously aborts control.signal inside services.background.start() (through bound client) and normal completion disposes listener", async t => {
+  const { service, ...person } = permissions(t);
+  let activeListeners = 0;
+  const trackedService: UnifiedPermissionService = {
+    ...service,
+    onRevoked: listener => {
+      activeListeners++;
+      const stop = service.onRevoked(listener);
+      let stopped = false;
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        activeListeners--;
+        stop();
+      };
+    },
+  };
+
+  const parentDef: ActionDefinition = {
+    capability_id: "bg.parent.start",
+    operation: "command",
+    action: {
+      title: "Start Parent",
+      description: "Delegate to child background job",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["mcp"],
+      permissions: ["unknown:write"],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+      output_schema: { type: "object" },
+      scheduling: "concurrent",
+    },
+  };
+  const statusDef: ActionDefinition = {
+    capability_id: "bg.child.status",
+    operation: "query",
+    action: {
+      title: "Child Status",
+      description: "Inspect background job status",
+      kind: "query",
+      effect: "read",
+      scope: "project",
+      audiences: ["mcp"],
+      permissions: ["unknown:write"],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      output_schema: { type: "object", properties: { id: { type: "string" }, state: { type: "string" } }, required: ["id", "state"] },
+    },
+  };
+  const childDef: ActionDefinition = {
+    capability_id: "bg.child.start",
+    operation: "command",
+    action: {
+      title: "Start Child",
+      description: "Start plugin background work",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["mcp"],
+      permissions: ["unknown:write"],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { mode: { type: "string" } } },
+      output_schema: { type: "object", properties: { id: { type: "string" }, state: { type: "string" } }, required: ["id", "state"] },
+      scheduling: "concurrent",
+      background_job: { status: { capability_id: "bg.child.status" }, id: "id", input: "id", state: "state", done: ["done"], failed: ["failed"] },
+    },
+  };
+  const provider = { provider_id: "bg-plugin", title: "BG Plugin", kind: "plugin" as const, project_id: "a" };
+  const catalogViews: ActionView[] = [
+    { ...parentDef, provider, availability: { available: true } },
+    { ...childDef, provider, availability: { available: true } },
+    { ...statusDef, provider, availability: { available: true } },
+  ];
+
+  const actionService = new ActionService();
+  const background = createPluginBackgroundClient({
+    install_id: "install-bg-e2e",
+    installation_generation: "gen-1",
+    installationPermissions: ["unknown:write"],
+    assertActive: () => {},
+    requireGrant: () => {},
+  });
+  t.after(() => background.close());
+
+  const client: ActionCallContext = { ...caller, actor_id: "runtime:bg-e2e", project_id: "a", permissions: ["unknown:write"] };
+  await person.switch(client.actor_id, "a", true);
+  await person.action(client.actor_id, "a", catalogViews[0]!, true);
+  await person.action(client.actor_id, "a", catalogViews[1]!, true);
+  await person.action(client.actor_id, "a", catalogViews[2]!, true);
+
+  let entered = Promise.withResolvers<void>();
+  let hold = Promise.withResolvers<void>();
+  let capturedSignal: AbortSignal | undefined;
+  let abortEvents = 0;
+  let lastHandle: { result: Promise<unknown>; cancel(): void } | undefined;
+
+  const bound = bindActionClient(actionService, () => ({ ...client }));
+  actionService.registerProvider({
+    provider,
+    definitions: [parentDef, childDef, statusDef],
+    handlers: [
+      { ...parentDef, handle: (context, input) => bound.invoke(childDef, input as Record<string, unknown>, context) },
+      { ...statusDef, handle: () => ({ id: "job-1", state: "running" }) },
+      {
+        ...childDef,
+        handle: (context, input) => runInPluginAction(
+          { install_id: "install-bg-e2e", installation_generation: "gen-1", definition: childDef, caller: context, signal: context.signal },
+          async () => {
+            const mode = (input as { mode?: string } | undefined)?.mode ?? "hold";
+            lastHandle = await background.client.start(async control => {
+              capturedSignal = control.signal;
+              if (mode === "hold") {
+                control.signal?.addEventListener("abort", () => { abortEvents++; });
+                entered.resolve();
+                await hold.promise;
+              }
+              return "finished";
+            });
+            return { id: "job-1", state: "running" };
+          },
+        ),
+      },
+    ],
+  });
+
+  const invokeWithMcpAuthority = (mode: "hold" | "quick") => actionService.invoke({
+    ...client,
+    retain_background_authority: mcpBackgroundAuthority(
+      client,
+      () => trackedService,
+      catalogViews,
+      async () => catalogViews,
+      () => undefined,
+    ),
+  }, parentDef, { mode });
+
+  // 1. Revoking client:use synchronously aborts control.signal inside services.background.start() (no 200ms poll wait).
+  await invokeWithMcpAuthority("hold");
+  await entered.promise;
+  assert.equal(activeListeners, 1, "one UPS onRevoked listener is attached while background job runs");
+  assert.ok(capturedSignal && !capturedSignal.aborted, "control.signal is live while authorized");
+
+  await person.switch(client.actor_id, "a", false);
+  // Immediately after UPS revoke (0ms — before any 200ms poll timer), control.signal must already be aborted.
+  assert.equal(capturedSignal.aborted, true, "UPS revocation synchronously aborts control.signal inside services.background.start()");
+  assert.equal(abortEvents, 1, "abort listener fired synchronously upon UPS revocation");
+  assert.equal(activeListeners, 0, "revocation releases UPS onRevoked listener");
+  hold.resolve();
+  await assert.rejects(lastHandle!.result);
+
+  // 2. Normal completion disposes the retained authority and leaks zero onRevoked listeners.
+  await person.switch(client.actor_id, "a", true);
+  entered = Promise.withResolvers<void>();
+  hold = Promise.withResolvers<void>();
+  await invokeWithMcpAuthority("quick");
+  assert.equal(await lastHandle!.result, "finished");
+  assert.equal(activeListeners, 0, "normal background completion disposes UPS onRevoked listener with zero leak");
 });

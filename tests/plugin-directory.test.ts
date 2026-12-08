@@ -409,13 +409,16 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data.
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "record_views"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid", "deep_link_aliases", "record_views", "search_row", "record_row", "style_features"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
     // A plugin's entry names its UUID, so a link made where this page's keys are not known still opens it; the platform's own places have none.
     if ("uuid" in entry) assert.match(String(entry.uuid), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");
     if ("deep_link_aliases" in entry) assert.ok(Array.isArray(entry.deep_link_aliases));
     if ("record_views" in entry) assert.equal(typeof entry.record_views, "object");
+    if ("search_row" in entry) assert.equal(typeof entry.search_row, "object");
+    if ("record_row" in entry) assert.equal(typeof entry.record_row, "object");
+    if ("style_features" in entry) assert.ok(Array.isArray(entry.style_features));
     assert.equal(Object.hasOwn(entry, "personal"), false);
     for (const key of ["side", "side_item"] as const) if (key in entry) assert.match(String(entry[key]), new RegExp(`^plugin:${String(entry.id)}/`, "u"));
   }

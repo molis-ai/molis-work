@@ -284,7 +284,7 @@ function assistantStrip() {
   // The brought-text rule reads the page's own words (globalThis.t), as the island does in a browser.
   const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null;
     const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
-      reload=async()=>{},poll=()=>{},stepRow=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
+      reload=async()=>{},poll=()=>{},stepRow=null,detailsPane=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
       askAssistant=()=>{},leaveDiscussion=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
     ${ISLAND.slice(fresh, freshEnd)}
     ${ISLAND.slice(begin, end)}`);

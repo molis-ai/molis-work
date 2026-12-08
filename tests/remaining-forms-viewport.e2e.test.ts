@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 import { boardSnapshot } from "./fixtures/goal-application.js";
 
@@ -31,17 +30,17 @@ for (const [width,height] of [[1024,400],[390,500]]) {
     await evaluate('window.releaseRelation()');
     assert.ok(await evaluate('!window.relationResult.error'), await evaluate<string>('JSON.stringify(window.relationResult)'));
     await goals.waitFor("[...document.querySelectorAll('.relation-record')].some(e=>e.textContent.includes('平台交付需要核心结果'))");
-    const rows=boardSnapshot(b.store, DEMO_PROJECT_ID).relations.filter(r=>r.reason==='平台交付需要核心结果，确认方向。');
+    const rows=boardSnapshot(b.store, projectId!).relations.filter(r=>r.reason==='平台交付需要核心结果，确认方向。');
     assert.equal(rows.length,1);assert.equal(rows[0].from_goal_id,'PLATFORM');assert.equal(rows[0].to_goal_id,'CORE');
     const record=`#relation-${rows[0].relation_id}`;
     await goals.click(record+' [data-relation-deactivate-open]');
     await goals.click(record+' [data-relation-deactivate-cancel]');
-    assert.equal(boardSnapshot(b.store, DEMO_PROJECT_ID).relations.find(r=>r.relation_id===rows[0].relation_id)?.state,'active');
+    assert.equal(boardSnapshot(b.store, projectId!).relations.find(r=>r.relation_id===rows[0].relation_id)?.state,'active');
     await goals.click(record+' [data-relation-deactivate-open]');
     await goals.click(record+' [name=reason]');await goals.frameCommand('Input.insertText',{text:'本次验收关系已不再需要。'});
     await goals.click(record+' button[type=submit]');
     await goals.waitFor(`!document.querySelector('${record} [data-relation-deactivate-open]')`);
-    assert.equal(boardSnapshot(b.store, DEMO_PROJECT_ID).relations.find(r=>r.relation_id===rows[0].relation_id)?.state,'inactive');
+    assert.equal(boardSnapshot(b.store, projectId!).relations.find(r=>r.relation_id===rows[0].relation_id)?.state,'inactive');
     await b.reloadPage();assert.equal(await evaluate('document.scrollingElement.scrollHeight<=innerHeight+1'),true);
   });
 }

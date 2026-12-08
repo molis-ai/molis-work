@@ -16,6 +16,7 @@ test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens,
   // The stage keeps its new-task chrome on a desktop window; the CI browser can start at a 780px window, where the narrow stage
   // hides the directory chrome (the shard 4 failure). Set the size the test describes before looking for the button.
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const open = async () => {
@@ -83,6 +84,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   // The Host is this test's own (no model configured), so the test can reach the project's clock.
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
@@ -159,6 +161,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
 test("BL-schedule-one-off-detail editing a real one-off task says the day and time it runs instead of a daily time; a daily task keeps its time", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
@@ -203,6 +206,7 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
 test("BL-schedule-view-refresh-followups the open page follows changes made through actions and one made before its first check; a read that answers late draws nothing; reads of its own leave an unread task unread", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   // The changes below come through Schedule's actions as the Assistant's or an MCP client's would, not through the page.

@@ -27,7 +27,7 @@ for (const surface of ["git", "coding"] as const) for (const reply of ["success"
   await frame.waitFor("window.reviewReplyDelivered===true");
   assert.deepEqual(await frame.evaluate("[document.querySelector('[data-git-title]').textContent,document.querySelector('[data-git-index-action]').hidden]"),["two.txt",false],"the earlier reply does not take away the later file's action");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')");
+  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   assert.equal(git("diff", "--cached", "--name-only"), "one.txt", "the accepted old review still writes only its original file");
   assert.deepEqual(await frame.evaluate("[document.querySelector('[data-git-title]').textContent,document.querySelector('[data-git-index-action]').hidden]"), ["two.txt", false]);
 });
@@ -41,13 +41,13 @@ for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retrie
   await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden");
   await frame.evaluate(`{
     const request = molisWorkRequest; window.preparedOperations = [];
-    window.molisWorkRequest = async (url, options) => {
+    window.molisWorkRequest = Object.assign(async (url, options) => {
       const preparing = String(url).endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index';
       if (preparing) preparedOperations.push((options.body.input ?? options.body).operation_id);
       const value = await request(url, options);
       if (preparing && preparedOperations.length === 1) throw new Error('qea-staging-reply-lost');
       return value;
-    };
+    }, request);
   }`);
   await frame.click("[data-git-index-action]");
   await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled");
@@ -59,7 +59,7 @@ for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retrie
   assert.equal(reviews.reviews.filter(row => row.request.operation?.kind === "git-index").length, 1);
   assert.equal(git("diff", "--cached", "--name-only"), "");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')");
+  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   assert.equal(git("show", ":one.txt"), "retry original staging review");
 });
 

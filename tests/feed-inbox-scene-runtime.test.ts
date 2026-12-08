@@ -172,7 +172,8 @@ test("FI-1 RAC-483 BP inbox judgment kept: Inbox keeps a judgment while its entr
   const revision = createHash("sha256").update(subject.content).digest("hex");
   const holds = judgment({ subject: { kind: "inbox_entry", id: "entry-1", project_id: PROJECT },
     provenance: { binding_id: inboxSceneBindingId(PROJECT), binding_revision: "r1", function: FUNCTION, subject_revision: revision } });
-  const run = (over: Parameters<typeof inboxRuntime>[0]) => inboxRuntime({ usages: [bindingUsage()], judgments: [holds], ...over }).ports.recommendations!(caller);
+  const bound = { binding_id: inboxSceneBindingId(PROJECT), scene_id: INBOX_NEXT_SCENE_ID, enabled: true, revision: "r1", function: FUNCTION } as never;
+  const run = (over: Parameters<typeof inboxRuntime>[0]) => inboxRuntime({ bound, usages: [bindingUsage()], judgments: [holds], ...over }).ports.recommendations!(caller);
   assert.deepEqual((await run({})).judgments, [holds], "unchanged entry keeps its judgment");
   assert.deepEqual((await run({ entry: () => entry({ revision: 2, status: "in_progress" }) })).judgments, [holds], "a new revision or status alone keeps it as it is");
   assert.deepEqual((await run({ entry: () => entry({ reason: "edited" }) })).judgments, [{ ...holds, based_on_earlier_version: true }],

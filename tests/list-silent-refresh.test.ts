@@ -109,11 +109,12 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.doesNotMatch(script, /refreshFeedStage|refreshInboxStage/);
   assert.doesNotThrow(() => new Function(script));
   assert.match(feed + inbox, /host\.onRefresh/);
-  // 113-6: each owner reads its own document through the Host view port and runs one read at a time; a notice arriving during a read
-  // applies after it. Its own commands are refreshed by the platform's declared or post-commit invalidation (the stage's onRefresh).
-  const feedRefresh = sliceFn(feed, "page.refresh =", "\n  page.select =");
-  assert.match(feedRefresh, /const refresh = async \(\) => \{[\s\S]*?await readFeedDocument\(/);
-  assert.match(feedRefresh, /const pendingRead = activeRefresh\.then\(refresh\);\s*activeRefresh = pendingRead\.catch\(\(\) => \{\}\);\s*return pendingRead;\s*\};\s*$/);
+  // 113-6: each owner reads its own document through the Host view port and runs one read at a time; notices arriving during a read
+  // coalesce into a single follow-up read. Its own commands are refreshed by the platform's declared or post-commit invalidation (the stage's onRefresh).
+  assert.match(feed, /const runRefresh = async \([\s\S]*?await readFeedDocument\(/);
+  assert.match(feed, /const drainRefresh = \(\) => \{[\s\S]*?if \(refreshInFlight \|\| !queuedRefresh\) return;[\s\S]*?refreshInFlight = true;[\s\S]*?runRefresh\([\s\S]*?refreshInFlight = false;\s*drainRefresh\(\);/);
+  const feedRefresh = sliceFn(feed, "page.refresh =", "\n  page.flushMessages =");
+  assert.match(feedRefresh, /if \(!queuedRefresh\)[\s\S]*?drainRefresh\(\);/);
   assert.match(feedSource("refresh.ts"), /await page\.host\.view\.readDocument\(/);
   assert.match(inbox, /const refresh = \(event\?[\s\S]*?await host\.view\.readDocument\(/);
   assert.match(inbox, /const pending = stageReads\.then\(load\);\s*stageReads = pending\.catch\(\(\) => \{\}\);/);
@@ -158,7 +159,7 @@ test("Inbox fragment and Schedule isolated view refresh retain their presentatio
   assert.match(stage, /export function refreshStage/);
   assert.match(request, /signal \? \{ signal \} : undefined/);
   assert.match(client, /host\.onRefresh/);
-  assert.match(client, /page\.changing > 0 \|\| page\.recoveryDialog\.open \|\| page\.operationDialog\.open/);
+  assert.match(client, /page\.changing > 0 \|\| page\.operationDialog\.open/);
   assert.match(actions + form, /await refreshStage\(|refreshStage\(page/);
   assert.doesNotMatch(stage + actions + form, /location\.reload\(/);
   assert.ok(SCHEDULE_CLIENT_FACTORY_SCRIPT.includes("readDocument"), "and the bundle carries it");

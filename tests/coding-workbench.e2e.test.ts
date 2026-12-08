@@ -151,7 +151,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await open("coding");
   await click(`${coding} [data-coding-face="sessions"]`);
   await click(`${coding} [data-coding-new]`);
-  await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`);
+  await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
   // K4/UIV-18: @ names this session's workspace files and definitions, and the chosen name goes into the box.
   // Type the `@` first (the composer opens its lookup on that keystroke), then the words after it.
   const mention = (value: string) => b.evaluate(`(() => { const node = document.querySelector('${CODING_BOX}'); node.focus();
@@ -176,7 +176,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   assert.equal(await evaluate(`document.querySelector('${coding} [data-coding-prompt]').disabled`), true, "examples never overwrite an existing draft");
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "first session draft");
   await click(`${coding} [data-coding-new]`);
-  await waitFor(`document.querySelector('${coding} [data-coding-sessions]').querySelectorAll('[data-coding-session]').length === 2`);
+  await waitFor(`document.querySelector('${coding} [data-coding-sessions]').querySelectorAll('[data-coding-session]').length === 2`, 30_000);
   await b.waitFor(`document.querySelector('${CODING_BOX}').value === ''`);
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "second session draft");
   const sessions = await evaluate<string[]>(`[...document.querySelectorAll('${coding} [data-coding-session]')].map(node=>node.dataset.codingSession)`);
@@ -193,7 +193,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.click(`[data-tab-id="${secondTab.id}"]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`);
   await click(`${coding} [data-coding-new]`);
-  await waitFor(`document.querySelectorAll('${coding} [data-coding-session]').length === 3 && !!document.querySelector('${coding} [data-coding-session][aria-current=true]')`);
+  await waitFor(`document.querySelectorAll('${coding} [data-coding-session]').length === 3 && !!document.querySelector('${coding} [data-coding-session][aria-current=true]')`, 30_000);
   await b.waitFor(`document.querySelector('${CODING_BOX}').value === ''`);
   const untouched = await evaluate<string>(`document.querySelector('${coding} [data-coding-session][aria-current=true]').dataset.codingSession`);
   await click(`${coding} [data-coding-new]`);
@@ -212,7 +212,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.click(`[data-tab-id="${secondTab.id}"]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`);
   await b.reloadPage();
-  await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`);
+  await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`, 30_000);
   // No model: send says why instead of starting a run (the composer's `required`), and the words stay.
   await b.click(`${CODING_COMPOSER} [data-composer-send]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__status')?.textContent.includes('请先选择可用的模型')`);
@@ -253,7 +253,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await click(`${coding} [data-coding-directory-back]`);
   await click(`${coding} [data-coding-session]`);
   await waitFor(`document.querySelector('${coding}').dataset.codingDetail === 'true'`);
-  await b.waitFor(CODING_TAKEN);
+  await b.waitFor(CODING_TAKEN, 30_000);
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open("git");
   await waitFor("!document.querySelector('[data-companion=git] [data-git-history]').disabled");

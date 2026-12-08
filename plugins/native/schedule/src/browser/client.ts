@@ -23,20 +23,24 @@ export function scheduleClient(host: ScheduleHost): void {
   // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
   // hidden is held by the host until it shows again.
   let pendingRefresh: AbortSignal | undefined, observer: MutationObserver | undefined;
+  const blocked = () => openNow(page).kind === "form" || page.creating || page.operationBusy || page.changing > 0 || page.operationDialog.open;
+  const watch = () => {
+    if (observer) return;
+    observer = new MutationObserver(retry);
+    observer.observe(workbench, { subtree: true, attributes: true, attributeFilter: ["open", "hidden", "disabled", "aria-busy"] });
+  };
   const apply = async () => {
     if (!pendingRefresh || pendingRefresh.aborted) return;
     const open = openNow(page);
-    if (open.kind === "form" || page.creating || page.operationBusy || page.changing > 0 || page.operationDialog.open) {
-      if (!observer) {
-        observer = new MutationObserver(retry);
-        observer.observe(workbench, { subtree: true, attributes: true, attributeFilter: ["open", "hidden", "disabled", "aria-busy"] });
-      }
-      return;
-    }
+    if (open.kind === "form" || blocked()) { watch(); return; }
     observer?.disconnect(); observer = undefined;
     const signal = pendingRefresh;
     pendingRefresh = undefined;
-    await refreshStage(page, open.id, open.kind === "none" ? "task" : open.kind, true, false, signal);
+    const drawn = await refreshStage(page, open.id, open.kind === "none" ? "task" : open.kind, true, false, signal, blocked);
+    if (!drawn && !signal.aborted && blocked()) {
+      pendingRefresh ??= signal;
+      watch();
+    }
   };
   const retry = () => { void apply().catch(error => host.showToast(molisWorkRequest.text(error), true)); };
   const off = host.onRefresh?.(({ signal }) => { pendingRefresh = signal; return apply(); });

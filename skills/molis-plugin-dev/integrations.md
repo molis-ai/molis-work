@@ -40,7 +40,7 @@ async sync({ cursor }, control) {
 ```
 
 - Sends `GET` / `HEAD` only (`plugin.connections_read_only`); Host attaches credentials without exposing tokens or allowing caller-supplied `Authorization`/`Cookie` headers.
-- Allowed origins come from `CONNECTOR_REQUEST_SERVICES` (for built-in services) or exact `https://host[:port]` entries in `connection_services[].origins` (confirmed once at install; cross-origin redirects strip credentials). Declare `connections:use` in Manifest (`connections.slots` may be omitted when accounts bind on sources).
+- Allowed origins come exclusively from exact `https://host[:port]` entries declared in `connection_services[].origins` of the installing integration Manifest (confirmed once at install; cross-origin redirects strip credentials). Declare `connections:use` in Manifest (`connections.slots` may be omitted when accounts bind on sources).
 - Call aborts immediately on cancel, disable, uninstall, account switch, or disconnect (`C-09`, `S-95`).
 
 ## Permissions

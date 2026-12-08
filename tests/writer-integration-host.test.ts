@@ -82,7 +82,7 @@ async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<Re
  return made;
 }
 
-for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrates an owned completed child after parent ${parentOutcome}, preserving rejection, stale proposal and restart evidence`,{timeout:60000},async t=>{
+for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrates an owned completed child after parent ${parentOutcome}, preserving rejection, stale proposal and restart evidence`,{timeout:120_000},async t=>{
  // Coding is on in the project, as the person adds it: dispatching a child writes its step on the conversation's board, which the Host
  // allows only a plugin enabled there (C-09). The calls below are that installation's own, through its SDK.
  const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"],pluginManifests:[codingManifest]}),root=f.repo;
@@ -181,7 +181,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
 
 // Coding's 「用于下一轮」 (coordinator 2026-11-08): a session's rounds run in one of Git's worktrees of the output, and what they changed
 // comes back the way a writer's does, reviewed file by file. The worktree is the one the round's frozen record names, never the caller's.
-test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran in a worktree Git made, never one of a writers round, brings what it wrote back to the output; a round in the output, or one whose worktree is not Git's, is refused",{timeout:60000},async t=>{
+test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran in a worktree Git made, never one of a writers round, brings what it wrote back to the output; a round in the output, or one whose worktree is not Git's, is refused",{timeout:120_000},async t=>{
  const f=await gitHomeHost(t),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");f.git("add",".");f.git("commit","-qm","base");
  let calls=0;

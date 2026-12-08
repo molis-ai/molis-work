@@ -127,7 +127,7 @@ export const workflowsActions = {
   create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
     "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write, workflowWrite),
   update: define<{ id: string; revision?: number; title?: string; chain?: unknown }, { workflow: Workflow }>("update", "修改工作流程",
-    "保存工作流程的标题或站点", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string", maxLength: 200 }, chain }, ["id"]),
+    "保存工作流程的标题、说明或站点编排内容", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string", maxLength: 200 }, chain }, ["id"]),
     object({ workflow }), write, workflowWrite),
   delete: define<{ id: string }, { ok: true }>("delete", "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),

@@ -62,12 +62,12 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { createPluginProject, packPluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { openTestHome } from "./fixtures/test-home.js";
-import { mac, ref } from "./fixtures/home-sandbox.js";
+import { ref } from "./fixtures/home-sandbox.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-test("P0-07 P2-10: create --kind app escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { ...mac, timeout: 120_000 }, async t => {
+test("P0-07 P2-10: create --kind app escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { timeout: 120_000 }, async t => {
   const work = await mkdtemp(join(tmpdir(), "molis-1131-app-e2e-"));
   t.after(() => rm(work, { recursive: true, force: true }));
 
@@ -530,7 +530,7 @@ test("P1-12 P1-15 P1-18 P1-19 P2-*: MCP annotations, Postel JSON Schema, refresh
   assert.equal(evo.message.key, "common.plugin-manifest.unknown-field");
 });
 
-test("P1-07 macOS Seatbelt: real sandbox-exec runs local_access.network cleanly and local_access.files canonicalizes symlinked roots while enforcing C-03 Home floor", { ...mac, timeout: 60_000 }, async t => {
+test("P1-07 macOS Seatbelt: real sandbox-exec runs local_access.network cleanly and local_access.files canonicalizes symlinked roots while enforcing C-03 Home floor", { ...(process.platform !== "darwin" ? { skip: "macOS Seatbelt only" } : {}), timeout: 60_000 }, async t => {
   // Keep raw non-canonical tmpdir path (on macOS `/var/folders/...` symlinks to `/private/var/folders/...`) to test canonicalization.
   const base = await mkdtemp(join(tmpdir(), "molis-1131-seatbelt-"));
   const external = await mkdtemp(join(tmpdir(), "molis-1131-ext-"));
@@ -581,7 +581,7 @@ test("P1-07 macOS Seatbelt: real sandbox-exec runs local_access.network cleanly 
   assert.equal(parsed.secretWrite, "EPERM", "C-03: Home directory write denied under local_access.files");
 });
 
-test("P1-07 C-09: project-scoped external plugin receives granted local_access.files via recordInstallConsent and reloads to confined ExtensionHost on UPS revocation", { ...mac, timeout: 120_000 }, async t => {
+test("P1-07 C-09: project-scoped external plugin receives granted local_access.files via recordInstallConsent and reloads to confined ExtensionHost on UPS revocation", { timeout: 120_000 }, async t => {
   const work = await mkdtemp(join(tmpdir(), "molis-1131-local-access-e2e-"));
   const external = await mkdtemp(join(tmpdir(), "molis-1131-local-access-ext-"));
   t.after(async () => {
@@ -693,7 +693,9 @@ export default definePlugin({
   };
   assert.equal(granted.wrote_external, true, `expected granted local:files to write external file, got: ${JSON.stringify(granted)}`);
   assert.equal(await readFile(extFile, "utf8"), "written-by-plugin");
-  assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
+  if (process.platform === "darwin") {
+    assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
+  }
 
   // Revoke `local:files` via UPS: installed-plugin-host must reload the plugin onto the confined ExtensionHost.
   const perms = home.host.permissions!.service;

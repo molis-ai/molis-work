@@ -18,6 +18,7 @@ tests/call-budget.test.ts
 tests/catalog-connectors.test.ts
 tests/characters-module.test.ts
 tests/cli-protocol.test.ts
+tests/client-literals.test.mjs
 tests/coding-continuation.test.ts
 tests/coding-delegation.test.ts
 tests/cognia-ai.test.ts
@@ -27,7 +28,6 @@ tests/desktop-shell-bootstrap.test.ts
 tests/diff-plugin.test.ts
 tests/evaluation-service.test.ts
 tests/execution-lifetime.test.ts
-tests/feed-assistant-context.test.ts
 tests/form-draft-retry.test.ts
 tests/git-plugin.test.ts
 tests/goals-project-database.test.ts
@@ -79,6 +79,5 @@ tests/uninstall-catalog.test.ts
 tests/web-mutation-key-settle.test.ts
 tests/web-route-table.test.ts
 tests/workbench-browser-targets.e2e.test.ts
-tests/workbench-client-compression.test.ts
 tests/workbench-ui-platform.test.ts
 tests/workflows-delegation.test.ts

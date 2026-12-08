@@ -88,8 +88,8 @@ test("CIP-12 documents and fixtures beside product code scope rule self-tests to
 test("CIP-12 directory walkers and indirect rule imports still run for their inputs", () => {
   const files = (path: string) => decide({ affected: change(path) }).gate_rules.files ?? [];
   assert.ok(files("tests/ci-shard-weights.json").includes("tests/run-tests-shard.test.ts"));
-  // A tool module no guardrail self-test reads (the browser program graph, the page-asset and first-screen tools) is unmapped: whole.
-  for (const tool of ["scripts/gates/browser-graph.mjs", "scripts/gates/page-assets.mjs", "scripts/gates/first-screen.mjs"]) {
+  // A tool module no guardrail self-test reads (the page-asset and first-screen tools) is unmapped: whole.
+  for (const tool of ["scripts/gates/page-assets.mjs", "scripts/gates/first-screen.mjs"]) {
     assert.equal(decide({ affected: change(tool) }).gate_rules.mode, "whole", tool);
   }
   assert.ok(files("scripts/gates/test-assert-matchers.mjs").includes("tests/health-gates-test-assert-matchers.test.ts"));

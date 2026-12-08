@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // FSS-BG-01–05 + Batch 100-2 (Decision 58): real read-only HTTP samples against route cold/warm ceilings
-// in tooling/gates/page-asset-budgets.json (with optional CI artifact delta logging and merge-base budget ratchet).
+// in tooling/gates/page-asset-budgets.json (with optional CI artifact delta logging; ratchet lock retired under Decision 70).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -12,7 +12,7 @@ import { isMainScript } from "../script-paths.mjs";
 import { LOCALES, withFirstScreenHost } from "../first-screen/host.mjs";
 import { sampleFirstScreen } from "../first-screen/http.mjs";
 import { GATED_PAGES, MANIFEST, MEASURED_PAGES, comparisonRows, currentRows, parseManifest, readManifest, registeredPaths, removedManifestRows } from "../first-screen/manifest.mjs";
-import { git, readBaseBudgets, readBudgets, trustedRun } from "./page-assets-baseline.mjs";
+import { git, readBudgets, trustedRun } from "./page-assets-baseline.mjs";
 import { VISITS, firstScreenBudgetProblems } from "./page-assets-policy.mjs";
 
 export const CHECKER_SOURCES = [
@@ -130,8 +130,8 @@ export async function measureFirstScreenApart(root, rows, signal, { execPath = p
   } finally { rmSync(folder, { recursive: true, force: true }); }
 }
 
-export function firstScreenProblems(candidate, budgets, baseBudgets = null) {
-  return { errors: firstScreenBudgetProblems(candidate, budgets, baseBudgets) };
+export function firstScreenProblems(candidate, budgets) {
+  return { errors: firstScreenBudgetProblems(candidate, budgets) };
 }
 
 async function main(signal) {
@@ -160,14 +160,13 @@ async function main(signal) {
   const sha = git(root, "merge-base", "HEAD", values.base);
   if (!sha) throw new Error(`no merge-base for HEAD and ${values.base}`);
   const budgets = readBudgets(root);
-  const baseBudgets = readBaseBudgets(root, sha);
   const manifests = comparisonRows(readManifestAtCommit(root, sha), rows);
   const baseKey = firstScreenMeasurementKey(manifests.base);
   const cached = await cachedFirstScreenMeasurement({ sha, key: baseKey, signal });
   const base = cached?.pages ?? null;
   const candidate = await measureFirstScreenApart(root, manifests.candidate, signal);
   signal.throwIfAborted();
-  const result = firstScreenProblems(candidate, budgets, baseBudgets);
+  const result = firstScreenProblems(candidate, budgets);
   const lines = [`First-screen budgets (base ${sha.slice(0, 8)}${base ? ", CI artifact delta" : ""})`];
   for (const [key, measured] of Object.entries(candidate)) {
     const pageId = key.split("/")[0];

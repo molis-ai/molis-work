@@ -5,7 +5,7 @@ import { defineKitReportAction, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, t
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { agentMcpKitEntries, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
-import { gatherKit } from "@molis-ai/molis-work-service-kit";
+import { gatherKit, KIT_REPORT_TIMEOUT_MS } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -94,8 +94,20 @@ test("S-kit-catalog 8: a plugin's 「去处」 into another plugin, the Host's s
 });
 
 test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pack unknown with the issue; the others are as they were", { timeout: 120_000 }, async t => {
-  const { h, installId } = await withPluginReporter(t, () => new Promise(resolve => setTimeout(() => resolve({ entries: [] }), 8_000)));
-  const kit = await h.kit(), pack = kit.packs.find(row => row.pack_id === `plugin:${installId}`)!;
+  let releasePending: (() => void) | undefined;
+  t.after(() => releasePending?.());
+  const { h, installId } = await withPluginReporter(t, () => new Promise(resolve => { releasePending = () => resolve({ entries: [] }); }));
+  const realSetTimeout = globalThis.setTimeout;
+  // Compress only the gatherKit reporter deadline (5s -> 25ms) so real AbortController timeout handling runs without a 5-8s wall-clock sleep.
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) =>
+    realSetTimeout(fn, delay === KIT_REPORT_TIMEOUT_MS ? 25 : delay, ...args)) as typeof setTimeout;
+  let kit: KitCatalog;
+  try {
+    kit = await h.kit();
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  const pack = kit.packs.find(row => row.pack_id === `plugin:${installId}`)!;
   assert.equal(pack.state.kind, "unknown");
   assert.equal(pack.state.kind === "unknown" && pack.state.issues.some(index => kit.issues[index]!.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3"), true);
   assert.notEqual(kit.packs.find(row => row.pack_id === "system:builtin")!.state.kind, "unknown");

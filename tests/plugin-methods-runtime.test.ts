@@ -379,7 +379,7 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
 
 // Batch 109-3: a signed package is installed in partitions only, so the Home-scope package and the Home settings door this test also drove
 // are gone with the mechanism; its personal edit, cold recovery and tampered-package checks run on the partition package.
-test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold recovery and failed upgrades", { timeout: 120_000 }, async t => {
   // A code package ships methods (Skills) with their bodies; the role-body form went with the old package format (X-2a), so what is
   // registered here is the method, alone, through every lifecycle step.
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = packageAuthor();

@@ -143,7 +143,7 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 
 `keep(job, work)` 保留随激活存活的作业（PG-038，`docs/system/SECURITY-INVARIANTS.md` S-52）：只认 Manifest `background.jobs` 声明的作业，只在三处登记——本安装的命令通过了最后一次授权检查之后（`markPluginActionChecked`：动作自己的 `beforeEffect()` 返回、`assertPluginActionCurrent` 核过一次写入、宿主记下一个返回了的命令），登记时 `assertCapturedPluginActionCurrent` 再同步核一次原调用；激活的 `start()` 返回之前（Host 给的 `starting` 窗口）；同一激活的另一个作业里（`runInPluginJob` 的作用域，登记时同样核作业自己还在跑）。作业的调用者是安装自己（宿主给的 actor、`plugin` 受众、调用记录里自己的编号），不带原调用者；每次写与每个激活共用的 200 ms 定时器上同步重核运行状态、激活、Host 读到的安装记录与权限，停了就中止，之后经平台服务的写一律拒。`createPluginBackgroundClient` 的 `stopProject`（删项目）与 `stopProjectJobs`（关项目）停那个项目里的作业，`close()` 随激活停全部。公开回归：`tests/security-invariants-activation-jobs.test.ts`。
 
-`createPluginOwnerFilesClient` 绑定现有安装 gate 与真实 `currentPluginAction`，不另建实例寿命或关闭协议。读取检查读权限；`write` 等待原 `beforeEffect()` 后，每个同步原语重查写权限、原 caller 与取消。返回、抛错和异步回调都会撤销 writer。初始化入口只由可信 Host 调用，代码包、项目与升级预检不提供此服务；IO 端口没有授权判断。改动后运行 `tests/security-invariants-plugin-owner-files.test.ts`、`tests/security-invariants-plugin-owner-files-registration.test.ts`、`tests/security-invariants-plugin-owner-files-lifecycle.test.ts`。
+`createPluginOwnerFilesClient` 绑定现有安装 gate 与真实 `currentPluginAction`，不另建实例寿命或关闭协议。读取检查读权限；`write` 等待原 `beforeEffect()` 后，每个同步原语重查写权限、原 caller 与取消。返回、抛错和异步回调都会撤销 writer。初始化入口只由可信 Host 调用，代码包、项目与升级预检不提供此服务；IO 端口没有授权判断。改动后运行 `tests/security-invariants-plugin-owner-files.test.ts`、`tests/security-invariants-plugin-owner-files-lifecycle.test.ts`。
 
 `createPluginProjectsClient` 只回答调用方传入 id 的存在布尔，限制 200 个且不列举目录；返回前重查激活与当前 grant。所有插件共用该客户端；可选权限经本人设置入口交给实际安装的 Runtime，停用后恢复仅保存 grant，不自动启动。回归见 `tests/security-invariants-plugin-projects.test.ts`。
 

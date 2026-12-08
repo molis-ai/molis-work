@@ -11,7 +11,7 @@ import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import path from "node:path";
 import { molisWorkHostProjectReference, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
-import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
@@ -145,7 +145,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   assert.equal(/network:|preview|publisher|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows reaches the frame: " + JSON.stringify(heard));
 });
 
-test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; the room a page reports does not change the sheet, and a window too small for it installs nothing", mac, async t => {
+test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; the room a page reports does not change the sheet, and a window too small for it installs nothing", sandboxTimeout, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = packageAuthor();
   // What a hostile page can do: rewrite the room of every layout it reports, and report again each frame (`undefined` stops).
@@ -213,7 +213,7 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   assert.equal(await browser.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(SHEET + " input")})].some(input => input.value.length > 0)`), false, "the result holds nothing typed");
 });
 
-test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual startup refusal in both languages", { ...mac, timeout: 180_000 }, async t => {
+test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual startup refusal in both languages", { ...sandboxTimeout, timeout: 180_000 }, async t => {
   const p = await open(t);
   if (!p) return;
   const { browser } = p, publisher = packageAuthor();
@@ -251,7 +251,7 @@ test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual 
 });
 
 // Decision 70 (113-5 ④, UUID-Only & Versionless): kept data belongs to the plugin UUID and is smoothly reused on reinstall — no discard gate.
-test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved notes smoothly across widths and languages", { ...mac, timeout: 360_000 }, async t => {
+test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved notes smoothly across widths and languages", { ...sandboxTimeout, timeout: 360_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser } = p;
   const ref = molisWorkHostProjectReference({ projectId: browser.projectId!, databasePath: browser.databasePath });

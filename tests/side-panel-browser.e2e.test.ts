@@ -633,9 +633,8 @@ const BL101_PAGES: Record<string, string> = {
   // A framework swaps the box right after it gains focus and focuses the new node.
   "rerender-on-focus": `${BL101_FIELDS}<script>let swapped = false; document.addEventListener('focusin', e => { if (swapped || e.target.id !== 'q') return; swapped = true;
     setTimeout(() => { const next = e.target.cloneNode(); next.dataset.gen = '2'; e.target.replaceWith(next); next.focus(); }, 50); });</script>`,
-  // A late script replaces the box while the card waits and does not restore focus.
-  "late-rerender": `${BL101_FIELDS}<script>document.addEventListener('focusin', e => { if (e.target.id !== 'q' || e.target.dataset.gen) return;
-    setTimeout(() => { const next = e.target.cloneNode(); next.dataset.gen = '2'; e.target.replaceWith(next); }, 1500); });</script>`,
+  // A late script replaces the box while the card waits and does not restore focus (triggered deterministically once the card opens).
+  "late-rerender": `${BL101_FIELDS}<script>window.__replaceLateField = () => { const el = document.getElementById('q'); if (!el || el.dataset.gen) return; const next = el.cloneNode(); next.dataset.gen = '2'; el.replaceWith(next); };</script>`,
   // The visible box is a cover that keeps the click from focusing anything.
   "no-focus": `${BL101_FIELDS}<div style="position:absolute;left:40px;top:40px;width:300px;height:30px;background:#eee" onmousedown="event.preventDefault()"></div>`,
 };
@@ -703,12 +702,19 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
       if (/Molis Work|输入文字/u.test(JSON.stringify(review.document))) {
         row.focusAtCard = await focused();
         row.card = JSON.stringify(review.document);
+        if (name === "rerender-on-focus") {
+          await until(focused, value => value === "q#2", "rerendered field to gain focus");
+          row.focusAtCard = await focused();
+        }
+        if (name === "late-rerender") {
+          await page.evaluate("window.__replaceLateField()");
+        }
         if (personSwitches) {
           // The person clicks the other field in the side panel while the card waits.
           await page.input({ type: "mouse", event: "down", x: 190, y: 135, button: "left", buttons: 1, click_count: 1, modifiers: 0 });
           await page.input({ type: "mouse", event: "up", x: 190, y: 135, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
         }
-        await new Promise(resolve => setTimeout(resolve, delay));
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       }
       try { row.decision = (await queue.respond({ ...decision, decision: "approve" })).status; }
       catch (error) { row.decision = (error as Error).message; await queue.respond({ ...decision, decision: "reject" }); }
@@ -717,21 +723,21 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     return { ...row, fields: await fields() };
   };
 
-  for (const delay of [0, 3_000]) {
+  for (const delay of [0, 150]) {
     const plain = await scenario("plain", delay);
     assert.equal(plain.focusAtCard, "q"); assert.match(plain.card, /在「搜索」里输入/u);
     assert.equal(plain.decision, "approved"); assert.deepEqual(plain.fields, { q: "Molis Work", other: "" }, `delay ${delay}`);
   }
-  const moved = await scenario("plain", 3_000, true);
+  const moved = await scenario("plain", 0, true);
   assert.match(moved.card, /在「搜索」里输入/u);
   assert.match(moved.decision, /输入焦点已变化/u, "a focus the person moved refuses the approval before any input");
   assert.deepEqual(moved.fields, { q: "", other: "" });
 
-  const swapped = await scenario("rerender-on-focus", 3_000);
+  const swapped = await scenario("rerender-on-focus", 0);
   assert.equal(swapped.focusAtCard, "q#2"); assert.match(swapped.card, /在「搜索」里输入/u);
   assert.equal(swapped.decision, "approved"); assert.deepEqual(swapped.fields, { "q#2": "Molis Work", other: "" });
 
-  const replaced = await scenario("late-rerender", 3_000);
+  const replaced = await scenario("late-rerender", 0);
   assert.match(replaced.card, /在「搜索」里输入/u);
   assert.match(replaced.decision, /无法核对原输入框/u, "a field replaced during the wait refuses instead of typing into nothing");
   assert.deepEqual(replaced.fields, { "q#2": "", other: "" });

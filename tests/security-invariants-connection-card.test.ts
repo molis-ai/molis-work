@@ -10,11 +10,16 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person as installer, ref } from "./fixtures/home-sandbox.js";
-import { mac } from "./fixtures/installed-package-host.js";
+import { sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import m_connection_login_url_assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import m_connection_login_url_test from "node:test";
+import { isConnectionLoginUrl } from "@molis-ai/molis-work-app-workbench";
+import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/connection-login-urls.js";
 
 // S-plugin-connection-card (docs/system/security-invariants/S-plugin-connection-card.md), the Host's half of the in-place connection card (specs/assistant-service-connections/spec.md
 // §13.5 C2, C3; ASC-68): the trusted shell writes through `POST /api/host/plugin-page-connection` with the outer document's page header.
@@ -303,7 +308,7 @@ function imagePackage() {
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { ...mac, timeout: 120_000 }, async t => {
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { ...sandboxTimeout, timeout: 120_000 }, async t => {
   // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's, and
   // since the user decision of 2026-11-28 its project instance is given the person's image connections like any plugin there.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
@@ -421,3 +426,20 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_connection_targets"), 1);
   assert.notEqual(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), null);
 });
+
+
+// --- Consolidated from tests/security-invariants-connection-login-url.test.ts ---
+{
+m_connection_login_url_test("S-plugin-connection-card B1 the card opens only an https login or one on this computer, never one with a user name in it", () => {
+  m_connection_login_url_assert.equal(new URL("http://localhost:@evil.example/cb").hostname, "evil.example", "the address that looks local is not");
+  for (const url of LOGIN_URLS_OPENED) m_connection_login_url_assert.equal(isConnectionLoginUrl(url), true, url);
+  for (const url of LOGIN_URLS_REFUSED) m_connection_login_url_assert.equal(isConnectionLoginUrl(url), false, url);
+});
+
+m_connection_login_url_test("S-plugin-connection-card B1 the shell's card checks the login address before it opens the browser or the window it reserved", () => {
+  const source = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/connection-need.ts", import.meta.url), "utf8");
+  const { opens, unchecked } = loginOpens(source);
+  m_connection_login_url_assert.equal(opens, 2, "the card opens the login in the system browser or in the window it reserved");
+  m_connection_login_url_assert.deepEqual(unchecked, [], "each open comes after isConnectionLoginUrl");
+});
+}

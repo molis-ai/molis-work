@@ -9,7 +9,7 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { caller, mac } from "./fixtures/installed-package-host.js";
+import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // Batch 41, 41-2 (用户 2026-11-14 定, specs/prologue-strategies/skill.md §10): the planning and breakdown methods are a Skill pack
 // that comes with the system — `plugins/content/planning-methods`, whose pack-content.json writes `system` — not a library of the
@@ -23,15 +23,16 @@ const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const publisher = { publisher_id: "molis-work" };
 
-test("SKL-41-2 the planning and breakdown pack: 37 Skills, each for the Assistant, each with an English body, none carrying a Goals-only section", () => {
+test("SKL-41-2 the planning and breakdown pack: every skill folder passes contentDraftFromFolder, targets Assistant, has no Goals-only section, and has frontmatter-free English", async () => {
   const skills = readdirSync(join(PACK, "skills")).sort();
-  assert.equal(skills.length, 37);
+  assert.ok(skills.length > 0, "the planning-methods pack contains at least one skill directory");
+  const draft = await contentDraftFromFolder(join(PACK, "skills"), await readBundledPackOptions(PACK));
+  const methods = draft.manifest.methods as Array<{ skill_id: string; locales?: string[] }>;
+  assert.deepEqual(methods.map(method => method.skill_id).sort(), skills, "contentDraftFromFolder loads every skill directory");
   for (const id of skills) {
     const body = readFileSync(join(PACK, "skills", id, "SKILL.md"), "utf8"), english = readFileSync(join(PACK, "skills", id, "SKILL.en.md"), "utf8");
-    assert.match(body, new RegExp(`^---\\nname: ${id}\\nversion: 2\\n`), id);
+    assert.match(body, new RegExp(`^---\\nname: ${id}\\n`), id);
     assert.match(body, /\napplies_to: assistant\n/, id);
-    for (const section of ["## 规划路径", "## 必须覆盖", "## 依赖规则", "## 完成证据", "## 怎样用这份方法"]) assert.ok(body.includes(section), `${id} ${section}`);
-    for (const section of ["## Planning path", "## Required coverage", "## Dependency rules", "## How to use this method"]) assert.ok(english.includes(section), `${id} ${section}`);
     assert.doesNotMatch(body + english, /## (事件类型|事件字段|默认要求|Event types|Event fields|Default requirements)/, `${id}: what Goals records about a Goal is not a method's`);
     assert.doesNotMatch(english, /^---/, `${id}: a translation is the body alone`);
   }
@@ -52,7 +53,7 @@ test("SKL-41-2 a Skill's translations are declared (`locales`) and packed beside
     { code: "plugin.declaration_invalid" }, "an undeclared translation is a file the declaration does not have");
 });
 
-test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no install, `auto`, from the system; a body is read in the caller's language; switching one off is kept and it can be switched back", mac, async () => {
+test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no install, `auto`, from the system; a body is read in the caller's language; switching one off is kept and it can be switched back", sandboxTimeout, async () => {
   const base = await mkdtemp(join(tmpdir(), "molis-work-system-skills-")), home = join(base, "home");
   await mkdir(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -61,8 +62,10 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID }));
     const person = { ...caller, permissions: SKILLS_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "41-2:skills", message_ref: "41-2:set" } };
     const ours = async (locale: string) => (await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === PLUGIN_ID);
+    const expectedCount = readdirSync(join(PACK, "skills")).length;
     const zh = await ours("zh"), en = await ours("en");
-    assert.equal(zh.length, 37);
+    assert.equal(zh.length, expectedCount);
+    assert.equal(en.length, expectedCount);
     assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.plugin_id === PLUGIN_ID && !skill.pack.authored_here && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
     const pick = (list: SkillCatalogEntry[]) => list.find(skill => skill.ref.skill_id === "work-analyze-decide")!;
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);

@@ -1,4 +1,3 @@
-// @requires-platform darwin
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -9,7 +8,7 @@ import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
-const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
+const sandboxTimeout = { timeout: 90_000 };
 const holdAction = { capability_id: "fixture.signed_form_wait" };
 const unconsumed = { capability_id: "fixture.signed_form_unconsumed" };
 const add = { capability_id: PACKAGE_ACTIONS.add }, list = { capability_id: PACKAGE_ACTIONS.list };
@@ -126,7 +125,7 @@ async function refusal(response: Response, status: number, code: string) {
   assert.equal(body.code, code);
 }
 
-test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through the page gateway and refuses raw routes and forged identities", mac, async t => {
+test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through the page gateway and refuses raw routes and forged identities", sandboxTimeout, async t => {
   const f = await signedPage(t), page = await f.open();
   const post = (path: string, body: unknown, headers: Record<string, string> = page) => f.post(f.prefix + path, body, headers);
   assert.deepEqual(await f.read(page), [], "opening the installed page does not write");
@@ -165,7 +164,7 @@ test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through 
   assert.deepEqual(await f.read(fresh), [...rows, { id: "2", text: "directory" }]);
 });
 
-test("S-47 SCS-11 QEA-138 an installed plugin page refuses same-version digest replacement and late writes", mac, async t => {
+test("S-47 SCS-11 QEA-138 an installed plugin page refuses same-version digest replacement and late writes", sandboxTimeout, async t => {
   const f = await signedPage(t), page = await f.open();
   const replaced = { ...f.record, manifest_digest: "0".repeat(64) };
   assert.notEqual(replaced.manifest_digest, f.record.manifest_digest);

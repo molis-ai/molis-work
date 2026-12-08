@@ -8,7 +8,7 @@ import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { pluginInstallActions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
-import { fixture as homeFixture, mac, person, ref } from "./fixtures/home-sandbox.js";
+import { fixture as homeFixture, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5): a view's `icon` is a name from the platform's
 // icon set. The set lives in the SDK as a list a Manifest is checked against, and the host's sprite must draw every name in it.
@@ -53,7 +53,7 @@ test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified pa
   assert.equal(readCodePackage(payloadOf(set.manifest, set.files)).manifest.ui.views![0]!.icon, "book", "a name in the set reads back");
 });
 
-test("RAC-2625 a package that names an icon outside the platform's set is refused, at signing and at the Host's preview, and one that names a set icon installs", mac, async t => {
+test("RAC-2625 a package that names an icon outside the platform's set is refused, at signing and at the Host's preview, and one that names a set icon installs", sandboxTimeout, async t => {
   assert.throws(() => codeBundle(packageAuthor(), stageIcon("not-a-glyph")), outsideTheSet, "the author cannot sign it");
   const h = await homeFixture(t);
   const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));

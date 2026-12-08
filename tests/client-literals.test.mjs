@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { transformSync } from 'esbuild';
 import { compactClientFactory, poolClientLiterals } from '../scripts/client-literals.mjs';
 
-test('pooling preserves directives, literal values, object keys, defaults and nested closures',()=>{
+test('PCSYNC-27 pooling preserves directives, literal values, object keys, defaults and nested closures',()=>{
   const literal='repeated selector with Unicode 🙂 and quotes "';
   const quoted=JSON.stringify(literal);
   const script=`(()=>{'use strict';const padding=${JSON.stringify('x'.repeat(16000))};const _molisTextPool0=1;let result=[];for(let i=0;i<2;i++){result.push(${quoted});result.push(${quoted});}const object={${quoted}:1};function nested(value=${quoted}){return [${quoted},value,object[${quoted}]];}result.push(nested(),(function(){return this;})()===undefined,padding.length,_molisTextPool0);return result;})()`;

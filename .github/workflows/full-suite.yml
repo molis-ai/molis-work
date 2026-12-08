@@ -1,8 +1,8 @@
 name: Full suite
 
 # The full product suite (every file `node scripts/run-tests.mjs` takes without arguments, browser files included) spread over
-# 30 shards on Ubuntu runners after a single shared build (113-2: half the organization's 60 runners at most, so a labelled run
-# leaves room for the merge queue; about 54,000 test-seconds, so about 10 minutes of tests per shard). Each shard uses three test workers and runs at most one browser test
+# 14 shards on Ubuntu runners after a single shared build (Decision 87 A4-1: ratified 14 shards alongside 62 core E2E tests, leaving
+# room in the shared runner pool for the merge queue). Each shard uses three test workers and runs at most one browser test
 # file concurrently. The shards can start in one wave when the shared runner pool has enough available slots.
 # --skip-macos-only omits files explicitly declared macOS-only. Mixed files run their applicable cases;
 # native cases use node:test platform guards and live cases require opt-in.

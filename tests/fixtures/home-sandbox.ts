@@ -14,7 +14,7 @@ import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./code-package.js"
 // What the tests of a signed package installed in the Home (BL-628) share: the fixture package asking for the Home, a Host on a temporary
 // Home that can be closed and opened again, and the Home's plugin store read back without opening the Host's own connection.
 
-export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
+export const sandboxTimeout = { timeout: 90_000 };
 export const SECOND_PLUGIN_ID = "2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d";
 
 /** The fixture package, asking for the Home (a code package's Manifest `runtime: { scope: "home" }`). */

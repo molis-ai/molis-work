@@ -45,13 +45,13 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | `build` | `pnpm build` once on Linux; every Linux job unpacks the same outputs |
 | `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
-| `security-invariants` | `pnpm test:security`, 5 shards (was 8) |
+| `security-invariants` | `pnpm test:security` (with Linux Chrome hard preflight + `--no-sandbox` and `--fail-on-all-skipped`), 5 shards (was 8) |
 | `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
 | `product-subset` | `tests/ci-product-subset.txt`, 3 shards (was 6); the runner itself refuses a broken list or quarantine file |
 | `account-login` | the P1 login contract and regression against the pinned Auth revision |
 
-The full suite (`.github/workflows/full-suite.yml`, the `full-suite` label, nightly and manual) runs every test file on 30
-shards (was 60). The full-screen visual crawl tests run there too and are informative only; the separate visual-audit workflow
+The full suite (`.github/workflows/full-suite.yml`, the `full-suite` label, nightly and manual) runs every test file on 14
+shards (ratified by Decision 87 A4-1; was 30/60). The full-screen visual crawl tests run there too and are informative only; the separate visual-audit workflow
 is gone. The release workflow still runs `scripts/verify-release-versions.mjs --tag`.
 
 ## Data files in this folder
@@ -106,7 +106,7 @@ Tests: `node scripts/run-tests.mjs tests/health-gates-test-imports-tool.test.ts`
 `scripts/gates/translations.mjs` reads the sources and the declared word packs without a build: the platform packs
 (`apps/workbench/resources/locales/`, the nested `scene/` and `catalog/` packs), the
 built-in plugins, the platform parts and framed pages (`modules/shelf`, `horizontal/plugin-studio`), the official integrations
-catalog (`plugins/official-integrations/catalog`) and the system skill and content packs.
+catalog (`plugins/official-integrations/catalog`) and the shipped content packs.
 
 - Every language an owner declares in `ui.locales.available` (or the platform's `languages.json`) has no missing key and the
   same `{arg}` set as the default language. A package that does not declare `ja` is not asked for it.

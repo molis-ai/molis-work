@@ -3,12 +3,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
 import { parseImports } from "../scripts/test-imports/parse.mjs";
-import { browserPrograms } from "../scripts/gates/browser-programs.mjs";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -554,6 +553,40 @@ function augmentedErrors(source: string, browser: boolean): string[] {
 }
 
 
+const INLINE_SCRIPT_NAME = /(?:^|_)(?:SCRIPT|CLIENT)(?:$|_FACTORY$)|^CLIENT$/;
+
+function templateTextWithPlaceholders(node: ts.Expression): string | null {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    return node.head.text + node.templateSpans.map(span => `null${span.literal.text}`).join("");
+  }
+  return null;
+}
+
+function extractInlineBrowserScripts(file: string, source: string): Array<{ where: string; text: string }> {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const found: Array<{ where: string; text: string }> = [];
+  const locationOf = (node: ts.Node) => {
+    const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    return `${file}:${pos.line + 1}:${pos.character + 1}`;
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && INLINE_SCRIPT_NAME.test(node.name.text) && node.initializer) {
+      const text = templateTextWithPlaceholders(node.initializer);
+      if (text !== null) found.push({ where: locationOf(node.initializer), text });
+    }
+    const literalText = ts.isExpression(node) ? templateTextWithPlaceholders(node) : null;
+    if (literalText !== null && /<script\b/i.test(literalText)) {
+      for (const match of literalText.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+        if (match[1]?.trim()) found.push({ where: locationOf(node), text: match[1] });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
 test("the owner-error check allows only browser HTTP status while rejecting Error code augmentation", () => {
   for (const source of [
     'Object.assign(new Error("bad"), { code: "pages.bad" });',
@@ -573,9 +606,10 @@ test("the owner-error check allows only browser HTTP status while rejecting Erro
   assert.ok(augmentedErrors(http, false).length, "server code does not get the browser allowance");
   assert.deepEqual(bareServerErrors(http), ['"HTTP"']);
   const source = 'export const TEST_CLIENT_SCRIPT = `(host) => { Object.assign(new Error("bad"), {code:"pages.bad"}); }`;';
-  const inline = browserPrograms({ files: ["client.ts"], read: () => source }, () => true);
-  assert.deepEqual(inline.problems, []);
-  assert.ok(inline.programs.some(program => augmentedErrors(program.text, true).length), "browser script data is checked as executed program text");
+  const inline = extractInlineBrowserScripts("client.ts", source);
+  assert.ok(inline.some(program => augmentedErrors(program.text, true).length), "browser script data is checked as executed program text");
+  const htmlScript = 'export function html() { return `<html><script>Object.assign(new Error("bad"), {code:"pages.bad"});</script></html>`; }';
+  assert.ok(extractInlineBrowserScripts("fillpage.ts", htmlScript).some(program => augmentedErrors(program.text, true).length), "inline HTML <script> blocks are checked as executed program text");
 });
 
 test("no document plugin keeps an error class, a route-error mapper, or a raise of its own code outside its declarations", async () => {
@@ -585,19 +619,11 @@ test("no document plugin keeps an error class, a route-error mapper, or a raise 
     for (const name of spec.removed) assert.equal(name in module, false, `${spec.pkg} no longer exports ${name}`);
     const sources = new Map(filesOf(owner).map(file => [file, readFileSync(file, "utf8")]));
     const browserOnly = browserOnlyFiles(sources, browserEntriesFor(owner), [join(REPOSITORY, "plugins", "native", owner, "src", "index.ts")]);
-    const manifest = join(REPOSITORY, "plugins", "native", owner, "package.json");
-    const manifestText = readFileSync(manifest, "utf8");
-    const programSources = new Map([...sources, [manifest, manifestText]]);
-    const buildCommand = String((JSON.parse(manifestText) as { scripts?: { build?: string } }).scripts?.build ?? "");
-    for (const [, scriptRel] of buildCommand.matchAll(/(?:^|[\s&;|"'])(?:\.\/)?((?:[^\s"'&;|]*\/)?tooling\/build-[^"'\s&;|]+\.mjs)(?=[\s"'&;|]|$)/g)) {
-      const scriptPath = posix.normalize(posix.join(dirname(manifest), scriptRel));
-      if (!relative(REPOSITORY, scriptPath).startsWith("..") && existsSync(scriptPath)) programSources.set(scriptPath, readFileSync(scriptPath, "utf8"));
-    }
-    const programs = browserPrograms({ files: [...programSources.keys()], read: (file: string) => programSources.get(file) ?? null }, (file: string) => /\.(ts|mts)$/u.test(file));
-    assert.deepEqual(programs.problems, [], `${owner}: browser programs must be statically inspectable`);
-    for (const program of programs.programs) assert.deepEqual(augmentedErrors(program.text, true), [], `${program.where}: Error augmentation outside browser HTTP status`);
     for (const [file, source] of sources) {
       const where = relative(REPOSITORY, file);
+      for (const program of extractInlineBrowserScripts(where, source)) {
+        assert.deepEqual(augmentedErrors(program.text, true), [], `${program.where}: Error augmentation outside browser HTTP status`);
+      }
       assert.doesNotMatch(source, /\bclass\s+\w+\s+extends\s+Error\b/u, `${where}: an error class`);
       assert.doesNotMatch(source, /\bmapError\b|RouteErrorResponse/u, `${where}: a route-error mapper`);
       assert.doesNotMatch(source, new RegExp(String.raw`new\s+\w*Error\(\s*"${owner}\.[a-z_]+"`, "u"), `${where}: ${owner}.* raised without the declaration (it would answer 400 whatever its kind)`);

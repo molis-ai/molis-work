@@ -92,7 +92,7 @@ export function inputDigests(order, files, hash = hashFile) {
   const own = new Map(order.map((entry) => [entry.directory, []]));
   for (const file of files) {
     const owner = directories.find((directory) => file.startsWith(`${directory}/`));
-    if (owner && !file.startsWith(`${owner}/dist/`)) own.get(owner).push(`${file} ${hash(file)}`);
+    if (owner && !file.startsWith(`${owner}/dist/`) && !file.startsWith(`${owner}/dist-board/`)) own.get(owner).push(`${file} ${hash(file)}`);
   }
   const digests = new Map();
   for (const entry of order) {
@@ -105,25 +105,34 @@ const hashFile = (file) => {
   try { return sha(readFileSync(path.join(root, file))); } catch { return "absent"; } // listed by git but deleted in the work tree
 };
 
-/** A digest of what dist/ holds now (paths, sizes, modification times): equal only to the dist/ the recorded build left. */
-export function distDigest(directory) {
-  const dist = path.join(root, directory, "dist");
-  if (!existsSync(dist)) return null;
+/** Output directories built by workspace packages (`apps/workbench` also builds `dist-board/`). */
+const OUTPUT_DIRS = ["dist", "dist-board"];
+
+/** A digest of what dist/ (and dist-board/ when present) holds now: equal only to the build outputs the recorded build left. */
+export function distDigest(directory, baseRoot = root) {
   const excluded = EXTERNAL_DIST_SUBDIRS.get(directory);
   const lines = [];
-  const walk = (folder, depth) => {
+  let foundAny = false;
+  const walk = (folder, depth, outputName) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (depth === 0 && excluded?.has(entry.name)) continue;
+      if (outputName === "dist" && depth === 0 && excluded?.has(entry.name)) continue;
       const absolute = path.join(folder, entry.name);
       if (entry.isDirectory()) {
-        walk(absolute, depth + 1);
+        walk(absolute, depth + 1, outputName);
       } else {
         const stat = statSync(absolute);
-        lines.push(`${relativePath(absolute)} ${stat.size} ${Math.round(stat.mtimeMs)}`);
+        const rel = path.relative(baseRoot, absolute).split(path.sep).join("/");
+        lines.push(`${rel} ${stat.size} ${Math.round(stat.mtimeMs)}`);
       }
     }
   };
-  walk(dist, 0);
+  for (const outputName of OUTPUT_DIRS) {
+    const outputDir = path.join(baseRoot, directory, outputName);
+    if (!existsSync(outputDir)) continue;
+    foundAny = true;
+    walk(outputDir, 0, outputName);
+  }
+  if (!foundAny) return null;
   return sha(lines.sort().join("\n"));
 }
 

@@ -10,7 +10,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type 
 import { definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { fixture, mac, person, ref } from "./fixtures/home-sandbox.js";
+import { fixture, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
@@ -73,7 +73,7 @@ function assertAbsent(home: string, pluginId: string, record: () => unknown) {
 // preview (`plugin.home_scope_unavailable`). The SCS-16 cases about signed Home confirmations from several projects, their queue under
 // cancellation and Home closure, their sampled system references, and the recovery and closure of a restored Home edition went with it.
 
-test("S-surface-composition SCS-16 Placement can call into the project while its signed confirmation owns that project's line", mac, async t => {
+test("S-surface-composition SCS-16 Placement can call into the project while its signed confirmation owns that project's line", sandboxTimeout, async t => {
   const h = await openTestHome(t), project = await h.createProject("Concurrent placement", ["pages"]);
   const client = h.host.actionClient(project.reference), caller = person(project.project_id);
   const pendingPreview = await previewOf(client, caller, surfacePackage(packageAuthor(), { scope: "project" }));
@@ -135,7 +135,7 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
 });
 
 // QEA-82: absence is not a wildcard; an installed edition also shadows a pending declaration of the same plugin.
-test("QEA-82 SCS-16 an unreadable package installation only refuses its actual references, before durable confirmation", mac, async t => {
+test("QEA-82 SCS-16 an unreadable package installation only refuses its actual references, before durable confirmation", sandboxTimeout, async t => {
   const pending: PluginDefinition[] = [];
   const h = await fixture(t, { pluginFixtures: { project: pending } }), client = h.projectClient(), caller = person();
   await client.discover(caller);

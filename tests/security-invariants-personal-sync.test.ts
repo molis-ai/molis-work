@@ -6,6 +6,33 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PersonalSync,resolveSyncEndpoint} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import { openCogniaStore, openCogniaSyncStore } from "./fixtures/plugin-sync-stores.js";
+import m_cognia_sync_assert from 'node:assert/strict';
+import m_cognia_sync_test from 'node:test';
+import { mkdirSync, mkdtempSync as m_cognia_sync_mkdtempSync, rmSync as m_cognia_sync_rmSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir as m_cognia_sync_tmpdir } from 'node:os';
+import { dirname, join as m_cognia_sync_join } from 'node:path';
+import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';
+import { cogniaManifest, cogniaSyncProjection } from '@molis-ai/molis-work-plugin-cognia';
+import { createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
+import { bindDatabaseSpace, ensureStorageSpace as m_cognia_sync_ensureStorageSpace, personalStorageSpace as m_cognia_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import m_source_sync_assert from 'node:assert/strict';
+import m_source_sync_test from 'node:test';
+import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
+import { feedManifest, createFeedSyncBindings } from '@molis-ai/molis-work-plugin-feed';
+import { personalStorageSpace as m_source_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { SourcesModule, sourceContentReplicationDefinition, sourceDeletedAt, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
+import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
+import { createProjectReplicaSection, replicaTransaction, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import type { ProjectReplicaDefinition } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import type { SourceRecord } from '@molis-ai/molis-work-plugin-feed/contract';
+import m_context_history_replication_assert from 'node:assert/strict';
+import m_context_history_replication_test from 'node:test';
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { createContextLedger, createContextHistoryReplication } from '@molis-ai/molis-work-module-context-ledger';
+import type { ObjectRef, ContextEdge } from '@molis-ai/molis-work-contracts/modules/context-ledger';
 
 test('PCSYNC-26 all 26 idle collections use one authenticated summary request, never 26 empty pulls',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-idle-summary-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
@@ -262,3 +289,183 @@ test('T3 simultaneous binary 401s share recovery and replay the same chunk once'
   assert.equal(refreshes, 1);
   assert.deepEqual(attempts, ['Bearer old','Bearer old','Bearer new','Bearer new']);
 });
+
+
+// --- Consolidated from tests/security-invariants-cognia-sync.test.ts ---
+{
+m_cognia_sync_test('S-129 PCSYNC-01/11/22 knowledge refuses a local scanner path, corrupt original bytes and missing fixed citation',t=>{
+ const root=m_cognia_sync_mkdtempSync(m_cognia_sync_join(m_cognia_sync_tmpdir(),'cognia-sync-boundary-'));t.after(()=>m_cognia_sync_rmSync(root,{recursive:true,force:true}));const space=m_cognia_sync_personalStorageSpace('https://auth.example.test','work','alice');
+ const homes=['a','b'].map(n=>m_cognia_sync_join(root,n));homes.forEach(h=>m_cognia_sync_ensureStorageSpace(h,space));
+ const owner=openCogniaStore(homes[0]),target=openCogniaStore(homes[1]);t.after(()=>{owner.close();target.close();});
+ const m=owner.createMaterial({title:'Safe',body:'Unique original'}),source=openCogniaSyncStore(homes[0]),destination=openCogniaSyncStore(homes[1]);t.after(()=>{source.close();destination.close();});
+ const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>false,project:()=>({title:'not used'}),hasArtifact:()=>false};
+ const a=source.replica(context),b=destination.replica(context),next=a.next()!;const original=structuredClone(next.value) as {spaceId:string;graph:{sources:{locator:string}[];versions:{data:string}[];materials:{body:string}[];drafts:unknown[]}};
+ m_cognia_sync_assert.equal(a.hasProjectChanges!('unrelated-project'),false,'global knowledge ownership is independent of project references');
+ const bads=[()=>{const v=structuredClone(original);v.spaceId='foreign';return v;},()=>{const v=structuredClone(original);v.graph.sources[0]!.locator='local:/private';return v;},()=>{const v=structuredClone(original);v.graph.versions[0]!.data=Buffer.from('changed').toString('base64');return v;},()=>{const v=structuredClone(original);v.graph.materials[0]!.body='not matching fixed version';return v;},()=>{const v=structuredClone(original);v.graph.drafts=[{draft:{id:'d',title:'Bad',body:'[S1]',domain_id:null,mode:'query',saved_id:null,created_at:'2026-10-18T00:00:00Z',references:[{label:'S1',material_id:'missing',revision:1,title:'T',path:'x.md',body:'X'}]},archived:0}];return v;}];
+ let revision=0;for(const make of bads){b.receive({...next,operationId:'bad:'+revision,revision:++revision,value:make()});m_cognia_sync_assert.equal(b.conflicts().length,1);m_cognia_sync_assert.throws(()=>b.resolve(next.key,'remote',revision));m_cognia_sync_assert.deepEqual(target.materials(),[]);m_cognia_sync_assert.equal(owner.read(m.id).body,'Unique original');}
+ b.receive({...next,operationId:'good',revision:++revision});b.resolve(next.key,'remote',revision);m_cognia_sync_assert.equal(target.read(m.id).body,'Unique original');m_cognia_sync_assert.equal(b.next(),null,'applying content has no new work or replication echo');
+});
+m_cognia_sync_test('S-129 PCSYNC-12 N41-PERSONAL-01 Cognia refuses a foreign storage space (C-11) with bytes unchanged and opens idempotently across schema/version',t=>{
+ const currentSql=cogniaManifest.databases!.partition!.schema;
+ // C-11: foreign-space DB is refused before any DDL or WAL mutation touches disk.
+ {
+  const home=m_cognia_sync_mkdtempSync(m_cognia_sync_join(m_cognia_sync_tmpdir(),'cognia-foreign-space-'));t.after(()=>m_cognia_sync_rmSync(home,{recursive:true,force:true}));
+  m_cognia_sync_ensureStorageSpace(home,m_cognia_sync_personalStorageSpace('https://auth.example.test','work','alice'));
+  const foreign=m_cognia_sync_personalStorageSpace('https://auth.example.test','work','bob');
+  const file=partitionLibraryFile(home,'personal', COGNIA_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const db=new DatabaseSync(file);db.exec(currentSql);bindDatabaseSpace(db,foreign);db.exec('PRAGMA user_version = 1');
+  db.prepare("INSERT INTO cognia_sources VALUES('keep','original content')").run();db.close();
+  const before=readFileSync(file);
+  m_cognia_sync_assert.throws(()=>openCogniaSyncStore(home),/SPACE_OWNERSHIP_MISMATCH/u);
+  m_cognia_sync_assert.deepEqual(readFileSync(file),before);
+ }
+ // SLIM-05 (Decision 70): same-space DB opens idempotently preserving rows and recreating dropped tables.
+ for(const [version,schema] of [[1,currentSql+'; DROP TABLE cognia_drafts;'],[2,currentSql]] as const){
+  const home=m_cognia_sync_mkdtempSync(m_cognia_sync_join(m_cognia_sync_tmpdir(),'cognia-idempotent-schema-'));t.after(()=>m_cognia_sync_rmSync(home,{recursive:true,force:true}));
+  const space=m_cognia_sync_ensureStorageSpace(home,m_cognia_sync_personalStorageSpace('https://auth.example.test','work','alice'));
+  const file=partitionLibraryFile(home,'personal', COGNIA_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,space);db.exec(`PRAGMA user_version = ${version}`);
+  db.prepare("INSERT INTO cognia_sources VALUES('keep','original content')").run();db.close();
+  const opened=openCogniaSyncStore(home);
+  try{
+   const check=new DatabaseSync(file,{readOnly:true});
+   try{
+    m_cognia_sync_assert.equal(check.prepare("SELECT count(*) AS n FROM cognia_sources WHERE id='keep'").get()!.n,1);
+    m_cognia_sync_assert.ok(check.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cognia_drafts'").get());
+   }finally{check.close();}
+  }finally{opened.close();}
+ }
+});
+m_cognia_sync_test('S-129 PCSYNC-14 malformed knowledge projections are permanent owner refusals before any byte read',async()=>{
+ const spaceId='test-personal',key=JSON.stringify(['cognia','knowledge']);
+ const codec=createSyncJsonContent({spaceId,authorize(){},...cogniaSyncProjection});
+ for(const value of [null,[],{graph:null}])m_cognia_sync_assert.throws(()=>codec.encode(key,value),{code:'cognia.invalid',kind:'invalid'});
+ const malformed={graph:{versions:[null]},padding:'x'.repeat(70000)},transport=createSyncJsonContent({spaceId,authorize(){}}).encode(key,malformed);let reads=0;
+ await m_cognia_sync_assert.rejects(codec.decode(key,transport.value,async ref=>{reads++;const block=transport.blobs.find(row=>row.digest===ref.digest);m_cognia_sync_assert.ok(block,'owner cannot request a raw version after seeing a null entry');return block.bytes;}),{code:'cognia.invalid',kind:'invalid'});
+ m_cognia_sync_assert.equal(reads,transport.blobs.length,'only declared JSON blocks are read; malformed original bytes are never requested');
+});
+}
+
+
+// --- Consolidated from tests/security-invariants-source-sync.test.ts ---
+{
+const source=(label:string):SourceRecord=>({project_id:'project',source_id:'source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:label,description:label+' description',status:'active',enabled:true,origin:'molis_work',config:{connection_id:label+'-connection',repository:'owner/repository'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:'2026-10-19T00:00:00.000Z'},connection_ref:label+'-reference',account_label:label,last_sync_at:'2026-10-18T00:00:00.000Z',last_outcome:'saved',last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
+// Feed's tables name no partition since batch 109-1 (its library holds one project); the platform reads them under the library's bound
+// `sync_context` (`apps/local-host/src/plugin-sync-sections.ts`), and so does this section.
+const LIBRARY_PROJECT_SQL=`(SELECT project_id FROM ${pluginSyncNamespace(feedManifest,'source_descriptions')}_context WHERE id=1)`;
+const underRoot=(definition:ProjectReplicaDefinition):ProjectReplicaDefinition=>({...definition,tables:definition.tables.map(table=>({...table,where:`? = ${LIBRARY_PROJECT_SQL}`}))});
+function fixture(){
+ const library=partitionPluginSyncFixture({space:m_source_sync_personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'source_descriptions'}),db=library.db;
+ const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql) as unknown as ReturnType<ReplicaDatabase['prepare']>};
+ const owner=new SourcesModule({...fromProjectConnection(db),transaction:<T>(op:()=>T)=>replicaTransaction(port,op)});
+ return {...library,owner,port,section:createProjectReplicaSection(port,underRoot(sourceContentReplicationDefinition()),'project')};
+}
+m_source_sync_test('S-131 PCSYNC-01/22 Sources portable description excludes connection state and preserves target-only setup',t=>{
+ const a=fixture(),b=fixture(),fresh=fixture();t.after(()=>[a,b,fresh].forEach(f=>f.close()));
+ a.owner.commands.save(source('source-device'));b.owner.commands.save(source('target-device'));
+ const wire=a.section.read();m_source_sync_assert.doesNotMatch(JSON.stringify(wire),/source-device-connection|source-device-reference|next_pull_at|repository/);
+ m_source_sync_assert.equal(wire.feed_sources![0]!.enabled,0);m_source_sync_assert.equal(wire.feed_sources![0]!.credential_ref,null);
+ const incoming=b.section.validate(wire);replicaTransaction(b.port,()=>{b.section.write(incoming);});
+ const target=b.owner.query.get('project','source');m_source_sync_assert.equal(target.name,'source-device');m_source_sync_assert.equal(target.connection_ref,'target-device-reference');m_source_sync_assert.equal(target.config.connection_id,'target-device-connection');m_source_sync_assert.equal(target.enabled,true);m_source_sync_assert.ok(Date.parse(target.updated_at)>Date.parse(source('target-device').updated_at));
+ const newRows=fresh.section.validate(wire);replicaTransaction(fresh.port,()=>{fresh.section.write(newRows);});const newSource=fresh.owner.query.get('project','source');m_source_sync_assert.equal(newSource.enabled,false);m_source_sync_assert.equal(newSource.status,'paused');m_source_sync_assert.equal(newSource.connection_ref,null);m_source_sync_assert.deepEqual(newSource.config,{});m_source_sync_assert.deepEqual(newSource.schedule,{mode:'manual'});
+ // Connection state is refused by Feed's own check on its columns; a field Feed has no column for is kept apart and sent back as it came (PCSYNC-22 below).
+ for(const change of [(r:typeof wire)=>{r.feed_sources![0]!.config_json='{"connection_id":"not-permitted"}';},(r:typeof wire)=>{r.feed_sources![0]!.credential_ref='not-permitted';}]){const bad=structuredClone(wire);change(bad);m_source_sync_assert.throws(()=>b.section.validate(bad));m_source_sync_assert.equal(b.owner.query.get('project','source').connection_ref,'target-device-reference');}
+});
+m_source_sync_test('S-131 PCSYNC-22 Sources keeps fields it has no column for apart from its rows and sends them back as they came; this device\'s setup is never sent; another project is refused',t=>{
+ const a=fixture(),b=fixture(),c=fixture(),d=fixture();t.after(()=>[a,b,c,d].forEach(f=>f.close()));
+ a.owner.commands.save(source('source-device'));for(const f of [b,c,d])f.owner.commands.save(source('target-device'));
+ const mutation=a.replica.next()!,injected=/injected/;
+ const rows=(f:typeof b)=>JSON.stringify(f.db.prepare('SELECT * FROM feed_sources').all());
+ type Wire={project:{id:string};facts:Record<string,{feed_sources:Record<string,unknown>[]}>};
+ const foreign=structuredClone(mutation.value) as Wire;foreign.project.id='other';
+ c.replica.receive({...mutation,value:foreign,revision:1});m_source_sync_assert.throws(()=>c.replica.resolve(mutation.key,'remote'));
+ m_source_sync_assert.equal(c.owner.query.get('project','source').name,'target-device','a description of another project never lands');
+ // Decision 105 keeps what this version does not know, but a row naming another project is refused even where the column is not declared.
+ const otherRow=structuredClone(mutation.value) as Wire;Object.values(otherRow.facts)[0]!.feed_sources[0]!.project_id='other';
+ d.replica.receive({...mutation,value:otherRow,revision:1});m_source_sync_assert.throws(()=>d.replica.resolve(mutation.key,'remote'),/replica_scope_mismatch/);
+ m_source_sync_assert.equal(d.owner.query.get('project','source').name,'target-device');
+ // A newer device's row may carry fields this version has no column for, here named like connection state.
+ const value=structuredClone(mutation.value) as Wire;
+ Object.assign(Object.values(value.facts)[0]!.feed_sources[0]!,{connection_ref:'injected-reference',connection_id:'injected-connection',token:'injected-token'});
+ b.replica.receive({...mutation,value,revision:1});
+ m_source_sync_assert.equal(b.replica.conflicts().length,1,'the target has its own unsent setup');
+ b.replica.resolve(mutation.key,'remote');
+ const stored=b.owner.query.get('project','source');m_source_sync_assert.equal(stored.name,'source-device');
+ m_source_sync_assert.equal(stored.connection_ref,'target-device-reference');m_source_sync_assert.equal(stored.config.connection_id,'target-device-connection');
+ m_source_sync_assert.doesNotMatch(rows(b),injected,'what it has no column for never becomes a column');
+ // The next copy this device sends carries them back as they came, and still none of its own connection state.
+ b.owner.commands.save({...source('edited-device'),name:'source-device edited'});
+ const sent=JSON.stringify(b.replica.next()!.value);
+ for(const field of ['"connection_ref":"injected-reference"','"connection_id":"injected-connection"','"token":"injected-token"'])m_source_sync_assert.ok(sent.includes(field),field);
+ m_source_sync_assert.doesNotMatch(sent,/target-device-reference|target-device-connection|edited-device-reference|edited-device-connection/,'this device\'s setup is never sent');
+});
+m_source_sync_test('S-131 PCSYNC-14/17 Sources restores retirement without reviving pulls and rollback retains target setup',t=>{
+ const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.close()));a.owner.commands.save(source('source-device'));b.owner.commands.save(source('target-device'));
+ const original=b.owner.query.get('project','source'),wire=a.section.read(),valid=b.section.validate(wire);valid.feed_sources![0]!.name=null;
+ m_source_sync_assert.throws(()=>replicaTransaction(b.port,()=>{b.section.write(valid);}));m_source_sync_assert.deepEqual(b.owner.query.get('project','source'),original);
+ const at='2026-10-18T01:00:00.000Z';a.owner.commands.retire('project','source','retain_history',at);const retired=b.section.validate(a.section.read());replicaTransaction(b.port,()=>{b.section.write(retired);});
+ const value=b.owner.query.get('project','source');m_source_sync_assert.equal(sourceDeletedAt(value),at);m_source_sync_assert.equal(value.enabled,false);m_source_sync_assert.deepEqual(value.schedule,{mode:'manual'});m_source_sync_assert.equal(value.connection_ref,null);m_source_sync_assert.equal(b.owner.events.list('project').length,2);
+});
+}
+
+
+// --- Consolidated from tests/security-invariants-context-history-replication.test.ts ---
+{
+const scope={kind:'personal',id:'private-work-context'} as const;
+const source=(id='session'):ObjectRef=>({module:'private-work-context',id,version:null,scope});
+// PEQ-04: a Goal is a plugin's object like any other (`plugins`, named by its owner and kind), not a module of the platform's.
+const target=(id:string):ObjectRef=>({module:'plugins',plugin_id:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',object_type:'goal',id,project_id:'project',version:null,scope});
+const relations={'work.goal':{targetModule:'plugins',targetType:'goal'}} as const;
+function fixture(){
+  const db=openTestSqlite(':memory:'),ledger=createContextLedger(db,{authorize:()=>true});
+  const ports=(authorize=()=>{})=>createContextHistoryReplication(db,{scope,sourceModule:'private-work-context',relations,authorize});
+  const put=(key:string,id:string,from=source())=>ledger.commands.put({actor_id:'person',scope},{key,type:'work.goal',source:from,target:target(id),cause:'work.goal_associated',recorded_at:'2026-10-18T00:00:00.000Z'});
+  return {db,ledger,ports,put};
+}
+
+m_context_history_replication_test('S-111 PCSYNC-23 the reference owner restores complete typed history without replaying normal binding commands',()=>{
+  const a=fixture(),b=fixture();try{
+    a.put('first','one');a.ledger.commands.remove({actor_id:'person',scope},'first','removed','2026-10-18T00:01:00.000Z');a.put('second','two');
+    const original=a.ports().read(source());m_context_history_replication_assert.equal(original.length,3);
+    b.ports().replace(source(),original);m_context_history_replication_assert.deepEqual(b.ports().read(source()),original);
+    m_context_history_replication_assert.equal(b.ledger.query.get({actor_id:'person',scope},'second')!.target.id,'two');
+    m_context_history_replication_assert.equal(b.ledger.query.get({actor_id:'person',scope},'first'),null);
+    b.put('local','three');b.ports().replace(source(),original);
+    m_context_history_replication_assert.deepEqual(b.ports().read(source()),original,'a selected remote branch replaces only this source, without rebasing its historical revisions');
+  }finally{a.db.close();b.db.close();}
+});
+
+m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, unknown fields, broken history and undeclared machine-local relations are refused unchanged',()=>{
+  const f=fixture();try{
+    f.put('existing','kept');const before=f.ports().read(source());
+    const changes=[(e:ContextEdge)=>{e.source.scope={kind:'personal',id:'other'};},
+      (e:ContextEdge)=>{e.target.scope={kind:'team_project',id:scope.id};},
+      (e:ContextEdge)=>{e.type='work.workspace';},(e:ContextEdge)=>{e.revision=2;},
+      (e:ContextEdge)=>{Object.assign(e,{machine_path:'/synthetic/local-only'});},
+      (e:ContextEdge)=>{e.source=source('another');}];
+    for(const change of changes){const edge=structuredClone(before[0]!);change(edge);m_context_history_replication_assert.throws(()=>f.ports().replace(source(),[edge]));m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);}
+    m_context_history_replication_assert.throws(()=>f.ports().replace({...source(),scope:{kind:'personal',id:'other'}},[]));
+    m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
+  }finally{f.db.close();}
+});
+
+m_context_history_replication_test('S-111 PCSYNC-01 a replicated edge key cannot capture another source or another relation',()=>{
+  const f=fixture(),other=fixture();try{
+    f.put('shared','original',source('other'));other.put('shared','incoming');
+    const rows=other.ports().read(source());m_context_history_replication_assert.throws(()=>f.ports().replace(source(),rows),{code:'context_ledger.key_conflict'});
+    m_context_history_replication_assert.equal(f.ledger.query.get({actor_id:'person',scope},'shared')!.source.id,'other');
+    m_context_history_replication_assert.deepEqual(f.ports().read(source()),[]);
+  }finally{f.db.close();other.db.close();}
+});
+
+m_context_history_replication_test('S-111 PCSYNC-06 revocation inside a history replacement rolls back every reference and preserves the prior branch',()=>{
+  const f=fixture(),other=fixture();try{
+    f.put('old','kept');other.put('new','incoming');const before=f.ports().read(source());let active=true;
+    f.db.function('revoke_test_authority',()=>{active=false;return 1;});
+    f.db.exec('CREATE TRIGGER revoke_on_new_reference AFTER INSERT ON context_edges BEGIN SELECT revoke_test_authority(); END;');
+    const port=f.ports(()=>{if(!active)throw new Error('REVOKED');});
+    m_context_history_replication_assert.throws(()=>port.replace(source(),other.ports().read(source())),/REVOKED/);active=true;
+    m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
+  }finally{f.db.close();other.db.close();}
+});
+}

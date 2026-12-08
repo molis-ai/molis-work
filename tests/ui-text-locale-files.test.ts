@@ -269,7 +269,7 @@ test("FSS-53 FSS-70 a code package carries the declared words and the Host refus
   assert.throws(() => readKeptPackage({ ...payloadOf(named, files), manifest: altered }), /与包的清单不一致/u);
 });
 
-test("FSS-53 FSS-60 a real bundle installation serves its words to its own authorized page", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+test("FSS-53 FSS-60 a real bundle installation serves its words to its own authorized page", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Signed bilingual package");
   const prefix = `/projects/${project.project_id}`;
   const bundle = codeBundle(packageAuthor(), (files, manifest) => {

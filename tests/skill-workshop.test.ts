@@ -14,7 +14,7 @@ import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handle
 import { contentBundle } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { packageAuthor } from "./fixtures/package-author.js";
-import { caller, mac } from "./fixtures/installed-package-host.js";
+import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { observed } from "./fixtures/observation-block.js";
 
 // Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept). The
@@ -99,7 +99,7 @@ test("SKP-11 skill settings HTTP accepts a CJK form and known answer up to contr
   assert.equal(oversized.status, 413, "requests beyond the 256 KB HTTP ceiling are still refused");
 });
 
-test("SKP-11 S-skill-authoring saving takes effect at once; the known answers stay with the saved Skill; nobody but the person saves, keeps answers, tries or revises", mac, async () => {
+test("SKP-11 S-skill-authoring saving takes effect at once; the known answers stay with the saved Skill; nobody but the person saves, keeps answers, tries or revises", sandboxTimeout, async () => {
   const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：A 完成；B 延期到周五；C 新开。按负责人分组。");
   const h = await harness(model);
   try {
@@ -156,7 +156,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
   } finally { await h.close(); }
 });
 
-test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observation source, keeps nothing, and only real uses of the Skill appear in the directory", mac, async () => {
+test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observation source, keeps nothing, and only real uses of the Skill appear in the directory", sandboxTimeout, async () => {
   const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : prompt.includes("新做法") ? "按负责人分组的周报" : "没分组的周报（differs）");
   const h = await harness(model);
   try {
@@ -212,7 +212,7 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
   } finally { await h.close(); }
 });
 
-test("PWA-16 a try's results come back whole; a judge that fails leaves them unjudged rather than lost; a cancel still ends the try without them", mac, async () => {
+test("PWA-16 a try's results come back whole; a judge that fails leaves them unjudged rather than lost; a cancel still ends the try without them", sandboxTimeout, async () => {
   const long = "周报：" + "按负责人分组。".repeat(2000);
   let judgeFails: "error" | "cancel" | undefined, cancel: AbortController | undefined;
   const model = modelDouble(prompt => {
@@ -238,7 +238,7 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
   } finally { await h.close(); }
 });
 
-test("PWA-17 one cell that fails or runs out of time keeps the other cells' results and is marked failed; a cancel in any cell ends the whole try with nothing; no cell answering fails the try", mac, async () => {
+test("PWA-17 one cell that fails or runs out of time keeps the other cells' results and is marked failed; a cancel in any cell ends the whole try with nothing; no cell answering fails the try", sandboxTimeout, async () => {
   let coding: "error" | "cancel" | "ok" = "error", everyCell = false, cancel: AbortController | undefined;
   const model = modelDouble(prompt => {
     if (isJudge(prompt)) return judge(prompt);
@@ -273,7 +273,7 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
   } finally { await h.close(); }
 });
 
-test("PWA-83 the try's own action call is recorded as a trial, not as real work", mac, async () => {
+test("PWA-83 the try's own action call is recorded as a trial, not as real work", sandboxTimeout, async () => {
   const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：按负责人分组。");
   const h = await harness(model);
   try {
@@ -286,7 +286,7 @@ test("PWA-83 the try's own action call is recorded as a trial, not as real work"
   } finally { await h.close(); }
 });
 
-test("BL-166 SKP-11 a copy of a general Skill remembers its source and the placeholders it replaced; the source's newer version is told, read with the replacements, or left", mac, async () => {
+test("BL-166 SKP-11 a copy of a general Skill remembers its source and the placeholders it replaced; the source's newer version is told, read with the replacements, or left", sandboxTimeout, async () => {
   const h = await harness(null);
   try {
     const publisher = packageAuthor(), pluginId = "401e61d8-6c37-4cd7-a2c0-50a5424ea110";
@@ -329,7 +329,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
   } finally { await h.close(); }
 });
 
-test("QEA-107 a known answer is written only while its Skill is still there: the owner is rechecked inside the write, so a removed Skill gets no orphan answer", mac, async () => {
+test("QEA-107 a known answer is written only while its Skill is still there: the owner is rechecked inside the write, so a removed Skill gets no orphan answer", sandboxTimeout, async () => {
   const h = await harness(null);
   try {
     const first = await h.save({ scope: "project", fields: fields("周报整理") });
@@ -345,7 +345,7 @@ test("QEA-107 a known answer is written only while its Skill is still there: the
   } finally { await h.close(); }
 });
 
-test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and saves nothing; an answer that is no Skill is kept as it came with the form unchanged; a Home without a text model is refused", mac, async () => {
+test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and saves nothing; an answer that is no Skill is kept as it came with the form unchanged; a Home without a text model is refused", sandboxTimeout, async () => {
   const answers: string[] = [];
   const model = modelDouble(() => answers.shift() ?? "");
   const h = await harness(model);

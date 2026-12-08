@@ -31,7 +31,7 @@ import { servicesCode } from './fixtures/code-package-services.js';
 import { refreshedOverview } from './fixtures/overview-read.js';
 import { DatabaseSync } from 'node:sqlite';
 
-const mac = { skip: process.platform !== 'darwin', timeout: 30_000 };
+const sandboxTimeout = { timeout: 30_000 };
 /** The Home's one install table (batch 109-3: a project library keeps none), over a connection of the test's own, closed once `use` returns. */
 const withInstalls = <T>(home: string, use: (rows: SqlitePluginRuntimeRepository, db: ReturnType<typeof openHomePluginStore>['db']) => T): T => {
   const { db } = openHomePluginStore(home);
@@ -148,7 +148,7 @@ async function cataloguedFixture(home: string, name: string, overview = false) {
 
 // A code package declares its own actions, `execution.cost` included: the Host offers them as declared and never derives them from what they call
 // (the studio's generated packages, whose cost the Host refreshed from their steps, are gone with the sandbox format, batch 113 X-2a).
-test('Host discovery and invocation keep the installed identity across an upgrade and never run what the actions call', mac, async () => {
+test('Host discovery and invocation keep the installed identity across an upgrade and never run what the actions call', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-public-policy-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', true);
@@ -197,7 +197,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
 });
 
 for (const installation of ['retained', 'lifecycle'] as const) {
-test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and scheduled operations, retains data across restart and leaves authoring untouched`, mac, async () => {
+test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and scheduled operations, retains data across restart and leaves authoring untouched`, sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-headless-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, installation === 'lifecycle'), { release, ref } = fixture;
@@ -256,7 +256,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
 });
 }
 
-test('explicitly disabled installations stay disabled after Host restart and only an explicit enable restores discovery', mac, async () => {
+test('explicitly disabled installations stay disabled after Host restart and only an explicit enable restores discovery', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-disabled-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture), here = rig.caller;
@@ -283,7 +283,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('an installation is restored from its install record alone, and a missing package is reported without borrowing another installation or granting what the package declares', mac, async () => {
+test('an installation is restored from its install record alone, and a missing package is reported without borrowing another installation or granting what the package declares', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-recovery-'));
   const first = await publishedFixture(home, 'first'), second = await publishedFixture(home, 'second', false, false, undefined, undefined, 'installedsecond');
   const stores = [first, second].map(fixture => new LocalProjectDatabase(fixture.databasePath));
@@ -345,7 +345,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
 
-test('a disabled installation switches versions and stays disabled, before and after a restart, and enable starts the version it is on', mac, async () => {
+test('a disabled installation switches versions and stays disabled, before and after a restart, and enable starts the version it is on', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-disabled-upgrade-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -400,7 +400,7 @@ test('a disabled installation switches versions and stays disabled, before and a
 // C-09: an installed package reads its partition's membership through the same read as a shipped plugin. Unknown (no catalog bound) lists and
 // starts none of it, so a 「停用」 kept in the catalog cannot be skipped by a Host that has not read it yet; once a catalog is bound, the next
 // request into the partition (here the action listing, `refreshPublicActions`) reads it and starts the member.
-test('UPP-21 S-partition-isolation an installed package follows the membership read of the shipped plugins: unknown lists and starts none, a bound catalog starts the member and keeps a switched-off one off', mac, async () => {
+test('UPP-21 S-partition-isolation an installed package follows the membership read of the shipped plugins: unknown lists and starts none, a bound catalog starts the member and keeps a switched-off one off', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-membership-unknown-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), here = { ...caller, project_id: fixture.projectId };
@@ -509,7 +509,7 @@ test('P1-10 refreshes nested in two starts that reach each other while both are 
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('a quarantined installation is refused a version switch with a reason, before anything is asked of the Supervisor', mac, async () => {
+test('a quarantined installation is refused a version switch with a reason, before anything is asked of the Supervisor', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-quarantined-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project');
@@ -530,7 +530,7 @@ test('a quarantined installation is refused a version switch with a reason, befo
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('UPP-34 113 item 20 S2 a version switch marks the installation\'s overview before the Runtime commits: a Host that stops right after the commit reads its library again when it is opened, new rows included', mac, async () => {
+test('UPP-34 113 item 20 S2 a version switch marks the installation\'s overview before the Runtime commits: a Host that stops right after the commit reads its library again when it is opened, new rows included', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-overview-mark-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project', true);
@@ -578,7 +578,7 @@ test('UPP-34 113 item 20 S2 a version switch marks the installation\'s overview 
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('an install that cannot start leaves nothing behind: no crashed record, and it can be tried again', mac, async () => {
+test('an install that cannot start leaves nothing behind: no crashed record, and it can be tried again', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-install-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -597,7 +597,7 @@ test('an install that cannot start leaves nothing behind: no crashed record, and
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('an install that fails over kept data puts the uninstalled record back exactly as it was, and the data stays for the next install', mac, async () => {
+test('an install that fails over kept data puts the uninstalled record back exactly as it was, and the data stays for the next install', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-over-kept-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -639,7 +639,7 @@ test('an install that fails over kept data puts the uninstalled record back exac
 // takes it in every partition on disk whatever the installation's Manifest declares now: none of it is left for whatever installs under the UUID
 // next. Every partition is checked first: a `libraries/` that is a link refuses the whole clean-up, nothing is removed anywhere, the uninstall
 // stays unfinished, and the retry, once the link is gone, finishes it (S-91, S-partition-isolation).
-test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUID's library in every partition whatever the Manifest declares; a link in one partition refuses it all and the retry finishes", mac, async () => {
+test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUID's library in every partition whatever the Manifest declares; a link in one partition refuses it all and the retry finishes", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-partition-libraries-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   // This version declares no partition library: what an earlier version left under its UUID is still its own.
@@ -670,7 +670,7 @@ test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUI
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
 });
 
-test('when taking back a failed install fails too, the person is told about both', mac, async () => {
+test('when taking back a failed install fails too, the person is told about both', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-cleanup-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -688,7 +688,7 @@ test('when taking back a failed install fails too, the person is told about both
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('an install that fails after another install replaced it leaves that install alone: its data, actions and running code', mac, async () => {
+test('an install that fails after another install replaced it leaves that install alone: its data, actions and running code', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-replaced-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -726,7 +726,7 @@ test('an install that fails after another install replaced it leaves that instal
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('a first-ever install that fails after the person uninstalled it and installed again leaves that install alone: its data, actions and running code', mac, async () => {
+test('a first-ever install that fails after the person uninstalled it and installed again leaves that install alone: its data, actions and running code', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-first-failed-replaced-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, true), rig = await hostWithProject(home, fixture);
@@ -763,7 +763,7 @@ test('a first-ever install that fails after the person uninstalled it and instal
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('an install that fails over kept data does not undo the person\'s choice to discard that data while it was starting', mac, async () => {
+test('an install that fails over kept data does not undo the person\'s choice to discard that data while it was starting', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-discarded-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -796,7 +796,7 @@ test('an install that fails over kept data does not undo the person\'s choice to
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real installation and a newer published version can be installed again, with the kept data or without it', mac, async () => {
+test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real installation and a newer published version can be installed again, with the kept data or without it', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-reinstall-newer-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -829,7 +829,7 @@ test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real insta
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('a failing installed plugin is recorded with its own reason at startup, not another plugin\'s', mac, async () => {
+test('a failing installed plugin is recorded with its own reason at startup, not another plugin\'s', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-restore-error-')), databasePath = join(home, 'project.sqlite'); seedDemoBoard(databasePath);
   let store = new LocalProjectDatabase(databasePath);
   // Installations are kept in the Home's one install table (batch 109-3).
@@ -859,7 +859,7 @@ test('a failing installed plugin is recorded with its own reason at startup, not
   } finally { await releaseBoard(store, DEMO_PROJECT_ID); store.close(); if (installs.db.isOpen) installs.db.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
 });
 
-test('closing a project releases every owner and closes its database even when one release fails, and still reports the failure', { ...mac, timeout: 90_000 }, async () => {
+test('closing a project releases every owner and closes its database even when one release fails, and still reports the failure', { ...sandboxTimeout, timeout: 90_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-close-failure-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project');
@@ -884,7 +884,7 @@ test('closing a project releases every owner and closes its database even when o
 
 // W2-18-UPGRADE-SECRETS-01: real Runtime/Supervisor and exposed actions; under SLIM-14 (no same-UUID rollback), a late catalog failure leaves the switched release intact and retryable, while concurrent disable/enable choices stand.
 for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
-  test(`an upgrade preserves ${choice === 'catalog-failure' ? 'the switched release on catalog failure without rollback' : 'the newer ' + choice + ' choice'}`, mac, async t => {
+  test(`an upgrade preserves ${choice === 'catalog-failure' ? 'the switched release on catalog failure without rollback' : 'the newer ' + choice + ' choice'}`, sandboxTimeout, async t => {
     const home = await mkdtemp(join(tmpdir(), 'installed-upgrade-secrets-')), fixture = await publishedFixture(home, 'project');
     const store = new LocalProjectDatabase(fixture.databasePath), service = new ActionService();
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), reexposed = Promise.withResolvers<void>();
@@ -928,7 +928,7 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });
 
-test("S-71 RAC-865 the creator host's uninstall of the only installation the Home can see takes its slot and its record bindings, never those of an identity that begins like it", mac, async () => {
+test("S-71 RAC-865 the creator host's uninstall of the only installation the Home can see takes its slot and its record bindings, never those of an identity that begins like it", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-connection-bindings-'));
   const fixture = await publishedFixture(home, 'first'), copy = join(home, 'second.sqlite');
   await copyFile(fixture.databasePath, copy);
@@ -975,7 +975,7 @@ async function packageInstallFixture() {
     async close() { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } } };
 }
 
-test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for retry and offers no actions after restart', mac, async () => {
+test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for retry and offers no actions after restart', sandboxTimeout, async () => {
   const h = await packageInstallFixture(), publisher = packageAuthor();
   const bundle = codeBundle(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
   const confirm = () => h.confirm(bundle);
@@ -1004,7 +1004,7 @@ test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for
   } finally { await h.close(); }
 });
 
-test('UUID-12 T2-FIX-05 BL623-02 rollback and an explicit upgrade to identical package bytes leave the installation intact', mac, async () => {
+test('UUID-12 T2-FIX-05 BL623-02 rollback and an explicit upgrade to identical package bytes leave the installation intact', sandboxTimeout, async () => {
   const h = await packageInstallFixture(), publisher = packageAuthor(), bundle = codeBundle(publisher);
   try {
     await h.confirm(bundle);
@@ -1028,7 +1028,7 @@ test('UUID-12 T2-FIX-05 BL623-02 rollback and an explicit upgrade to identical p
 // and succeeds instead of refusing with plugin.state_invalid.
 // RAC-1195 T-034: the Runtime records that switch-off as disabled, with the crash code kept, and the Host's restart reads only that
 // record: after a clean close and reopen it is still off (no actions offered), and only an explicit enable starts it.
-test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records it disabled, and it stays disabled after a Host restart', mac, async () => {
+test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records it disabled, and it stays disabled after a Host restart', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-crashed-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1052,7 +1052,7 @@ test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records i
 });
 
 // RAC-1150 T-032: the same for an installation the Runtime already quarantined after repeated crashes.
-test('RAC-1150 disabling a quarantined installation withdraws it and keeps the quarantine on the record', mac, async () => {
+test('RAC-1150 disabling a quarantined installation withdraws it and keeps the quarantine on the record', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-quarantined-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1071,7 +1071,7 @@ test('RAC-1150 disabling a quarantined installation withdraws it and keeps the q
 
 // RAC-1152 T-032: only plugin.state_invalid is let through by the disable; a stop that really failed (plugin.executor_failed here) is still
 // reported to the person and its actions stay offered.
-test('RAC-1152 disabling an installation whose stop fails reports the failure instead of swallowing it', mac, async () => {
+test('RAC-1152 disabling an installation whose stop fails reports the failure instead of swallowing it', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-stop-failed-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1089,7 +1089,7 @@ test('RAC-1152 disabling an installation whose stop fails reports the failure in
 // RAC-1151 T-032: an exposure that fails reports its own error even when the installation crashes while the exposure is registering its
 // actions; the crash is not a second failure to report over the first. Since T-034 the cleanup's stop records the installation disabled
 // instead of being refused, and the crash, waiting on the same installation lock, does not start it again.
-test('RAC-1151 an exposure failure keeps its own error when the installation crashes under the cleanup', mac, async t => {
+test('RAC-1151 an exposure failure keeps its own error when the installation crashes under the cleanup', sandboxTimeout, async t => {
   const home = await mkdtemp(join(tmpdir(), 'installed-exposure-refused-'));
   const fixture = await publishedFixture(home, 'project'), store = new LocalProjectDatabase(fixture.databasePath), service = new ActionService();
   let armed = false, crash: Promise<unknown> | undefined;
@@ -1134,7 +1134,7 @@ test('RAC-1151 an exposure failure keeps its own error when the installation cra
 // RAC-1196 T-035: the Host must stop only the installations the Runtime still reports as running. A record crashed in the Runtime
 // while the Supervisor still shows running must not turn the whole close into a failure. Batch 109-3 (user decision 2026-11-28): a stop the
 // system made (a crash) is the partition instance's, in its memory; the Home's install row keeps installs only, and a restart runs it again.
-test('RAC-1196 closing the Host over a crashed installation does not fail; the crash is not written to the install row and a restart runs it again', mac, async () => {
+test('RAC-1196 closing the Host over a crashed installation does not fail; the crash is not written to the install row and a restart runs it again', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-crashed-close-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1155,7 +1155,7 @@ test('RAC-1196 closing the Host over a crashed installation does not fail; the c
 
 // RAC-1197 T-035: an installation that someone stopped with preserve_enabled is still running in the Supervisor's mirror; closing
 // the Host must not fail on it a second time, and a restart runs it again.
-test('RAC-1197 closing the Host does not reject for an installation stopped with preserve_enabled and a restart runs it', mac, async () => {
+test('RAC-1197 closing the Host does not reject for an installation stopped with preserve_enabled and a restart runs it', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-installed-close-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1174,7 +1174,7 @@ test('RAC-1197 closing the Host does not reject for an installation stopped with
 // RAC-1696 T-161: an installation someone stopped with preserve_enabled is installed in the Runtime while the Supervisor's mirror still says
 // running (RAC-1197). The person's disable of it is a switch-off like a crashed one's (RAC-1150, RAC-1195): the Runtime records it disabled
 // with no error code, its actions are withdrawn, a restart leaves it off, and only an explicit enable runs it again.
-test('RAC-1696 disabling an installation stopped with preserve_enabled records it disabled, withdraws it, and it stays disabled after a Host restart', mac, async () => {
+test('RAC-1696 disabling an installation stopped with preserve_enabled records it disabled, withdraws it, and it stays disabled after a Host restart', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-preserved-disable-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1201,7 +1201,7 @@ test('RAC-1696 disabling an installation stopped with preserve_enabled records i
 });
 
 // RAC-1198 T-035: a running installation is still stopped by the close, exactly once, keeping the enabled bit; a restart runs it.
-test('RAC-1198 closing the Host stops a running installation exactly once with preserve_enabled and a restart runs it', mac, async () => {
+test('RAC-1198 closing the Host stops a running installation exactly once with preserve_enabled and a restart runs it', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-running-close-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1222,7 +1222,7 @@ test('RAC-1198 closing the Host stops a running installation exactly once with p
 
 // RAC-1199 T-035: when the Runtime record itself cannot be read, that failure joins the same 安装插件停止失败 rejection, the loop
 // still revokes every enabled installation, and nothing is stopped on a record the Host could not read.
-test('RAC-1199 closing the Host aggregates a Runtime read failure, revokes the installation and stops nothing', mac, async () => {
+test('RAC-1199 closing the Host aggregates a Runtime read failure, revokes the installation and stops nothing', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-read-failure-close-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
@@ -1259,7 +1259,7 @@ test('RAC-1199 closing the Host aggregates a Runtime read failure, revokes the i
 for (const [order, gonePluginId, keptPluginId] of [
   ['first', 'a0000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-000000000001'],
   ['last', 'f0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000002'],
-] as const) test(`RAC-2406 closing the Host keeps going when the installation record is gone ${order} in the close order`, { ...mac, timeout: 90_000 }, async () => {
+] as const) test(`RAC-2406 closing the Host keeps going when the installation record is gone ${order} in the close order`, { ...sandboxTimeout, timeout: 90_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-record-gone-close-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, false, keptPluginId);

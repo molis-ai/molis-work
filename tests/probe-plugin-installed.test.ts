@@ -1,4 +1,3 @@
-// @requires-platform darwin
 // W4-01, the installed half (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §6, RAC-792): the probe installed, not built in.
 // Its package goes through the one install path a person has (ac-trust T2, S-84): `molis-work plugin install` to the Home's resident
 // Host, a preview that writes nothing, then a confirmation that pins the publisher and installs. The installed probe is the probe's notes
@@ -24,13 +23,13 @@ import { residentManagement } from "./fixtures/resident-management.js";
 import { person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 
 const PROBE_ID = "65b41545-0e29-478d-833b-1c2d053ba665";
-const mac = { skip: process.platform !== "darwin", timeout: 180_000 };
+const sandboxTimeout = { timeout: 180_000 };
 const launcher = fileURLToPath(new URL("../apps/desktop/launchers/cli/main.ts", import.meta.url));
 const run = promisify(execFile);
 /** The command prints one JSON line; Node may print warnings before it. */
 const json = (text: string) => JSON.parse(text.trim().split("\n").at(-1)!) as Record<string, unknown>;
 
-test("RAC-792 W4-01 the probe installed from a signed package through the resident Host: preview, install, discover, invoke, restart", mac, async t => {
+test("RAC-792 W4-01 the probe installed from a signed package through the resident Host: preview, install, discover, invoke, restart", sandboxTimeout, async t => {
   const env = await residentManagement(t, { completeText: null });
   const caller = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: env.project.project_id };
   const cli = (file: string, ...flags: string[]) => run(process.execPath, ["--import", "tsx", launcher, "plugin", "install", file, env.project.project_id, ...flags],

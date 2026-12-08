@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -144,14 +144,18 @@ const integrationOutDir = join(outRoot, "integrations");
 await mkdir(integrationOutDir, { recursive: true });
 keep.add("integrations");
 
-function inlineLocaleSourcePlugin(pkgDir) {
-  const localesDir = join(pkgDir, "locales");
+function inlineLocaleSourcePlugin(integrationsRoot) {
   return {
     name: "inline-integration-locales",
     setup(buildApi) {
-      buildApi.onLoad({ filter: /fallback-text-source\.js$/ }, async () => {
+      buildApi.onLoad({ filter: /fallback-text-source\.js$/ }, async (args) => {
+        // Resolve the owning official integration package dynamically from args.path rather than assuming a single package index.
+        const rel = relative(integrationsRoot, args.path);
+        const topDir = rel.split(/[\\/]/)[0];
+        const pkgDir = topDir && !topDir.startsWith("..") ? join(integrationsRoot, topDir) : null;
+        const localesDir = pkgDir ? join(pkgDir, "locales") : null;
         const files = {};
-        if (existsSync(localesDir)) {
+        if (localesDir && existsSync(localesDir)) {
           for (const entry of await readdir(localesDir, { withFileTypes: true })) {
             if (entry.isFile() && entry.name.endsWith(".json")) {
               files[`locales/${entry.name}`] = await readFile(join(localesDir, entry.name), "utf8");
@@ -252,7 +256,6 @@ if (runtimeImports.length > 0) {
     ``,
   ].join("\n");
 
-  const firstPkgDir = join(integrationsSourceRoot, integrationPackageEntries[0]);
   const runtimeResult = await build({
     stdin: {
       contents: runtimeSource,
@@ -270,7 +273,7 @@ if (runtimeImports.length > 0) {
     target: "node24",
     charset: "utf8",
     banner: { js: SAFE_REQUIRE_BANNER },
-    plugins: [inlineLocaleSourcePlugin(firstPkgDir)],
+    plugins: [inlineLocaleSourcePlugin(integrationsSourceRoot)],
   });
   const runtimeCode = runtimeResult.outputFiles[0]?.text;
   if (!runtimeCode) throw new Error("official integrations runtime: esbuild produced empty bundle");
@@ -313,7 +316,7 @@ const hostDriversResult = await build({
   charset: "utf8",
   plugins: integrationPackageEntries.length > 0
     ? [
-        inlineLocaleSourcePlugin(join(integrationsSourceRoot, integrationPackageEntries[0])),
+        inlineLocaleSourcePlugin(integrationsSourceRoot),
         {
           name: "stub-provider-locale",
           setup(esbuild) {

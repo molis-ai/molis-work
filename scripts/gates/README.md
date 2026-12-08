@@ -12,14 +12,14 @@ runs on the working tree alone: no merge-base comparison and no per-file count b
 | Entry | Runs |
 | --- | --- |
 | `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, the plugin registry check (`scripts/generate-plugin-registry.mjs`), `vendored-provenance.mjs`, `translations.mjs` |
-| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, `artifacts-platform-ui.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
+| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
 | `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
 | `native-checks.mjs` | Rust, Swift, shell and Python checks |
 
 Every check module exports a function of a snapshot `{ files, read(file) }` (the tracked files of the working tree and a
 reader; a tracked file deleted from the tree reads as `null`) or of a repository root, and returns a list of problems. A
 module never imports another rule module; shared reading lives in `markdown.mjs`, `giant-units.mjs`
-(`isSource`), `catalog-entries.mjs`, `home-runtime-entries.mjs` and the `browser-*.mjs` graph helpers.
+(`isSource`), `catalog-entries.mjs` and `home-runtime-entries.mjs`.
 
 ## Security invariants (`security-invariants.mjs`)
 
@@ -31,7 +31,8 @@ Reads every record under `docs/system/security-invariants/` and fails when:
 - a test in the CI column is not run by CI: it must be named (or matched by a glob) in the root `package.json` scripts
   `test:security` or `test:contracts`, in `.github/workflows/ci.yml`, or be an entry of `tests/ci-product-subset.txt` that is
   not in `tests/quarantine.json` (a subset list with a problem of its own counts for nothing); a darwin-only fragment in the
-  CI column must be covered by a blocking `macos-*` job in `.github/workflows/ci.yml` (`test:security:macos` / `--with-macos-cases`);
+  CI column must be covered by a PR-blocking `macos-*` job in `.github/workflows/ci.yml` (parsed via job `if:` conditions), or
+  explicitly marked nightly macOS-only (`仅夜间 macOS` / `nightly macOS`) when covered only by a non-PR macOS job (`test:security:macos` / `--with-macos-cases`);
 - a Rust test of the desktop crate (`apps/desktop/…/file.rs「fn_name」`) names no `#[test]` fn of that name in the file, or sits
   in the CI column while no blocking `ci.yml` job runs `node scripts/gates/native-checks.mjs rust` (which runs `cargo test`);
 - a `tests/security-invariants-*.test.ts` or `*.e2e.test.ts` file is named by no record;
@@ -108,7 +109,6 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
 | `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
 | `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |
-| `artifacts-platform-ui.mjs` | The platform Artifact UI (`apps/workbench/src/artifacts`) importing more of the Artifacts Module than its presentation types and URL function | `tests/artifacts-platform-ui-boundary.test.mjs` |
 
 ## On-demand tools in this folder
 

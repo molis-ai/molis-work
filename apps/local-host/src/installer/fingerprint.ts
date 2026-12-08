@@ -23,7 +23,6 @@ const WORKSPACE_MANIFESTS = [
 ];
 
 const ROOT_BUILD_INPUTS = [
-  "src",
   "apps/desktop/launchers",
   "plugins/content",
   "pnpm-workspace.yaml",
@@ -31,6 +30,8 @@ const ROOT_BUILD_INPUTS = [
   "tsconfig.base.json",
   "tsconfig.package.json",
   "scripts",
+  "tooling/minify-styles.mjs",
+  "tooling/release",
 ] as const;
 
 const PACKAGE_BUILD_INPUTS = [

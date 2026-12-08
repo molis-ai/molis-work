@@ -17,12 +17,12 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from 
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle, packageAuthor, withStage } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { contentBundle } from "./fixtures/content-package.js";
-import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { homeSqlitePath, readVersionedFile } from "@molis-ai/molis-work-storage";
 
 /**
- * The Assistant bringing up a project's automation and turning it on (specs/automation-recommender §7; AUT-03, AUT-06, AUT-07, AUT-08):
+ * The Assistant bringing up a project's automation and turning it on (specs/automation-recommender §7; AUT-03, AUT-06, AUT-07, AUT-08; SLIM-19 BLIND-28):
  * connection suggestions come from the services' declared `project_hints`, not a list of names; the Assistant's card is placed once per
  * new find, runs as the person only, turns on exactly what was ticked and is undone without leaving anything behind.
  */
@@ -485,7 +485,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 });
 
 // A signed package runs only in the macOS sandbox: the macOS CI job runs this case.
-test("BLIND-28 saves an automation report only to the document plugin the person selects in this project", { ...mac, timeout: 95_000 }, async t => {
+test("BLIND-28 saves an automation report only to the document plugin the person selects in this project", { ...sandboxTimeout, timeout: 95_000 }, async t => {
   const fixture = await openTestHome(t);
   const project = await fixture.createProject("Multi-document save target", ["pages"]);
   const folder = join(fixture.home, "multi-doc-project");

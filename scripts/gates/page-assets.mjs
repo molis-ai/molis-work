@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Batch 100-2 (Decision 58): route / surface total payload budgets (covering workbench, arrival, settings,
-// plugin iframe runtime, plugin packs, /desktop/pty-client.js and fonts) with merge-base budget ratchet.
+// Batch 100-2 (Decision 58) & Batch 113.1 (Decision 70): on-demand route / surface total payload budgets
+// (covering workbench, arrival, settings, plugin iframe runtime, plugin packs, /desktop/pty-client.js and fonts).
+// Ratchet locking against merge-base was retired under Decision 70; budgets are checked directly against page-asset-budgets.json.
 // --report [--json] measures served paths without enforcing budgets.
 // --sizes / --base-sizes / --budgets are explicit fixture hooks; CI never supplies them.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assetBudgetProblems, routeTotals, sizeMap } from "./page-assets-policy.mjs";
-import { cachedMeasurement, git, measure, measurementKey, readBaseBudgets, readBudgets } from "./page-assets-baseline.mjs";
+import { cachedMeasurement, git, measure, measurementKey, readBudgets } from "./page-assets-baseline.mjs";
 
 const options = {}, flags = new Set();
 const abort = new AbortController();
@@ -27,16 +28,14 @@ try {
   if (flags.has("--json") && !flags.has("--report")) throw new Error("--json goes with --report");
   const root = options.root ? path.resolve(options.root) : fileURLToPath(new URL("../../", import.meta.url));
   const fixture = (file) => ({ measured: sizeMap(JSON.parse(readFileSync(file, "utf8")), file), gzip: {}, misses: [] });
-  let base = null, sha = "", key = "", budgets = null, baseBudgets = null;
+  let base = null, sha = "", key = "", budgets = null;
   if (!flags.has("--report")) {
     budgets = readBudgets(root, options.budgets);
     if (options.base) {
       sha = git(root, "merge-base", "HEAD", options.base);
-      baseBudgets = readBaseBudgets(root, sha);
     } else {
       try {
         sha = git(root, "merge-base", "HEAD", "origin/main");
-        baseBudgets = readBaseBudgets(root, sha);
       } catch {
         // Standalone fixture roots without origin/main still validate route ceilings directly.
       }
@@ -68,7 +67,7 @@ try {
     }
     const errors = [
       ...result.misses.map((asset) => `${asset}: still served but route not found in the host source`),
-      ...assetBudgetProblems(result.measured, budgets, baseBudgets),
+      ...assetBudgetProblems(result.measured, budgets),
     ];
     if (errors.length) {
       console.error(`Page asset budgets failed${sha ? ` (base ${sha.slice(0, 8)})` : ""}:\n- ${errors.join("\n- ")}`);

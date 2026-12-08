@@ -7,7 +7,7 @@ import { parseExactActionReferences, type ExactActionReference } from "@molis-ai
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
-import { isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CONTINUATION_MARKER } from "./continuation.js";
 import { codingDraft } from "./drafts.js";
@@ -34,7 +34,7 @@ import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
 import { roundImages, chosenEffort, text } from "./run-inputs.js";
 import { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
-import type { CodingSessionRecord } from "./store.js";
+import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingFailure, codingText } from "./words.js";
@@ -67,7 +67,13 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       const drawn = [view.phase, view.activity.map(item => item.state).join(","), view.awaiting_input.length, view.step_board?.version ?? 0].join(":");
       if (drawn !== shape) { shape = drawn; tellSessionChanged(context, sessionId); }
       const record = execution.sessions.get(projectId, sessionId), next = sessionState(view);
-      if (next !== record.state) await execution.sessions.setState(control.beforeEffect, projectId, sessionId, next, record.updated_at);
+      if (next !== record.state) {
+        const terminal = isTerminalAgentPhase(view.phase);
+        await execution.sessions.setObservedState(control.beforeEffect, projectId, sessionId, next, current =>
+          following.get(sessionId) === job && !a.busy.has(sessionId)
+          && current.runtime_session_id === session.session_id && current.state !== "queued"
+          && (terminal || (!current.archived && current.updated_at === record.updated_at)));
+      }
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -76,7 +82,8 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       catch { /* A missed UI hint must never retry or reclassify an already executed Run. */ }
       // A round that ended parked (waiting for an answer or a command) shows as waiting from here on.
       if (view.phase !== "reconcile-required" && await a.waits.openWaitOf(execution.sessions.get(projectId, sessionId)).catch(() => undefined)) {
-        await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", new Date().toISOString());
+        const latest = execution.sessions.get(projectId, sessionId);
+        await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
         // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
         // would start the next round is not asked for here (§12.10).
         if (round.receipted) a.waits.wakeLoop(api, execution, session.runtime_id);
@@ -351,7 +358,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const cleared_input_revision=!plan&&savedInput.draft===body.task&&await execution.sessions.inputs.clearIfUnchanged(beforeWrite,record.session_id,savedInput.revision)?savedInput.revision+1:undefined;
     // A session named by default takes its name from the first task, the way a person would label it.
     // The name and the running state are one write: the directory never shows the new name beside the old state.
-    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, new Date().toISOString(), firstRound ? { from: DEFAULT_SESSION_TITLE, to: codingSessionTitleFrom(task) } : null);
+    const latest = execution.sessions.get(projectId, record.session_id);
+    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), firstRound ? { from: DEFAULT_SESSION_TITLE, to: codingSessionTitleFrom(task) } : null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     // A round continued from a breakpoint goes on with the task it continues, not the continuation's own wording.

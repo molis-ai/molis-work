@@ -7,6 +7,7 @@ import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
 import { GOALS_ACTIONS } from "./goals-actions.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { nextUpdatedAt } from "./store.js";
 import { codingFailure, codingText } from "./words.js";
 
 /** Coding routes for a session's Goal: the directory, a Goal's context, the one chosen for the next round, and a report's progress recorded on it. */
@@ -82,7 +83,8 @@ const ROUTES: RouteMaker[] = [
         execution.goalTitles.remember(goalId, value.snapshot.goal.title);
       }
       // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
-      const session = await execution.sessions.setGoal(beforeWrite, projectId, record.session_id, goalId, new Date().toISOString(), notSubmitting);
+      const latest = execution.sessions.get(projectId, record.session_id);
+      const session = await execution.sessions.setGoal(beforeWrite, projectId, record.session_id, goalId, nextUpdatedAt(latest.updated_at), notSubmitting);
       if (!goalId) context.services!.storage!.delete(`goal-context:${record.session_id}`);
       return { session, selected: goalId ? savedGoalContext(context, record.session_id) : null };
     });

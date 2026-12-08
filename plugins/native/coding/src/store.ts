@@ -131,6 +131,12 @@ export const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: s
     [sessionId, configuration]);
 };
 
+/** Advance a session's `updated_at` monotonically so distinct business writes within the same millisecond still move the clock. */
+export function nextUpdatedAt(previous: string): string {
+  const parsed = Date.parse(previous);
+  return new Date(Number.isFinite(parsed) ? Math.max(Date.now(), parsed + 1) : Date.now()).toISOString();
+}
+
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
   if (!row) throw codingStoreErrors.session_unknown(`找不到这条会话：${sessionId}`);
@@ -324,6 +330,22 @@ export class CodingSessionStore {
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
+  }
+
+  /** Record a passive projection of the session's state without altering `updated_at`. Skips when `shouldWrite` returns false or the state already matches. */
+  async setObservedState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState,
+    shouldWrite?: (current: CodingSessionRecord) => boolean): Promise<CodingSessionRecord> {
+    let wrote = false;
+    const result = await this.db.transaction(beforeEffect, tx => {
+      const current = sessionIn(tx, projectId, sessionId);
+      if (current.state === state || shouldWrite && !shouldWrite(current)) return current;
+      tx.run("UPDATE coding_sessions SET state = ? WHERE session_id = ?", [state, sessionId]);
+      this.summed(tx, sessionId);
+      wrote = true;
+      return sessionIn(tx, projectId, sessionId);
+    });
+    if (wrote) this.changed(sessionId, true);
+    return result;
   }
 
   /**

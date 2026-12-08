@@ -17,7 +17,7 @@ import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
-import { configurationIn, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
+import { configurationIn, nextUpdatedAt, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
 import { sessionState, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
@@ -344,7 +344,8 @@ const ROUTES: RouteMaker[] = [
           if (!item.wait_id) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
           a.waits.keepQueued(item.wait_id, rest);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
-          await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", new Date().toISOString());
+          const latest = execution.sessions.get(projectId, record.session_id);
+          await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", nextUpdatedAt(latest.updated_at));
           a.waits.wakeLoop(api!, execution, record.runtime_id);
           return { queued: { wait_id: item.wait_id, after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
         }
@@ -384,7 +385,8 @@ const ROUTES: RouteMaker[] = [
                 ? sessionState({ phase: status.latest_phase })
                 : "idle";
         }
-        await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, new Date().toISOString());
+        const latest = execution.sessions.get(projectId, record.session_id);
+        await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
         return { cancelled: true };
       }
       if (action !== "start") throw codingError(codingSessionErrors.wait_choose, "coding.server.wait-choose");

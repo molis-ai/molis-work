@@ -30,7 +30,7 @@ export function uiIconDeclarationProblems(value: unknown, label: string): string
   if (value === undefined) return [];
   if (typeof value === "string") {
     if (!words(value)) return [`${label} 必须是平台图标名或 { svg_path }`];
-    if (!(PLUGIN_ICON_NAMES as readonly unknown[]).includes(value)) return [`${label} 的图标 ${JSON.stringify(value)} 不在平台图标集里`];
+    if (!(PLUGIN_ICON_NAMES as readonly unknown[]).includes(value)) return [`${label} ${JSON.stringify(value)} 不在平台图标集里`];
     return [];
   }
   if (isRecord(value)) {

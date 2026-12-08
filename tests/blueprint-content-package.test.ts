@@ -179,7 +179,7 @@ test("SPC-C07: public Manifest parsing validates the content adopter's exact loc
   assert.equal(parsePluginManifest(manifest), manifest);
   assert.equal(readProblems(() => parsePluginPackageManifest(manifest))[0]?.path, "adopts");
   const [adopter] = manifest.adopts!;
-  const wrongAction = { ...manifest, adopts: [{ ...adopter!, adopt: { ...adopter!.adopt, version: 2 } }] };
+  const wrongAction = { ...manifest, adopts: [{ ...adopter!, adopt: { capability_id: "sample.content.unknown" } }] };
   assert.ok(readProblems(() => parsePluginManifest(wrongAction)).some(problem => problem.path === "adopts[0].adopt"));
   const missingCas = { ...saveDraft, action: { ...saveDraft.action, input_schema: { type: "object" } } };
   assert.ok(readProblems(() => parsePluginManifest({ ...manifest, actions: [missingCas, read] })).some(problem => problem.path === "adopts[0].adopt"));

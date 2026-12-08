@@ -20,9 +20,9 @@ Keep the five operations distinct in UI copy: **Move** (same ID, keeps edges), *
 
    ```ts
    import { defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-   placementExport: defineObjectExportAction("pages.placement.export", 1, ["pages_document"], "Document", ["pages:read"]),
-   placementPut: defineObjectPutAction("pages.placement.put", 1, ["pages_document"], "Document", ["pages:read", "pages:write"]),
-   placementRemove: defineObjectRemoveAction("pages.placement.remove", 1, ["pages_document"], "Document", ["pages:read", "pages:write"]),
+   placementExport: defineObjectExportAction("pages.placement.export", ["pages_document"], "Document", ["pages:read"]),
+   placementPut: defineObjectPutAction("pages.placement.put", ["pages_document"], "Document", ["pages:read", "pages:write"]),
+   placementRemove: defineObjectRemoveAction("pages.placement.remove", ["pages_document"], "Document", ["pages:read", "pages:write"]),
    ```
 
    `export` strips partition-local links (folders, Goal bindings, pinned versions) and refuses if a publish is in flight; `put` preserves ID on move (accepting exact `sameCarriedRecord` retries, refusing differing collisions) or creates a new ID on copy (`request_id` idempotent); `remove` deletes only on matching `revision`. Omit these declarations for non-movable objects (external bindings, cross-DB items).

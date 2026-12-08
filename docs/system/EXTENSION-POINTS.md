@@ -102,16 +102,9 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | --- | --- | --- | --- |
 | token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connectors/directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
 | 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 RSS；D5-07 起 RSS 在 `plugins/official-integrations/catalog/src/services/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
-| 自带 OAuth 或专属协议型 | GitHub、Gmail | 11（历史基线；第 44C 批后宿主没有按服务的文件与分支） | 包登记 3（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`）；鉴权方法、账号读取、研究库与邮箱读取、卡片用途与图标都写在集成包自己的 Manifest 与 `./drivers` 里，宿主经生成的驱动清单（`apps/local-host/src/plugin-registry.generated.ts` → `builtin-drivers.ts`）取；除生成的清单外，宿主与工作台不导入集成包（`scripts/check-package-boundaries.mjs` 的集成节核对）。新增 service_id 时 `packages/contracts/src/services/connector-host.ts` 的 S-69 两表仍按一处计 |
+| 自带 OAuth 或专属协议型 | GitHub、Gmail | 0（Wave B2 已将官方集成统一迁入 ExtensionHost 集成包；鉴权方法、账号读取、来源 origins、卡片用途与图标全在集成包自己的 Manifest 与源码内声明） | `plugins/official-integrations/catalog`（统一官方集成包） |
 
-**目标：1。** 集成包声明鉴权方法，平台通用流程执行；回调与连接库仍归平台，不要求每个 provider 新写授权执行代码。按两类样本结算：
-
-- 已有平台服务/账号来源，只补同类授权声明：列包内 Manifest 改动，核包外确需文件；没有包外改动才记 0，不能把包内一个 Manifest 算成包外 1。
-- 新增 service_id 或账号请求来源：S-69 的 CONNECTOR_REQUEST_SERVICES / CONNECTOR_ACCOUNT_ORIGINS 仍是平台边界，两表同在 `packages/contracts/src/services/connector-host.ts`，按文件只计一处；宿主构建声明不能自行写 origins。新包登记、同步提供方等若确需改动，另按真实文件计，不由 OAuth 声明完成推断归零。
-
-上述样本在最终 OAuth 父采用树上尚未实测；原目标 1 和原 11 处实测均保留，不为数字改 S-69，也不重测整张表。公开来源型的同步接线不由本片结账。
-
-**已打通（Wave B2 + B3a）：** 服务连接目录（`apps/local-host/src/connectors/directory.ts`）直接按已安装集成 Manifest 声明的 `connectorRequestServiceFrom(declaration)` 开启 `source_pull`，不再硬编码静态 `CONNECTOR_REQUEST_SERVICES` 白名单。
+**目标：0（已达成 · Wave B2 + B3a）。** 所有集成（官方内置与外部安装）均在 Manifest `connection_services[]` 中直接声明鉴权方法、卡片与允许来源 `origins`（安装时本人一次性确认，守 `S-69` / `S-95`）；服务连接目录（`apps/local-host/src/connectors/directory.ts`）直接按已安装集成 Manifest 声明的 `connectorRequestServiceFrom(declaration)` 开启 `source_pull`，不再维护静态平台服务白名单。
 
 ### 3.4 AI 能力、Agent 角色、提示词
 

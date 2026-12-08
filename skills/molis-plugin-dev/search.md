@@ -13,9 +13,9 @@ Specification and contracts: `specs/archive/system-search/spec.md`; protocol typ
    ```ts
    import { bindSearchEntriesHandler, defineSearchEntriesAction } from "@molis-ai/molis-work-plugin-sdk";
 
-   export const notesSearchEntries = defineSearchEntriesAction("notes.search.entries", 1,
+   export const notesSearchEntries = defineSearchEntriesAction("notes.search.entries",
      [{ kind: "note", title: "Notes", surface: "notes" }],   // object kind, display title, Workbench surface ID
-     "Notes", ["notes:read"]);                               // omit the 6th arg for partition/project scope; audience options below
+     "Notes", ["notes:read"]);                               // omit the 5th arg for partition/project scope; audience options below
 
    bindSearchEntriesHandler(notesSearchEntries, caller => store.list(caller.project_id!).map(note => ({
      subject: { kind: "note", id: note.id },

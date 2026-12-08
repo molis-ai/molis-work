@@ -63,4 +63,4 @@ Only **add** synced tables or columns—never rename or drop them. New columns m
 
 ## Verification
 
-Run `node scripts/run-tests.mjs tests/plugin-sync-foundation.test.ts tests/personal-sync.test.ts tests/personal-sync.e2e.test.ts`. For real WASM/D1 Worker tests and boundaries see `apps/sync-worker/README.md`.
+Run `node scripts/run-tests.mjs tests/plugin-sync-foundation.test.ts tests/personal-sync.test.ts tests/security-invariants-personal-sync.test.ts`. For real WASM/D1 Worker tests and boundaries see `apps/sync-worker/README.md`.

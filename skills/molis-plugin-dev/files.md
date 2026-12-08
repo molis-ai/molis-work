@@ -11,7 +11,7 @@ Protocol types live in `@molis-ai/molis-work-contracts/platform/actions` (`platf
    ```ts
    import { bindFileEntriesHandler, defineFileEntriesAction } from "@molis-ai/molis-work-plugin-sdk";
 
-   export const notesFiles = defineFileEntriesAction("notes.files.entries", 1,
+   export const notesFiles = defineFileEntriesAction("notes.files.entries",
      [{ kind: "note", title: "Notes", surface: "notes" }], "Notes", ["notes:read"]);
 
    bindFileEntriesHandler(notesFiles, caller => store.list(caller.project_id!).map(note => ({
@@ -27,7 +27,7 @@ Protocol types live in `@molis-ai/molis-work-contracts/platform/actions` (`platf
 
 2. **Preview** (choose one):
    - If you already expose an object reader (`<plugin>.subject.read`, see [continuity.md](continuity.md)), nothing extra is needed — the sidebar renders its text according to `media_type`.
-   - To preview raw binary or full original files (images, PDFs, verbatim text), declare `defineFileContentAction("<plugin>.files.content", 1, kinds, title, permissions)` returning `fileContentOf({ subject, revision, title, media_type, text | bytes })`. Under **Decision 70 (`SLIM-20`)**, legacy 8 MiB / silent text truncation and 1,001-entry caps are removed: use cursor pagination, binary streaming, and `BlobHandle`, letting each plugin own its own paging and display limits.
+   - To preview raw binary or full original files (images, PDFs, verbatim text), declare `defineFileContentAction("<plugin>.files.content", kinds, title, permissions)` returning `fileContentOf({ subject, revision, title, media_type, text | bytes })`. Under **Decision 70 (`SLIM-20`)**, legacy 8 MiB / silent text truncation and 1,001-entry caps are removed: use cursor pagination, binary streaming, and `BlobHandle`, letting each plugin own its own paging and display limits.
 
 3. **Record jump**: `open.surface` matches search; the workbench opens via `openPluginRecord` (supporting `molis-work:select-item`, or declaring `record_kinds` on the view and handling `host.onOpenRecord`).
 

@@ -25,7 +25,7 @@ Local Host 是本地产品的“总装配间”。以前 Web、CLI、MCP 各自�
 
 `MolisWorkLocalHost.withProject` 是宿主装配的私有资源端口，复用同一 Runtime；它不授予业务调用权。`LocalHostProjectClient.invoke` 保留给 Agent、调度与工作区等宿主内服务，不能恢复已退役的 Goals 协议。`tests/typed-registry-inventory.test.ts` 对照完整装配和无工作区装配，断言装配的 Host 不登记 typed 条目；健康门禁继续禁止新增 typed 定义与注册。
 
-项目说明（项目指导）已归平台项目服务（`modules/projects`，`projects.guidance.*@1`），不依赖 Goals；任何插件声明需要可信决定的动作（含 Goals 事件决定、目标树批准与第三方插件动作）统一先经 `POST /api/project-approvals/request` 读取原对象版本，再经 `POST /api/project-approvals/decide` 交给原动作。管理 CLI `review-request`／`review-decide` 和管理 MCP `molis_work_v1_review_request`／`molis_work_v1_review_decide` 使用同一个决定服务。入口固定本人、项目和操作出处，事务核对原审批规则和业务版本。平台保存决定，对应动作主人写入同一事务的原业务结果。
+项目说明（项目指导）已归平台项目服务（`modules/projects`，`projects.guidance.*`），不依赖 Goals；任何插件声明需要可信决定的动作（含 Goals 事件决定、目标树批准与第三方插件动作）统一先经 `POST /api/project-approvals/request` 读取原对象版本，再经 `POST /api/project-approvals/decide` 交给原动作。管理 CLI `review-request`／`review-decide` 和管理 MCP `molis_work_v1_review_request`／`molis_work_v1_review_decide` 使用同一个决定服务。入口固定本人、项目和操作出处，事务核对原审批规则和业务版本。平台保存决定，对应动作主人写入同一事务的原业务结果。
 
 `POST /api/runtime/overview/read` accepts `kinds`, `cursor` and `page_size`. A null `next_cursor` ends the listing. Scheduled runs and background work follow the cursor through the whole authorized index. The personal task panel offers the next page on demand.
 

@@ -209,9 +209,9 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     .replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([.\d]+)\)/g, "rgb($1 $2 $3/$4)")
     .replace(/\boutline:\s*none\b/g, "outline:0")
     .replace(/\bborder:\s*none\b/g, "border:0")
-    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2\s+\3\b/g, "$1:$2 $3")
-    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2(?=[;}\s])/g, "$1:$2 $3")
-    .replace(/\b(margin|padding):\s*(\S+)\s+\2(?=[;}\s])/g, "$1:$2")
+    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2\s+\3(?=\s*[;}])/g, "$1:$2 $3")
+    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2(?=\s*[;}])/g, "$1:$2 $3")
+    .replace(/\b(margin|padding):\s*(\S+)\s+\2(?=\s*[;}])/g, "$1:$2")
     .replace(/\b(min|max|clamp|minmax|repeat|cubic-bezier)\(([^()]+)\)/g, (_, fn: string, args: string) => `${fn}(${args.replace(/,\s+/g, ",")})`)
     .replace(/\b([1-9])00ms\b/g, ".$1s")
     .replace(/\b([1-9])([1-9])0ms\b/g, ".$1$2s")
@@ -275,6 +275,23 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     }
     const merged = [...other, ...[...grouped.entries()].map(([decl, sels]) => `${sels.join(",")}{${decl}}`)];
     sheet += `\n@media (prefers-reduced-motion: reduce) { ${merged.join(" ")} }`;
+  }
+  for (const body of [
+    "min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+    "font-variant-numeric: tabular-nums;",
+  ]) {
+    const escaped = body.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:\s+/g, ":\\s*").replace(/;\s+/g, ";\\s*");
+    const ruleRe = new RegExp(`(^|\\n)([ \\t]*)(?!@)([^{};@\\n]+?)\\s*\\{\\s*${escaped}\\s*\\}`, "g");
+    const selectors: string[] = [];
+    let matched = false;
+    sheet = sheet.replace(ruleRe, (whole, lead: string, _indent: string, sel: string) => {
+      const trimmed = sel.trim();
+      if (trimmed.startsWith("&") || trimmed.startsWith(">") || trimmed.startsWith(":where(")) return whole;
+      selectors.push(trimmed);
+      if (!matched) { matched = true; return `${lead}__MERGED_UTILITY__`; }
+      return lead;
+    });
+    if (matched) sheet = sheet.replace("__MERGED_UTILITY__", `${selectors.join(",")} { ${body} }`);
   }
   return sheet;
 }

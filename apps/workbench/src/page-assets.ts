@@ -276,9 +276,10 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     const merged = [...other, ...[...grouped.entries()].map(([decl, sels]) => `${sels.join(",")}{${decl}}`)];
     sheet += `\n@media (prefers-reduced-motion: reduce) { ${merged.join(" ")} }`;
   }
+  // Merge repeated top-level unlayered ellipsis utilities at the first occurrence (before later overrides).
+  // Keep font-variant-numeric: tabular-nums in place so diff tabular-nums always stays after font: shorthands.
   for (const body of [
     "min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
-    "font-variant-numeric: tabular-nums;",
   ]) {
     const escaped = body.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:\s+/g, ":\\s*").replace(/;\s+/g, ";\\s*");
     const ruleRe = new RegExp(`(^|\\n)([ \\t]*)(?!@)([^{};@\\n]+?)\\s*\\{\\s*${escaped}\\s*\\}`, "g");

@@ -5,8 +5,9 @@ import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/moli
 import {
   bindScheduleConversationJob, createScheduleActionPorts, createScheduleConversationTask, createScheduleReminderManagement, getScheduleConversationTask, getScheduledOperation, saveScheduledOperation, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
   endExpiredOnce, noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE, SCHEDULE_REMINDER_WAKEUP,
-  REMINDERS_PER_INSTALLATION, SCHEDULE_TASK_WAKEUP_CAPABILITY, writeScheduleRunRows,
+  REMINDERS_PER_INSTALLATION, SCHEDULE_TASK_WAKEUP_CAPABILITY, syncScheduleRunRows, writeScheduleRunRows,
 } from "@molis-ai/molis-work-plugin-schedule";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import type { OverviewScheduledRunRow, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
@@ -314,4 +315,38 @@ test("12-06 §5.3 a missed one-off conversation task is skipped and disabled imm
   assert.equal(h.rounds.length, 0);
   const moved = h.db.transaction(() => rescheduleEnabledConversationTasks(h.db, h.schedule, () => new Date(h.clock.now))).immediate();
   assert.equal(moved, false, "reconcile changes nothing for an already disabled missed one-off task");
+});
+
+test("syncScheduleRunRows writes zero rows on idle reconcile and updates only changed or removed runs", async t => {
+  const h = harness(t);
+  const task = h.task("晨间简报");
+  let writeCount = 0;
+  const tx = {
+    get: (sql: string, params: readonly unknown[] = []) => h.db.prepare(sql).get(...params as never[]) ?? null,
+    all: (sql: string, params: readonly unknown[] = []) => h.db.prepare(sql).all(...params as never[]) as Record<string, unknown>[],
+    run: (sql: string, params: readonly unknown[] = []) => {
+      const result = h.db.prepare(sql).run(...params as never[]) as { changes: number | bigint };
+      if (Number(result.changes) > 0) writeCount += 1;
+      return result;
+    },
+  };
+  const rows = overviewRows(tx as never);
+
+  syncScheduleRunRows(tx as never, rows, h.db, h.schedule.list(), h.clock.now);
+  assert.equal(writeCount, 1, "initial sync inserts the scheduled run overview row");
+
+  // Idle reconcile 10 seconds later: desired rows are identical (only updated_at would differ), so zero SQL writes occur.
+  writeCount = 0;
+  h.clock.now += 10_000;
+  syncScheduleRunRows(tx as never, rows, h.db, h.schedule.list(), h.clock.now);
+  assert.equal(writeCount, 0, "idle reconcile performs zero overview writes and triggers no attentionChanged/SSE bump");
+
+  // Disabling the job removes the stale overview row, and the next idle pass again performs zero writes.
+  h.schedule.setEnabled(task.jobId, false);
+  syncScheduleRunRows(tx as never, rows, h.db, h.schedule.list(), h.clock.now);
+  assert.equal(writeCount, 1, "disabling the job removes its overview row");
+  writeCount = 0;
+  h.clock.now += 10_000;
+  syncScheduleRunRows(tx as never, rows, h.db, h.schedule.list(), h.clock.now);
+  assert.equal(writeCount, 0, "subsequent idle pass after removal performs zero writes");
 });

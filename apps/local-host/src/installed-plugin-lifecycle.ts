@@ -402,38 +402,30 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       await c.platform.start([{ definition: priorDef, grants: record.grants }], { assertCurrent: assertAuthority });
       epoch = c.platform.supervisor.generation(pluginId);
     }
-    let moved: PluginInstanceRecord | undefined;
+    // Stage 1: package upgrade / start (SLIM-14 Decision 70: no automatic rollback when upgrade() fails or the replacement fails to start).
+    const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, previousManifest, grants: next.manifest.permissions.map(item => item.permission) });
+    const current = c.recordFor(pluginId);
+    const moved = ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
+      && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)
+      ? current : undefined;
+    if (!moved || (off ? moved.state !== 'disabled' : state?.status !== 'running')) {
+      throw new ActionError('actions.execution_failed', verb + '没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
+    }
+    // Stage 2: post-start exposure & transactional commit (C-09 cancel-before-commit & QEA-118/QEA-119 rollback if commit fails after upgrade succeeded).
     try {
-      const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, previousManifest, grants: next.manifest.permissions.map(item => item.permission) });
-      const current = c.recordFor(pluginId);
-      if (ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
-        && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)) {
-        moved = current;
-      }
-      if (!moved || (off ? moved.state !== 'disabled' : state?.status !== 'running')) {
-        throw new ActionError('actions.execution_failed', verb + '没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
-      }
       if (c.closed()) throw new Error('安装运行入口已关闭，不能保存切换结果');
       assertAuthority();
       if (!off) await c.expose(release, 'caller');
-      const candidate = moved;
       await finishInstalledPackage(control, () => {
         assertAuthority();
-        if (!same(candidate)) throw new ActionError('actions.provider_replaced', '插件安装已变化，不能继续采用旧切换结果');
+        if (!same(moved)) throw new ActionError('actions.provider_replaced', '插件安装已变化，不能继续采用旧切换结果');
       }, () => {
         c.registerPrompts(release, off ? 'disabled' : 'enabled');
         c.recoveryErrors.delete(pluginId);
       });
     } catch (error) {
       if ((error as { code?: unknown })?.code === 'actions.provider_replaced') throw error;
-      // The Supervisor can reject authority after the Runtime saved this candidate, before returning its receipt.
-      const current = c.recordFor(pluginId);
-      if (!moved && ownsScope() && current?.install_id === record.install_id
-        && current.installation_generation === record.installation_generation && current.package_digest === release.digest
-        && current.manifest_digest === pluginManifestDigest(next.manifest)) {
-        moved = current;
-      }
-      if (!moved || !same(moved)) throw error;
+      if (!same(moved)) throw error;
       const failures: unknown[] = [];
       if (earlier) {
         try {
